@@ -215,9 +215,12 @@ ApprovalRequestRequest/usage
 AuditEntry/decision_id
 AuditEntry/seq
 AuditTrailResponse/entries
+AuthorizeDecision/data
+AuthorizeDecision/outcome
 AuthorizeRequest/agent_id
 AuthorizeRequest/call_sig
 AuthorizeRequest/client_request_id
+AuthorizeRequest/decision
 AuthorizeRequest/features
 AuthorizeRequest/presentation
 AuthorizeRequest/session_id
