@@ -16,6 +16,20 @@ than trusting a summary here.
 
 ## Unreleased
 
+### `seam.event.v1` `AuthorizeEvaluated` outcome (12) and record_stored (13); seam-verify 0.12.0 (runtime R5, seam-runtime#2166)
+
+- **What changed.** `verify/` decodes both R5 fields on both transports and carries them in the dedup identity. Two
+  rows that differ only in either field are two events, and an unset row keeps its pre-R5 identity.
+  - The payload is advisory and unsealed, so nothing is verified.
+  - The Python and TS event stubs carry the fields, regenerated from the BSR. No hand-written client decodes them.
+- **Pinned by** the runtime's own `fixtures/seam-event.v1/authorize_evaluated.{json,pb}` @ `363d45fbd`, copied byte
+  for byte into `verify/tests/goldens/` and pinned by its `corpus-index.json` sha256. Both transports reach one
+  identity.
+- `verify/docs/seam-event.v1.md` and `verify/proto/seam/event/v1/seam_event.proto` are re-vendored @ `363d45fbd`.
+  `contract/event-field-manifest.txt` gains the two lines.
+- CI: `integration` is back on `seamd:main`, which R5 built. `SEAM_RUNTIME_BUILD_REF` is cleared and the timeout is
+  20 again.
+
 ### Breaking (wire) — `Authorize` `call_sig` v4 replaces v3, no v3 path (runtime R5a, seam-runtime#2076)
 
 - **What changed.** Every `Authorize` call is now signed with `call_sig` v4 (`seam-authorize-call-v4`), in all

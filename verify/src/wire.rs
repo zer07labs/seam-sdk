@@ -321,6 +321,15 @@ pub struct AuthorizeEvaluatedPb {
     /// different calls.
     #[prost(string, repeated, tag = "11")]
     pub subject_digests: Vec<String>,
+    /// tag 12 (R5, seam-runtime#2076) — the recorded decision's `outcome`, present only when a decision was
+    /// recorded. tag 13 — `true` when the call's authorize record was written with this row. Both are
+    /// additive: unset, they put no bytes on the wire and no keys in the canonical JSON, so a pre-R5 row
+    /// keeps its identity. Carried for the dedup identity like every field here: two rows differing only
+    /// in either are two different events.
+    #[prost(string, optional, tag = "12")]
+    pub outcome: Option<String>,
+    #[prost(bool, tag = "13")]
+    pub record_stored: bool,
 }
 
 /// The `DECISION_SEALED` payload (envelope tag 13) — the structural columns the digest-v4 recompute covers,
@@ -635,6 +644,10 @@ pub struct AuthorizeEvaluatedJson {
     // No `subject_digest`: reserved since runtime 0.121.0. A stray key is ignored (no deny_unknown_fields).
     #[serde(default)]
     pub subject_digests: Vec<String>,
+    #[serde(default)]
+    pub outcome: Option<String>,
+    #[serde(default)]
+    pub record_stored: bool,
 }
 
 #[derive(Deserialize)]
@@ -1101,6 +1114,8 @@ impl Event {
                     reason: a.reason,
                     policy_version: a.policy_version,
                     subject_digests: a.subject_digests,
+                    outcome: a.outcome,
+                    record_stored: a.record_stored,
                 }),
                 tenant_seq: j.tenant_seq,
                 stream_id: j.stream_id,
@@ -1651,6 +1666,8 @@ mod tests {
                 reason: "amount_over_floor".into(),
                 policy_version: "p1".into(),
                 subject_digests: Vec::new(),
+                outcome: None,
+                record_stored: false,
             }),
             ..Default::default()
         };

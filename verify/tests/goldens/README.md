@@ -12,6 +12,7 @@ signed by this repository. This crate holds no issuer seed.
 | `entry_domains.window.jsonl`, `entry_domains.anchor.json` | `crates/seam-verify/tests/anchored.rs` `two_anchor_stream()` cut by `window_from(&events, 2)`, and the anchor A1 that seeds it |
 | `entry_domains.swapped-attestation.json` | the genuinely signed earlier attestation from `anchored.rs` `a_swapped_attestation_below_the_window_base_fails` |
 | `session_cancelled_chain.jsonl` | copied verbatim from `seam-runtime/crates/seam-verify/tests/goldens/session_cancelled_chain.jsonl` @ `c551425` (seam-runtime#1773, RT3): written by the real `Seam::cancel_session_admin` path, pinned by sha256 in `tests/session_cancelled.rs` |
+| `authorize_evaluated.json`, `authorize_evaluated.pb` | copied verbatim from `seam-runtime/fixtures/seam-event.v1/` @ `363d45fbd` (seam-runtime#2166, R5): `AUTHORIZE_EVALUATED` with `outcome` (tag 12) and `record_stored` (tag 13) set, pinned by the sha256 in that commit's `corpus-index.json`, in `tests/authorize_evaluated_golden.rs` |
 
 ## Pinning
 

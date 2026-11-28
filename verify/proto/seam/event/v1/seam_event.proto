@@ -358,6 +358,13 @@ message AuthorizeEvaluated {
   // a subject without the deployment key (rotating the key severs every join), no bare-hash oracle.
   // Empty — and absent from the canonical JSON — when the call named no subject.
   repeated string subject_digests = 11;
+  // R5 (#2076): the `outcome` of the decision the call recorded (AuthorizeRequest.decision.outcome, 1-64
+  // bytes of [a-z0-9_.-]), present only when a decision was recorded. The decision `data` NEVER rides
+  // the event; it lives only in the encrypted authorize record, joined by `authorize_id`.
+  optional string outcome = 12;
+  // R5 (#2076): true when this call's authorize record was durably written in the same transaction as
+  // this row. False (and absent from the canonical JSON) when no record was written.
+  bool record_stored = 13;
 }
 
 // The learned-policy routing key (advisory, Plan R). Mirrors `PolicyKeyPb`.
