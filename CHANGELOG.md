@@ -16,6 +16,19 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — `seam-verify` 0.11.0 recomputes `authorize_record_erased` (Authorize R2, seam-runtime#2076)
+
+- The (b′) erasure domain `seam.audit.erasure.v1` gains `authorize_record_erased` (`Internal`), the chained
+  delete-by-id of an Authorize record. A rewritten subject or reason, or a relabelled envelope, is
+  `ENTRY REWRITE`. Mirrors runtime `crates/seam-verify/src/entry.rs`; pinned by a re-captured runtime vector
+  (`verify/tests/goldens/entry_domains.r2.jsonl`, from `entry_recompute.rs` `stream()` @ `1e1683a52`).
+- **Floor for streams that carry an Authorize record erasure:** 0.10.x reads the entry as uncovered and,
+  under `--issuer`, refuses the stream.
+- `verify/docs/seam-event.v1.md` is re-vendored after seam-runtime#2151 (retention E7 P1). That spec reserves
+  the epoch-archive actions `archive_reverified` and `epoch_downloaded` (frozen labels, ids and digest, no
+  producer yet), so the verifier leaves both uncovered, as the runtime's does. Nothing in `seam.api.v1`,
+  `seam.event.v1` or any client changed.
+
 ## 0.135.0 — 2026-11-27
 
 ## 0.134.0 — 2026-11-27
