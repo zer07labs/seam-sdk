@@ -1,4 +1,9 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 26f4832c2 on runtime main (refreshed 2026-11-27).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 189094125 on runtime main (refreshed 2026-11-28).
+     seam-runtime#2151 (retention E7 P1, 0.142.0) merged; bytes unchanged from the branch pin @ bde99a92f: reserves the epoch-archive audit actions archive_reverified (cell chain) and
+     epoch_downloaded (management; reserved in prose only, no producer yet) with the archive_reverified digest and vectors; carries
+     #2076's authorize_record_erased (erasure domain) from runtime main.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 26f4832c2 on runtime main (refreshed 2026-11-27).
      seam-runtime#2118 (Authorize D3, #2073) merged; bytes unchanged from the branch pin @ 5a204622c. POLICY_DENIED (tag 24) retired and reserved; a commit-time policy
      refusal is one chained AUDIT_ENTRY commit.policy_deny; REFUSAL_UNRECORDED when its audit write fails.
      Prior pin, kept for history:
@@ -272,6 +277,29 @@ by `,`):
 form `context '<ctx_ref>' recalled: <kind>` with `kind` one of `retracted`, `superseded`, `key_revoked` — no
 registry-supplied text (no `actor`, no `reason` from the event) ever enters it. A republication after a recall
 writes nothing: a relying party re-resolves the context for its current state.
+
+Retention E7 reserves two values for the epoch archive (`docs/specs/epoch-archive.v1.md`). The labels, entry
+ids and the digest below are frozen now. **No producer writes either one yet**: the reverify worker and
+`seam-ops epoch download` ship in later E7 phases, and this note changes when they do.
+
+| `action` | Written when | Entry id (envelope `decision_id`) |
+|---|---|---|
+| `archive_reverified` | once per day, after the reverify worker's metadata pass, on the **cell chain** (system partition, see *Tenant tag* below); domain `seam.audit.archive-reverified.v1` | `archive-reverified:<yyyy-mm-dd>`: a re-run that finds the id already chained writes nothing |
+| `epoch_downloaded` | an operator downloads a tenant's archived month (`archive:read`), after keyless verification and **before any record is decrypted**, on that tenant's chain (domain `seam.audit.management.v1`) | `epoch-download:<tenant>:<jti>`: the token's `jti`, which `archive:read` burns, so one token writes at most one |
+
+`archive_reverified` carries `{digest, manifests, failures}`. `digest` is
+`seam_trust_aitp::epoch_archive::archive_reverified_digest(date, pairs)`: SHA-256 over
+`"seam.audit.archive-reverified.v1" ‖ date (10 ASCII bytes) ‖ u64be(n) ‖` each `(segment_id, manifest_sha256)`
+pair as 32 + 32 raw bytes, ascending by `segment_id`. Pinned vectors (`archive_reverified_digest_vectors_are_byte_stable`
+in `crates/seam-trust-aitp/src/lib.rs`), each recomputed independently from this preimage: date `2026-11-28` with
+no pairs → `cdd11a81f9c2d5f6086adc5be63886d29ac2ea4a94bbb15e4fa72ed10be3ce5d`; one pair →
+`f5701a377cbde61576beb587a92592820b6369213411eaa06680994d5181a8b1`; two pairs →
+`504def7caf5dbd14fa8eca70952c99a816ad88e41b2b960b9ddfe82bb263d46c`. Pair A is segment `476c19799e9f241896d667c86d5f61b89cea8f6e0e122488ceb53caf0e5fc93e`, manifest
+`78bb0ec2fb8c4b353214e59bc7c7537335eb6a675ca9204dfe0fcbab4a8a5b4d`; pair B is segment
+`8e9816d8f05a4cbe0237a39cb91e8ffebc18b6d44af54c1190bc2e9c430459ef`, manifest
+`81bb7d2cf5fbb12bf69874dbdef713c813b500c165827d4a03ddc8a1f7289b79`; "one pair" is A, "two pairs" is A and B. `epoch_downloaded` is an `AUDIT_ENTRY` action under an
+existing domain, not a new event kind. Its `actor` is the token `sub`, and it names the scope, the segments,
+the decision id if one was given, and the clearance.
 
 ### `ERASURE_CERTIFICATE` (additive, tag 18 — chained)
 
@@ -570,6 +598,7 @@ when present** (absent appends nothing; `Some("")` appends a zero length and so 
 | `seam.audit.purge.v1` | `crypto_shred_purge` | `Internal` |
 | `seam.audit.erasure.v1` | `gdpr_erasure` | `Pii` |
 | `seam.audit.erasure.v1` | `tenant_kek_shred` | `Internal` |
+| `seam.audit.erasure.v1` | `authorize_record_erased` | `Internal` |
 | `seam.audit.context-recall.v1` | `context_recalled` | `Internal` |
 
 `commit.policy_deny` (#2073) is a commit-time policy refusal: one chained entry on the refused session's
@@ -1493,6 +1522,8 @@ The **only** tenant-less events are the three **system-partition kinds**: `AUDIT
 `config_snapshot_installed` or `config_section_removed` (deployment-global config; D-W3-22), and — since
 #1196 — the `CHAIN_HEAD_ATTESTATION` that signs that partition's own head (envelope and payload `tenant` both
 `""`; see [`CHAIN_HEAD_ATTESTATION`](#chain_head_attestation-additive-tag-22--chained--a14), *Per partition*).
+The reserved E7 action `archive_reverified` (above) joins this set when its producer ships: it is the cell
+chain's own daily record, and it names no tenant.
 They are the system partition (`tenant == ""` on the wire, `tenant_id IS NULL` in Postgres) and are written
 only through `commit_system_audit`, each by its own tenant-less producer method (`audit_system_management`,
 `record_system_chain_head_attestation`); the tenant-taking paths still refuse `""`. Any other kind or action

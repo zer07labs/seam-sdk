@@ -28,6 +28,11 @@
 //!   retention E0). It is a SECOND file on purpose: `entry_domains.jsonl` stays byte-for-byte, so the
 //!   retired-but-still-accepted `ciphertext_evicted` domain keeps a runtime vector. Same seed and AID.
 //!
+//! * `entry_domains.r2.jsonl` (Authorize R2, seam-runtime#2076): the same `entry_recompute.rs` `stream()`,
+//!   re-captured from a clean `git archive 1e1683a52` export of seam-runtime `main`. It adds the chained
+//!   `authorize_record_erased` entry (erasure domain, `Internal`): an Authorize record's delete-by-id. A
+//!   THIRD file, for the same reason as `d2`: the earlier captures stay byte-for-byte. Same seed and AID.
+//!
 //! The capture was a throw-away test appended to those runtime test files inside the export only.
 //! It was never committed to either repository. The sha256 pins below make any later edit red.
 
@@ -43,7 +48,7 @@ const ENTRY_ISSUER: &str = "aid:pubkey:1UIH2hlJd9z0atv-wrwudbUtWopCGE_t_cAAJPDj6
 /// The AID of the `07×32` seed (`anchored.rs` `ISSUER_SEED`) that signs the window, anchor and swap.
 const WINDOW_ISSUER: &str = "aid:pubkey:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw";
 
-const PINS: [(&str, &str); 5] = [
+const PINS: [(&str, &str); 6] = [
     (
         "entry_domains.jsonl",
         "e2abedcdb95de971d6b3e7030c3a70ba9442b291b29d32dd754ae05cedd32396",
@@ -51,6 +56,10 @@ const PINS: [(&str, &str); 5] = [
     (
         "entry_domains.d2.jsonl",
         "036088b740670ff8f7a214a111f1a60bcde87a29f2bf9abbb07a9eee43e472bf",
+    ),
+    (
+        "entry_domains.r2.jsonl",
+        "e9d48567a577f0603dca98acd8244b296ccce4ce884fb2dff6feeed351f155c3",
     ),
     (
         "entry_domains.window.jsonl",
@@ -379,4 +388,94 @@ fn a_tampered_or_stripped_policy_denial_fails() {
     let (code, out) = run("d2-deny-strip", &stripped, &[]);
     assert_eq!(code, FAILED, "{out}");
     assert!(out.contains("UNCHAINED EVENT"), "{out}");
+}
+
+/// The audit actions in `entry_domains.r2.jsonl`: runtime `stream()` @ `1e1683a52`.
+const R2_ACTIONS: [&str; 14] = [
+    "admit.compat_reject",
+    "authorize_record_erased",
+    "boundary.data_flagged",
+    "commit.policy_deny",
+    "config_snapshot_installed",
+    "context_recalled",
+    "crypto_shred_purge",
+    "execute.scope_deny",
+    "gdpr_erasure",
+    "hold_placed",
+    "hold_released",
+    "party_registered",
+    "session_cancelled",
+    "tenant_kek_shred",
+];
+
+/// Authorize R2: every audit entry in the re-captured stream is chained, S-3-shaped, and the action set is
+/// exactly the runtime's, `authorize_record_erased` included.
+#[test]
+fn the_r2_stream_holds_chained_batch_entries_for_exactly_its_actions() {
+    let events = rows("entry_domains.r2.jsonl");
+    assert!(events.iter().all(|e| e["leaf_count"].is_u64()), "S-3 links");
+    let mut actions: Vec<&str> = events
+        .iter()
+        .filter(|e| e["kind"] == "AUDIT_ENTRY")
+        .inspect(|e| assert!(is_chained(e), "an unchained AUDIT_ENTRY: {e}"))
+        .map(|e| e["audit_entry"]["action"].as_str().expect("an action"))
+        .collect();
+    actions.sort_unstable();
+    actions.dedup();
+    assert_eq!(actions, R2_ACTIONS);
+}
+
+/// The runtime's own R2 stream is green under `--issuer` with nothing uncovered. Without the
+/// `authorize_record_erased` row in the erasure domain this exact stream is refused as `UNCOVERED ENTRY`.
+#[test]
+fn chain_with_issuer_verifies_the_r2_stream() {
+    let (code, out) = run(
+        "r2-issuer",
+        &golden("entry_domains.r2.jsonl"),
+        &["--issuer", ENTRY_ISSUER],
+    );
+    assert_eq!(code, VERIFIED, "{out}");
+    assert!(out.contains("  uncovered         : 0\n"), "{out}");
+}
+
+fn r2_with(edit: impl FnOnce(&mut serde_json::Value)) -> String {
+    let mut events = rows("entry_domains.r2.jsonl");
+    let erased = events
+        .iter_mut()
+        .find(|e| e["audit_entry"]["action"] == "authorize_record_erased")
+        .expect("the R2 stream holds an Authorize record erasure");
+    edit(erased);
+    events
+        .iter()
+        .map(|e| serde_json::to_string(e).unwrap() + "\n")
+        .collect()
+}
+
+/// The `authorize_record_erased` entry is digested under `seam.audit.erasure.v1` with envelope `Internal`:
+/// rewriting its subject or reason, or relabelling it, is an entry rewrite.
+#[test]
+fn a_tampered_or_relabelled_authorize_record_erasure_fails() {
+    // Control: re-serializing with no edit still verifies, so each failure below is the edit's.
+    let (code, out) = run(
+        "r2-erase-control",
+        &r2_with(|_| {}),
+        &["--issuer", ENTRY_ISSUER],
+    );
+    assert_eq!(code, VERIFIED, "{out}");
+
+    type Edit = fn(&mut serde_json::Value);
+    let cases: [(&str, Edit); 3] = [
+        ("r2-erase-subject", |e| {
+            e["audit_entry"]["subject"] = "01JAUTHZVECTOR000000000001".into()
+        }),
+        ("r2-erase-reason", |e| {
+            e["audit_entry"]["reason"] = "authorize record erased".into()
+        }),
+        ("r2-erase-relabel", |e| e["classification"] = "Pii".into()),
+    ];
+    for (name, edit) in cases {
+        let (code, out) = run(name, &r2_with(edit), &["--issuer", ENTRY_ISSUER]);
+        assert_eq!(code, FAILED, "{name}: {out}");
+        assert!(out.contains("ENTRY REWRITE"), "{name}: {out}");
+    }
 }

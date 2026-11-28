@@ -91,7 +91,13 @@ const DOMAINS: &[(&str, &[&str])] = &[
     ("seam.audit.purge.v1", &["crypto_shred_purge"]),
     (
         "seam.audit.erasure.v1",
-        &["gdpr_erasure", "tenant_kek_shred"],
+        // `authorize_record_erased` (Authorize R2, runtime #2076): an Authorize record's delete-by-id.
+        // Mirrors seam-runtime `crates/seam-verify/src/entry.rs`.
+        &[
+            "gdpr_erasure",
+            "tenant_kek_shred",
+            "authorize_record_erased",
+        ],
     ),
     ("seam.audit.context-recall.v1", &["context_recalled"]),
 ];
