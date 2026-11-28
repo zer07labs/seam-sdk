@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.143.0 — 2026-11-28
+
 ## 0.142.0 — 2026-11-28
 
 ### Added — `seam-verify` 0.11.0 recomputes `authorize_record_erased` (Authorize R2, seam-runtime#2076)
