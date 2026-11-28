@@ -1221,7 +1221,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:2642-2664` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:2656-2678` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -2051,7 +2051,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:2676` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:2690` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -3566,3 +3566,14 @@ Opus-settled and reversible.
   Go, Java and Kotlin are crypto shims, so they get the payload builder only.
 - **Presence decides the framing, in every language's type:** Python `None`, TS `undefined`, Go `nil`, Java
   and Kotlin `null`. An empty outcome is a present decision, so its digest frame is 32 bytes.
+
+## 2026-11-28 — `AuthorizeEvaluated` outcome/record_stored are carried as dedup identity (R5, seam-runtime#2166)
+
+The two R5 event fields land in the event manifest because this SDK carries them:
+
+- `verify/` decodes both and folds them into the dedup identity, as it does every other `AUTHORIZE_EVALUATED`
+  field. Leaving them out would collapse two rows that differ only in a recorded outcome into one.
+- The fields stay unverified, because the payload is advisory and unsealed.
+- No hand-written client reads them, so the generated stubs are the whole client surface.
+- The 0.145.0 release was refused at exactly this gate (exit 8). This change is the remedy. The waves leader
+  approved one PR that also clears `SEAM_RUNTIME_BUILD_REF` (closes #479).

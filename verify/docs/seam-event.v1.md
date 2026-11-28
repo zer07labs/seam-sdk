@@ -1,4 +1,8 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 189094125 on runtime main (refreshed 2026-11-28).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 363d45fbd on runtime main (refreshed 2026-11-28).
+     seam-runtime#2166 (R5, #2076) merged: AUTHORIZE_EVALUATED gains outcome (tag 12) and record_stored (tag 13), additive
+     and absent from the canonical JSON when unset.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 189094125 on runtime main (refreshed 2026-11-28).
      seam-runtime#2151 (retention E7 P1, 0.142.0) merged; bytes unchanged from the branch pin @ bde99a92f: reserves the epoch-archive audit actions archive_reverified (cell chain) and
      epoch_downloaded (management; reserved in prose only, no producer yet) with the archive_reverified digest and vectors; carries
      #2076's authorize_record_erased (erasure domain) from runtime main.
@@ -705,8 +709,22 @@ message AuthorizeEvaluated {           // envelope tag 23
   reserved 10;                         // was the singular `subject_digest` — deleted in 0.121.0
   reserved "subject_digest";
   repeated string subject_digests = 11; // one keyed commitment PER effective subject (#715) — NEVER the raw subject
+  optional string outcome = 12;        // R5: the recorded decision's outcome, only when a decision was recorded
+  bool record_stored = 13;             // R5: true when this call's authorize record was written with this row
 }
 ```
+
+**`outcome` (tag 12) and `record_stored` (tag 13), R5 (#2076).** Both are additive. When unset they put no bytes
+on the wire and no keys in the canonical JSON, so a row without them is byte-identical to one written before
+they existed.
+- `outcome` is `AuthorizeRequest.decision.outcome`, a label the caller signed under `call_sig` v4: 1–64 bytes of
+  `[a-z0-9_.-]`. It is carried plain by design. The decision `data` never rides the event; it lives only in the
+  encrypted authorize record, joined by `authorize_id`.
+- `record_stored` is `true` only when this call's authorize record was written in the same transaction as the row.
+- **Today both are always unset.** Authorize records are not live, and the runtime refuses a call carrying a
+  decision before any row is emitted (`authorize.v1.md`, "`call_sig` v4"). A reader MUST still handle them.
+- The change moves the `seam_event_descriptor` and `seam_event_corpus` goldens: the hub manifest moves first and
+  the vendored copies follow it.
 
 **`subject_digests` (tag 11, #715).** One keyed commitment per effective subject of the authorize call — the union of
 `AuthorizeRequest.subjects`, deduped in request order, at most 16 (the singular `AuthorizeRequest.subject`, which used to

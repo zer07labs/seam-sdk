@@ -76,8 +76,9 @@
 # SPELLING
 # --------
 # One line per field: `<Message>/<field_name>`, proto spelling (snake_case), sorted, no tags, no
-# types. A `map` field is ONE entry on its owner, never a key/value pair. 176 fields, 22 messages (since the 0.124.0
-# lockstep, seam-runtime#2039 S-3: `SeamEvent/` leaf_index, leaf_count and inclusion_path, tags 31-33, the Merkle batch
+# types. A `map` field is ONE entry on its owner, never a key/value pair. 174 fields, 22 messages (since the 0.145.0
+# lockstep, seam-runtime#2166 R5: `AuthorizeEvaluated/` outcome (12) and record_stored (13), carried in `verify/`'s dedup
+# identity. 172 after Authorize D3; 176 at the 0.124.0 lockstep, seam-runtime#2039 S-3: `SeamEvent/` leaf_index, leaf_count and inclusion_path, tags 31-33, the Merkle batch
 # proof `verify/` folds, and the v3 manifest's history boundary: `ChainManifest/` manifest_version (12) and
 # tenant_batch_boundary (13), `ChainManifestEntry/batch_boundary` (7). 170 at 0.121.0, seam-runtime#1959 @ 8e579b2c: `AuthorizeEvaluated/subject_digest` reserved).
 #
@@ -103,8 +104,10 @@ AuthorizeEvaluated/agent_aid
 AuthorizeEvaluated/agent_id
 AuthorizeEvaluated/authorize_id
 AuthorizeEvaluated/client_request_id
+AuthorizeEvaluated/outcome
 AuthorizeEvaluated/policy_version
 AuthorizeEvaluated/reason
+AuthorizeEvaluated/record_stored
 AuthorizeEvaluated/subject_digests
 AuthorizeEvaluated/tool_input_digest
 AuthorizeEvaluated/tool_name
