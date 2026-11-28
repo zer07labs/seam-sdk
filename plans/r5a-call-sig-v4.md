@@ -19,7 +19,8 @@ Status: DONE
   DECISIONS.md.
 
 ## Phase 3 — ship
-Status: BLOCKED on the R5 runtime branch (leader decision).
-- PR open, and every gate is green except `integration`. Remaining: point `SEAM_RUNTIME_BUILD_REF` at the R5
-  branch that accepts v4, merge on green, and send the merge SHA to the leader.
+Status: BLOCKED on the leader's word that R5 is in the queue.
+- `SEAM_RUNTIME_BUILD_REF` = `lanes/lane-1-r5` (c33a08518), and `integration` runs green against it locally.
+  A live test confirms that a v4 decision call verifies and gets the fixed DECISION_NOT_ACCEPTED refusal.
+  Remaining: merge on green when the leader says so, then send the merge SHA.
 - Publish only after the leader confirms that a runtime release accepting v4 is out.

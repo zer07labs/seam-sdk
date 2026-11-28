@@ -1298,7 +1298,7 @@ before the fix, so no shape that previously refused can now proceed.
 The scoping was **not** touched. Exact version equality, the python+npm format allowlist, and the
 exact-name match that keeps the org's Cargo crates unreachable are all unchanged — and are now
 pinned by `scripts/test_yank_gate.py`, which executes the credential resolution rather than reading
-it and asserts the three filters. It runs in `workflow-guards` (`.github/workflows/ci.yml:712-713`),
+it and asserts the three filters. It runs in `workflow-guards` (`.github/workflows/ci.yml:713-714`),
 needs no credential, and was proved falsifiable three ways: restoring the original one-liner,
 widening the format filter, and flipping the dry-run default each turn it red.
 
@@ -1377,7 +1377,7 @@ guard against throwaway git repos (`scripts/test_publish_gate.py:510`).
 That was not ceremony. The first draft of the ancestry step ran `git fetch --no-tags --depth=0`,
 which git rejects outright — *"depth 0 is not a positive number"* — and would have failed every
 publish. It survived a read-through and died the first time it was executed, which is the same
-argument the `ci-green` tests in that file already make (`.github/workflows/ci.yml:701-702`).
+argument the `ci-green` tests in that file already make (`.github/workflows/ci.yml:702-703`).
 
 A third defect was subtler and is worth stating as a rule. `test_protobuf_floor.py` **skips** when
 the generated tree is absent, and pytest exits **0** when every selected test skips — only *zero
@@ -1858,7 +1858,7 @@ nothing is ever *published* there.
 private, so **an external auditor cannot install the verifier from it.** Their path is what it always
 was: clone this **public, Apache-2.0** repository and build. `verify/` is a standalone cargo
 workspace with zero Seam dependencies precisely so that works anywhere, and the claim is a **CI
-gate** (`.github/workflows/ci.yml:558-559` runs `scripts/check-independence.sh`, which renders
+gate** (`.github/workflows/ci.yml:559-560` runs `scripts/check-independence.sh`, which renders
 `cargo tree -e normal`), not a comment.
 
 So publishing is **distribution convenience for internal and partner consumers** — *not* a
@@ -3551,10 +3551,15 @@ Opus-settled and reversible.
   release dispatches framing 4. R5's train changes runtime `publish.yml`'s `WIRE_FRAMING_VERSION` to `"4"`. This
   supersedes the cross-repo plan's "publish the v4 SDK first": that would have published an SDK signing v4
   under a version that claims to match a v3-only runtime.
-- **The merge waits for an R5 runtime branch** (leader decision). `integration` runs the live
-  `authorize()` round-trips (`python/tests/test_integration.py`) against `seamd:main`, which accepts only v3.
-  Live tests are neither skipped nor xfailed. The PR merges once `SEAM_RUNTIME_BUILD_REF` points at an R5
-  branch that accepts v4.
+- **`integration` builds seamd from R5's lane branch** (leader decision). `seamd:main` accepts only v3, so
+  `SEAM_RUNTIME_BUILD_REF` is set to `lanes/lane-1-r5`, which the leader names stable and forward-only. That
+  branch verifies v4 only, and it refuses a verified decision with PERMISSION_DENIED `DECISION_NOT_ACCEPTED`
+  until records go live (R4). The live decision test expects exactly that refusal. Live tests are neither
+  skipped nor xfailed. The build ref is cleared once R5 is on main. The merge waits for the leader's word
+  that R5 is in the queue.
+- **CI builds seamd without `--features postgres`.** The feature was removed in seam-runtime #1949 (postgres
+  is always on), so the old recipe fails to build any ref past it. The command now matches the runtime
+  Dockerfile.
 - **`AuthorizeRequest.decision` is wired into the Python and TypeScript clients**, as the field-manifest gate
   requires. v4 signs the decision, so a v4 signer that cannot set the field would sign half its framing.
   Validation happens client-side against the proto's limits and is advisory: the server is authoritative.

@@ -983,12 +983,6 @@ export interface StepUsage {
   costMicros?: bigint;
 }
 
-/** Return the canonical bytes for exactly one of `toolInput` / `canonical`.
- *
- * Passing both is an error rather than a precedence rule. Silently preferring one would be the same
- * shape of failure this parameter exists to remove: a disagreement resolved quietly, in a signed
- * digest, where nobody looks (seam-sdk#60).
- */
 /** `AuthorizeDecision.outcome`'s closed shape (seam.proto): 1–64 bytes of `[a-z0-9_.-]`. It rides the
  * un-shredable event outbox, so a value outside it is refused here rather than sent; the runtime refuses
  * it at ingress too (`INVALID_ARGUMENT`), and is authoritative. */
@@ -1013,6 +1007,12 @@ function checkDecision(d: CallSigDecision | undefined): CallSigDecision | undefi
   return { outcome: d.outcome, data: Uint8Array.from(d.data) };
 }
 
+/** Return the canonical bytes for exactly one of `toolInput` / `canonical`.
+ *
+ * Passing both is an error rather than a precedence rule. Silently preferring one would be the same
+ * shape of failure this parameter exists to remove: a disagreement resolved quietly, in a signed
+ * digest, where nobody looks (seam-sdk#60).
+ */
 function resolveCanonical(toolInput: unknown, canonical: Uint8Array | undefined): Uint8Array {
   if (canonical === undefined) return jcsCanonicalize(toolInput ?? {});
   if (toolInput !== undefined)
