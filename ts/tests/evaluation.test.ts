@@ -16,7 +16,7 @@ import type { Transport, UnaryResponse } from "@connectrpc/connect";
 import { ed25519 } from "@noble/curves/ed25519";
 
 import { Agent, SeamClient } from "../src/client.js";
-import { callSigV3Payload } from "../src/crypto.js";
+import { callSigV4Payload } from "../src/crypto.js";
 import { AuthorizeVerdict, EvaluationRequestSchema } from "../gen/seam/api/v1/seam_pb.js";
 
 const SEED = new Uint8Array(32).fill(7);
@@ -141,7 +141,7 @@ test("submitCommit omits supersedes when absent, and sends it when given (#141)"
 
 // ── `subjects` plumbing on `authorize` (A-3/A-4) ────────────────────────────────────────────────
 
-test("authorize sends subjects, never the reserved singular subject, and signs them (call_sig v3)", async () => {
+test("authorize sends subjects, never the reserved singular subject, and signs them (call_sig v4)", async () => {
   const agent = new Agent(SEED);
 
   const calls1: Recorded[] = [];
@@ -158,21 +158,71 @@ test("authorize sends subjects, never the reserved singular subject, and signs t
   const withoutSubjects = calls2.find((c) => c.method === "Authorize")!;
   assert.deepEqual(withoutSubjects.input.subjects, []);
 
-  // call_sig v3 (#197) signs `subjects`, so it must change the signature (A-3 pinned the opposite
-  // under v2). The signature must also verify over the v3 payload rebuilt from the WIRE request, the
-  // way the runtime checks it.
+  // call_sig (v3 #197, kept by v4 #2076) signs `subjects`, so it must change the signature (A-3 pinned
+  // the opposite under v2). The signature must also verify over the v4 payload rebuilt from the WIRE
+  // request, the way the runtime checks it.
   assert.notDeepEqual(withoutSubjects.input.callSig, withSubjects.input.callSig);
   const w = withSubjects.input as Record<string, any>;
-  const payload = callSigV3Payload({
+  assert.equal(w.decision, undefined, "no decision passed, none sent");
+  const payload = callSigV4Payload({
     ticket: w.ticket,
     toolInputDigest: w.toolInputDigest,
     toolName: w.toolName,
     agentId: w.agentId,
-    subject: w.subject,
     subjects: w.subjects,
     clientRequestId: w.clientRequestId,
     sessionId: w.sessionId,
     features: w.features,
+    decision: w.decision,
   });
   assert.ok(ed25519.verify(w.callSig, payload, ed25519.getPublicKey(SEED)));
+});
+
+test("authorize sends a decision as a present field, snapshotted, and signs it (call_sig v4)", async () => {
+  const agent = new Agent(SEED);
+  const data = Uint8Array.from([0, 1, 2]);
+  const calls: Recorded[] = [];
+  await new SeamClient(fakeTransport(calls)).authorize(agent, "tool", { k: 1 }, {
+    decision: { outcome: "approved", data },
+  });
+  data[0] = 9; // a caller mutating its buffer afterwards cannot reach what was signed or sent
+  const w = calls.find((c) => c.method === "Authorize")!.input as Record<string, any>;
+  assert.equal(w.decision.outcome, "approved");
+  assert.deepEqual(Array.from(w.decision.data), [0, 1, 2]);
+  const payload = callSigV4Payload({
+    ticket: w.ticket,
+    toolInputDigest: w.toolInputDigest,
+    toolName: w.toolName,
+    agentId: w.agentId,
+    subjects: w.subjects,
+    clientRequestId: w.clientRequestId,
+    sessionId: w.sessionId,
+    features: w.features,
+    decision: { outcome: w.decision.outcome, data: w.decision.data },
+  });
+  assert.ok(ed25519.verify(w.callSig, payload, ed25519.getPublicKey(SEED)));
+});
+
+test("authorize refuses an invalid decision before any round trip", async () => {
+  const agent = new Agent(SEED);
+  const bad: unknown[] = [
+    { outcome: "", data: new Uint8Array(0) }, // empty is NOT "no decision"
+    { outcome: "Approved", data: new Uint8Array(0) },
+    { outcome: "a".repeat(65), data: new Uint8Array(0) },
+    { outcome: "user@example.com", data: new Uint8Array(0) },
+    { outcome: "ok", data: new Uint8Array(65537) },
+    { outcome: "ok", data: [1, 2] },
+  ];
+  for (const decision of bad) {
+    const calls: Recorded[] = [];
+    await assert.rejects(
+      new SeamClient(fakeTransport(calls)).authorize(agent, "tool", { k: 1 }, { decision: decision as any }),
+    );
+    assert.equal(calls.length, 0, `no RPC for ${JSON.stringify(decision).slice(0, 60)}`);
+  }
+  const calls: Recorded[] = [];
+  await new SeamClient(fakeTransport(calls)).authorize(agent, "tool", { k: 1 }, {
+    decision: { outcome: "a".repeat(64), data: new Uint8Array(65536) },
+  });
+  assert.ok(calls.some((c) => c.method === "Authorize"), "the limits themselves are accepted");
 });

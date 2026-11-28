@@ -68,8 +68,9 @@ from .selection import (
 from .crypto import (
     aid_from_pubkey,
     build_presentation,
-    call_sig_v3,
-    call_sig_v3_payload,
+    CallSigDecision,
+    call_sig_v4,
+    call_sig_v4_payload,
     EnrollProof,
     enroll_pop,
     enroll_pop_payload,
@@ -264,8 +265,10 @@ __all__ = [
     "DEFAULT_ADMIN_TIMEOUT_S",
     "jcs_canonicalize",
     "tool_input_digest",
-    "call_sig_v3",
-    "call_sig_v3_payload",
+    # call_sig v4 (#2076): replaces v3 outright; `decision` is AuthorizeRequest.decision as signed
+    "CallSigDecision",
+    "call_sig_v4",
+    "call_sig_v4_payload",
     # Enrolment proof-of-possession (#205) — EnrollTenantRequest.pop
     "EnrollProof",
     "enroll_pop",

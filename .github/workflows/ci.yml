@@ -260,7 +260,7 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     # Bounded because this job SPAWNS A SERVER. If the binary ever stops recognising a flag and
     # starts serving instead of exiting, an unbounded job waits on the 6-hour platform default.
-    timeout-minutes: 20  # 45 while SEAM_RUNTIME_BUILD_REF is set (see below); back to 20 when cleared
+    timeout-minutes: 45  # 45 while SEAM_RUNTIME_BUILD_REF is set (see below); back to 20 when cleared
     permissions:
       packages: read
     env:
@@ -269,7 +269,7 @@ jobs:
       # merges (images.yml pushes only on main, so an unmerged branch has no image). First used for the
       # 0.44.0 train (seam-runtime#1269); pair it with a BUF_MODULE pin in the Makefile, and raise
       # timeout-minutes to 45 while it is set (a cold release build of seamd takes most of 20).
-      SEAM_RUNTIME_BUILD_REF: ""  # cleared: seam-runtime 0.124.0 (#2050 → e70d1130, S-3) is on main, seamd:main is built from it, and it serves prd + partner
+      SEAM_RUNTIME_BUILD_REF: "lanes/lane-1-r5"  # R5 call_sig v4 cutover train (seam-runtime#2076): seamd:main accepts only v3, and this SDK signs only v4. The waves leader names this branch stable and forward-only. Clear it once R5 is on main and seamd:main is built from it.
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
       - name: Mint a seam-deps-bot App token, scoped to seam-runtime
@@ -297,7 +297,8 @@ jobs:
           set -euo pipefail
           sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends protobuf-compiler pkg-config
           rustup toolchain install 1.94.1 --profile minimal  # = seam-runtime Dockerfile + rust-version
-          cargo +1.94.1 build --release -p seamd --features postgres --bin seam-server
+          # = the runtime Dockerfile since seam-runtime #1949 (postgres always on; the feature is gone)
+          cargo +1.94.1 build --release --locked -p seamd --bin seam-server
           cp target/release/seam-server "$GITHUB_WORKSPACE/seam-server"
           chmod +x "$GITHUB_WORKSPACE/seam-server"
           ldd "$GITHUB_WORKSPACE/seam-server"

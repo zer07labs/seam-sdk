@@ -24,6 +24,7 @@ from seam_sdk.client import commitment_view
 from seam_sdk import (
     Agent,
     BudgetLimits,
+    CallSigDecision,
     InvalidArgumentError,
     PermissionDeniedError,
     IssuerMismatchError,
@@ -351,6 +352,30 @@ def test_authorize_live_allow_deny_transform_sync(governed_server):
         digest_only=True,
     )
     assert r.verdict == "ALLOW"
+
+
+#: The fixed refusal text of a VERIFIED signed decision while Authorize records are not live (seam-runtime
+#: R5 P1, `seamd::authorize::DECISION_NOT_ACCEPTED`): PERMISSION_DENIED, which adapters deny on.
+_DECISION_NOT_ACCEPTED = "authorize records are not enabled"
+
+
+def test_authorize_live_decision_is_covered_by_call_sig_v4(governed_server):
+    """A decision-carrying call gets PAST call_sig verification: the server rebuilds the v4 payload from the
+    received request, decision included, and it verifies. A framing disagreement would be the uniform
+    UNAUTHENTICATED instead. Until Authorize records are live (runtime R4), the verified decision is refused
+    with PERMISSION_DENIED and fixed text. When records go live, this test goes red on purpose and is
+    rewritten to expect the verdict."""
+    client = DemoVotingClient.connect(governed_server)
+    agent = Agent(bytes([42] * 32))
+    with pytest.raises(PermissionDeniedError, match=_DECISION_NOT_ACCEPTED):
+        client.authorize(
+            agent,
+            "wire_transfer",
+            {"amount": 125},
+            decision=CallSigDecision("approved", b'{"amount":125}'),
+        )
+    # The same agent and ticket without a decision is an ordinary verdict: the refusal is the decision's.
+    assert client.authorize(agent, "wire_transfer", {"amount": 125}).verdict == "ALLOW"
 
 
 def test_authorize_live_round_trip_aio(governed_server):

@@ -1141,8 +1141,8 @@ the phase ran, which is itself the finding worth recording first.
 
 ### The decision
 
-**Do not yank 0.7.39 through 0.7.43. Document them.** `COMPATIBILITY.md:167` carries the row and
-`COMPATIBILITY.md:134-161` the disposition; this entry is the reasoning behind it, and exists
+**Do not yank 0.7.39 through 0.7.43. Document them.** `COMPATIBILITY.md:198` carries the row and
+`COMPATIBILITY.md:165-192` the disposition; this entry is the reasoning behind it, and exists
 because a decision that is only implied gets re-litigated by the next person to read the issue.
 
 `yank.yml` stays available and has been repaired (below) so that it would work if this is ever
@@ -1172,7 +1172,7 @@ band is *also* self-diagnosing makes it an easier call, not a differently reason
 the blast radius of yanking is much smaller than it was there. That was the stated reason not to
 yank before, and it does not apply here."** The last sentence is aimed squarely at the precedent
 this entry leads with, so it goes first: it is **right**. *"A floor already in wide use"* does not
-describe this band, and that limb is not relied on — `COMPATIBILITY.md:134-161` scopes it to the
+describe this band, and that limb is not relied on — `COMPATIBILITY.md:165-192` scopes it to the
 first two bands for exactly this reason. What the precedent bullet below turns on is **defect
 severity**, which the objection leaves untouched: the milder defect would be deleted while worse
 ones stay installable.
@@ -1221,7 +1221,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:2612-2634` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:2642-2664` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -1298,7 +1298,7 @@ before the fix, so no shape that previously refused can now proceed.
 The scoping was **not** touched. Exact version equality, the python+npm format allowlist, and the
 exact-name match that keeps the org's Cargo crates unreachable are all unchanged — and are now
 pinned by `scripts/test_yank_gate.py`, which executes the credential resolution rather than reading
-it and asserts the three filters. It runs in `workflow-guards` (`.github/workflows/ci.yml:712-713`),
+it and asserts the three filters. It runs in `workflow-guards` (`.github/workflows/ci.yml:713-714`),
 needs no credential, and was proved falsifiable three ways: restoring the original one-liner,
 widening the format filter, and flipping the dry-run default each turn it red.
 
@@ -1377,7 +1377,7 @@ guard against throwaway git repos (`scripts/test_publish_gate.py:510`).
 That was not ceremony. The first draft of the ancestry step ran `git fetch --no-tags --depth=0`,
 which git rejects outright — *"depth 0 is not a positive number"* — and would have failed every
 publish. It survived a read-through and died the first time it was executed, which is the same
-argument the `ci-green` tests in that file already make (`.github/workflows/ci.yml:701-702`).
+argument the `ci-green` tests in that file already make (`.github/workflows/ci.yml:702-703`).
 
 A third defect was subtler and is worth stating as a rule. `test_protobuf_floor.py` **skips** when
 the generated tree is absent, and pytest exits **0** when every selected test skips — only *zero
@@ -1455,7 +1455,7 @@ and belongs here.
 
 Re-canonicalizing the caller's bytes to check them would reinstate the second derivation the
 parameter exists to remove. Only what is checkable *without* re-deriving is checked — `bytes`,
-non-empty (`python/seam_sdk/_authorize.py:140`). `bytearray` and `memoryview` are refused with the
+non-empty (`python/seam_sdk/_authorize.py:147`). `bytearray` and `memoryview` are refused with the
 rest: a mutable buffer could change between the digest being taken and the bytes being assembled onto
 the request, which is the same two-derivations-disagree bug in a place nobody would look for it.
 
@@ -1858,7 +1858,7 @@ nothing is ever *published* there.
 private, so **an external auditor cannot install the verifier from it.** Their path is what it always
 was: clone this **public, Apache-2.0** repository and build. `verify/` is a standalone cargo
 workspace with zero Seam dependencies precisely so that works anywhere, and the claim is a **CI
-gate** (`.github/workflows/ci.yml:558-559` runs `scripts/check-independence.sh`, which renders
+gate** (`.github/workflows/ci.yml:559-560` runs `scripts/check-independence.sh`, which renders
 `cargo tree -e normal`), not a comment.
 
 So publishing is **distribution convenience for internal and partner consumers** — *not* a
@@ -2051,7 +2051,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:2646` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:2676` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -3539,3 +3539,30 @@ Security fix, reviewed by Fable before merge. The API choices below are Opus-set
 - **`seam-verify` 0.10.0**, a pre-1.0 minor: the library signatures of `verify_tct_sealed_at` /
   `verify_commitment_tct_sealed_at` change. It follows 0.9.0 (Authorize D3, #460).
 - **Merge order:** after seam-runtime#2122 (merged as `1603764cb`; the vendored `evidence-bundle.v1.md` is pinned there).
+
+## 2026-11-28 — `call_sig` v4 replaces v3 (runtime R5a, seam-runtime#2076)
+
+A DESIGN record. The waves leader (seam-runtime-31) settled the release questions. The API choices are
+Opus-settled and reversible.
+
+- **No v3 path is kept.** The owner ruled no compatibility on 2026-11-28. Every v3 builder and the v3 vector
+  are deleted in all five languages.
+- **`contract/wire-framing.json` `supported` is 4** (leader decision). Every SDK release is held until a runtime
+  release dispatches framing 4. R5's train changes runtime `publish.yml`'s `WIRE_FRAMING_VERSION` to `"4"`. This
+  supersedes the cross-repo plan's "publish the v4 SDK first": that would have published an SDK signing v4
+  under a version that claims to match a v3-only runtime.
+- **`integration` builds seamd from R5's lane branch** (leader decision). `seamd:main` accepts only v3, so
+  `SEAM_RUNTIME_BUILD_REF` is set to `lanes/lane-1-r5`, which the leader names stable and forward-only. That
+  branch verifies v4 only, and it refuses a verified decision with PERMISSION_DENIED `DECISION_NOT_ACCEPTED`
+  until records go live (R4). The live decision test expects exactly that refusal. Live tests are neither
+  skipped nor xfailed. The build ref is cleared once R5 is on main. The merge waits for the leader's word
+  that R5 is in the queue.
+- **CI builds seamd without `--features postgres`.** The feature was removed in seam-runtime #1949 (postgres
+  is always on), so the old recipe fails to build any ref past it. The command now matches the runtime
+  Dockerfile.
+- **`AuthorizeRequest.decision` is wired into the Python and TypeScript clients**, as the field-manifest gate
+  requires. v4 signs the decision, so a v4 signer that cannot set the field would sign half its framing.
+  Validation happens client-side against the proto's limits and is advisory: the server is authoritative.
+  Go, Java and Kotlin are crypto shims, so they get the payload builder only.
+- **Presence decides the framing, in every language's type:** Python `None`, TS `undefined`, Go `nil`, Java
+  and Kotlin `null`. An empty outcome is a present decision, so its digest frame is 32 bytes.

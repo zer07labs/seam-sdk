@@ -44,7 +44,7 @@ the SDK against the runtime release that **dispatches** it. It cannot see the im
 runs.
 
 This has already happened. The pinned-key admission proof's timestamp changed from big-endian to
-ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:1484`). The release gate held that SDK until runtime 0.33.2,
+ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:1514`). The release gate held that SDK until runtime 0.33.2,
 the first runtime whose verifier accepts both forms, dispatched `wire_framing_version: 3`. A deployment that
 kept a runtime image built before 0.33.2, while moving to an SDK at or above it, rejects **every**
 admission with `pinned_key signature invalid`. seam-adapters' partner quickstart failed exactly this way
@@ -77,6 +77,37 @@ This is a hard version lock in **both** directions, with no dual-accept:
 
 **Rule:** a verifier at or above this release is required for runtime 0.123.0+, and it verifies nothing
 older. Move the SDK pin and the runtime image pin together across this boundary.
+
+### `Authorize` `call_sig` v4 replaces v3, with no v3 path, and needs the R5 runtime (seam-runtime #2076)
+
+This SDK signs every `Authorize` call with `call_sig` **v4** (`seam-authorize-call-v4`) and can no
+longer sign v3. The tag is pinned in all five languages: `python/seam_sdk/crypto.py:1479`,
+`ts/src/crypto.ts:1920`, `go/crypto/crypto.go:753`,
+`java/src/main/java/com/zer07labs/seam/SeamCrypto.java:2009` and
+`kotlin/src/main/kotlin/com/zer07labs/seam/SeamCrypto.kt:231`. The framing is the runtime's
+`docs/specs/authorize.v1.md` "`call_sig` v4". Each port reproduces
+`conformance/call_sig_v4_payload_vector.json`, a byte-identical copy of the runtime's fixture, case for
+case. v4 is the v3 body without the retired `subject` slot, plus two frames that bind
+`AuthorizeRequest.decision`. The decision's presence, not an empty outcome, selects the framing.
+
+This is a hard version lock in **both** directions, with no dual-accept (owner rule, 2026-11-28: no
+compatibility):
+
+- **Against a runtime that accepts only v3, every `authorize()` from this SDK fails.** The runtime verifies
+  v3 only until R5's coordinated cutover. A v4 signature then gets the uniform `call_sig_verify` 401
+  (`UNAUTHENTICATED`). The client refreshes the ticket once and fails again, so the 401 reaches the caller.
+  That includes runtime 0.143.0, the release that specified v4.
+- **Against the R5 runtime, every SDK that signs v3 fails the same way.** R5 refuses v3 outright.
+- **The release gate holds this SDK until the runtime moves.** `contract/wire-framing.json:39` declares
+  framing **4**. `release-on-runtime.yml` refuses to tag on any dispatch that carries a different framing
+  (its "WIRE FRAMING MISMATCH" step), so no runtime release that still dispatches framing 3 can publish this
+  SDK. R5's release dispatches framing 4.
+
+**Rule:** move the SDK pin and the runtime image pin together across this boundary, inside the
+maintenance window R5 runs, together with every other `call_sig` signer you run (seam-adapters core and
+anything pinning it). Python's `authorize(..., decision=CallSigDecision(...))` and TypeScript's
+`authorize(..., { decision })` send the decision a v4 runtime records. Before R5, a runtime ignores the
+field.
 
 ---
 
@@ -356,7 +387,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:2610-2632`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:2640-2662`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was
@@ -600,7 +631,7 @@ the wire" and "no consumer impact" are different claims.
 ## 5. What "independently verifiable" does and does not cover
 
 The published verifier (`verify/`) links **zero** Seam crates, and that is a CI gate rather than a
-comment — `.github/workflows/ci.yml:558-559` runs `scripts/check-independence.sh`, which renders
+comment — `.github/workflows/ci.yml:559-560` runs `scripts/check-independence.sh`, which renders
 `cargo tree -e normal` and fails on any `seam-*`. What it verifies:
 
 **Covered:**
@@ -782,12 +813,12 @@ it.
 under both `seam_sdk.jcs_canonicalize` and `seam_sdk.crypto.jcs_canonicalize`. `crypto.py` may import
 `cryptography` and nothing else — seam-runtime's digest-parity gate loads that one file standalone —
 so it cannot reach the taxonomy. Use `canonicalize_tool_input()`
-(`python/seam_sdk/_authorize.py:102`) to get the typed error. Tracked on seam-sdk#54.
+(`python/seam_sdk/_authorize.py:109`) to get the typed error. Tracked on seam-sdk#54.
 
 ### `canonical=` hands you the derivation, and the responsibility with it
 
-`authorize(canonical=…)` (`python/seam_sdk/client.py:460`, `python/seam_sdk/aio.py:236`; `opts.canonical`
-in TypeScript, `ts/src/client.ts:1194`) is additive and keyword-only. The SDK does **not** verify the
+`authorize(canonical=…)` (`python/seam_sdk/client.py:461`, `python/seam_sdk/aio.py:236`; `opts.canonical`
+in TypeScript, `ts/src/client.ts:1219`) is additive and keyword-only. The SDK does **not** verify the
 bytes — re-deriving to check would reinstate the second derivation the parameter exists to remove.
 So two things become possible that were not:
 
@@ -986,7 +1017,7 @@ covered `{}` — so it did not mean what you thought. Convert at the boundary:
 `date.toISOString()`, `Object.fromEntries(map)`, `[...set]`. The error names the type and the
 conversion.
 
-**This reaches you through `authorize()`, not only through the helper.** `ts/src/client.ts:990` calls
+**This reaches you through `authorize()`, not only through the helper.** `ts/src/client.ts:1017` calls
 `jcsCanonicalize(toolInput ?? {})` directly, so `authorize({ toolInput: { deadline: new Date() } })`
 now throws where it previously signed a digest over `{"deadline":{}}`. That is the case worth
 checking in your own code, because it is the one where the aliased digest was being *signed*.
