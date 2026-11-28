@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.145.0 — 2026-11-28
+
 ### `seam.event.v1` `AuthorizeEvaluated` outcome (12) and record_stored (13); seam-verify 0.12.0 (runtime R5, seam-runtime#2166)
 
 - **What changed.** `verify/` decodes both R5 fields on both transports and carries them in the dedup identity. Two
