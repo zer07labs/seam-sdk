@@ -1,5 +1,5 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ bde99a92f tracking lanes/lane-1-e7 (refreshed 2026-11-28).
-     seam-runtime#2151 (retention E7 P1): reserves the epoch-archive audit actions archive_reverified (cell chain) and
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 189094125 on runtime main (refreshed 2026-11-28).
+     seam-runtime#2151 (retention E7 P1, 0.142.0) merged; bytes unchanged from the branch pin @ bde99a92f: reserves the epoch-archive audit actions archive_reverified (cell chain) and
      epoch_downloaded (management; reserved in prose only, no producer yet) with the archive_reverified digest and vectors; carries
      #2076's authorize_record_erased (erasure domain) from runtime main.
      Prior pin, kept for history:
