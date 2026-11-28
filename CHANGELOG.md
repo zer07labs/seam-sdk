@@ -16,6 +16,36 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Breaking (wire) — `Authorize` `call_sig` v4 replaces v3, no v3 path (runtime R5a, seam-runtime#2076)
+
+- **What changed.** Every `Authorize` call is now signed with `call_sig` v4 (`seam-authorize-call-v4`), in all
+  five languages, mirroring the runtime reference builder `seam_api::call_sig::call_sig_payload_v4`
+  (runtime `docs/specs/authorize.v1.md`, "`call_sig` v4"). v4 is the v3 body without the retired `subject`
+  slot, plus two frames binding `AuthorizeRequest.decision`: the outcome, and the raw SHA-256 of the data.
+  The decision's presence selects the framing, never an empty outcome. The v3 builders are gone:
+  `call_sig_v3` / `callSigV3` / `CallSigV3` and their payload builders and field types. In their place:
+  `call_sig_v4`, `call_sig_v4_payload`, `CallSigDecision` (Python); `callSigV4`, `callSigV4Payload`,
+  `CallSigV4Fields`, `CallSigDecision` (TypeScript); `CallSigV4`, `CallSigV4Payload`, `CallSigV4Fields`,
+  `CallSigDecision` (Go); `SeamCrypto.callSigV4`, `callSigV4Payload`, `CallSigV4Fields`, `CallSigDecision`
+  (Java, Kotlin).
+- **Pinned by** `conformance/call_sig_v4_payload_vector.json`, copied byte for byte from runtime `97f38c09`
+  (`crates/seam-api/tests/fixtures/call_sig_v4_payload_vector.json`). All 15 cases pass in every language.
+  `conformance/call_sig_v3_payload_vector.json` is deleted.
+- **`decision` on `authorize()`.** Python takes `authorize(..., decision=CallSigDecision(outcome, data))`
+  (sync and aio, and `build_authorize_request`). TypeScript takes `authorize(..., { decision: { outcome, data } })`.
+  - Both validate client-side against the proto's limits: outcome 1–64 of `[a-z0-9_.-]`, data at most
+    65536 bytes. An empty outcome is refused, never read as "no decision".
+  - TypeScript snapshots `data` before signing. Python requires immutable `bytes`.
+  - Regenerated from the BSR at runtime R5a. The three new fields are in `contract/field-manifest.txt`:
+    `AuthorizeRequest.decision`, `AuthorizeDecision.outcome`, `AuthorizeDecision.data`.
+- **Version lock, both ways.** A runtime that accepts only v3 refuses every `authorize()` from this SDK with
+  the uniform `call_sig_verify` 401. Every runtime up to R5's coordinated cutover accepts only v3, including
+  0.143.0. R5 refuses v3 signers the same way. `contract/wire-framing.json` `supported` is now **4**, so
+  `release-on-runtime.yml` refuses to tag this SDK on any dispatch that still carries framing 3.
+  - This SDK publishes off R5's own release dispatch, which carries framing 4.
+  - That supersedes the cross-repo plan's "publish the v4 SDK first" (waves leader decision, 2026-11-28).
+  - See `COMPATIBILITY.md` §1.
+
 ## 0.142.0 — 2026-11-28
 
 ### Added — `seam-verify` 0.11.0 recomputes `authorize_record_erased` (Authorize R2, seam-runtime#2076)

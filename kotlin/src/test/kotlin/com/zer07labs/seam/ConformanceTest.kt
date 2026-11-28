@@ -245,85 +245,109 @@ class ConformanceTest {
         )
     }
 
-    // -- Authorize call_sig v3 (#197) ------------------------------------------------------------
+    // -- Authorize call_sig v4 (#2076, runtime R5a) ---------------------------------------------
     //
-    // conformance/call_sig_v3_payload_vector.json is the cross-language contract. NO bless mode: a
-    // mismatch is a contract break (a v4 domain tag), not a stale fixture.
+    // conformance/call_sig_v4_payload_vector.json is the cross-language contract, byte-identical to
+    // seam-runtime's crates/seam-api/tests/fixtures/call_sig_v4_payload_vector.json. NO bless mode: a
+    // mismatch is a contract break (a v5 domain tag), not a stale fixture. v4 replaced v3 outright.
 
-    @Test
     @Suppress("UNCHECKED_CAST")
-    fun callSigV3PayloadMatchesVector() {
+    private fun callSigV4Cases(): List<Map<String, Any?>> {
         val v: Map<String, Any?> =
             Gson().fromJson(
-                File("../conformance/call_sig_v3_payload_vector.json").readText(),
+                File("../conformance/call_sig_v4_payload_vector.json").readText(),
                 object : TypeToken<Map<String, Any?>>() {}.type,
             )
-        assertEquals(SeamCrypto.CALL_SIG_V3_CONTEXT, v["domain"])
+        assertEquals(SeamCrypto.CALL_SIG_V4_CONTEXT, v["domain"])
         val cases = v["cases"] as List<Map<String, Any?>>
-        assertFalse(cases.isEmpty(), "vector is empty; every assertion below would pass vacuously")
-        for (c in cases) {
-            val got =
-                SeamCrypto.callSigV3Payload(
-                    CallSigV3Fields(
-                        ticket = hexToBytes(c["ticket_hex"] as String),
-                        toolInputDigest = c["tool_input_digest"] as String,
-                        toolName = c["tool_name"] as String,
-                        agentId = c["agent_id"] as String,
-                        subject = c["subject"] as String,
-                        subjects = c["subjects"] as List<String>,
-                        clientRequestId = c["client_request_id"] as String,
-                        sessionId = c["session_id"] as String,
-                        features = (c["features"] as List<List<String>>).map { it[0] to it[1] },
-                    ),
-                )
+        assertTrue(cases.size >= 15, "the vector lost cases; it pins a wire contract")
+        return cases
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun callSigV4Fields(c: Map<String, Any?>): CallSigV4Fields {
+        val d = c["decision"] as Map<String, Any?>?
+        return CallSigV4Fields(
+            ticket = hexToBytes(c["ticket_hex"] as String),
+            toolInputDigest = c["tool_input_digest"] as String,
+            toolName = c["tool_name"] as String,
+            agentId = c["agent_id"] as String,
+            subjects = c["subjects"] as List<String>,
+            clientRequestId = c["client_request_id"] as String,
+            sessionId = c["session_id"] as String,
+            features = (c["features"] as List<List<String>>).map { it[0] to it[1] },
+            decision = d?.let { CallSigDecision(it["outcome"] as String, hexToBytes(it["data_hex"] as String)) },
+        )
+    }
+
+    @Test
+    fun callSigV4PayloadMatchesVector() {
+        for (c in callSigV4Cases()) {
+            val got = SeamCrypto.callSigV4Payload(callSigV4Fields(c))
             assertEquals(c["payload_hex"], hex(got), "${c["name"]}: ${c["why"]}")
         }
     }
 
+    /** Presence is the non-null decision, never an empty outcome: it frames a 32-byte digest. */
+    @Test
+    fun callSigV4PresenceNotOutcome() {
+        val f = callSigV4Fields(callSigV4Cases()[0]).copy(decision = null)
+        val absent = hex(SeamCrypto.callSigV4Payload(f))
+        assertTrue(absent.endsWith("0000000000000000"), "no decision: two empty frames")
+        assertEquals(
+            absent.dropLast(8) + "20000000" +
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            hex(SeamCrypto.callSigV4Payload(f.copy(decision = CallSigDecision("")))),
+        )
+    }
+
     /**
-     * The vector's non-ascii case has a single feature, so it cannot catch a UTF-16 sort. U+FF61
-     * (UTF-8 EF BD A1) sorts BEFORE U+1F600 (F0 9F 98 80) by bytes, but AFTER it by
+     * U+FF61 (UTF-8 EF BD A1) sorts BEFORE U+1F600 (F0 9F 98 80) by bytes, but AFTER it by
      * `String.compareTo` (0xFF61 > 0xD83D). The payload must follow byte order.
      */
     @Test
-    fun callSigV3SortsFeaturesByUtf8Bytes() {
+    fun callSigV4SortsFeaturesByUtf8Bytes() {
         val f =
-            CallSigV3Fields(
+            CallSigV4Fields(
                 ticket = byteArrayOf(1),
                 toolInputDigest = "d",
                 toolName = "t",
                 agentId = "",
-                features = listOf("😀" to "a", "｡" to "b"),
+                features = listOf("\uD83D\uDE00" to "a", "\uFF61" to "b"),
             )
-        val p = hex(SeamCrypto.callSigV3Payload(f))
+        val p = hex(SeamCrypto.callSigV4Payload(f))
         assertTrue(p.indexOf("efbda1") < p.indexOf("f09f9880"), "features sorted by UTF-16 code unit, not by UTF-8 bytes")
     }
 
     @Test
-    fun callSigV3SignVerifyRoundTrip() {
+    fun callSigV4SignVerifyRoundTrip() {
         val seed = ByteArray(32) { 7 }
         val f =
-            CallSigV3Fields(
+            CallSigV4Fields(
                 ticket = byteArrayOf(1, 2, 3, 4),
                 toolInputDigest = "sha256:" + "00".repeat(32),
                 toolName = "read_file",
                 agentId = "billing-agent",
-                subject = "user-1",
                 subjects = listOf("user-2", "user-3"),
                 clientRequestId = "req-0001",
                 sessionId = "sess-9",
                 features = listOf("region" to "eu", "amount_bucket" to "high"),
+                decision = CallSigDecision("approved", byteArrayOf(0, 1)),
             )
-        val sig = SeamCrypto.callSigV3(seed, f)
+        val sig = SeamCrypto.callSigV4(seed, f)
         assertEquals(64, sig.size)
 
         val pub = Ed25519PrivateKeyParameters(seed, 0).generatePublicKey().encoded
-        assertTrue(verify(pub, SeamCrypto.callSigV3Payload(f), sig), "signature must verify")
+        assertTrue(verify(pub, SeamCrypto.callSigV4Payload(f), sig), "signature must verify")
         assertFalse(
-            verify(pub, SeamCrypto.callSigV3Payload(f.copy(subjects = listOf("user-3", "user-2"))), sig),
+            verify(pub, SeamCrypto.callSigV4Payload(f.copy(subjects = listOf("user-3", "user-2"))), sig),
             "signature verified over reordered subjects -- subject order is not bound",
         )
-        assertThrows(IllegalArgumentException::class.java) { SeamCrypto.callSigV3(ByteArray(31), f) }
+        assertFalse(
+            verify(pub, SeamCrypto.callSigV4Payload(f.copy(decision = null)), sig),
+            "signature verified with the decision stripped -- the decision is not bound",
+        )
+        assertThrows(IllegalArgumentException::class.java) { SeamCrypto.callSigV4(ByteArray(31), f) }
     }
 
     private fun verify(pub: ByteArray, msg: ByteArray, sig: ByteArray): Boolean {

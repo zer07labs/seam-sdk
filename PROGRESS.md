@@ -178,13 +178,13 @@ sibling reads: the protos via `buf`, `../seam-runtime/docs/**`, `../seam-runtime
 | Path | Purpose / relevance |
 |---|---|
 | `python/seam_sdk/_collective.py:99` | `collective_outcome_of(resp: Union["pb.DecisionResponse", "pb.SessionStep"])` — fail-closed decode. **Phase 3 DONE**: widened to the union. `:1-30` documents why raw field access is unsafe (optional presence + `UNSPECIFIED` == 0 ⇒ a naive negative test allows on every unknown value). |
-| `ts/src/client.ts:431` | `collectiveOutcomeOf(resp: DecisionResponse | SessionStep)` — the TS twin. **Phase 3 DONE.** It needed a real union: protobuf-es brands messages, so passing a `SessionStep` is a *compile error* today (reproduced: `TS2345`, `$typeName` mismatch). `:169-174` `UnknownCollectiveVerdictError(rawValue, decisionId: string)` — **required** `string`, so `:229`'s `resp.decisionId` became `resp.decisionId ?? ""`; a verifier mutation removing that coalesce reddens a test, so it is load-bearing, not decoration. |
+| `ts/src/client.ts:432` | `collectiveOutcomeOf(resp: DecisionResponse | SessionStep)` — the TS twin. **Phase 3 DONE.** It needed a real union: protobuf-es brands messages, so passing a `SessionStep` is a *compile error* today (reproduced: `TS2345`, `$typeName` mismatch). `:169-174` `UnknownCollectiveVerdictError(rawValue, decisionId: string)` — **required** `string`, so `:229`'s `resp.decisionId` became `resp.decisionId ?? ""`; a verifier mutation removing that coalesce reddens a test, so it is load-bearing, not decoration. |
 | `ts/gen/seam/api/v1/seam_pb.ts` | Branded `SessionStep = Message<"seam.api.v1.SessionStep"> & {…}` — the reason Phase 3's TS half is a hard block, not a typing nicety. Also carries `collectiveOutcome?` on the same branded type. Cited by symbol, not by line: this is a generated, gitignored file, and a line number into it is correct only until the next `make generate`. |
 | `python/seam_sdk/_gen/seam/api/v1/seam_pb2.pyi` | `SessionStep.collective_outcome` in the Python stubs — generated, never surfaced. Cited by symbol for the same reason as the row above; it carried `:289,297` until round 3, in direct violation of that rule and of `test_no_document_line_anchors_into_a_generated_file`, which it evaded **only** because a comma-list matches `CITATION` not at all. The rule was stated one row up and broken the next. |
-| `python/seam_sdk/client.py:972`, `ts/src/client.ts:1763` | `submit_commit` / `submitCommit` return a `SessionStep` — the caller Phase 3 exists for. |
+| `python/seam_sdk/client.py:979`, `ts/src/client.ts:1793` | `submit_commit` / `submitCommit` return a `SessionStep` — the caller Phase 3 exists for. |
 | `python/tests/test_collective_outcome.py`, `ts/tests/collective_outcome.test.ts` | `DecisionResponse` cases only. **Phase 3** adds the `SessionStep` cases (absent ⇒ none; `UNSPECIFIED` ⇒ raise; unknown ⇒ raise; non-commit step ⇒ none). Drive red first. |
-| `python/seam_sdk/client.py:872` + `python/seam_sdk/client.py:927` · `python/seam_sdk/aio.py:574` + `python/seam_sdk/aio.py:629` · `ts/src/client.ts:1647` + `ts/src/client.ts:1708` | `submit_evaluation` / `submit_objection` — **already delivered** by `c49d005`. Do not re-plan. Written as six separate citations rather than three comma-lists, because a comma-list matches `CITATION` **not at all**: `` `…:723,759` `` was wrong twice in a row — once before this phase and once *inside the commit whose message claims it shifted every citation below `:239`* — and nothing ever said so. |
-| `python/seam_sdk/client.py:908-909` · `python/seam_sdk/aio.py:612-613` · `ts/src/client.ts:1663` | `confidence` presence mapping — `None` ⇒ field-absent, never `0.0`. Correct in both languages; pinned by `python/tests/test_evaluation_confidence.py:55,64,87,100` and `ts/tests/evaluation.test.ts:59,70,85,93`. |
+| `python/seam_sdk/client.py:879` + `python/seam_sdk/client.py:934` · `python/seam_sdk/aio.py:580` + `python/seam_sdk/aio.py:635` · `ts/src/client.ts:1677` + `ts/src/client.ts:1738` | `submit_evaluation` / `submit_objection` — **already delivered** by `c49d005`. Do not re-plan. Written as six separate citations rather than three comma-lists, because a comma-list matches `CITATION` **not at all**: `` `…:723,759` `` was wrong twice in a row — once before this phase and once *inside the commit whose message claims it shifted every citation below `:239`* — and nothing ever said so. |
+| `python/seam_sdk/client.py:915-916` · `python/seam_sdk/aio.py:618-619` · `ts/src/client.ts:1693` | `confidence` presence mapping — `None` ⇒ field-absent, never `0.0`. Correct in both languages; pinned by `python/tests/test_evaluation_confidence.py:55,64,87,100` and `ts/tests/evaluation.test.ts:59,70,85,93`. |
 > **Read every row below as *as at plan time*, 2026-08-31, unless the row says otherwise.** Some
 > were updated mid-run and some were not, which is worse than either — an unstamped map invites a
 > reader to treat a stale row as current. The rows known to have moved since are corrected inline.
@@ -203,7 +203,7 @@ sibling reads: the protos via `buf`, `../seam-runtime/docs/**`, `../seam-runtime
 | `python/tests/test_protobuf_floor.py:72,88` | The two pure-file-read assertions Phase 6 runs at publish time. `:29-31` reads only `_gen/seam/api/v1/seam_pb2.py`; `:47-51` **skips** when `_gen` is absent. `:88-99` forces `cap == gencode_major + 1` — this is why "widen the floor" is not a metadata edit. |
 | `python/tests/test_grpcio_floor.py:38` | Module-level `import grpc` — matters if Phase 6 runs it in the publish job. |
 | `.github/workflows/yank.yml` | `workflow_dispatch`, `dry_run` default `"true"`. A hard **DELETE** (`:91-92`), not a PyPI-style yank. Its token line did **not** strip the cargo token's `"Bearer "` prefix (`.github/workflows/publish.yml:388-390` does) — **Phase 10 fixed it** (DONE 2026-08-31) at `.github/workflows/yank.yml:55-60`, and left the version/format/name filters (`:73-76`) byte-unchanged. `scripts/test_yank_gate.py` now executes the resolution and pins those filters. |
-| `COMPATIBILITY.md:132-169` | §3 known-bad table + the "Nothing was yanked" preamble. **Phase 7 added the `0.7.39 – 0.7.43` row** (DONE 2026-08-31) — *not* the hedged `≥ 0.7.40` this row first planned: both edges are proven from CI history, so the hedge was deleted rather than softened. `:181-188` dependency floors · `:203-262` §4a co-installability (`:221-223` machine-read `PROBE-TABLE` marker — columns and order load-bearing; `:227` crewai row, whose Tracking cell linked **#48 and not crewAI#7103** — **Phase 7 fixed this; the cell now links the PR**) · `:328-364` §7 cross-repo coupling, incl. `:337-355` vector origination. **§7 documents `seam-sdk` main → `seam-runtime` CI, *not* a spec-side merge-order courtesy — do not cite it for one.** |
+| `COMPATIBILITY.md:163-200` | §3 known-bad table + the "Nothing was yanked" preamble. **Phase 7 added the `0.7.39 – 0.7.43` row** (DONE 2026-08-31) — *not* the hedged `≥ 0.7.40` this row first planned: both edges are proven from CI history, so the hedge was deleted rather than softened. `:181-188` dependency floors · `:203-262` §4a co-installability (`:221-223` machine-read `PROBE-TABLE` marker — columns and order load-bearing; `:227` crewai row, whose Tracking cell linked **#48 and not crewAI#7103** — **Phase 7 fixed this; the cell now links the PR**) · `:328-364` §7 cross-repo coupling, incl. `:337-355` vector origination. **§7 documents `seam-sdk` main → `seam-runtime` CI, *not* a spec-side merge-order courtesy — do not cite it for one.** |
 | `python/tests/test_retracted_claims.py:170-184` | Parametrized presence check over `COMPATIBILITY.md`. **Phase 7 added `"0.7.39"`** — the *lower* edge, which is the one a reader is most likely to assume they are outside of — plus two real row guards (`python/tests/test_retracted_claims.py:194-256`), because this parametrize is a substring check and could not fail for a deleted row. `python/tests/test_retracted_claims.py:27-30` globs **every `*.md` in the repo including `plans/` and this file**; `python/tests/test_retracted_claims.py:39-48` are the qualifier markers that make a paragraph "discussing, not claiming". |
 | `python/tests/test_compatibility_citations_resolve.py` | Every backticked `file:line` in `COMPATIBILITY.md`/`DECISIONS.md` must resolve; `:61-64,:92` ≥10 each; `:76` sibling paths need a `seam-runtime/` prefix; `:141-172` `ANCHORED` needles must hit **exactly once** within `CITATION_SLACK` (`:176`). **Phase 8** adds the vendored-file rule. |
 | `verify/docs/seam-event.v1.md` | Byte-verbatim vendored spec, pinned in its header. **Phase 9** refreshes it whole-file. Source of #73's citation drift. |
@@ -404,10 +404,10 @@ sibling reads: the protos via `buf`, `../seam-runtime/docs/**`, `../seam-runtime
 
 ### Phase 7 — `COMPATIBILITY.md` pass: the 0.7.39-0.7.43 band, the upstream link, #76 · 2026-08-31
 
-- **Delivered:** §3 carries a third known-bad band (`COMPATIBILITY.md:167`) with the narrow
+- **Delivered:** §3 carries a third known-bad band (`COMPATIBILITY.md:198`) with the narrow
   condition, the root cause, 0.7.47 as the fixed release, and **both edges proven**; the crewai row
-  (`COMPATIBILITY.md:329`) names the upstream PR that actually ends it; §2 gains a definition of
-  what a compatibility-matrix cell asserts (`COMPATIBILITY.md:75-110`), which is #76's ask.
+  (`COMPATIBILITY.md:360`) names the upstream PR that actually ends it; §2 gains a definition of
+  what a compatibility-matrix cell asserts (`COMPATIBILITY.md:75-141`), which is #76's ask.
 - **The band is 0.7.39-0.7.43, and round 1 of the gate is why.** I first wrote `≥ 0.7.40` with a
   paragraph arguing the lower edge was *unprovable* — "per-tag gencode is not recoverable from this
   repo", since the stubs are gitignored — and picked 0.7.40 from a publication cluster. **That
@@ -501,7 +501,7 @@ sibling reads: the protos via `buf`, `../seam-runtime/docs/**`, `../seam-runtime
     `CHANGELOG.md`'s advisory named two bands while `README.md` now points there for three; and a
     row guard failed with a bare `StopIteration` carrying no message.
 - **The bare-citation defect appeared twice more, making four distinct forms.** Round 2 found a
-  `COMPATIBILITY.md:134-151` sitting alone in a paragraph, where paragraph-scoped inheritance
+  `COMPATIBILITY.md:165-182` sitting alone in a paragraph, where paragraph-scoped inheritance
   resolves it against the *previous* paragraph's file — and it resolves there structurally, so
   nothing catches it. Then, fixing that, the remapper captured a `:194-256` that pointed at the test
   file, because a bare `COMPATIBILITY.md` appeared earlier in the row; and the parenthetical I wrote
@@ -613,7 +613,7 @@ sibling reads: the protos via `buf`, `../seam-runtime/docs/**`, `../seam-runtime
   - *#52's quote stopped one sentence before its rebuttal of my own lead argument.* It continues
     "That was the stated reason not to yank before, and it does not apply here." Restored in full
     and answered: it is **right** that "a floor already in wide use" does not describe this band —
-    which is why `COMPATIBILITY.md:134-161` scopes that limb to the first two — and the precedent
+    which is why `COMPATIBILITY.md:165-192` scopes that limb to the first two — and the precedent
     bullet turns on defect severity, which the objection leaves untouched.
 - **What the gate confirmed:** all 12 original guards killed by 14 mutations except the two above;
   the destructive scoping byte-identical to HEAD~1 (it split both revisions at the token block and
@@ -753,7 +753,7 @@ ERROR: a breaking change and must be handled, never silently rewritten away.
   `ContextBinding` field present — all eleven, `content_hash` / `receipt_hash` / `key_status` /
   `resolved_status` / `retraction` among them.
 - **No wrapper change was needed, exactly as the plan predicted** — verified rather than assumed:
-  `resolve_context` (`python/seam_sdk/client.py:1300`) and `resolveContext` (`ts/src/client.ts:1709`)
+  `resolve_context` (`python/seam_sdk/client.py:1307`) and `resolveContext` (`ts/src/client.ts:1739`)
   return the generated `ContextBinding` straight through, so the five fields reach callers with no
   SDK work. What both *did* carry was a docstring enumerating four of the eleven fields as if that
   were the set; both now say what they actually return, and both carry the vocabulary warning.
@@ -902,7 +902,7 @@ ERROR: a breaking change and must be handled, never silently rewritten away.
   *required* job in their repo red, fixable only from here; (3) a heads-up when the spec changes.
 - **Ask A's third point is evidenced, not hypothetical** — it fired during this run and cost the time
   documented above.
-- **The plan's `COMPATIBILITY.md:305-364` anchor for Ask B was fine; my check of it was not.** I
+- **The plan's `COMPATIBILITY.md:336-395` anchor for Ask B was fine; my check of it was not.** I
   read it off a branch based on `main` *before* #79 merged, saw commitment-digest text at that line,
   and recorded the anchor as stale. At `20786dc` line 203 is exactly
   `### Agent-framework co-installability` (the section runs `:203-264`). The plan was right.
@@ -1125,7 +1125,7 @@ linear sequencing keeps it trivial.
 
 **Ground-truth corrections made while planning.** Recorded rather than smoothed over, because two of
 them change what the phases do:
-- `ts/src/client.ts:372` already carries `collectiveOutcomeOf` over a `DecisionResponse | SessionStep`
+- `ts/src/client.ts:373` already carries `collectiveOutcomeOf` over a `DecisionResponse | SessionStep`
   union. TypeScript is not a judgement call — it gets the twin.
 - The #85 failing set is the shared-8099 set **minus the first test**, not the whole set. Four tests
   use the `server` fixture (in `python/tests/test_integration.py` at `960cf81`, lines 69/93/108/306 —
@@ -1147,8 +1147,8 @@ them change what the phases do:
 | `python/seam_sdk/_collective.py:99` | `collective_outcome_of` — the shape Phase 3 mirrors: `HasField` gate at `:116`, frozen dataclass at `:52`, union signature at `:84-86`. |
 | `python/seam_sdk/_policy.py` | **Phase 3 created it.** `policy_enforcement_of(resp)` returning `None` iff absent. New module, not a `_collective.py` addition — that module's docstring is entirely about a growth policy this field does not have. |
 | `python/seam_sdk/__init__.py:10` | Where `_collective`'s exports are imported; Phase 3 adds `_policy`'s alongside, plus two `__all__` entries. |
-| `ts/src/client.ts:344` | `collectiveOutcomeOf` over the union. **Phase 4 inserted `policyEnforcementOf` immediately after it**, so this citation survived unchanged; the `submitCommit` citation did not, and was repointed by measurement in the same commit. |
-| `ts/src/client.ts:517` | **Phase 4 created it.** `policyEnforcementOf(resp)` returning `undefined` iff absent — 103 lines inserted after `collectiveOutcomeOf` ends at `:239`. |
+| `ts/src/client.ts:345` | `collectiveOutcomeOf` over the union. **Phase 4 inserted `policyEnforcementOf` immediately after it**, so this citation survived unchanged; the `submitCommit` citation did not, and was repointed by measurement in the same commit. |
+| `ts/src/client.ts:518` | **Phase 4 created it.** `policyEnforcementOf(resp)` returning `undefined` iff absent — 103 lines inserted after `collectiveOutcomeOf` ends at `:239`. |
 | `ts/src/index.ts:30` | The dual-declaration comment (called "shadowed-names" until Phase 4 retracted that word — see the record). It opened with "Two" and listed three names; Phase 4 rewrote it to name all **five** names declared on both sides (`CollectiveOutcome` was already missing before this phase) and made the count one-per-name. `python/tests/test_shadowed_names_comment.py` now enforces the list, the count, the namespace prefix, and that none of the five is on an explicit `../gen/` re-export list. |
 | `python/tests/test_collective_outcome.py:208` | The `SessionStep` arm — the model for `test_policy_enforcement.py`. |
 | `python/tests/test_integration.py` | At `960cf81`: `addr = "127.0.0.1:8099"` (line 48), hardcoded, four tests; `_wait` (26-34) proved only that *something* listens; a bare `terminate()` (66). **Phase 2's primary target** — all three are gone, so this row quotes rather than line-anchors. |
@@ -1604,7 +1604,7 @@ caught more widely than before (drop-gate 8 → 9 failures, empty-`policy_id` 1 
 
 ### Phase 4 — `policyEnforcementOf` in TypeScript, and the citations it moved · **DONE**
 
-`ts/src/client.ts:517`, inserted immediately after `collectiveOutcomeOf` ends at `:239`, so `:218`
+`ts/src/client.ts:518`, inserted immediately after `collectiveOutcomeOf` ends at `:239`, so `:218`
 survived unchanged. **K = 103 as finally committed** — 100 lines at first commit, +1 for a blank line
 round 1 caught missing against the file's own convention (the only such gap between **top-level**
 declarations; member-level `}`-then-declaration adjacencies are ordinary and plentiful), +2 for a
@@ -1813,7 +1813,7 @@ Also corrected: "4 failed, 819 passed" was 818; two `CHANGELOG.md` companions in
 by ~87 (round 3 caught the first figure double-counting that push — 115 is the *post*-push drift); a COMPATIBILITY.md citation for `opts.canonical` that pointed at line 265 of
 `ts/src/client.ts` (written without backticks here, since it names a position that was already wrong
 before this phase widened it) and now lands inside the new `PolicyEnforcement` interface — repointed
-to `ts/src/client.ts:731`; and a historical mention of a
+to `ts/src/client.ts:732`; and a historical mention of a
 long-removed citation that was written in backticks and so read as a live one.
 
 **Round-2 verification:** python **833 passed / 17 skipped** (835 at the end of round 3) · TS 136 / 126 pass / 0 fail ·
@@ -2999,7 +2999,7 @@ invalidated it were checked:
    tested the guard and found it **vacuous for two of the three things the comment names**: with
    the `| **0.7.16 – 0.7.19**` row deleted, or the `**Floor: 0.7.20.**` line deleted, the suite
    stayed green. `"0.7.17"` never appears in the §3 table (the row reads `0.7.16 – 0.7.19`) and
-   matched only unrelated prose at `COMPATIBILITY.md:209`; `"0.7.20"` occurs five times elsewhere.
+   matched only unrelated prose at `COMPATIBILITY.md:240`; `"0.7.20"` occurs five times elsewhere.
    Asserting that assertions exist is not asserting that they fire — the exact substitution this
    plan exists to delete, committed while checking a claim about a guard.
 
@@ -4093,7 +4093,7 @@ from the list API the canary queries. Ordering is free and load-bearing: the loo
 first healthy candidate. The constant's comment also lost a false rationale — it justified the age
 spread as a hedge against a **retention** sweep, and no retention sweep has ever run here. The real
 yank predicate is "named in an advisory as unconditionally broken": 27 runs deleted only 0.7.7 and
-0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:2644`).
+0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:2674`).
 
 **Two claims of my own were overturned, and are corrected in place rather than dropped.** I had
 recorded that the `yank.yml` runs could not settle whether the `version:` qualifier is actually
@@ -4400,10 +4400,10 @@ a solo verify gate — no batching, since no two adjacent phases are both tagged
 
 ## plans/verify-anchor-tenant.md — repo map (written by /plan, 2026-10-05)
 
-- `python/seam_sdk/client.py:1281-1287` — sync `verify_party_anchor`, the primary wrapper to
-  change; `python/seam_sdk/client.py:179` has `DEFAULT_TIMEOUT_S = 2.0`, the method's timeout
+- `python/seam_sdk/client.py:1288-1294` — sync `verify_party_anchor`, the primary wrapper to
+  change; `python/seam_sdk/client.py:180` has `DEFAULT_TIMEOUT_S = 2.0`, the method's timeout
   default.
-- `python/seam_sdk/aio.py:992-1000` — the async twin, hand-duplicated (no shared base class) —
+- `python/seam_sdk/aio.py:998-1006` — the async twin, hand-duplicated (no shared base class) —
   must change in lockstep: `python/tests/test_client_parity.py:64-79`'s
   `test_the_two_clients_agree_on_each_verbs_signature` compares parameter lists in order, so a
   half-done change reddens it, not just a names-only check.
@@ -4417,9 +4417,9 @@ a solo verify gate — no batching, since no two adjacent phases are both tagged
   reused as-is by Phase 1's new live test, not modified.
 - `python/tests/test_authorize.py:400,501` — two positional `verify_party_anchor(...)` calls in
   deadline tables; confirmed unaffected by a keyword-only addition.
-- `ts/src/client.ts:117-169` (`UnaryCallOptions`/`CredentialedCallOptions`/`call()`),
-  `ts/src/client.ts:803-825` (`authorize`'s inline-opts precedent),
-  `ts/src/client.ts:1558-1570` (`verifyPartyAnchor` itself) — the TS surface Phase 2 changes
+- `ts/src/client.ts:118-170` (`UnaryCallOptions`/`CredentialedCallOptions`/`call()`),
+  `ts/src/client.ts:804-826` (`authorize`'s inline-opts precedent),
+  `ts/src/client.ts:1588-1600` (`verifyPartyAnchor` itself) — the TS surface Phase 2 changes
   and the conventions it must match.
 - `ts/src/admin.ts:366-389` — `resumeSession`'s inline `tenant?: string` precedent, the pattern
   Phase 2 mirrors on the data plane.
@@ -4427,7 +4427,7 @@ a solo verify gate — no batching, since no two adjacent phases are both tagged
   `verify_anchor.test.ts` after (`clientWithTrust` unit pattern, `withPlanes` live pattern).
 - `ts/tests/operator_token.ts` — already carries `mintOperatorToken`'s `opts.tenant` (added in
   PR #174); reused as-is.
-- `contract/field-manifest.txt:427` — already lists `VerifyAnchorRequest/tenant`; no change.
+- `contract/field-manifest.txt:430` — already lists `VerifyAnchorRequest/tenant`; no change.
 - `DECISIONS.md:2294-2327` — the 2026-10-04 deferral entry; Phase 3 amends its stale trigger
   bullet (`DECISIONS.md:2313-2314`) in place AND appends a new dated entry (this file is not
   append-only — `DECISIONS.md:1220-1221`, `DECISIONS.md:1551`, and `DECISIONS.md:1952` are
@@ -4502,7 +4502,7 @@ green before any code changed.
   by the time this phase ran; verifier confirmed the divergence is faithful to AC1's intent),
   `DECISIONS.md` (new 2026-10-05 entry at `DECISIONS.md:2350` + a purely-additive dated amendment to the
   2026-10-04 entry's trigger bullet — verifier confirmed via diff hunk the original bullet text,
-  and the entry's CONFIRMED-DEFERRED conclusion, are byte-unchanged), `COMPATIBILITY.md:135` +
+  and the entry's CONFIRMED-DEFERRED conclusion, are byte-unchanged), `COMPATIBILITY.md:166` +
   `DECISIONS.md:1222` (mandatory "No yank" citation repoint, byte-identity verified both
   endpoints), `plans/README.md` (new Active/pending row), `README.md` (tenant clause in the
   Data-plane surface trust description). Verifier independently re-confirmed every factual claim
@@ -4579,13 +4579,13 @@ green before any code changed.
   code change was needed (a fresh-Opus verify pass caught the header's first draft overstating
   this — "rather than refusing outright" was wrong, fixed before merge). (2) the release's
   `retitle_changelog.sh` run shifted `CHANGELOG.md`'s "No yank" paragraph from line 1054 to 1056
-  (a +2 insert right after `## Unreleased`), pushing `COMPATIBILITY.md:135` and
-  `DECISIONS.md:1222`'s `CHANGELOG.md:2264-2281` citations past the citation test's slack
-  tolerance; repointed both to `CHANGELOG.md:2266-2283`. Tested: `check_vendored_spec.py` OK via both
+  (a +2 insert right after `## Unreleased`), pushing `COMPATIBILITY.md:166` and
+  `DECISIONS.md:1222`'s `CHANGELOG.md:2294-2311` citations past the citation test's slack
+  tolerance; repointed both to `CHANGELOG.md:2296-2313`. Tested: `check_vendored_spec.py` OK via both
   `--from local` and `--from gh`; `test_compatibility_citations_resolve.py` 489 passed/0 failed
   standalone (was 4 failed). Verifier also flagged two pre-existing, gate-invisible citations
   elsewhere that the same +2 shift widened further — `DECISIONS.md:2035` cites
-  `CHANGELOG.md:2166` and `PROGRESS.md:3981` cites `CHANGELOG.md:2051`, both already ~130-250
+  `CHANGELOG.md:2196` and `PROGRESS.md:3981` cites `CHANGELOG.md:2081`, both already ~130-250
   lines stale before this release — out of scope for this release-unblock hotfix; filed as a
   follow-up issue rather than folded in here.
   **Rebased `feat/verify-anchor-tenant` onto this commit during `/sweep`'s ship pass.** Four
@@ -4595,7 +4595,7 @@ green before any code changed.
   `CHANGELOG.md`/`COMPATIBILITY.md`/`DECISIONS.md`: the feature branch's own new
   `## Unreleased` entry (16 lines) was kept above this hotfix's `## 0.33.3` header, which
   shifted "No yank" from this entry's `1056` to `1072` and recomputed the two citations above
-  (`CHANGELOG.md:2266-2283`) to `CHANGELOG.md:2282-2299` — verified against the exact
+  (`CHANGELOG.md:2296-2313`) to `CHANGELOG.md:2312-2329` — verified against the exact
   paragraph-boundary text at both the old and new line numbers before trusting the new range,
   not just the arithmetic. A dedicated ship-gate verifier independently re-derived this same
   shift from the diff and confirmed it exact.
@@ -4858,7 +4858,7 @@ at `584823a`; runtime `origin/main` `a9ddb982`.
 - `kotlin/.../SeamCrypto.kt`: :117/:120 (duplicated, not depended on), `linkedMapOf` :649. `TenantRouting.kt`: :57.
 - `scripts/check_vendored_spec.py`: vendored-copy table at :136-150 (add `docs/specs/mgmt-dpop.md`).
 - `.github/workflows/ci.yml`: spec pin :657-682; integration :241 (seam-grpc from `seamd:main` :298-312; Python live :406-408, TS :415).
-- `conformance/`: one JSON per vector; tests load it by relative path (Py `python/tests/test_enroll_pop.py:26-47`, TS `ts/tests/enroll_pop.test.ts:48-49`, Go `go/crypto/call_sig_v3_vector_test.go:35`, Java `java/src/test/java/com/zer07labs/seam/EnrollPopTest.java:38`, Kotlin `kotlin/src/test/kotlin/com/zer07labs/seam/EnrollPopTest.kt:29`).
+- `conformance/`: one JSON per vector; tests load it by relative path (Py `python/tests/test_enroll_pop.py:26-47`, TS `ts/tests/enroll_pop.test.ts:48-49`, Go `go/crypto/call_sig_v4_vector_test.go:42`, Java `java/src/test/java/com/zer07labs/seam/EnrollPopTest.java:38`, Kotlin `kotlin/src/test/kotlin/com/zer07labs/seam/EnrollPopTest.kt:29`).
 - External, read-only:
   - `seam-runtime/docs/specs/mgmt-dpop.md` (the grammar and the golden vector).
   - `seam-runtime/deploy/helm/seam/values/aws-stg/seam-server.yaml:18-19,62-63,91-92` (mgmt 9099/9100, TLS; callers are control-plane and seam-relay only).
@@ -5119,7 +5119,7 @@ the bot's `chore(release): v0.61.0` commit `32ab80d` landed while the plan was w
 - Release: `.github/workflows/release-on-runtime.yml` (dispatch or manual with `version` +
   `wire_framing_version`); `publish.yml` (ci-ok gate, then internal, then `promote-partner` :768);
   `scripts/set_version.sh`, `retitle_changelog.sh`, `shift_changelog_citations.py`; precedent
-  `COMPATIBILITY.md:131-137` (v0.50.0 unpublished → v0.50.1).
+  `COMPATIBILITY.md:162-168` (v0.50.0 unpublished → v0.50.1).
 - Go/Java/Kotlin: no transport, no client (`README.md:135-138`, `go/README.md:3-6`). Nothing to edit.
 - External, read-only:
   - `seam-runtime/plans/1361-record-explain.md` (train B has no wire change);
@@ -5191,7 +5191,7 @@ release commit; v0.63.0 is tagged and unpublished, publish run 40814097723). Run
 - `contract/field-manifest.txt` — `IssuerAidResponse/issuer_aid` :339; gains `ServerInfoResponse/runtime_version`.
 - `scripts/check-contract.sh` — probe 4 (RPC set vs manifest, header :39-49) exits 5 today; field gate exits 6 behind it (measured with a scratch `SEAM_RPC_MANIFEST`).
 - `python/tests/test_client_parity.py` — set parity :28, signature parity :64 (async twin mandatory).
-- `python/tests/test_authorize.py:480` — deadline matrices: sync :480 (entry :500), aio :578 (entry :603); `HangingSeam` class at `python/tests/test_authorize.py:227`, hang logic :237-244.
+- `python/tests/test_authorize.py:514` — deadline matrices: sync :480 (entry :500), aio :578 (entry :603); `HangingSeam` class at `python/tests/test_authorize.py:232`, hang logic :237-244.
 - `python/tests/test_field_manifest_gate.py` — exact-lag test (:1100 assert) red until Phase 3 (baseline: 1 failed, 2395 passed, 39 skipped).
 - `python/tests/test_integration.py` — `test_full_round_trip` :45, `issuer_aid()` :87 (add the live version assert).
 - `ts/tests/integration.test.ts` — "full round trip" :85, `issuerAid()` :111.
@@ -5201,7 +5201,7 @@ release commit; v0.63.0 is tagged and unpublished, publish run 40814097723). Run
 - `COMPATIBILITY.md` — adapters row :65; v0.61.1 pairing paragraph :144-150 (0.63.1 paragraph goes after it); table header :152.
 - `CHANGELOG.md` — `## Unreleased` :17; bot's empty `## 0.63.0 — 2026-10-29` :19; 0.61.0 "Tagged, never published" precedent :49; shift with `scripts/shift_changelog_citations.py . 17 <delta>`, check with `python/tests/test_compatibility_citations_resolve.py`.
 - `plans/README.md` — active table :14 (`_(none)_`).
-- Release: `.github/workflows/release-on-runtime.yml` (framing latch :97-101, ci-ok guard :175-219); `contract/wire-framing.json:39` (`supported: 3`); `publish.yml` `promote-partner` :768; `ci.yml` `sibling-quotes` :685.
+- Release: `.github/workflows/release-on-runtime.yml` (framing latch :97-101, ci-ok guard :175-219); `contract/wire-framing.json:39` (`supported: 4`); `publish.yml` `promote-partner` :768; `ci.yml` `sibling-quotes` :685.
 - Consumers: seam-mcp `compat.resolve` (`common/src/seam_mcp_common/compat.py`, takes a string) and `discovery._runtime_version`; seam-mcp pins `seam-sdk==0.62.0` in `common` and `onboard` pyprojects (seam-mcp is not a citation-gate sibling prefix, so no line anchors here). seam-adapters core pins `seam-sdk>=0.62.0,<0.63` (`seam-adapters/core/pyproject.toml:115`); its `issuer_aid` passthrough is `seam-adapters/core/seam_agent_core/transport_grpc.py:2146`.
 
 PR strategy: one PR.
@@ -5382,13 +5382,13 @@ not filed here. OQ-1 is resolved, so no phase is gated.
   - `python/seam_sdk/__init__.py:12,180-183`: exports.
   - `client.py:~1140`, `aio.py:~863`: get_decision docs.
   - `python/tests/test_seal_attestation.py` and `fixtures/seal_attestation_cases.json`: the table precedent, shared with TS.
-  - `ts/src/client.ts:478-602`: sealAttestationOf.
+  - `ts/src/client.ts:479-603`: sealAttestationOf.
   - `ts/src/index.ts:55-81`: dual-declared names comment, pinned by `python/tests/test_shadowed_names_comment.py`.
   - `ts/tests/seal_attestation.test.ts:1-6`: reads the Python fixture.
   - generated TS `Allocation` message (in `ts/gen`): budgetEpoch is a bigint.
   - `contract/field-manifest.txt`: sorted entries; `scripts/check-contract.sh:633-680` holds `--write-manifest`.
   - `verify/tests/bundle.rs:1-41`: fixture provenance rule; fixtures in `verify/fixtures/evidence-bundle/`.
-  - `COMPATIBILITY.md:194-214` (seal row at line 183), `README.md` "Explaining a sealed record".
+  - `COMPATIBILITY.md:225-245` (seal row at line 183), `README.md` "Explaining a sealed record".
   - `.github/workflows/ci.yml`: 14 jobs, all blacksmith-4vcpu, ci-ok job `ci-ok`.
   - `.github/workflows/publish.yml:63` and `.github/workflows/release-on-runtime.yml:181` read ci-ok by SHA (off-limits).
 - PR strategy: one PR (feat/bp8-allocation-view). Why: the manifest fix is what turns main green and unblocks the 0.76.0 release, and the owner brief requires the CI pass in the same PR. Risk: P1 and P2 complex (public API); P3+P4 batched simple; P5 simple.
@@ -5398,7 +5398,7 @@ not filed here. OQ-1 is resolved, so no phase is gated.
     - an explicit JS non-carrier test;
     - TSDoc now states that a `null` view throws;
     - TSDoc carries the "operator alteration breaks the chain re-verify" sentence;
-    - re-anchored `PROGRESS.md:163` (`confidence`, now `ts/src/client.ts:1663`).
+    - re-anchored `PROGRESS.md:163` (`confidence`, now `ts/src/client.ts:1693`).
   - Files: `ts/src/client.ts` (allocationOf + interfaces after sealAttestationOf), `ts/src/index.ts` (EIGHT dual-declared names), `ts/tests/allocation.test.ts` (new; reads the Python fixture), `ts/tests/integration.test.ts`.
   - The client.ts insertion shifted citations by 149: `COMPATIBILITY.md:700,820` and `PROGRESS.md:160,162` were re-anchored.
   - Results: TS typecheck/build clean, 567 tests pass; pytest 2601 passed.
@@ -5483,3 +5483,13 @@ Rust verifier (seam-verify 0.10.0), Python, TS, Go, Java and Kotlin. Each langua
 known answer. The Rust bundle test re-mints a genuine seal for another record and expects a step-4 refusal. A
 mutation run with the `jti` check disabled fails it. `verify/docs/evidence-bundle.v1.md` is re-vendored @
 `acbecf604` (seam-runtime#2122) and re-pinned to runtime main @ `1603764cb` after it merged.
+
+## r5a-call-sig-v4 (waves scale-retention-authorize, 2026-11-28)
+
+`call_sig` v4 replaces v3 in Python, TS, Go, Java and Kotlin (plan `plans/r5a-call-sig-v4.md`). Phases 1-2 are
+DONE in one verify round each. `conformance/call_sig_v4_payload_vector.json` is byte-identical to runtime
+`97f38c09`, and all 15 cases pass in every language. Python 3383 passed; the one local failure is the
+sibling-quote check reading a stale `../seam-adapters` (origin/main carries the quote). TS: 0 failures. Go, Java
+and Kotlin are green. `STREAM=1 EVENTS=1 ./scripts/check-contract.sh` exits 0. `wire-framing` `supported` is 4.
+The merge is BLOCKED until `SEAM_RUNTIME_BUILD_REF` points at the R5 branch that accepts v4 (leader decision);
+`integration` stays red against `seamd:main` until then.

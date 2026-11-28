@@ -44,7 +44,7 @@ func GenerateAgent() (*Agent, error) {
 // AID is the agent's `aid:pubkey:ed25519:` identity.
 func (a *Agent) AID() string { return a.aid }
 
-// Seed returns a copy of the 32-byte seed, for BuildPresentation, CallSigV3, RequestSig and
+// Seed returns a copy of the 32-byte seed, for BuildPresentation, CallSigV4, RequestSig and
 // EnrollPopSign. Never log it.
 func (a *Agent) Seed() []byte { return append([]byte(nil), a.seed...) }
 

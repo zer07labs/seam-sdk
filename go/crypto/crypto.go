@@ -744,38 +744,50 @@ func verifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64, sealed *seale
 	return true
 }
 
-// CallSigV3Context is the domain tag of the `Authorize` per-call proof-of-possession, v3 (#197). v3
-// grew the signed payload from v2's ticket/digest/tool_name/agent_id to the full attribution set; the
-// distinct tag means a v2 signature can NEVER verify as a v3 one, so a version skew between SDK and
-// runtime is a clean rejection rather than a parse ambiguity. Bump it only in lockstep with the runtime.
-const CallSigV3Context = "seam-authorize-call-v3"
+// CallSigV4Context is the domain tag of the `Authorize` per-call proof-of-possession, v4 (#2076, runtime
+// R5a). v4 replaces v3 outright, with no v3 path kept (owner rule, 2026-11-28: no compatibility): it is the
+// v3 body under its own tag WITHOUT v3's retired `subject` slot, followed by two frames binding the
+// recorded decision (`AuthorizeRequest.decision`). The distinct tag means a v3 signature can NEVER verify
+// as v4 and the reverse. Spec: seam-runtime docs/specs/authorize.v1.md, "`call_sig` v4"; reference builder
+// `seam_api::call_sig::call_sig_payload_v4`. Bump it only in lockstep with the runtime.
+const CallSigV4Context = "seam-authorize-call-v4"
 
-// CallSigV3Fields are the inputs CallSigV3Payload frames. Every string is signed as its UTF-8 bytes;
+// CallSigDecision is `AuthorizeRequest.decision` as call_sig v4 signs it. Outcome is signed as its UTF-8
+// bytes; Data never is, only its raw 32-byte SHA-256. Validity (Outcome 1–64 bytes of `[a-z0-9_.-]`, Data
+// at most 65536 bytes) is the runtime's ingress check, not the framing's.
+type CallSigDecision struct {
+	Outcome string
+	Data    []byte
+}
+
+// CallSigV4Fields are the inputs CallSigV4Payload frames. Every string is signed as its UTF-8 bytes;
 // an absent optional field is the empty string (the zero value), signed verbatim rather than skipped.
-type CallSigV3Fields struct {
+type CallSigV4Fields struct {
 	Ticket          []byte // the admission ticket's RAW bytes
 	ToolInputDigest string // "sha256:<hex>"
 	ToolName        string
 	AgentID         string
-	Subject         string
 	Subjects        []string // signed in the order SENT — never deduped, never sorted
 	ClientRequestID string
 	SessionID       string
 	Features        [][2]string // (key, value) pairs, any order; signed sorted by (key bytes, value bytes)
+	// Decision is PRESENT when non-nil, whatever its Outcome: nil frames two empty frames, a decision
+	// frames its Outcome and the 32-byte SHA-256 of its Data. Never infer presence from Outcome == "".
+	Decision *CallSigDecision
 }
 
-// CallSigV3Payload is the exact byte string CallSigV3 signs:
+// CallSigV4Payload is the exact byte string CallSigV4 signs:
 //
 //	frame(context) | frame(ticket) | frame(tool_input_digest) | frame(tool_name) | frame(agent_id) |
-//	frame(subject) | frame(u32le(n_subjects)) | frame(subject_i)... | frame(client_request_id) |
-//	frame(session_id) | frame(u32le(n_features)) | (frame(key) | frame(value))...
+//	frame(u32le(n_subjects)) | frame(subject_i)... | frame(client_request_id) | frame(session_id) |
+//	frame(u32le(n_features)) | (frame(key) | frame(value))... | frame(outcome) | frame(data_digest)
 //
 // with frame(x) = u32le(len_bytes(x)) | x — the counts are themselves framed. Length prefixing is
 // load-bearing: raw concatenation would let bytes shift across a field boundary undetected.
 //
-// Pinned by conformance/call_sig_v3_payload_vector.json. Exported so a caller can reproduce or verify
+// Pinned by conformance/call_sig_v4_payload_vector.json. Exported so a caller can reproduce or verify
 // the binding without re-deriving it from prose.
-func CallSigV3Payload(f CallSigV3Fields) []byte {
+func CallSigV4Payload(f CallSigV4Fields) []byte {
 	var out []byte
 	frame := func(b []byte) {
 		out = binary.LittleEndian.AppendUint32(out, uint32(len(b)))
@@ -783,12 +795,11 @@ func CallSigV3Payload(f CallSigV3Fields) []byte {
 	}
 	count := func(n int) { frame(binary.LittleEndian.AppendUint32(nil, uint32(n))) }
 
-	frame([]byte(CallSigV3Context))
+	frame([]byte(CallSigV4Context))
 	frame(f.Ticket)
 	frame([]byte(f.ToolInputDigest))
 	frame([]byte(f.ToolName))
 	frame([]byte(f.AgentID))
-	frame([]byte(f.Subject))
 	count(len(f.Subjects))
 	for _, s := range f.Subjects {
 		frame([]byte(s))
@@ -810,17 +821,26 @@ func CallSigV3Payload(f CallSigV3Fields) []byte {
 		frame([]byte(kv[0]))
 		frame([]byte(kv[1]))
 	}
+
+	if f.Decision == nil {
+		frame(nil)
+		frame(nil)
+	} else {
+		digest := sha256.Sum256(f.Decision.Data)
+		frame([]byte(f.Decision.Outcome))
+		frame(digest[:])
+	}
 	return out
 }
 
-// CallSigV3 is the per-call proof-of-possession for `Authorize`: Ed25519 by the agent key over
-// CallSigV3Payload, returned as the raw 64-byte signature (the `call_sig` bytes field), as Python's
-// call_sig does.
-func CallSigV3(agentSeed []byte, f CallSigV3Fields) ([]byte, error) {
+// CallSigV4 is the per-call proof-of-possession for `Authorize`: Ed25519 by the agent key over
+// CallSigV4Payload, returned as the raw 64-byte signature (the `call_sig` bytes field), as Python's
+// call_sig_v4 does.
+func CallSigV4(agentSeed []byte, f CallSigV4Fields) ([]byte, error) {
 	if len(agentSeed) != ed25519.SeedSize {
 		return nil, fmt.Errorf("agent seed must be %d bytes", ed25519.SeedSize)
 	}
-	return ed25519.Sign(ed25519.NewKeyFromSeed(agentSeed), CallSigV3Payload(f)), nil
+	return ed25519.Sign(ed25519.NewKeyFromSeed(agentSeed), CallSigV4Payload(f)), nil
 }
 
 // EnrollPopV2Context is the domain tag of the enrolment proof-of-possession (seam-runtime #1157, #1687):

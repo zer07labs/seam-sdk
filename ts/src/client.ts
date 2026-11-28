@@ -52,7 +52,8 @@ import { type ObservedAt, checkOutcomeFields } from "./outcome.js";
 import {
   aidFromPubkey,
   buildPresentation,
-  callSigV3,
+  callSigV4,
+  type CallSigDecision,
   enrollPop,
   jcsCanonicalize,
   newEnrollPopNonce,
@@ -988,6 +989,30 @@ export interface StepUsage {
  * shape of failure this parameter exists to remove: a disagreement resolved quietly, in a signed
  * digest, where nobody looks (seam-sdk#60).
  */
+/** `AuthorizeDecision.outcome`'s closed shape (seam.proto): 1–64 bytes of `[a-z0-9_.-]`. It rides the
+ * un-shredable event outbox, so a value outside it is refused here rather than sent; the runtime refuses
+ * it at ingress too (`INVALID_ARGUMENT`), and is authoritative. */
+const OUTCOME_RE = /^[a-z0-9_.-]{1,64}$/;
+/** `AuthorizeDecision.data`'s ceiling (seam.proto): at most 65536 bytes. */
+export const MAX_DECISION_DATA_BYTES = 65536;
+
+/** Validate a decision and SNAPSHOT its data, before a ticket or a signature is spent. The copy is what
+ * gets both digested and sent, so a caller mutating its buffer afterwards cannot make the signed digest
+ * and the wire bytes disagree. `undefined` is "no decision"; an empty outcome never is. */
+function checkDecision(d: CallSigDecision | undefined): CallSigDecision | undefined {
+  if (d === undefined) return undefined;
+  if (typeof d !== "object" || d === null) throw new TypeError("decision must be { outcome, data } or undefined");
+  if (typeof d.outcome !== "string" || !OUTCOME_RE.test(d.outcome))
+    throw new RangeError(
+      "decision.outcome must be 1-64 characters of [a-z0-9_.-]: a closed-vocabulary label, never personal " +
+        "data (it rides the un-shredable event outbox). An empty outcome is NOT 'no decision': omit `decision` for that.",
+    );
+  if (!(d.data instanceof Uint8Array)) throw new TypeError("decision.data must be a Uint8Array");
+  if (d.data.length > MAX_DECISION_DATA_BYTES)
+    throw new RangeError(`decision.data is ${d.data.length} bytes; the ceiling is ${MAX_DECISION_DATA_BYTES}.`);
+  return { outcome: d.outcome, data: Uint8Array.from(d.data) };
+}
+
 function resolveCanonical(toolInput: unknown, canonical: Uint8Array | undefined): Uint8Array {
   if (canonical === undefined) return jcsCanonicalize(toolInput ?? {});
   if (toolInput !== undefined)
@@ -1200,18 +1225,23 @@ export class SeamClient {
       features?: Record<string, string>;
       sessionId?: string;
       /** The call's end-user data subjects: the server dedupes first-wins and caps the set at 16;
-       * each is signed by `callSig` v3, in the order passed. The retired singular `subject` is gone
+       * each is signed by `callSig` v4, in the order passed. The retired singular `subject` is gone
        * (deep-cleanup 3.3 S3-O4); pass `subjects: [s]`. */
       subjects?: string[];
       agentId?: string;
       clientRequestId?: string;
+      /** The caller's decision to record with the call (`AuthorizeRequest.decision`), signed by
+       * `callSig` v4. Omit it to send none. An invalid one (outcome outside 1-64 of `[a-z0-9_.-]`, data
+       * over 64 KiB) throws before any round trip. */
+      decision?: CallSigDecision;
       timeoutMs?: number;
     },
   ): Promise<AuthorizeResult> {
+    const decision = checkDecision(opts?.decision);
     const canonical = resolveCanonical(toolInput, opts?.canonical);
     const digest = toolInputDigest(canonical);
     const request = (ticket: Uint8Array) => {
-      // Signed v3 (#197) over the WIRE values assembled here. The runtime rebuilds the payload from
+      // Signed v4 (#2076) over the WIRE values assembled here. The runtime rebuilds the payload from
       // the request it received, so signing anything else is a rejected call.
       const wire = {
         ticket,
@@ -1222,13 +1252,13 @@ export class SeamClient {
         clientRequestId: opts?.clientRequestId ?? "",
         sessionId: opts?.sessionId ?? "",
         features: opts?.features ?? {},
+        // Presence on the wire is the field being set, the same presence the signature framed.
+        decision,
       };
       return {
         ...wire,
         toolInput: opts?.digestOnly ? new Uint8Array(0) : canonical,
-        // `AuthorizeRequest.subject` (field 8) is reserved since runtime 0.120.0; v3 keeps its
-        // preimage slot and signs it as the constant empty string (deep-cleanup 3.3 S3-O4).
-        callSig: callSigV3(agent.seed, { ...wire, subject: "" }),
+        callSig: callSigV4(agent.seed, wire),
       };
     };
 

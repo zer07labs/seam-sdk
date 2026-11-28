@@ -36,12 +36,13 @@
     "Bumping this without landing the matching change in all five shims is the failure this whole",
     "file exists to prevent. See contract/rpc-manifest.txt for the verb-surface equivalent."
   ],
-  "supported": 3,
+  "supported": 4,
   "runtime_emits_version": true,
   "runtime_adoption_issue": "zer07labs/seam-runtime#418 (CLOSED COMPLETED 2026-08-26) — adoption landed; latch flipped true 2026-09-03. If this line is being printed, the latch is false again: that is either a NEW staged adoption, in which case point this at its issue, or a regression.",
   "history": {
     "1": "ticket || digest — the per-call PoP framing every SDK <= 0.7.19 signed.",
     "2": "seam-runtime #286: five length-framed fields including tool_name/agent_id. First correct in 0.7.20.",
-    "3": "RFC-AITP-0002 §3.1 erratum (seam-sdk #105): pinned-key proof timestamp big-endian i64 → ASCII decimal. Held until the runtime dispatches wire_framing_version 3."
+    "3": "RFC-AITP-0002 §3.1 erratum (seam-sdk #105): pinned-key proof timestamp big-endian i64 → ASCII decimal. Held until the runtime dispatches wire_framing_version 3.",
+    "4": "seam-runtime #2076 (R5a, 0.143.0): Authorize call_sig v4 (`seam-authorize-call-v4`) replaces v3 outright, no v3 path (owner rule 2026-11-28). Held until the runtime release that accepts v4 (R5's coordinated cutover) dispatches wire_framing_version 4; R5's train changes seam-runtime publish.yml's WIRE_FRAMING_VERSION to \"4\" (waves leader decision 2026-11-28, superseding the plan's 'publish the v4 SDK first')."
   }
 }

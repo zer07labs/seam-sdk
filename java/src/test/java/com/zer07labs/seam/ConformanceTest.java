@@ -401,10 +401,11 @@ class ConformanceTest {
             + "length-prefixed, and one artifact can now verify under another's signature");
   }
 
-  // -- Authorize call_sig v3 (#197) ------------------------------------------------------------
+  // -- Authorize call_sig v4 (#2076, runtime R5a) ---------------------------------------------
   //
-  // conformance/call_sig_v3_payload_vector.json is the cross-language contract. NO bless mode: a
-  // mismatch is a contract break (a v4 domain tag), not a stale fixture.
+  // conformance/call_sig_v4_payload_vector.json is the cross-language contract, byte-identical to
+  // seam-runtime's crates/seam-api/tests/fixtures/call_sig_v4_payload_vector.json. NO bless mode: a
+  // mismatch is a contract break (a v5 domain tag), not a stale fixture. v4 replaced v3 outright.
 
   @SuppressWarnings("unchecked")
   private static List<SeamCrypto.Feature> features(Object raw) {
@@ -416,84 +417,125 @@ class ConformanceTest {
     return out;
   }
 
-  @Test
   @SuppressWarnings("unchecked")
-  void callSigV3PayloadMatchesVector() throws Exception {
+  private static SeamCrypto.CallSigDecision decision(Object raw) {
+    if (raw == null) return null;
+    Map<String, Object> d = (Map<String, Object>) raw;
+    return new SeamCrypto.CallSigDecision(
+        (String) d.get("outcome"), hexToBytes((String) d.get("data_hex")));
+  }
+
+  @SuppressWarnings("unchecked")
+  private static SeamCrypto.CallSigV4Fields callSigV4Fields(Map<String, Object> c) {
+    return new SeamCrypto.CallSigV4Fields(
+        hexToBytes((String) c.get("ticket_hex")),
+        (String) c.get("tool_input_digest"),
+        (String) c.get("tool_name"),
+        (String) c.get("agent_id"),
+        (List<String>) c.get("subjects"),
+        (String) c.get("client_request_id"),
+        (String) c.get("session_id"),
+        features(c.get("features")),
+        decision(c.get("decision")));
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<Map<String, Object>> callSigV4Cases() throws Exception {
     Map<String, Object> v =
         new Gson()
             .fromJson(
-                Files.readString(Path.of("..", "conformance", "call_sig_v3_payload_vector.json")),
+                Files.readString(Path.of("..", "conformance", "call_sig_v4_payload_vector.json")),
                 MAP);
-    assertEquals(SeamCrypto.CALL_SIG_V3_CONTEXT, v.get("domain"));
+    assertEquals(SeamCrypto.CALL_SIG_V4_CONTEXT, v.get("domain"));
     List<Map<String, Object>> cases = (List<Map<String, Object>>) v.get("cases");
-    assertFalse(cases.isEmpty(), "vector is empty; every assertion below would pass vacuously");
-    for (Map<String, Object> c : cases) {
-      byte[] got =
-          SeamCrypto.callSigV3Payload(
-              new SeamCrypto.CallSigV3Fields(
-                  hexToBytes((String) c.get("ticket_hex")),
-                  (String) c.get("tool_input_digest"),
-                  (String) c.get("tool_name"),
-                  (String) c.get("agent_id"),
-                  (String) c.get("subject"),
-                  (List<String>) c.get("subjects"),
-                  (String) c.get("client_request_id"),
-                  (String) c.get("session_id"),
-                  features(c.get("features"))));
+    assertTrue(cases.size() >= 15, "the vector lost cases; it pins a wire contract");
+    return cases;
+  }
+
+  @Test
+  void callSigV4PayloadMatchesVector() throws Exception {
+    for (Map<String, Object> c : callSigV4Cases()) {
+      byte[] got = SeamCrypto.callSigV4Payload(callSigV4Fields(c));
       assertEquals(c.get("payload_hex"), hex(got), c.get("name") + ": " + c.get("why"));
     }
   }
 
+  /** Presence is the non-null decision, never an empty outcome: it frames a 32-byte digest. */
+  @Test
+  void callSigV4PresenceNotOutcome() throws Exception {
+    SeamCrypto.CallSigV4Fields f = callSigV4Fields(callSigV4Cases().get(0));
+    String absent = hex(SeamCrypto.callSigV4Payload(f));
+    SeamCrypto.CallSigV4Fields present =
+        new SeamCrypto.CallSigV4Fields(
+            f.ticket(), f.toolInputDigest(), f.toolName(), f.agentId(), f.subjects(),
+            f.clientRequestId(), f.sessionId(), f.features(),
+            new SeamCrypto.CallSigDecision("", new byte[0]));
+    assertTrue(absent.endsWith("0000000000000000"), "no decision: two empty frames");
+    assertEquals(
+        absent.substring(0, absent.length() - 8)
+            + "20000000"
+            + "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        hex(SeamCrypto.callSigV4Payload(present)));
+  }
+
   /**
-   * The vector's non-ascii case has a single feature, so it cannot catch a UTF-16 sort. U+FF61
-   * (UTF-8 EF BD A1) sorts BEFORE U+1F600 (F0 9F 98 80) by bytes, but AFTER it by
+   * U+FF61 (UTF-8 EF BD A1) sorts BEFORE U+1F600 (F0 9F 98 80) by bytes, but AFTER it by
    * {@link String#compareTo} (0xFF61 &gt; 0xD83D). The payload must follow byte order.
    */
   @Test
-  void callSigV3SortsFeaturesByUtf8Bytes() {
-    String bmp = "｡";
-    String astral = "😀";
-    SeamCrypto.CallSigV3Fields f =
-        new SeamCrypto.CallSigV3Fields(
-            new byte[] {1}, "d", "t", "", "", List.of(), "", "",
-            List.of(new SeamCrypto.Feature(astral, "a"), new SeamCrypto.Feature(bmp, "b")));
-    String p = hex(SeamCrypto.callSigV3Payload(f));
+  void callSigV4SortsFeaturesByUtf8Bytes() {
+    String bmp = "\uff61";
+    String astral = "\ud83d\ude00";
+    SeamCrypto.CallSigV4Fields f =
+        new SeamCrypto.CallSigV4Fields(
+            new byte[] {1}, "d", "t", "", List.of(), "", "",
+            List.of(new SeamCrypto.Feature(astral, "a"), new SeamCrypto.Feature(bmp, "b")),
+            null);
+    String p = hex(SeamCrypto.callSigV4Payload(f));
     assertTrue(
         p.indexOf("efbda1") < p.indexOf("f09f9880"),
         "features sorted by UTF-16 code unit, not by UTF-8 bytes");
   }
 
   @Test
-  void callSigV3SignVerifyRoundTrip() {
+  void callSigV4SignVerifyRoundTrip() {
     byte[] seed = new byte[32];
     Arrays.fill(seed, (byte) 7);
-    SeamCrypto.CallSigV3Fields f =
-        new SeamCrypto.CallSigV3Fields(
+    SeamCrypto.CallSigV4Fields f =
+        new SeamCrypto.CallSigV4Fields(
             new byte[] {1, 2, 3, 4},
             "sha256:" + "00".repeat(32),
             "read_file",
             "billing-agent",
-            "user-1",
             List.of("user-2", "user-3"),
             "req-0001",
             "sess-9",
             List.of(
                 new SeamCrypto.Feature("region", "eu"),
-                new SeamCrypto.Feature("amount_bucket", "high")));
-    byte[] sig = SeamCrypto.callSigV3(seed, f);
+                new SeamCrypto.Feature("amount_bucket", "high")),
+            new SeamCrypto.CallSigDecision("approved", new byte[] {0, 1}));
+    byte[] sig = SeamCrypto.callSigV4(seed, f);
     assertEquals(64, sig.length);
 
     byte[] pub = new Ed25519PrivateKeyParameters(seed, 0).generatePublicKey().getEncoded();
-    assertTrue(verify(pub, SeamCrypto.callSigV3Payload(f), sig), "signature must verify");
+    assertTrue(verify(pub, SeamCrypto.callSigV4Payload(f), sig), "signature must verify");
 
-    SeamCrypto.CallSigV3Fields reordered =
-        new SeamCrypto.CallSigV3Fields(
-            f.ticket(), f.toolInputDigest(), f.toolName(), f.agentId(), f.subject(),
-            List.of("user-3", "user-2"), f.clientRequestId(), f.sessionId(), f.features());
+    SeamCrypto.CallSigV4Fields reordered =
+        new SeamCrypto.CallSigV4Fields(
+            f.ticket(), f.toolInputDigest(), f.toolName(), f.agentId(),
+            List.of("user-3", "user-2"), f.clientRequestId(), f.sessionId(), f.features(),
+            f.decision());
     assertFalse(
-        verify(pub, SeamCrypto.callSigV3Payload(reordered), sig),
+        verify(pub, SeamCrypto.callSigV4Payload(reordered), sig),
         "signature verified over reordered subjects -- subject order is not bound");
-    assertThrows(IllegalArgumentException.class, () -> SeamCrypto.callSigV3(new byte[31], f));
+    SeamCrypto.CallSigV4Fields stripped =
+        new SeamCrypto.CallSigV4Fields(
+            f.ticket(), f.toolInputDigest(), f.toolName(), f.agentId(), f.subjects(),
+            f.clientRequestId(), f.sessionId(), f.features(), null);
+    assertFalse(
+        verify(pub, SeamCrypto.callSigV4Payload(stripped), sig),
+        "signature verified with the decision stripped -- the decision is not bound");
+    assertThrows(IllegalArgumentException.class, () -> SeamCrypto.callSigV4(new byte[31], f));
   }
 
   private static boolean verify(byte[] pub, byte[] msg, byte[] sig) {

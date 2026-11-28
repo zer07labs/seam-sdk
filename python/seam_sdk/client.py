@@ -26,6 +26,7 @@ from ._authorize import (
     result_of,
 )
 from .crypto import (
+    CallSigDecision,
     EnrollProof,
     VoterPop,
     aid_from_pubkey,
@@ -465,6 +466,7 @@ class SeamClient:
         subjects: Sequence[str] = (),
         agent_id: str = "",
         client_request_id: str = "",
+        decision: Optional[CallSigDecision] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> AuthorizeResult:
         """Ask one advisory ``(tool_name, tool_input) -> verdict`` question — 1 RTT, seals nothing.
@@ -486,8 +488,12 @@ class SeamClient:
         parameters are mutually exclusive; passing both is an error rather than a precedence rule.
 
         ``subjects`` names the call's end-user data subjects: the server dedupes first-wins and caps the
-        set at 16, and each one is signed by ``call_sig`` v3, in the order passed. The retired singular
+        set at 16, and each one is signed by ``call_sig`` v4, in the order passed. The retired singular
         ``subject`` is gone (deep-cleanup 3.3 S3-O4); pass ``subjects=[s]``.
+
+        ``decision`` (a :class:`~seam_sdk.CallSigDecision`) is the caller's decision to record with the
+        call, ``AuthorizeRequest.decision``, signed by ``call_sig`` v4. ``None`` sends none. An invalid
+        one (outcome outside 1-64 of ``[a-z0-9_.-]``, data over 64 KiB) raises before any round trip.
         """
         # Canonicalized ONCE, before the ticket is acquired and outside the closure below. Both
         # halves of that are load-bearing. Inside the closure it was re-derived on the refresh-and-
@@ -509,6 +515,7 @@ class SeamClient:
             subjects=list(subjects),
             agent_id=agent_id,
             client_request_id=client_request_id,
+            decision=decision,
         )
         try:
             resp = self._authz.Authorize(build(ticket), timeout=timeout)

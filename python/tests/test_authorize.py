@@ -31,7 +31,12 @@ from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 from seam_sdk._gen.seam.api.v1 import seam_pb2_grpc as rpc
 from seam_sdk._gen.seam.event.v1 import seam_event_pb2 as ev
 from seam_sdk.aio import SeamClient as AioSeamClient
-from seam_sdk.crypto import call_sig_v3_payload, jcs_canonicalize, tool_input_digest
+from seam_sdk.crypto import (
+    CallSigDecision,
+    call_sig_v4_payload,
+    jcs_canonicalize,
+    tool_input_digest,
+)
 from seam_sdk.errors import UnauthenticatedError
 
 SEED = bytes(range(32))
@@ -299,22 +304,54 @@ def test_call_sig_and_digest_verify_server_side(fake_server):
     assert req.tool_input == canonical  # raw input rides as the exact canonical bytes
     assert req.tool_input_digest == tool_input_digest(canonical)
     assert req.tool_input_digest == "sha256:" + hashlib.sha256(canonical).hexdigest()
-    # The per-call PoP, verified the way the SERVER does it: Ed25519 by the agent key over the v3
-    # payload (#197), using the WIRE values off the request rather than the ones we passed in. Rebuilding
+    # The per-call PoP, verified the way the SERVER does it: Ed25519 by the agent key over the v4
+    # payload (#2076), using the WIRE values off the request rather than the ones we passed in. Rebuilding
     # the payload from local variables would re-introduce the self-consistency trap — this must fail
     # if the client signs anything other than what it actually sends.
     Ed25519PublicKey.from_public_bytes(_pubkey_of_aid(agent.aid)).verify(
         req.call_sig,
-        call_sig_v3_payload(
+        call_sig_v4_payload(
             bytes(req.ticket),
             req.tool_input_digest,
             req.tool_name,
             req.agent_id,
-            subject="",  # the reserved field 8's v3 slot is always signed empty (S3-O4)
             subjects=list(req.subjects),
             client_request_id=req.client_request_id,
             session_id=req.session_id,
             features=dict(req.features),
+            decision=None,
+        ),
+    )
+    assert not req.HasField("decision")
+
+
+def test_a_decision_rides_the_request_and_is_signed(fake_server):
+    """`decision` reaches the wire as a PRESENT AuthorizeRequest.decision, and call_sig v4 covers it as
+    the server rebuilds it from the received request."""
+    servicer, addr = fake_server
+    client = SeamClient.connect(addr)
+    agent = Agent(SEED)
+    client.authorize(
+        agent,
+        "wire_transfer",
+        {"amount": 1},
+        decision=CallSigDecision("approved", b"\x00\x01"),
+    )
+    req = servicer.last_request
+    assert req.HasField("decision")
+    assert (req.decision.outcome, req.decision.data) == ("approved", b"\x00\x01")
+    Ed25519PublicKey.from_public_bytes(_pubkey_of_aid(agent.aid)).verify(
+        req.call_sig,
+        call_sig_v4_payload(
+            bytes(req.ticket),
+            req.tool_input_digest,
+            req.tool_name,
+            req.agent_id,
+            subjects=list(req.subjects),
+            client_request_id=req.client_request_id,
+            session_id=req.session_id,
+            features=dict(req.features),
+            decision=CallSigDecision(req.decision.outcome, bytes(req.decision.data)),
         ),
     )
 
@@ -754,7 +791,7 @@ def test_subjects_reach_the_wire_and_subject_stays_empty(fake_server):
 
 
 def test_subjects_change_call_sig_in_the_order_sent():
-    """`call_sig` v3 (#197) brings `subjects` under the signature, in the order sent. This used to pin
+    """`call_sig` (v3 #197, kept by v4 #2076) brings `subjects` under the signature, in the order sent. This used to pin
     the opposite (A-3: v2 left subjects unsigned); it now pins that a captured signature cannot be
     replayed with a different subject set, or the same set reordered."""
     from seam_sdk._authorize import build_authorize_request

@@ -1996,57 +1996,69 @@ public final class SeamCrypto {
     return GSON.fromJson(raw, Object.class);
   }
 
-  // ── Authorize call_sig v3 (#197) ────────────────────────────────────────────────────────────
+  // ── Authorize call_sig v4 (#2076, runtime R5a) ──────────────────────────────────────────────
 
   /**
-   * Domain tag of the {@code Authorize} per-call proof-of-possession, v3. The distinct tag means a v2
-   * signature can NEVER verify as a v3 one, so SDK/runtime version skew is a clean rejection rather
-   * than a parse ambiguity. Bump it only in lockstep with the runtime.
+   * Domain tag of the {@code Authorize} per-call proof-of-possession, v4. v4 replaces v3 outright, with
+   * no v3 path kept (owner rule, 2026-11-28: no compatibility): it is the v3 body under its own tag
+   * WITHOUT v3's retired {@code subject} slot, followed by two frames binding the recorded decision
+   * ({@code AuthorizeRequest.decision}). The distinct tag means a v3 signature can NEVER verify as v4
+   * and the reverse. Spec: seam-runtime {@code docs/specs/authorize.v1.md}, "call_sig v4"; reference
+   * builder {@code seam_api::call_sig::call_sig_payload_v4}. Bump it only in lockstep with the runtime.
    */
-  public static final String CALL_SIG_V3_CONTEXT = "seam-authorize-call-v3";
+  public static final String CALL_SIG_V4_CONTEXT = "seam-authorize-call-v4";
 
   /** One attribution feature. Features are signed sorted by (key bytes, value bytes), not as sent. */
   public record Feature(String key, String value) {}
 
   /**
-   * The inputs {@link #callSigV3Payload} frames. Every string is signed as its UTF-8 bytes; an absent
+   * {@code AuthorizeRequest.decision} as call_sig v4 signs it. {@code outcome} is signed as its UTF-8
+   * bytes; {@code data} never is, only its raw 32-byte SHA-256 ({@code null} data is read as empty).
+   * Validity (outcome 1–64 bytes of {@code [a-z0-9_.-]}, data at most 65536 bytes) is the runtime's
+   * ingress check, not the framing's.
+   */
+  public record CallSigDecision(String outcome, byte[] data) {}
+
+  /**
+   * The inputs {@link #callSigV4Payload} frames. Every string is signed as its UTF-8 bytes; an absent
    * optional field is the empty string ({@code null} is read as empty), signed verbatim rather than
    * skipped. {@code ticket} is the admission ticket's RAW bytes. {@code subjects} are signed in the
-   * order given — never deduped, never sorted.
+   * order given — never deduped, never sorted. {@code decision} is PRESENT when non-null, whatever its
+   * outcome: never infer presence from an empty outcome.
    */
-  public record CallSigV3Fields(
+  public record CallSigV4Fields(
       byte[] ticket,
       String toolInputDigest,
       String toolName,
       String agentId,
-      String subject,
       List<String> subjects,
       String clientRequestId,
       String sessionId,
-      List<Feature> features) {}
+      List<Feature> features,
+      CallSigDecision decision) {}
 
   /**
-   * The exact bytes {@link #callSigV3} signs: {@code frame(context) | frame(ticket) |
-   * frame(tool_input_digest) | frame(tool_name) | frame(agent_id) | frame(subject) |
-   * frame(u32le(n_subjects)) | frame(subject_i)... | frame(client_request_id) | frame(session_id) |
-   * frame(u32le(n_features)) | (frame(key) | frame(value))...}, with {@code frame(x) =
-   * u32le(len_bytes(x)) | x} — the counts are themselves framed.
+   * The exact bytes {@link #callSigV4} signs: {@code frame(context) | frame(ticket) |
+   * frame(tool_input_digest) | frame(tool_name) | frame(agent_id) | frame(u32le(n_subjects)) |
+   * frame(subject_i)... | frame(client_request_id) | frame(session_id) | frame(u32le(n_features)) |
+   * (frame(key) | frame(value))... | frame(outcome) | frame(data_digest)}, with {@code frame(x) =
+   * u32le(len_bytes(x)) | x} — the counts are themselves framed. With no decision both trailing
+   * frames are empty; with one, {@code data_digest} is the raw 32-byte SHA-256 of its data.
    *
    * <p>Features are sorted by their UTF-8 <b>bytes</b>, compared unsigned. {@link String#compareTo}
    * would be wrong here: it orders by UTF-16 code unit, which disagrees with byte order for
    * supplementary-plane vs. high-BMP characters.
    *
-   * <p>Pinned by {@code conformance/call_sig_v3_payload_vector.json}. Public so a caller can
+   * <p>Pinned by {@code conformance/call_sig_v4_payload_vector.json}. Public so a caller can
    * reproduce or verify the binding without re-deriving it from prose.
    */
-  public static byte[] callSigV3Payload(CallSigV3Fields f) {
+  public static byte[] callSigV4Payload(CallSigV4Fields f) {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
-    frame(out, CALL_SIG_V3_CONTEXT.getBytes(StandardCharsets.UTF_8));
+    frame(out, CALL_SIG_V4_CONTEXT.getBytes(StandardCharsets.UTF_8));
     frame(out, f.ticket() == null ? new byte[0] : f.ticket());
     frame(out, nz(f.toolInputDigest()));
     frame(out, nz(f.toolName()));
     frame(out, nz(f.agentId()));
-    frame(out, nz(f.subject()));
     List<String> subjects = f.subjects() == null ? List.of() : f.subjects();
     frame(out, u32le(subjects.size()));
     for (String s : subjects) frame(out, nz(s));
@@ -2067,19 +2079,28 @@ public final class SeamCrypto {
       frame(out, kv[0]);
       frame(out, kv[1]);
     }
+
+    CallSigDecision d = f.decision();
+    if (d == null) {
+      frame(out, new byte[0]);
+      frame(out, new byte[0]);
+    } else {
+      frame(out, nz(d.outcome()));
+      frame(out, sha256(d.data() == null ? new byte[0] : d.data()));
+    }
     return out.toByteArray();
   }
 
   /**
    * The per-call proof-of-possession for {@code Authorize}: Ed25519 by the agent key (32-byte seed)
-   * over {@link #callSigV3Payload}, returned as the raw 64-byte signature (the {@code call_sig}
-   * bytes field), as Python's {@code call_sig} does.
+   * over {@link #callSigV4Payload}, returned as the raw 64-byte signature (the {@code call_sig}
+   * bytes field), as Python's {@code call_sig_v4} does.
    */
-  public static byte[] callSigV3(byte[] agentSeed, CallSigV3Fields f) {
+  public static byte[] callSigV4(byte[] agentSeed, CallSigV4Fields f) {
     if (agentSeed == null || agentSeed.length != 32) {
       throw new IllegalArgumentException("agent seed must be 32 bytes");
     }
-    return ed25519Sign(agentSeed, callSigV3Payload(f));
+    return ed25519Sign(agentSeed, callSigV4Payload(f));
   }
 
   private static void frame(ByteArrayOutputStream out, byte[] b) {

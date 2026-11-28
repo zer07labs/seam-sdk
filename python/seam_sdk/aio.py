@@ -42,7 +42,7 @@ from .client import (
     _u32,
     _REPLAY_GUARDED,
 )
-from .crypto import build_presentation, verify_tct
+from .crypto import CallSigDecision, build_presentation, verify_tct
 from .errors import (
     FailedPreconditionError,
     IssuerMismatchError,
@@ -239,6 +239,7 @@ class SeamClient:
         subjects: Sequence[str] = (),
         agent_id: str = "",
         client_request_id: str = "",
+        decision: Optional[CallSigDecision] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> AuthorizeResult:
         """Async twin of :meth:`seam_sdk.SeamClient.authorize` — one advisory
@@ -255,8 +256,12 @@ class SeamClient:
         parameters are mutually exclusive; passing both is an error rather than a precedence rule.
 
         ``subjects`` names the call's end-user data subjects: the server dedupes first-wins and caps the
-        set at 16, and each one is signed by ``call_sig`` v3, in the order passed. The retired singular
+        set at 16, and each one is signed by ``call_sig`` v4, in the order passed. The retired singular
         ``subject`` is gone (deep-cleanup 3.3 S3-O4); pass ``subjects=[s]``.
+
+        ``decision`` (a :class:`~seam_sdk.CallSigDecision`) is the caller's decision to record with the
+        call, ``AuthorizeRequest.decision``, signed by ``call_sig`` v4. ``None`` sends none. An invalid
+        one (outcome outside 1-64 of ``[a-z0-9_.-]``, data over 64 KiB) raises before any round trip.
         """
         # Canonicalized ONCE, before the admit and outside the closure — see the sync twin in
         # client.py for why. It matters MORE here: an aio client is the one most likely to have
@@ -283,6 +288,7 @@ class SeamClient:
                 subjects=list(subjects),
                 agent_id=agent_id,
                 client_request_id=client_request_id,
+                decision=decision,
             )
 
         try:

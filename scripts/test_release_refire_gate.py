@@ -43,6 +43,12 @@ _spec.loader.exec_module(rp)
 
 SHA = "a" * 40
 SHA2 = "b" * 40
+#: The framing the simulated dispatch carries: whatever this SDK declares, so the run passes the framing
+#: gate (test_release_gate.py owns that gate) and exercises the steps after it. Read, not hard-coded, so a
+#: framing bump in contract/wire-framing.json does not silently turn these runs into framing refusals.
+SUPPORTED_FRAMING = str(
+    json.loads((REPO / "contract" / "wire-framing.json").read_text())["supported"]
+)
 
 
 def _issue(
@@ -294,7 +300,7 @@ def _expr(expr: str, ctx: dict) -> str:
         e
         == "github.event.client_payload.wire_framing_version || github.event.inputs.wire_framing_version"
     ):
-        return "3"
+        return SUPPORTED_FRAMING
     if e == "github.repository":
         return "zer07labs/seam-sdk"
     if e == "github.event_name":
@@ -527,7 +533,7 @@ def test_a_red_fresh_gate_leaves_no_commit_and_no_tag(tmp_path: Path) -> None:
     assert "Record the refused version for release-refire" in r["ran"]
     assert "issue create" in r["gh"] and "--label release-pending" in r["gh"]
     assert (
-        f"<!-- release-pending version={DRY_RUN_VERSION} wire_framing_version=3 -->"
+        f"<!-- release-pending version={DRY_RUN_VERSION} wire_framing_version={SUPPORTED_FRAMING} -->"
         in r["issue_body"]
     )
     assert "fresh contract gate: failure" in r["issue_body"], _why(r)
@@ -560,7 +566,7 @@ def test_the_recorded_issue_is_what_refire_will_fire(tmp_path: Path) -> None:
     assert (d.action, d.version, d.wire_framing_version) == (
         "fire",
         DRY_RUN_VERSION,
-        "3",
+        SUPPORTED_FRAMING,
     )
 
 

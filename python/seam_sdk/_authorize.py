@@ -7,12 +7,19 @@ and async ticket lifecycles from drifting apart.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Mapping, Optional, Sequence
 
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 
-from .crypto import call_sig_v3, jcs_canonicalize, request_sig, tool_input_digest
+from .crypto import (
+    CallSigDecision,
+    call_sig_v4,
+    jcs_canonicalize,
+    request_sig,
+    tool_input_digest,
+)
 from .errors import (
     CanonicalizationError,
     ProtocolViolationError,
@@ -166,6 +173,47 @@ def _resolve_canonical(tool_input, canonical: Optional[bytes]) -> bytes:
     return canonical
 
 
+#: `AuthorizeDecision.outcome`'s closed shape (seam.proto): 1–64 bytes of `[a-z0-9_.-]`. It rides the
+#: un-shredable event outbox, so a value outside it (personal data, most likely) is refused here rather
+#: than sent; the runtime refuses it at ingress with INVALID_ARGUMENT too, and is authoritative.
+_OUTCOME_RE = re.compile(r"[a-z0-9_.-]{1,64}")
+#: `AuthorizeDecision.data`'s ceiling (seam.proto): at most 65536 bytes.
+MAX_DECISION_DATA_BYTES = 65536
+
+
+def _check_decision(decision: Optional[CallSigDecision]) -> Optional[CallSigDecision]:
+    """Refuse a decision the runtime would refuse at ingress, before a ticket or a signature is spent.
+
+    Advisory: the server is authoritative. ``data`` must be ``bytes`` (not a ``bytearray`` or a
+    ``memoryview``) for the reason ``canonical`` must be: a mutable buffer could change between the
+    digest ``call_sig`` signs and the bytes put on the wire.
+    """
+    if decision is None:
+        return None
+    if not isinstance(decision, CallSigDecision):
+        raise TypeError(
+            f"decision must be a seam_sdk.CallSigDecision or None, got {type(decision).__name__}"
+        )
+    if not isinstance(decision.outcome, str) or not _OUTCOME_RE.fullmatch(
+        decision.outcome
+    ):
+        raise ValueError(
+            "decision.outcome must be 1-64 characters of [a-z0-9_.-]: a closed-vocabulary label, "
+            "never personal data (it rides the un-shredable event outbox). An empty outcome is NOT "
+            "'no decision': pass decision=None for that."
+        )
+    if not isinstance(decision.data, bytes):
+        raise TypeError(
+            f"decision.data must be bytes, got {type(decision.data).__name__}: a mutable buffer could "
+            "change between the digest call_sig signs and the bytes sent."
+        )
+    if len(decision.data) > MAX_DECISION_DATA_BYTES:
+        raise ValueError(
+            f"decision.data is {len(decision.data)} bytes; the ceiling is {MAX_DECISION_DATA_BYTES}."
+        )
+    return decision
+
+
 def build_authorize_request(
     *,
     ticket: bytes,
@@ -179,6 +227,7 @@ def build_authorize_request(
     subjects: Sequence[str] = (),
     agent_id: str = "",
     client_request_id: str = "",
+    decision: Optional[CallSigDecision] = None,
 ) -> "pb.AuthorizeRequest":
     """Canonicalize → digest → sign → assemble one ``AuthorizeRequest`` (the 1-RTT ticket path).
 
@@ -200,12 +249,17 @@ def build_authorize_request(
     it already controls, under its own signature.
 
     ``subjects`` is the only subject input; the server dedupes first-wins and caps the set at 16.
-    The retired singular ``AuthorizeRequest.subject`` (field 8) is never sent: the v3 preimage keeps its
-    slot and signs it as the constant empty string (deep-cleanup 3.3 S3-O4). ``call_sig`` is v3 (#197):
-    it signs ``subjects`` (in the order passed here), ``client_request_id``, ``session_id`` and
-    ``features`` together with the ticket, digest, ``tool_name`` and ``agent_id``. Changing any of them
-    after signing is therefore a rejected call.
+    The retired singular ``AuthorizeRequest.subject`` (field 8) is never sent, and v4 has no slot for it.
+    ``call_sig`` is v4 (#2076; v3 is gone): it signs ``subjects`` (in the order passed here),
+    ``client_request_id``, ``session_id``, ``features`` and ``decision`` together with the ticket,
+    digest, ``tool_name`` and ``agent_id``. Changing any of them after signing is therefore a rejected
+    call.
+
+    ``decision`` is ``AuthorizeRequest.decision``: the caller's decision to record with this call. Its
+    presence is the argument being a :class:`~seam_sdk.CallSigDecision` rather than ``None``, never an
+    empty outcome, and an invalid one raises here before anything is signed.
     """
+    decision = _check_decision(decision)
     canonical = _resolve_canonical(tool_input, canonical)
     digest = tool_input_digest(canonical)
     req = pb.AuthorizeRequest(
@@ -214,17 +268,17 @@ def build_authorize_request(
         tool_input_digest=digest,
         # The signed tool_name/agent_id must be the WIRE values assembled below — the runtime
         # verifies them verbatim against the request, so any divergence is a rejected call.
-        call_sig=call_sig_v3(
+        call_sig=call_sig_v4(
             agent_seed,
             ticket,
             digest,
             tool_name=tool_name,
             agent_id=agent_id,
-            subject="",
             subjects=list(subjects),
             client_request_id=client_request_id,
             session_id=session_id,
             features=features,
+            decision=decision,
         ),
         session_id=session_id,
         subjects=list(subjects),
@@ -235,6 +289,11 @@ def build_authorize_request(
         req.tool_input = canonical
     if features:
         req.features.update(features)
+    if decision is not None:
+        # Presence on the wire is HasField("decision"), the same presence the signature framed.
+        req.decision.CopyFrom(
+            pb.AuthorizeDecision(outcome=decision.outcome, data=decision.data)
+        )
     return req
 
 
