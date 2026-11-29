@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.154.0 — 2026-11-29
+
 ## 0.153.0 — 2026-11-29
 
 ### `GetAuthorizeRecord` in all five languages (runtime 0.153.0, R5b, seam-runtime#2174)
