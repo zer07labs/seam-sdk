@@ -53,6 +53,12 @@ const TenantMovingReason = "TENANT_MOVING"
 // retry must sign under a fresh admission ticket. Select on this reason, never the message.
 const RefusalUnrecordedReason = "REFUSAL_UNRECORDED"
 
+// KeyAccessDeniedReason is the ErrorInfo reason (domain seam.zer07labs.com) of an UNAVAILABLE (HTTP 503)
+// refusal with no RetryInfo: the tenant's key custody refused to open a key (a KEK revoked or disabled, a
+// KMS unreachable). Deliberately not classified
+// retryable on its own: on a write, the refusal's side effects are the call's to judge.
+const KeyAccessDeniedReason = "KEY_ACCESS_DENIED"
+
 // ErrEmptyTenant is returned for an empty tenant, which is refused rather than sent: the router
 // refuses a missing or malformed value uniformly.
 var ErrEmptyTenant = errors.New("routing: tenant must be this caller's enrolled tenant id (non-empty); omit the interceptor to send no x-seam-tenant header")
@@ -137,4 +143,26 @@ func IsRefusalUnrecorded(err error) bool {
 	}
 	info := SeamErrorInfo(err)
 	return info != nil && info.GetReason() == RefusalUnrecordedReason
+}
+
+// IsAuthorizeRecordNotFound reports whether err is the one miss of SeamAuthorization/GetAuthorizeRecord
+// (runtime 0.153.0, R5b): NOT_FOUND for an unknown id, another tenant's id, an id outside the caller's
+// namespace scope, an expired or erased record, a tenant whose authorize_records section is absent or
+// refused, an unenrolled caller, and (subject enforcement off) a call with no proven subject. The runtime
+// makes these indistinguishable on purpose and its message never echoes the id: this reads the status code
+// only, never the text. Not retryable. Apply it only to an error GetAuthorizeRecord returned; other verbs'
+// NOT_FOUND means other things.
+func IsAuthorizeRecordNotFound(err error) bool {
+	return err != nil && status.Code(err) == codes.NotFound
+}
+
+// IsAuthorizeRecordUnavailable reports whether SeamAuthorization/GetAuthorizeRecord could not be served
+// (UNAVAILABLE, HTTP 503): in scope, the tenant's key custody refused to open the record (ErrorInfo reason
+// KEY_ACCESS_DENIED, no RetryInfo), or the transport failed. Retryable, because the read writes nothing,
+// but only BOUNDED: cap the attempts and back off. It may never clear: a key revoked or disabled stays
+// refused until its owner restores it, which may be never. Never retry it indefinitely, and never read it
+// as a miss. (A crypto-shredded tenant's records are a miss: IsAuthorizeRecordNotFound.) Apply it only to an error GetAuthorizeRecord
+// returned.
+func IsAuthorizeRecordUnavailable(err error) bool {
+	return err != nil && status.Code(err) == codes.Unavailable
 }

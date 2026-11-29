@@ -39,9 +39,11 @@ from .errors import (  # noqa: F401  (SeamError re-exported)
     FailedPreconditionError,
     IssuerMismatchError,
     SeamError,
+    SeamRpcError,
     UnauthenticatedError,
     UnavailableError,
     _MappedStub,
+    _authorize_record_error,
     is_retryable,
 )
 from ._outcome import ObservedAt, check_outcome_fields
@@ -168,7 +170,7 @@ def _now_ms() -> int:
 #     stale, the Authorize itself (1), and — on ``UNAUTHENTICATED`` — a refresh (another 2) plus one
 #     retried Authorize (1). So the worst case is 6x the value passed, not the 1x it reads as.
 #   * The credentialed reads — ``session_status``, ``get_decision``, ``replay_decision``,
-#     ``get_commitment_proof`` (so ``verify_decision``), ``get_escalation`` — and ``report_outcome``
+#     ``get_commitment_proof`` (so ``verify_decision``), ``get_escalation``, ``get_authorize_record`` — and ``report_outcome``
 #     have the same SIX-call bound when they carry a credential (``credential=`` or a bound agent):
 #     they refresh a rejected ticket once and resend once, exactly as ``authorize`` does (#275).
 #     So do the seven ``submit_*`` steps (D-SUBMIT-RETRY): the resend re-signs the same request.
@@ -548,6 +550,52 @@ class SeamClient:
             ),
             timeout=timeout,
         )
+
+    def get_authorize_record(
+        self,
+        authorize_id: str,
+        *,
+        credential: Optional[Agent] = None,
+        timeout: float = DEFAULT_TIMEOUT_S,
+    ) -> pb.AuthorizeRecordView:
+        """Read back one Authorize record by the ``authorize_id`` its recording ``authorize(...,
+        decision=...)`` call returned (``SeamAuthorization/GetAuthorizeRecord``, runtime 0.153.0+,
+        seam-runtime R5b). The view's ``proof`` is always ``PROOF_NONE``: a record is the caller's own
+        decision, encrypted at rest and retention-bounded, never evidence.
+
+        Raises :class:`AuthorizeRecordNotFoundError` for every miss (unknown, out of scope, expired,
+        erased, records disabled for the tenant) — one error, by status code, never by message — and
+        :class:`AuthorizeRecordUnavailableError` (:func:`is_retryable`, bounded; possibly permanent)
+        when the tenant's key custody refuses the open. Check :data:`WIRE_FEATURE_AUTHORIZE_RECORDS` in
+        ``server_wire_features()`` to learn whether a replica serves records at all. ``credential``
+        carries the caller's identity in band (#508) — see :meth:`get_decision`, including its
+        refresh-once-on-``UNAUTHENTICATED`` rule (#275); with subject enforcement off the runtime
+        serves only a proven subject, so pass one."""
+        return self._credentialed_call(
+            credential,
+            "/seam.api.v1.SeamAuthorization/GetAuthorizeRecord",
+            authorize_id,
+            None,
+            lambda md: self._get_authorize_record_send(md, authorize_id, timeout),
+            timeout=timeout,
+        )
+
+    def _get_authorize_record_send(
+        self, md: Optional[list], authorize_id: str, timeout: float
+    ) -> pb.AuthorizeRecordView:
+        # Retyped here, inside ``send``, so only the read's own status is retyped: a failure of the
+        # credential's refresh ``Admit`` (``CHALLENGE_REFUSED``) keeps its own class.
+        try:
+            return self._authz.GetAuthorizeRecord(
+                pb.AuthorizeRecordRef(authorize_id=authorize_id),
+                timeout=timeout,
+                metadata=md,
+            )
+        except SeamRpcError as e:
+            typed = _authorize_record_error(e)
+            if typed is e:
+                raise
+            raise typed from e
 
     def _refresh_ticket(self, agent: Agent, failed: bytes, timeout: float) -> bytes:
         """Re-admit after an ``UNAUTHENTICATED``, coalescing concurrent refreshes to ONE.

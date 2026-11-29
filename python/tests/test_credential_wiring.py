@@ -1,7 +1,7 @@
 """`client.py` / `aio.py` wiring for the per-request credential (`seam-request-call-v1`, #508).
 
 `request_sig_payload`/`request_sig` themselves are pinned against the runtime's conformance vector
-in ``test_request_sig_payload.py``; this file is the layer above — that each of the 18 target verbs,
+in ``test_request_sig_payload.py``; this file is the layer above — that each of the 19 target verbs,
 in BOTH clients, attaches (or omits) the right gRPC metadata for the right RPC/resource/body.
 
 No network: ``_coord``/``_authz``/``_context`` are swapped for a recorder that captures the exact request object
@@ -186,6 +186,12 @@ CALLS = {
         "bodyless": True,
         "resource_id": "az-1",
         "invoke": lambda c, cred: c.get_escalation("az-1", credential=cred),
+    },
+    "GetAuthorizeRecord": {
+        "rpc": "/seam.api.v1.SeamAuthorization/GetAuthorizeRecord",
+        "bodyless": True,
+        "resource_id": "az-2",
+        "invoke": lambda c, cred: c.get_authorize_record("az-2", credential=cred),
     },
     "GetCommitmentProof": {
         "rpc": "/seam.api.v1.SeamCoordination/GetCommitmentProof",

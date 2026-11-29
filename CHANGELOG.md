@@ -16,6 +16,30 @@ than trusting a summary here.
 
 ## Unreleased
 
+### `GetAuthorizeRecord` in all five languages (runtime 0.153.0, R5b, seam-runtime#2174)
+
+- **Python / TypeScript.** `get_authorize_record(authorize_id, *, credential=)` (sync and async) and
+  `getAuthorizeRecord(authorizeId, { credential })` read one Authorize record back by the `authorize_id` its
+  recording call returned. They return the generated `AuthorizeRecordView` whole, with `proof` always
+  `PROOF_NONE`. The calls are credentialed reads: they take the same in-band credential and the same
+  refresh-once-on-`UNAUTHENTICATED` rule as `get_escalation`.
+- **Typed results.** Every `NOT_FOUND` is `AuthorizeRecordNotFoundError` (a `NotFoundError`), selected on
+  the status code and never the message. Every `UNAVAILABLE` is `AuthorizeRecordUnavailableError` (an
+  `UnavailableError`). `is_retryable` / `isRetryable` now count it, bounded by the retry helpers' attempt
+  and time caps. It may be permanent: a key can stay revoked. A crypto-shredded tenant's records read as not-found. A refresh `Admit`'s own
+  `CHALLENGE_REFUSED` keeps its class. `KEY_ACCESS_DENIED_REASON` is exported, and stays non-retryable on
+  every other call.
+- **Go / Java / Kotlin.** These have no RPC client: call the generated `GetAuthorizeRecord` stub and
+  classify with `routing.IsAuthorizeRecordNotFound` / `IsAuthorizeRecordUnavailable` and
+  `TenantRouting.isAuthorizeRecordNotFound` / `isAuthorizeRecordUnavailable`. The status code is read,
+  never the text. `KeyAccessDeniedReason` / `KEY_ACCESS_DENIED_REASON` are exported.
+- **Advert.** `WIRE_FEATURE_AUTHORIZE_RECORDS = "feature_flag.authorize_records"`, read from
+  `server_wire_features()` / `serverWireFeatures()`.
+- Stubs regenerated from the BSR (`seam.api.v1` at seam-runtime 4ee4d273a). `contract/rpc-manifest.txt` and
+  `contract/field-manifest.txt` gain the verb, `AuthorizeRecordRef`, `AuthorizeRecordView` and `Proof`.
+  `seam-verify` is unaffected, because R5b changes no event and no sealed byte.
+- **Minimum runtime 0.153.0** for this call. See `COMPATIBILITY.md`.
+
 ## 0.145.0 — 2026-11-28
 
 ### `seam.event.v1` `AuthorizeEvaluated` outcome (12) and record_stored (13); seam-verify 0.12.0 (runtime R5, seam-runtime#2166)

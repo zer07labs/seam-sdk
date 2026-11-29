@@ -24,6 +24,11 @@ WIRE_FEATURE_OUTCOME_OBSERVED_AT = "outcome.observed_at"
 WIRE_FEATURE_CERT_REF = "feature_flag.cert_ref"
 """This replica consumes the ``cert_ref`` feature flag (runtime 0.91.0): typed
 ``decision-cert:sha256:<hex>`` evaluation refs, and ``DecisionSealed.certificate``."""
+WIRE_FEATURE_AUTHORIZE_RECORDS = "feature_flag.authorize_records"
+"""This replica consumes the ``authorize_records`` feature flag (runtime 0.153.0, R5b): an
+``AuthorizeRequest.decision`` is recorded where the tenant's flag and section resolve, and
+``GetAuthorizeRecord`` serves it back. Advertised by the build, not per tenant: absent means the replica
+cannot serve records at all; present does not mean a given tenant has them on."""
 
 # The runtime's limits (``seamd::facade::OUTCOME_METRICS_MAX`` / ``OUTCOME_METRIC_KEY_MAX``).
 OUTCOME_METRICS_MAX = 16

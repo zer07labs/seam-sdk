@@ -194,4 +194,21 @@ class TenantRoutingTest {
         assertFalse(TenantRouting.isRefusalUnrecorded(refusal(Status.Code.UNAVAILABLE.value(), "REFUSAL_UNRECORDED", d, Map.of())));
         assertFalse(TenantRouting.isRefusalUnrecorded(refusal(fp, "REFUSAL_UNRECORDED", "example.com", Map.of())));
     }
+
+    @Test
+    void authorizeRecordResultsAreClassifiedByStatusCodeOnly() {
+        for (String msg : new String[] {"no such authorize record", "", "anything else"}) {
+            StatusRuntimeException e = Status.NOT_FOUND.withDescription(msg).asRuntimeException();
+            assertTrue(TenantRouting.isAuthorizeRecordNotFound(e));
+            assertFalse(TenantRouting.isAuthorizeRecordUnavailable(e));
+        }
+        StatusRuntimeException u = refusal(Status.Code.UNAVAILABLE.value(), TenantRouting.KEY_ACCESS_DENIED_REASON, TenantRouting.SEAM_ERROR_DOMAIN, Map.of());
+        assertTrue(TenantRouting.isAuthorizeRecordUnavailable(u));
+        assertFalse(TenantRouting.isAuthorizeRecordNotFound(u));
+        assertFalse(TenantRouting.isRefusalUnrecorded(u));
+        assertTrue(TenantRouting.isAuthorizeRecordUnavailable(Status.UNAVAILABLE.asRuntimeException()));
+        assertFalse(TenantRouting.isAuthorizeRecordNotFound(Status.PERMISSION_DENIED.asRuntimeException()));
+        assertFalse(TenantRouting.isAuthorizeRecordUnavailable(new RuntimeException("boom")));
+        assertFalse(TenantRouting.isAuthorizeRecordNotFound(null));
+    }
 }

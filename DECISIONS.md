@@ -1221,7 +1221,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:2658-2680` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:2682-2704` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -2051,7 +2051,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:2692` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:2716` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -3577,3 +3577,31 @@ The two R5 event fields land in the event manifest because this SDK carries them
 - No hand-written client reads them, so the generated stubs are the whole client surface.
 - The 0.145.0 release was refused at exactly this gate (exit 8). This change is the remedy. The waves leader
   approved one PR that also clears `SEAM_RUNTIME_BUILD_REF` (closes #479).
+
+
+## 2026-11-29 — `GetAuthorizeRecord` lands in the clients and the manifests (runtime R5b, seam-runtime#2174)
+
+A DESIGN record. The waves leader (seam-runtime-31) approved the shape. The API choices are Opus-settled and
+reversible.
+
+- **Python and TypeScript wire the verb**, as the RPC-manifest gate requires: it is a subject-scoped
+  data-plane read, the read-back of the decision `authorize(..., decision=)` already sends. It is a
+  credentialed read, with the same refresh-once rule as `get_escalation`.
+- **Go, Java and Kotlin get classifiers, not a client.** They are crypto shims that never compile against
+  the generated transport, so the generated stub is the call. The classifiers sit beside `WRONG_CELL` and
+  `REFUSAL_UNRECORDED`, and they read the status code only.
+- **NOT_FOUND is one typed error, selected on the code.** The runtime collapses every miss into one fixed
+  message on purpose. A subclass of `NotFoundError` keeps existing catches working.
+- **UNAVAILABLE is retryable on this read only, and bounded.** The runtime's answer is `KEY_ACCESS_DENIED`
+  with no `RetryInfo`. The read writes nothing, so a re-invoke is safe. The leader's condition: retries stay
+  under the helpers' existing attempt and budget caps, and the docs say the refusal may be permanent,
+  because a key can stay revoked or disabled indefinitely. A crypto-shredded tenant is not this answer on
+  this read: its `KeyUnavailable` is a miss, so `NOT_FOUND` (runtime `authorize_record.rs`
+  `open_authorize_record`, spec "Reading an Authorize record back"). seam-runtime#2178 changes subject calls
+  through `refuse_if_erased` to `FAILED_PRECONDITION`, not this read, and that maps to its own class. `KEY_ACCESS_DENIED` is
+  not made globally retryable: on a write, the side effects are the call's to judge.
+- **The retype happens inside the call's `send`,** so a failure of the credential's refresh `Admit` keeps
+  its own class (`CHALLENGE_REFUSED` is not a record outage).
+- **No vendored record fixture.** The runtime ships none at 4ee4d273a. The decode tests build the view
+  from the generated message and pin its field numbers.
+

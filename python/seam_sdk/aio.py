@@ -46,8 +46,10 @@ from .crypto import CallSigDecision, build_presentation, verify_tct
 from .errors import (
     FailedPreconditionError,
     IssuerMismatchError,
+    SeamRpcError,
     UnauthenticatedError,
     UnavailableError,
+    _authorize_record_error,
     is_retryable,
     map_rpc_error,
 )
@@ -318,6 +320,40 @@ class SeamClient:
             ),
             timeout=timeout,
         )
+
+    async def get_authorize_record(
+        self,
+        authorize_id: str,
+        *,
+        credential: Optional[Agent] = None,
+        timeout: float = DEFAULT_TIMEOUT_S,
+    ) -> pb.AuthorizeRecordView:
+        """The async twin of :meth:`seam_sdk.SeamClient.get_authorize_record`: the same typed
+        :class:`AuthorizeRecordNotFoundError` / :class:`AuthorizeRecordUnavailableError`."""
+        return await self._credentialed_call(
+            credential,
+            "/seam.api.v1.SeamAuthorization/GetAuthorizeRecord",
+            authorize_id,
+            None,
+            lambda md: self._get_authorize_record_send(md, authorize_id, timeout),
+            timeout=timeout,
+        )
+
+    async def _get_authorize_record_send(
+        self, md: Optional[list], authorize_id: str, timeout: float
+    ) -> pb.AuthorizeRecordView:
+        # Retyped inside ``send`` only, exactly as the sync client: the refresh ``Admit`` keeps its class.
+        try:
+            return await self._authz.GetAuthorizeRecord(
+                pb.AuthorizeRecordRef(authorize_id=authorize_id),
+                timeout=timeout,
+                metadata=md,
+            )
+        except SeamRpcError as e:
+            typed = _authorize_record_error(e)
+            if typed is e:
+                raise
+            raise typed from e
 
     async def _refresh_ticket(
         self, agent: Agent, failed: bytes, timeout: float

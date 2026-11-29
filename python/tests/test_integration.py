@@ -23,6 +23,7 @@ from demo_voters import DemoVotingClient
 from seam_sdk.client import commitment_view
 from seam_sdk import (
     Agent,
+    AuthorizeRecordNotFoundError,
     BudgetLimits,
     CallSigDecision,
     InvalidArgumentError,
@@ -32,6 +33,7 @@ from seam_sdk import (
     SeamClient,
     StepUsage,
     UnauthenticatedError,
+    WIRE_FEATURE_AUTHORIZE_RECORDS,
     WIRE_FEATURE_ENROLL_KIND,
     WIRE_FEATURE_OUTCOME_OBSERVED_AT,
     WIRE_FEATURE_OUTCOME_REWARD_METRICS,
@@ -376,6 +378,27 @@ def test_authorize_live_decision_is_covered_by_call_sig_v4(governed_server):
         )
     # The same agent and ticket without a decision is an ordinary verdict: the refusal is the decision's.
     assert client.authorize(agent, "wire_transfer", {"amount": 125}).verdict == "ALLOW"
+
+
+def test_get_authorize_record_live_miss_is_the_one_typed_not_found(server):
+    """R5b (runtime 0.153.0) end to end: the replica advertises ``feature_flag.authorize_records``, and an
+    id that names no record is :class:`AuthorizeRecordNotFoundError`. The id is the caller's own, so the
+    runtime's fixed text never echoing it is checked here too. No record is written: this lane's runtime
+    has no signed tenant snapshot, so a decision is still ``DECISION_NOT_ACCEPTED`` (test above)."""
+    client = DemoVotingClient.connect(server)
+    agent = Agent(bytes([42] * 32))
+    # Enrol (admit) the caller, so the miss is the record's and not the caller's.
+    client.run_decision(
+        agent,
+        "py-r5b-sid-0123456789abcdef",
+        ["fraud-v3", "risk-v2"],
+        [("fraud-v3", "APPROVE"), ("risk-v2", "APPROVE")],
+    )
+    assert WIRE_FEATURE_AUTHORIZE_RECORDS in client.server_wire_features()
+    unknown = "01JDZ8N0K3PYR5BUNKNOWN0000"
+    with pytest.raises(AuthorizeRecordNotFoundError) as ei:
+        client.get_authorize_record(unknown, credential=agent)
+    assert unknown not in ei.value.details()
 
 
 def test_authorize_live_round_trip_aio(governed_server):

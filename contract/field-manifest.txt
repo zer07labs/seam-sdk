@@ -217,6 +217,16 @@ AuditEntry/seq
 AuditTrailResponse/entries
 AuthorizeDecision/data
 AuthorizeDecision/outcome
+AuthorizeRecordRef/authorize_id
+AuthorizeRecordView/authorize_id
+AuthorizeRecordView/data
+AuthorizeRecordView/flow_id
+AuthorizeRecordView/namespace
+AuthorizeRecordView/occurred_at
+AuthorizeRecordView/outcome
+AuthorizeRecordView/proof
+AuthorizeRecordView/tenant
+AuthorizeRecordView/verdict
 AuthorizeRequest/agent_id
 AuthorizeRequest/call_sig
 AuthorizeRequest/client_request_id
@@ -596,6 +606,8 @@ ExplanationKind#EXPLANATION_KIND_OBJECTION
 ExplanationKind#EXPLANATION_KIND_PROPOSAL
 ExplanationKind#EXPLANATION_KIND_UNSPECIFIED
 ExplanationKind#EXPLANATION_KIND_VOTE
+Proof#PROOF_NONE
+Proof#PROOF_UNSPECIFIED
 RequesterKind#REQUESTER_KIND_HUMAN
 RequesterKind#REQUESTER_KIND_UNSPECIFIED
 SealAttestationAvailability#SEAL_ATTESTATION_AVAILABILITY_ARCHIVED

@@ -57,8 +57,8 @@ from seam_sdk.errors import (
 from test_authorize import FakeSeam
 from test_credential_wiring import CALLS, CRED_SEED, OTHER_CRED_SEED
 
-# The six verbs Phase 1 retries, the seven steps Phase 2 retries, the two context verbs, and the three
-# writes that never do. Asserted to partition the shared 18-verb table, so a verb added there without a decision here
+# The seven verbs Phase 1 retries, the seven steps Phase 2 retries, the two context verbs, and the three
+# writes that never do. Asserted to partition the shared 19-verb table, so a verb added there without a decision here
 # fails loudly.
 READS_AND_OUTCOME = (
     "SessionStatus",
@@ -66,6 +66,7 @@ READS_AND_OUTCOME = (
     "ReplayDecision",
     "GetCommitmentProof",
     "GetEscalation",
+    "GetAuthorizeRecord",
     "ReportOutcome",
 )
 SUBMITS = (
@@ -83,7 +84,7 @@ CONTEXT = ("RegisterContext", "ResolveContext")
 RETRYING = READS_AND_OUTCOME + SUBMITS + CONTEXT
 assert set(RETRYING) | set(EXCLUDED) == set(CALLS) and not set(RETRYING) & set(EXCLUDED)
 assert (len(READS_AND_OUTCOME), len(SUBMITS), len(EXCLUDED), len(CONTEXT)) == (
-    6,
+    7,
     7,
     3,
     2,

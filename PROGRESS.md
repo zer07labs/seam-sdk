@@ -181,9 +181,9 @@ sibling reads: the protos via `buf`, `../seam-runtime/docs/**`, `../seam-runtime
 | `ts/src/client.ts:432` | `collectiveOutcomeOf(resp: DecisionResponse | SessionStep)` — the TS twin. **Phase 3 DONE.** It needed a real union: protobuf-es brands messages, so passing a `SessionStep` is a *compile error* today (reproduced: `TS2345`, `$typeName` mismatch). `:169-174` `UnknownCollectiveVerdictError(rawValue, decisionId: string)` — **required** `string`, so `:229`'s `resp.decisionId` became `resp.decisionId ?? ""`; a verifier mutation removing that coalesce reddens a test, so it is load-bearing, not decoration. |
 | `ts/gen/seam/api/v1/seam_pb.ts` | Branded `SessionStep = Message<"seam.api.v1.SessionStep"> & {…}` — the reason Phase 3's TS half is a hard block, not a typing nicety. Also carries `collectiveOutcome?` on the same branded type. Cited by symbol, not by line: this is a generated, gitignored file, and a line number into it is correct only until the next `make generate`. |
 | `python/seam_sdk/_gen/seam/api/v1/seam_pb2.pyi` | `SessionStep.collective_outcome` in the Python stubs — generated, never surfaced. Cited by symbol for the same reason as the row above; it carried `:289,297` until round 3, in direct violation of that rule and of `test_no_document_line_anchors_into_a_generated_file`, which it evaded **only** because a comma-list matches `CITATION` not at all. The rule was stated one row up and broken the next. |
-| `python/seam_sdk/client.py:979`, `ts/src/client.ts:1793` | `submit_commit` / `submitCommit` return a `SessionStep` — the caller Phase 3 exists for. |
+| `python/seam_sdk/client.py:979`, `ts/src/client.ts:1824` | `submit_commit` / `submitCommit` return a `SessionStep` — the caller Phase 3 exists for. |
 | `python/tests/test_collective_outcome.py`, `ts/tests/collective_outcome.test.ts` | `DecisionResponse` cases only. **Phase 3** adds the `SessionStep` cases (absent ⇒ none; `UNSPECIFIED` ⇒ raise; unknown ⇒ raise; non-commit step ⇒ none). Drive red first. |
-| `python/seam_sdk/client.py:879` + `python/seam_sdk/client.py:934` · `python/seam_sdk/aio.py:580` + `python/seam_sdk/aio.py:635` · `ts/src/client.ts:1677` + `ts/src/client.ts:1738` | `submit_evaluation` / `submit_objection` — **already delivered** by `c49d005`. Do not re-plan. Written as six separate citations rather than three comma-lists, because a comma-list matches `CITATION` **not at all**: `` `…:723,759` `` was wrong twice in a row — once before this phase and once *inside the commit whose message claims it shifted every citation below `:239`* — and nothing ever said so. |
+| `python/seam_sdk/client.py:879` + `python/seam_sdk/client.py:934` · `python/seam_sdk/aio.py:580` + `python/seam_sdk/aio.py:635` · `ts/src/client.ts:1708` + `ts/src/client.ts:1769` | `submit_evaluation` / `submit_objection` — **already delivered** by `c49d005`. Do not re-plan. Written as six separate citations rather than three comma-lists, because a comma-list matches `CITATION` **not at all**: `` `…:723,759` `` was wrong twice in a row — once before this phase and once *inside the commit whose message claims it shifted every citation below `:239`* — and nothing ever said so. |
 | `python/seam_sdk/client.py:915-916` · `python/seam_sdk/aio.py:618-619` · `ts/src/client.ts:1693` | `confidence` presence mapping — `None` ⇒ field-absent, never `0.0`. Correct in both languages; pinned by `python/tests/test_evaluation_confidence.py:55,64,87,100` and `ts/tests/evaluation.test.ts:59,70,85,93`. |
 > **Read every row below as *as at plan time*, 2026-08-31, unless the row says otherwise.** Some
 > were updated mid-run and some were not, which is worse than either — an unstamped map invites a
@@ -4093,7 +4093,7 @@ from the list API the canary queries. Ordering is free and load-bearing: the loo
 first healthy candidate. The constant's comment also lost a false rationale — it justified the age
 spread as a hedge against a **retention** sweep, and no retention sweep has ever run here. The real
 yank predicate is "named in an advisory as unconditionally broken": 27 runs deleted only 0.7.7 and
-0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:2692`).
+0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:2716`).
 
 **Two claims of my own were overturned, and are corrected in place rather than dropped.** I had
 recorded that the `yank.yml` runs could not settle whether the `version:` qualifier is actually
@@ -5493,3 +5493,28 @@ sibling-quote check reading a stale `../seam-adapters` (origin/main carries the 
 and Kotlin are green. `STREAM=1 EVENTS=1 ./scripts/check-contract.sh` exits 0. `wire-framing` `supported` is 4.
 `SEAM_RUNTIME_BUILD_REF` = `lanes/lane-1-r5` (c33a08518). The live Python and TS suites are green against a
 local build of it. The merge is BLOCKED until the leader says R5 is in the queue.
+
+## r5b-get-authorize-record (waves scale-retention-authorize, 2026-11-29)
+
+`GetAuthorizeRecord` (runtime R5b, seam-runtime#2174 @ `4ee4d273a`, seamd 0.153.0). Plan:
+`plans/r5b-get-authorize-record.md`. One phase, DONE.
+- Python (sync + aio) and TS client calls, with typed `AuthorizeRecordNotFoundError` and
+  `AuthorizeRecordUnavailableError` (bounded-retryable).
+- Go, Java and Kotlin classifiers; the `feature_flag.authorize_records` advert constant.
+- Manifests +13. The 0.134→0.145 seam-adapters quote is re-pinned.
+
+Local gates:
+- Python 3421 passed / 78 skipped. TS 777 pass, 0 fail.
+- Go, Java and Kotlin green.
+- scripts 773 passed. Sibling quotes OK. Independence 0.
+- `STREAM=1 EVENTS=1 ./scripts/check-contract.sh` exit 0.
+- Live Python 16 passed and TS 11 passed against a seam-server built from a `4ee4d273a` export, including the new
+  R5b miss tests.
+- Opus verify, round 1: FAIL on docs only. The claim that a shredded tenant answers `UNAVAILABLE` was wrong:
+  at `4ee4d273a` a shredded tenant's `KeyUnavailable` is a miss (`NOT_FOUND`). The docs were reworded in
+  five languages and the three tracked docs, and every gate re-ran green. The code was found correct
+  (retype scope, pickling, `is_retryable` side effects, nil handling, citations).
+- CI round 1 on #489: `spec-pin` was red because R5b also reworded `seam-event.v1.md` (`outcome` /
+  `record_stored` set together). Re-vendored the whole file at `4ee4d27`. The change is wording only: the
+  verifier carries both fields and asserts neither, so seam-verify is unchanged. pytest 3421 passed, verify
+  cargo 0 failed, and the spec gate is OK via gh.

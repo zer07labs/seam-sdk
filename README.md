@@ -651,7 +651,7 @@ signal. Go, Java and Kotlin generate the verb from the BSR module and carry no c
 **`authorize` — the 1-RTT advisory tool-call gate.** Both clients expose the pre-tool-call
 `Authorize` verb: a ticketed call (admission handshake amortized across calls, refreshed at 80% TTL,
 revocation-stampede-safe, and on an `UNAUTHENTICATED` refreshed once and resent once — the same
-single refresh the credentialed reads `get_escalation`, `session_status`, `get_decision`,
+single refresh the credentialed reads `get_escalation`, `get_authorize_record`, `session_status`, `get_decision`,
 `replay_decision`, `get_commitment_proof` (so `verify_decision`), `report_outcome` and the seven
 `submit_*` steps take when they carry a credential, #275; `open_session`, `cancel_session` and
 `expire_session` make exactly one call. A `submit_*` resend after a step that sealed the session returns

@@ -185,3 +185,28 @@ func TestRefusalUnrecordedIsRecognisedOnTheReasonOnly(t *testing.T) {
 		t.Fatal("a foreign-domain ErrorInfo read as REFUSAL_UNRECORDED")
 	}
 }
+
+func TestAuthorizeRecordResultsAreClassifiedByStatusCodeOnly(t *testing.T) {
+	// Every miss is one NOT_FOUND whatever its text; the message is never read.
+	for _, msg := range []string{"no such authorize record", "", "anything else"} {
+		err := status.Error(codes.NotFound, msg)
+		if !IsAuthorizeRecordNotFound(err) || IsAuthorizeRecordUnavailable(err) {
+			t.Fatalf("NOT_FOUND %q misclassified", msg)
+		}
+	}
+	unavailable := refusal(t, codes.Unavailable, KeyAccessDeniedReason, SeamErrorDomain, nil)
+	if !IsAuthorizeRecordUnavailable(unavailable) || IsAuthorizeRecordNotFound(unavailable) {
+		t.Fatal("custody UNAVAILABLE misclassified")
+	}
+	if !IsAuthorizeRecordUnavailable(status.Error(codes.Unavailable, "transport")) {
+		t.Fatal("a reason-less UNAVAILABLE is the same class on this read")
+	}
+	if IsRefusalUnrecorded(unavailable) || IsTenantMoving(unavailable) {
+		t.Fatal("KEY_ACCESS_DENIED read as another refusal")
+	}
+	for _, err := range []error{nil, errors.New("boom"), status.Error(codes.PermissionDenied, "confined")} {
+		if IsAuthorizeRecordNotFound(err) || IsAuthorizeRecordUnavailable(err) {
+			t.Fatalf("%v misclassified", err)
+		}
+	}
+}
