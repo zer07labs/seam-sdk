@@ -133,6 +133,8 @@ from .errors import (
     NOT_GOVERNED_REASON,
     is_not_governed,
     AlreadyExistsError,
+    AuthorizeRecordNotFoundError,
+    AuthorizeRecordUnavailableError,
     CanonicalizationError,
     DeadlineExceededError,
     FailedPreconditionError,
@@ -150,11 +152,13 @@ from .errors import (
     UnimplementedError,
     UnknownCollectiveVerdictError,
     UnknownVerdictError,
+    KEY_ACCESS_DENIED_REASON,
     REFUSAL_UNRECORDED_REASON,
     SESSION_UNAVAILABLE_REASON,
     SUBJECT_ERASED_REASON,
     TENANT_MOVING_REASON,
     WRONG_CELL_REASON,
+    is_authorize_record_unavailable,
     is_refusal_unrecorded,
     is_retryable,
     is_session_unavailable,
@@ -180,6 +184,7 @@ from .dpop import (
 )
 from ._outcome import (
     OUTCOME_METRICS_MAX,
+    WIRE_FEATURE_AUTHORIZE_RECORDS,
     WIRE_FEATURE_CERT_REF,
     WIRE_FEATURE_ENROLL_KIND,
     WIRE_FEATURE_OUTCOME_OBSERVED_AT,
@@ -305,6 +310,7 @@ __all__ = [
     "ENROLMENT_KIND_VOTER",
     "ENROLMENT_KINDS",
     # Wire features (OI-R6) — ServerInfo.wire_features; gates for ReportOutcome's BP-2 fields
+    "WIRE_FEATURE_AUTHORIZE_RECORDS",
     "WIRE_FEATURE_CERT_REF",
     "WIRE_FEATURE_ENROLL_KIND",
     # cert-ref (runtime 0.91.0) — DecisionSealed.certificate; provenance is a closed int32 set
@@ -363,6 +369,11 @@ __all__ = [
     # REFUSAL_UNRECORDED (Authorize D3): FAILED_PRECONDITION + RetryInfo, retryable, never an allow
     "REFUSAL_UNRECORDED_REASON",
     "is_refusal_unrecorded",
+    # GetAuthorizeRecord (runtime 0.153.0, R5b)
+    "AuthorizeRecordNotFoundError",
+    "AuthorizeRecordUnavailableError",
+    "KEY_ACCESS_DENIED_REASON",
+    "is_authorize_record_unavailable",
     "DEFAULT_RETRY_BUDGET_S",
     "with_session_retry",
     "with_session_retry_async",

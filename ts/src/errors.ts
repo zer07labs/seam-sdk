@@ -151,6 +151,11 @@ export const TENANT_MOVING_REASON = "TENANT_MOVING";
  * false). The proof of a replay-guarded write was burned at admission, so the client drops that ticket
  * exactly as for {@link TENANT_MOVING_REASON}. Branch on this reason, never the message. */
 export const REFUSAL_UNRECORDED_REASON = "REFUSAL_UNRECORDED";
+/** `ErrorInfo.reason` of an `UNAVAILABLE` (HTTP 503) refusal with no `RetryInfo`: the tenant's key custody
+ * refused to open a key (a KEK revoked or disabled, a KMS unreachable). On `getAuthorizeRecord` it surfaces as {@link AuthorizeRecordUnavailableError}.
+ * Deliberately **not** {@link isRetryable} on its own: on a write, the refusal's side effects are the call's,
+ * not the SDK's, to judge. */
+export const KEY_ACCESS_DENIED_REASON = "KEY_ACCESS_DENIED";
 
 const STATUS_DETAILS_KEY = "grpc-status-details-bin";
 const ERROR_INFO_TYPE = "google.rpc.ErrorInfo";
@@ -386,7 +391,43 @@ export function isRefusalUnrecorded(e: unknown): boolean {
  * head), so a blind re-invoke is not their remedy. Classification only: the SDK still never retries
  * on its own; {@link withSessionRetry} is the opt-in loop. */
 export function isRetryable(e: unknown): boolean {
-  return isSessionUnavailable(e) || isTenantMoving(e) || isRefusalUnrecorded(e);
+  return isSessionUnavailable(e) || isTenantMoving(e) || isRefusalUnrecorded(e) || isAuthorizeRecordUnavailable(e);
+}
+
+/** `getAuthorizeRecord` found nothing this caller may read (runtime 0.153.0, seam-runtime R5b). One error
+ * for every miss: an unknown id, another tenant's id, an id outside the caller's namespace scope, an expired
+ * or erased record, a tenant whose `authorize_records` section is absent or refused, an unenrolled caller,
+ * and (subject enforcement off) a call with no proven subject. The runtime makes these indistinguishable on
+ * purpose and its message never echoes the id, so there is nothing to parse: catch this class. Not
+ * retryable. A {@link NotFoundError}, so an existing `instanceof NotFoundError` still matches. */
+export class AuthorizeRecordNotFoundError extends NotFoundError {}
+
+/** `getAuthorizeRecord` could not be served right now (`UNAVAILABLE`, HTTP 503). In scope, the runtime
+ * answers this when the tenant's key custody refuses to open the record (`reason`
+ * {@link KEY_ACCESS_DENIED_REASON}, no `RetryInfo`); a transport failure on this read is the same class. It
+ * is {@link isRetryable} — the read writes nothing, so re-invoking it is safe — but only **bounded**, under
+ * {@link withSessionRetry}'s attempt and budget caps. It may never clear: a key revoked or disabled stays
+ * refused until its owner restores it, which may be never. Never retry it indefinitely, and never read it as
+ * a miss. (A crypto-shredded tenant's records are a miss: {@link AuthorizeRecordNotFoundError}.) A {@link UnavailableError}, so an existing
+ * `instanceof UnavailableError` still matches. */
+export class AuthorizeRecordUnavailableError extends UnavailableError {}
+
+/** True when `e` is {@link AuthorizeRecordUnavailableError}. {@link isRetryable}, bounded: it may be
+ * permanent (a key that stays revoked). */
+export function isAuthorizeRecordUnavailable(e: unknown): boolean {
+  return e instanceof AuthorizeRecordUnavailableError;
+}
+
+/** Retype a `getAuthorizeRecord` failure in place: every `NOT_FOUND` becomes
+ * {@link AuthorizeRecordNotFoundError}, every `UNAVAILABLE` {@link AuthorizeRecordUnavailableError}. By status
+ * code only, never the message. Anything else is returned as {@link toSeamError} leaves it. @internal */
+export function authorizeRecordError(e: unknown): unknown {
+  const t = toSeamError(e);
+  if (t instanceof ConnectError) {
+    if (t.code === Code.NotFound) Object.setPrototypeOf(t, AuthorizeRecordNotFoundError.prototype);
+    else if (t.code === Code.Unavailable) Object.setPrototypeOf(t, AuthorizeRecordUnavailableError.prototype);
+  }
+  return t;
 }
 export class DeadlineExceededError extends SeamRpcError {}
 export class UnimplementedError extends SeamRpcError {}

@@ -383,7 +383,7 @@ interface CredentialSpec {
   invoke: (c: SeamClient, cred: Agent | undefined) => Promise<unknown>;
 }
 
-/** The same 18 verbs as `test_credential_wiring.py`'s `CALLS` table — rpc full name, bodyless vs.
+/** The same 19 verbs as `test_credential_wiring.py`'s `CALLS` table — rpc full name, bodyless vs.
  * bodied (and its request schema, to recompute the expected digest independently), and how to
  * invoke it with/without `credential`. */
 const CREDENTIAL_CALLS: Record<string, CredentialSpec> = {
@@ -480,6 +480,12 @@ const CREDENTIAL_CALLS: Record<string, CredentialSpec> = {
     resourceId: "az-1",
     invoke: (c, cred) => c.getEscalation("az-1", { credential: cred }),
   },
+  GetAuthorizeRecord: {
+    rpc: "/seam.api.v1.SeamAuthorization/GetAuthorizeRecord",
+    bodyless: true,
+    resourceId: "az-2",
+    invoke: (c, cred) => c.getAuthorizeRecord("az-2", { credential: cred }),
+  },
   GetCommitmentProof: {
     rpc: "/seam.api.v1.SeamCoordination/GetCommitmentProof",
     bodyless: true,
@@ -511,7 +517,7 @@ function expectedBodyDigest(spec: CredentialSpec, recordedInput: Record<string, 
   return toolInputDigest(toBinary(spec.schema, msg));
 }
 
-test("credential=: omitted sends no headers, on every one of the 18 target verbs", async () => {
+test("credential=: omitted sends no headers, on every one of the 19 target verbs", async () => {
   for (const [name, spec] of Object.entries(CREDENTIAL_CALLS)) {
     const calls: Recorded[] = [];
     const client = new SeamClient(fakeTransport(calls, minimalHandle));
@@ -522,7 +528,7 @@ test("credential=: omitted sends no headers, on every one of the 18 target verbs
   }
 });
 
-test("credential=: attaches a ticket + signature that verifies, on every one of the 18 target verbs", async () => {
+test("credential=: attaches a ticket + signature that verifies, on every one of the 19 target verbs", async () => {
   const credential = new Agent(new Uint8Array(32).fill(3));
   const pubkey = ed25519.getPublicKey(credential.seed);
   for (const [name, spec] of Object.entries(CREDENTIAL_CALLS)) {
@@ -1052,6 +1058,7 @@ const REFRESHING = [
   "ReplayDecision",
   "GetCommitmentProof",
   "GetEscalation",
+  "GetAuthorizeRecord",
   "ReportOutcome",
   ...SUBMITS,
   "RegisterContext",

@@ -15,8 +15,14 @@ import {
 } from "../src/client.js";
 import { SeamAdminClient } from "../src/admin.js";
 import { requestSig } from "../src/crypto.js";
-import { InvalidArgumentError, PermissionDeniedError, UnauthenticatedError } from "../src/errors.js";
 import {
+  AuthorizeRecordNotFoundError,
+  InvalidArgumentError,
+  PermissionDeniedError,
+  UnauthenticatedError,
+} from "../src/errors.js";
+import {
+  WIRE_FEATURE_AUTHORIZE_RECORDS,
   WIRE_FEATURE_ENROLL_KIND,
   WIRE_FEATURE_OUTCOME_OBSERVED_AT,
   WIRE_FEATURE_OUTCOME_REWARD_METRICS,
@@ -190,6 +196,24 @@ test("BP-2: outcome fields follow the advertised gate", { skip: SKIP }, async ()
     }
     // A report with none of the fields is unaffected either way.
     assert.equal(await client.reportOutcome(dec.decisionId, true, { idempotencyKey: "ts-bp2-plain" }), true);
+  });
+});
+
+test("R5b: a getAuthorizeRecord miss is the one typed NOT_FOUND, and the advert is listed", { skip: SKIP }, async () => {
+  await withServer(8099, async (addr) => {
+    const client = demoVoting(SeamClient.connect(`http://${addr}`));
+    const agent = demoAgent();
+    // Enrol (admit) the caller, so the miss is the record's and not the caller's.
+    const votes: [string, string][] = [["fraud-v3", "APPROVE"], ["risk-v2", "APPROVE"]];
+    await client.runDecision(agent, "ts-r5b-sid-0123456789abcdef", ["fraud-v3", "risk-v2"], votes);
+    assert.ok((await client.serverWireFeatures()).includes(WIRE_FEATURE_AUTHORIZE_RECORDS));
+    const unknown = "01JDZ8N0K3TSR5BUNKNOWN0000";
+    const e = await client.getAuthorizeRecord(unknown, { credential: agent }).then(
+      () => assert.fail("resolved"),
+      (x: unknown) => x,
+    );
+    assert.ok(e instanceof AuthorizeRecordNotFoundError, String(e));
+    assert.ok(!e.rawMessage.includes(unknown));
   });
 });
 

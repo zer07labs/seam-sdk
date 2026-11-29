@@ -45,6 +45,7 @@ SeamAdmin/RevokeTenant
 SeamAdmission/Admit
 SeamAdmission/IssueChallenge
 SeamAuthorization/Authorize
+SeamAuthorization/GetAuthorizeRecord
 SeamAuthorization/GetEscalation
 SeamAuthorization/GetEscalationDelivery
 SeamContext/RegisterContext

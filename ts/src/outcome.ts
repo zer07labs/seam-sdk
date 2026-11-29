@@ -20,6 +20,13 @@ export const WIRE_FEATURE_OUTCOME_OBSERVED_AT = "outcome.observed_at";
  * `decision-cert:sha256:<hex>` evaluation refs, and `DecisionSealed.certificate`.
  */
 export const WIRE_FEATURE_CERT_REF = "feature_flag.cert_ref";
+/**
+ * This replica consumes the `authorize_records` feature flag (runtime 0.153.0, R5b): an
+ * `AuthorizeRequest.decision` is recorded where the tenant's flag and section resolve, and
+ * `getAuthorizeRecord` serves it back. Advertised by the build, not per tenant: absent means the replica
+ * cannot serve records at all; present does not mean a given tenant has them on.
+ */
+export const WIRE_FEATURE_AUTHORIZE_RECORDS = "feature_flag.authorize_records";
 
 /** The most `metrics` entries one report may carry (`seamd::facade::OUTCOME_METRICS_MAX`). */
 export const OUTCOME_METRICS_MAX = 16;

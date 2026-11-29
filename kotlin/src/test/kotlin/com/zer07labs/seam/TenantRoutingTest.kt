@@ -170,4 +170,21 @@ class TenantRoutingTest {
         assertFalse(TenantRouting.isRefusalUnrecorded(refusal(Status.Code.UNAVAILABLE, "REFUSAL_UNRECORDED", d, emptyMap())))
         assertFalse(TenantRouting.isRefusalUnrecorded(refusal(fp, "REFUSAL_UNRECORDED", "example.com", emptyMap())))
     }
+
+    @Test
+    fun authorizeRecordResultsAreClassifiedByStatusCodeOnly() {
+        for (msg in listOf("no such authorize record", "", "anything else")) {
+            val e = Status.NOT_FOUND.withDescription(msg).asRuntimeException()
+            assertTrue(TenantRouting.isAuthorizeRecordNotFound(e))
+            assertFalse(TenantRouting.isAuthorizeRecordUnavailable(e))
+        }
+        val u = refusal(Status.Code.UNAVAILABLE, TenantRouting.KEY_ACCESS_DENIED_REASON, TenantRouting.SEAM_ERROR_DOMAIN, emptyMap())
+        assertTrue(TenantRouting.isAuthorizeRecordUnavailable(u))
+        assertFalse(TenantRouting.isAuthorizeRecordNotFound(u))
+        assertFalse(TenantRouting.isRefusalUnrecorded(u))
+        assertTrue(TenantRouting.isAuthorizeRecordUnavailable(Status.UNAVAILABLE.asRuntimeException()))
+        assertFalse(TenantRouting.isAuthorizeRecordNotFound(Status.PERMISSION_DENIED.asRuntimeException()))
+        assertFalse(TenantRouting.isAuthorizeRecordUnavailable(RuntimeException("boom")))
+        assertFalse(TenantRouting.isAuthorizeRecordNotFound(null))
+    }
 }

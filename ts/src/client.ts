@@ -66,6 +66,7 @@ import {
   type VoterVerificationInput,
 } from "./crypto.js";
 import {
+  authorizeRecordError,
   errorMappingInterceptor,
   InvalidArgumentError,
   ProtocolViolationError,
@@ -112,7 +113,7 @@ const REPLAY_GUARDED: ReadonlySet<string> = new Set(
 //     stale, the Authorize itself (1), and — on `UNAUTHENTICATED` — a refresh (another 2) plus one
 //     retried Authorize (1). So the worst case is 6x the value passed, not the 1x it reads as.
 //   * The credentialed reads — `sessionStatus`, `getDecision`, `replayDecision`,
-//     `getCommitmentProof` (so `verifyDecision`), `getEscalation` — and `reportOutcome` have the same
+//     `getCommitmentProof` (so `verifyDecision`), `getEscalation`, `getAuthorizeRecord` — and `reportOutcome` have the same
 //     SIX-call bound when they carry a credential (`credential` or a bound agent): they refresh a
 //     rejected ticket once and resend once, exactly as `authorize` does (#275). So do the seven
 //     `submit*` steps (D-SUBMIT-RETRY): the resend re-signs the same request.
@@ -1461,6 +1462,35 @@ export class SeamClient {
       authorizeId,
       opts,
       (headers) => this.authz.getEscalation({ authorizeId }, { ...call(opts), headers }),
+    );
+  }
+
+  /**
+   * Read back one Authorize record by the `authorizeId` its recording `authorize(..., { decision })` call
+   * returned (`SeamAuthorization/GetAuthorizeRecord`, runtime 0.153.0+, seam-runtime R5b). The view's
+   * `proof` is always `PROOF_NONE`: a record is the caller's own decision, encrypted at rest and
+   * retention-bounded, never evidence.
+   *
+   * Rejects with {@link AuthorizeRecordNotFoundError} for every miss (unknown, out of scope, expired, erased,
+   * records disabled for the tenant) — one error, by status code, never by message — and
+   * {@link AuthorizeRecordUnavailableError} ({@link isRetryable}, bounded; possibly permanent) when the
+   * tenant's key custody refuses the open. Check {@link WIRE_FEATURE_AUTHORIZE_RECORDS} in
+   * {@link serverWireFeatures} to learn whether a replica serves records at all. `credential` carries the
+   * caller's identity in band (#508), with the same refresh-once rule as {@link getEscalation}; with subject
+   * enforcement off the runtime serves only a proven subject, so pass one.
+   */
+  async getAuthorizeRecord(authorizeId: string, opts?: CredentialedCallOptions) {
+    return this.credentialedCall(
+      opts?.credential,
+      "/seam.api.v1.SeamAuthorization/GetAuthorizeRecord",
+      authorizeId,
+      opts,
+      // Retyped inside `send` only: a failure of the credential's refresh `Admit` (CHALLENGE_REFUSED)
+      // keeps its own class.
+      (headers) =>
+        this.authz.getAuthorizeRecord({ authorizeId }, { ...call(opts), headers }).catch((e: unknown) => {
+          throw authorizeRecordError(e);
+        }),
     );
   }
 

@@ -347,6 +347,12 @@ TENANT_MOVING_REASON = "TENANT_MOVING"
 #: so the client drops that ticket exactly as for ``TENANT_MOVING``. Branch on this reason, never the
 #: message.
 REFUSAL_UNRECORDED_REASON = "REFUSAL_UNRECORDED"
+#: ``UNAVAILABLE`` (HTTP 503), no ``RetryInfo``: the tenant's key custody refused to open a key (a KEK
+#: revoked or disabled, a KMS unreachable).
+#: On ``GetAuthorizeRecord`` it surfaces as :class:`AuthorizeRecordUnavailableError`. Deliberately
+#: **not** :func:`is_retryable` on its own: on a write the refusal's side effects are the call's, not
+#: the SDK's, to judge.
+KEY_ACCESS_DENIED_REASON = "KEY_ACCESS_DENIED"
 
 _STATUS_DETAILS_KEY = "grpc-status-details-bin"
 _ERROR_INFO_TYPE = "type.googleapis.com/google.rpc.ErrorInfo"
@@ -600,7 +606,8 @@ def is_refusal_unrecorded(exc: BaseException) -> bool:
 
 def is_retryable(exc: BaseException) -> bool:
     """True when re-invoking the same SDK call, unchanged, is safe and is the remedy. Today that is
-    exactly :func:`is_session_unavailable`, :func:`is_tenant_moving` or :func:`is_refusal_unrecorded`. Deliberately narrow: the runtime's other retryable
+    exactly :func:`is_session_unavailable`, :func:`is_tenant_moving`, :func:`is_refusal_unrecorded` or
+    :func:`is_authorize_record_unavailable` (a read; bounded, and possibly permanent). Deliberately narrow: the runtime's other retryable
     refusals each need a different recovery first (``CHALLENGE_REFUSED`` a fresh challenge, a fact
     conflict a re-read chain head), so a blind re-invoke is not their remedy. Classification only:
     the SDK still never retries on its own; :func:`seam_sdk.with_session_retry` is the opt-in loop."""
@@ -608,7 +615,50 @@ def is_retryable(exc: BaseException) -> bool:
         is_session_unavailable(exc)
         or is_tenant_moving(exc)
         or is_refusal_unrecorded(exc)
+        or is_authorize_record_unavailable(exc)
     )
+
+
+class AuthorizeRecordNotFoundError(NotFoundError):
+    """``GetAuthorizeRecord`` found nothing this caller may read (runtime 0.153.0, seam-runtime R5b).
+
+    One error for every miss: an unknown id, another tenant's id, an id outside the caller's namespace
+    scope, an expired or erased record, a tenant whose ``authorize_records`` section is absent or refused,
+    an unenrolled caller, and (subject enforcement off) a call with no proven subject. The runtime makes
+    these indistinguishable on purpose and its message never echoes the id, so there is nothing to parse:
+    catch this class. Not retryable. A :class:`NotFoundError`, so an existing ``except NotFoundError``
+    still catches it."""
+
+
+class AuthorizeRecordUnavailableError(UnavailableError):
+    """``GetAuthorizeRecord`` could not be served right now (``UNAVAILABLE``, HTTP 503).
+
+    In scope, the runtime answers this when the tenant's key custody refuses to open the record
+    (``ErrorInfo.reason`` :data:`KEY_ACCESS_DENIED_REASON`, no ``RetryInfo``); a transport failure on
+    this read is the same class. It is :func:`is_retryable` — the read writes nothing, so re-invoking it
+    is safe — but only **bounded**, under :func:`seam_sdk.with_session_retry`'s attempt and budget caps.
+    It may never clear: a key revoked or disabled stays refused until its owner restores it, which may
+    be never. Never retry it indefinitely, and never read it as a miss. (A crypto-shredded tenant's
+    records are a miss: :class:`AuthorizeRecordNotFoundError`.) An :class:`UnavailableError`, so an existing ``except UnavailableError`` still catches it."""
+
+
+def _authorize_record_error(exc: SeamRpcError) -> SeamRpcError:
+    """Retype a ``GetAuthorizeRecord`` failure: every ``NOT_FOUND`` is
+    :class:`AuthorizeRecordNotFoundError`, every ``UNAVAILABLE`` :class:`AuthorizeRecordUnavailableError`.
+    By status code only, never the message. Anything else is returned unchanged."""
+    cls = {
+        grpc.StatusCode.NOT_FOUND: AuthorizeRecordNotFoundError,
+        grpc.StatusCode.UNAVAILABLE: AuthorizeRecordUnavailableError,
+    }.get(exc.code())
+    if cls is None or isinstance(exc, cls):
+        return exc
+    return cls(exc.code(), exc.details(), exc.trailing_metadata())
+
+
+def is_authorize_record_unavailable(exc: BaseException) -> bool:
+    """True when ``exc`` is :class:`AuthorizeRecordUnavailableError`. :func:`is_retryable`, bounded:
+    it may be permanent (a key that stays revoked)."""
+    return isinstance(exc, AuthorizeRecordUnavailableError)
 
 
 class DeadlineExceededError(SeamRpcError):

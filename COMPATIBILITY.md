@@ -109,13 +109,39 @@ anything pinning it). Python's `authorize(..., decision=CallSigDecision(...))` a
 `authorize(..., { decision })` send the decision a v4 runtime records. Before R5, a runtime ignores the
 field.
 
+### `GetAuthorizeRecord` needs runtime 0.153.0 (seam-runtime R5b, #2174)
+
+`SeamAuthorization/GetAuthorizeRecord` reads back the decision an `Authorize` call recorded. The Python
+client's `get_authorize_record` (`python/seam_sdk/client.py:554`, async twin in `aio.py`) and TypeScript's
+`getAuthorizeRecord` (`ts/src/client.ts:1482`) call it. Go, Java and Kotlin call the generated stub
+directly and classify its errors with `IsAuthorizeRecordNotFound` / `IsAuthorizeRecordUnavailable`
+(`go/routing/routing.go:155`) and the matching `TenantRouting` methods.
+
+**The minimum runtime for this call is 0.153.0.** No compatibility shim is kept (owner rule, 2026-11-28).
+An older runtime has no such method and answers `UNIMPLEMENTED`, which surfaces as the plain
+`UnimplementedError`, never as a not-found. Read `feature_flag.authorize_records` from the replica's
+wire features (`WIRE_FEATURE_AUTHORIZE_RECORDS`) to learn whether a replica serves records at all. It is a
+build advert, so listing it does not mean your tenant has records turned on. A tenant without them gets
+the not-found on every id.
+
+- **Every miss is one error.** `AuthorizeRecordNotFoundError` (`python/seam_sdk/errors.py:622`) covers an
+  unknown id, another tenant's id, an id out of your namespace scope, an expired or erased record, a
+  crypto-shredded tenant's record, and a tenant whose records are off. The SDK selects it on the status code. The runtime's message is fixed and
+  never echoes the id, and the SDK never reads it.
+- **An unavailable record is retryable, but bounded, and may be permanent.**
+  `AuthorizeRecordUnavailableError` (`python/seam_sdk/errors.py:633`, `ts/src/errors.ts:414`) is what the
+  runtime answers when the tenant's key custody refuses the open (reason `KEY_ACCESS_DENIED`, no
+  `RetryInfo`). `is_retryable` / `isRetryable` count it, so `with_session_retry` / `withSessionRetry`
+  re-invoke it within their attempt and time caps, and then raise. A revoked key can come back, but
+  only if its owner restores it, so the refusal may never clear: never retry it without a cap. `KEY_ACCESS_DENIED` on any other call is **not** made retryable.
+
 ---
 
 ## 2. Verified compatibility rows
 
 | Consumer | Constraint on `seam-sdk` | Verified at |
 |---|---|---|
-| `seam-adapters` (`seam-agent-core[sdk]`) | `seam-sdk>=0.134.0,<0.135` | `seam-adapters/core/pyproject.toml:176` |
+| `seam-adapters` (`seam-agent-core[sdk]`) | `seam-sdk>=0.145.0,<0.146` | `seam-adapters/core/pyproject.toml:179` |
 
 **One caveat on this row: the lockfile number is not a real resolution.**
 `seam-adapters/uv.lock:4217` resolved `seam-sdk` **0.17.0** when this row was first verified. That
@@ -387,7 +413,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:2656-2678`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:2680-2702`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was
