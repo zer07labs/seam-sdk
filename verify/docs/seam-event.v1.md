@@ -1,4 +1,9 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 363d45fbd on runtime main (refreshed 2026-11-28).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 4ee4d27 on runtime main (refreshed 2026-11-29).
+     seam-runtime#2174 (R5b, 0.153.0) merged: wording only. AUTHORIZE_EVALUATED outcome and record_stored are set together
+     (a decision row emits only when its record commits) instead of "today both are always unset". No tag, digest or
+     vector change; the verifier carries both fields and asserts neither, so seam-verify is unchanged.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 363d45fbd on runtime main (refreshed 2026-11-28).
      seam-runtime#2166 (R5, #2076) merged: AUTHORIZE_EVALUATED gains outcome (tag 12) and record_stored (tag 13), additive
      and absent from the canonical JSON when unset.
      Prior pin, kept for history:
@@ -721,8 +726,10 @@ they existed.
   `[a-z0-9_.-]`. It is carried plain by design. The decision `data` never rides the event; it lives only in the
   encrypted authorize record, joined by `authorize_id`.
 - `record_stored` is `true` only when this call's authorize record was written in the same transaction as the row.
-- **Today both are always unset.** Authorize records are not live, and the runtime refuses a call carrying a
-  decision before any row is emitted (`authorize.v1.md`, "`call_sig` v4"). A reader MUST still handle them.
+- **Set together, since R5b.** A call carrying a `decision` emits its row only when its authorize record commits
+  with it, so a row with `outcome` set always has `record_stored = true`, and that row is never sampled out. A call
+  without a decision leaves both unset, as before. A call whose decision is refused emits no row at all
+  (`authorize.v1.md`, "Recording a decision"). A reader MUST handle both states.
 - The change moves the `seam_event_descriptor` and `seam_event_corpus` goldens: the hub manifest moves first and
   the vendored copies follow it.
 

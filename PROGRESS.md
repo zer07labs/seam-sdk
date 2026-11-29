@@ -5514,3 +5514,7 @@ Local gates:
   at `4ee4d273a` a shredded tenant's `KeyUnavailable` is a miss (`NOT_FOUND`). The docs were reworded in
   five languages and the three tracked docs, and every gate re-ran green. The code was found correct
   (retype scope, pickling, `is_retryable` side effects, nil handling, citations).
+- CI round 1 on #489: `spec-pin` was red because R5b also reworded `seam-event.v1.md` (`outcome` /
+  `record_stored` set together). Re-vendored the whole file at `4ee4d27`. The change is wording only: the
+  verifier carries both fields and asserts neither, so seam-verify is unchanged. pytest 3421 passed, verify
+  cargo 0 failed, and the spec gate is OK via gh.
