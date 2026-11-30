@@ -35,6 +35,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  golden-local:
+    # Seam golden byte-identity gate, layer 1: this repo's hub-pinned goldens vs the pins in the vendored slice
+    # (contract/golden-manifest.json, a byte copy of the hub's contract/slices/seam-sdk.json). Zero auth, stdlib python.
+    # The hub's golden-gate.yml runs layer 2 (cross-repo). Fails closed on an unchecked copy: scripts/golden_local.sh.
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/golden_local.sh
+
   version-lockstep:
     name: version lockstep (python == typescript)
     runs-on: blacksmith-2vcpu-ubuntu-2404
