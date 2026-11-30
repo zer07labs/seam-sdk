@@ -44,7 +44,7 @@ the SDK against the runtime release that **dispatches** it. It cannot see the im
 runs.
 
 This has already happened. The pinned-key admission proof's timestamp changed from big-endian to
-ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:1544`). The release gate held that SDK until runtime 0.33.2,
+ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:1583`). The release gate held that SDK until runtime 0.33.2,
 the first runtime whose verifier accepts both forms, dispatched `wire_framing_version: 3`. A deployment that
 kept a runtime image built before 0.33.2, while moving to an SDK at or above it, rejects **every**
 admission with `pinned_key signature invalid`. seam-adapters' partner quickstart failed exactly this way
@@ -112,8 +112,8 @@ field.
 ### `GetAuthorizeRecord` needs runtime 0.153.0 (seam-runtime R5b, #2174)
 
 `SeamAuthorization/GetAuthorizeRecord` reads back the decision an `Authorize` call recorded. The Python
-client's `get_authorize_record` (`python/seam_sdk/client.py:554`, async twin in `aio.py`) and TypeScript's
-`getAuthorizeRecord` (`ts/src/client.ts:1482`) call it. Go, Java and Kotlin call the generated stub
+client's `get_authorize_record` (`python/seam_sdk/client.py:565`, async twin in `aio.py`) and TypeScript's
+`getAuthorizeRecord` (`ts/src/client.ts:1485`) call it. Go, Java and Kotlin call the generated stub
 directly and classify its errors with `IsAuthorizeRecordNotFound` / `IsAuthorizeRecordUnavailable`
 (`go/routing/routing.go:155`) and the matching `TenantRouting` methods.
 
@@ -134,6 +134,31 @@ the not-found on every id.
   `RetryInfo`). `is_retryable` / `isRetryable` count it, so `with_session_retry` / `withSessionRetry`
   re-invoke it within their attempt and time caps, and then raise. A revoked key can come back, but
   only if its owner restores it, so the refusal may never clear: never retry it without a cap. `KEY_ACCESS_DENIED` on any other call is **not** made retryable.
+
+### Runtime 0.162.0: Stage B T1 — what is live now, and what waits for F3 / F6
+
+This SDK carries the whole Stage B T1 client surface at 0.162.0. The runtime turns most of it on in
+later Stage B steps, so several pieces are forward-compatible: correct now, and quiet until the
+runtime writes the field.
+
+| Piece | At runtime 0.162.0 | From |
+|---|---|---|
+| Session ids: SDK mints UUIDv7 and refuses any other form before the RPC (**breaking**) | Live on the SDK side. The runtime still accepts v4 and token ids, so an older client keeps working against it | v7-only at the runtime from F3 |
+| `ABORTED` → `AbortedError` (Python, TS; **breaking**) | Live | — |
+| Gate refusals `GATE_DISAGREES` … `GATE_REJECTED`; `GATE_UNAVAILABLE` the only outage | Classified against the runtime's status mapping at this tag; they arrive only where a Gate is in the decision path | — |
+| `GATE_ANSWER_EXPIRED` (re-seal) / `GATE_ANSWER_LOST` (new attempt) | Classified; no runtime raiser yet (the act-by Gate client lands at F3), so the Gate arm never fires | F3 |
+| Refused admission challenge (`UNAUTHENTICATED`) → re-challenge | Live | — |
+| Decision id v2 `dec:{tenant}:{flow_id}:{l\|s<version>}:{uuidv7}` | Parsed; the runtime still writes v1, which still parses | F3 |
+| Reserved `_` flow ids refused | Live on the SDK side | — |
+| `SessionStep.locator` (`locator_of`) | Absent | F3 |
+| `step_no` / `last_step_held` (`step_position`), `STEP_GAP` resend | Read 0; nothing emits `STEP_GAP` yet, so the arm never fires | F6 |
+
+Pin the SDK and the runtime together as always (§1). An adapter must move to `new_session_id()`
+**before** it raises its pin to 0.162.0, since the refusal is client-side and fires on the first
+`open_session` with a v4 or token id. A caller that caught `InternalError` for an `ABORTED` must catch
+`AbortedError`: left as is, a `GATE_ANSWER_LOST` reads as a hard fault instead of "re-ask". A
+`RunDecision` re-invoked after a Gate refusal is unspecified at this tag, and the record-format-v7
+verifier follows in a later SDK release.
 
 ---
 
@@ -413,7 +438,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:2694-2716`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:2733-2755`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was
@@ -513,7 +538,15 @@ grpc-java 1.66.0, both as floors that a caller's newer gRPC replaces.
 | Read ErrorInfo metadata; `WRONG_CELL` (D123, runtime 0.58.0), never retryable | `error_metadata`, `WRONG_CELL_REASON`, `is_wrong_cell` | `errorMetadata`, `WRONG_CELL_REASON`, `isWrongCell` | `routing.SeamErrorInfo`, `routing.WrongCellReason`, `routing.IsWrongCell` | `TenantRouting.errorInfo`, `WRONG_CELL_REASON`, `isWrongCell` | `TenantRouting.errorInfo`, `WRONG_CELL_REASON`, `isWrongCell` |
 | `TENANT_MOVING` (k8s P16, runtime 0.59.0), retryable after `RetryInfo`; `move_id` / `target_cell` in the metadata | `TENANT_MOVING_REASON`, `is_tenant_moving`; `is_retryable` and `with_session_retry` include it | `TENANT_MOVING_REASON`, `isTenantMoving`; `isRetryable` and `withSessionRetry` include it | `routing.TenantMovingReason`, `routing.IsTenantMoving` | `TENANT_MOVING_REASON`, `isTenantMoving` | `TENANT_MOVING_REASON`, `isTenantMoving` |
 | `SUBJECT_ERASED` (#1774, runtime 0.96.0): `PERMISSION_DENIED`, a bound subject is erased; never retryable, fixed message | `SUBJECT_ERASED_REASON`, `is_subject_erased`; not in `is_retryable` | `SUBJECT_ERASED_REASON`, `isSubjectErased`; not in `isRetryable` | `crypto.SubjectErasedReason` | `RequestCredentials.SUBJECT_ERASED_REASON` | `RequestCredentials.SUBJECT_ERASED_REASON` |
+| Session ids (Stage B, runtime 0.162.0; **BREAKING**): mint UUIDv7; the validator accepts canonical lowercase UUIDv7 only | `new_session_id`, `validate_session_id`, `is_valid_session_id`, `session_id_unix_ms` | `newSessionId`, `validateSessionId`, `isValidSessionId`, `sessionIdUnixMs` | `ids.NewSessionID`, `ids.ValidateSessionID`, `ids.IsValidSessionID`, `ids.SessionIDUnixMs` | `SeamIds.newSessionId`, `validateSessionId`, `isValidSessionId`, `sessionIdUnixMs` | `SeamIds.newSessionId`, `validateSessionId`, `isValidSessionId`, `sessionIdUnixMs` |
+| Decision id v1 + v2 and reserved `_` flow ids (Stage B, runtime 0.162.0), vectors in `conformance/sdk_id_vectors.json` | `parse_decision_id` → `DecisionId` / `DecisionIdV2`, `validate_flow_id`, `is_reserved_flow_id` | `parseDecisionId`, `validateFlowId`, `isReservedFlowId` | `ids.ParseDecisionID`, `ids.ValidateFlowID`, `ids.IsReservedFlowID` | `SeamIds.parseDecisionId`, `validateFlowId`, `isReservedFlowId` | `SeamIds.parseDecisionId`, `validateFlowId`, `isReservedFlowId` |
+| Chain locator and step position (Stage B, runtime 0.162.0; absent / 0 until F3 / F6) | `locator_of`, `step_position`, `MalformedLocatorError` | `locatorOf`, `stepPosition`, `MalformedLocatorError` | N/A, the generated field | N/A, the generated field | N/A, the generated field |
+| Gate refusals (Stage B SB-F1, runtime 0.162.0): the seven `GATE_*` reasons, keyed on `ErrorInfo.reason`, never the status; `GATE_UNAVAILABLE` (UNAVAILABLE) is the only outage class; `GATE_ANSWER_EXPIRED` (FAILED_PRECONDITION) → re-seal, `GATE_ANSWER_LOST` (ABORTED) → new attempt; none in `is_retryable` | `GATE_REFUSAL_REASONS`, `gate_refusal`, `is_gate_outage`, `gate_retry` → `GateRetry.RESEAL` / `NEW_ATTEMPT` | `GATE_REFUSAL_REASONS`, `gateRefusal`, `isGateOutage`, `gateRetry` → `"RESEAL"` / `"NEW_ATTEMPT"` | `refusal.GateRefusal`, `refusal.IsGateOutage`, `refusal.GateRetry` → `refusal.Reseal` / `NewAttempt` | `Refusals.gateRefusal`, `isGateOutage`, `gateRetry` → `Refusals.GateRetry` | `Refusals.gateRefusal`, `isGateOutage`, `gateRetry` → `Refusals.GateRetry` |
+| ABORTED is its own status class (**BREAKING**, runtime 0.162.0; it was `InternalError`) | `AbortedError` | `AbortedError` | N/A, the status code | N/A, the status code | N/A, the status code |
+| `STEP_GAP` (SB-F6; no writer at 0.162.0): `last_step_held` as a canonical decimal u32, else none | `STEP_GAP_REASON`, `step_gap` | `STEP_GAP_REASON`, `stepGap` | `refusal.StepGapReason`, `refusal.StepGap` | `Refusals.STEP_GAP_REASON`, `stepGap` | `Refusals.STEP_GAP_REASON`, `stepGap` |
+| Refused admission challenge: UNAUTHENTICATED; the two nonce texts are a hint only | `is_refused_challenge`, `refused_challenge_hint`, `REFUSED_CHALLENGE_TEXTS` | `isRefusedChallenge`, `refusedChallengeHint`, `REFUSED_CHALLENGE_TEXTS` | `refusal.IsRefusedChallenge`, `refusal.RefusedChallengeHint` | `Refusals.isRefusedChallenge`, `refusedChallengeHint` | `Refusals.isRefusedChallenge`, `refusedChallengeHint` |
 | Classify it, and an opt-in retry loop (D79) | `is_retryable` / `is_session_unavailable`, `with_session_retry` (+ `_async`) | `isRetryable` / `isSessionUnavailable`, `withSessionRetry` | N/A, no client | N/A, no client | N/A, no client |
+| Stage B retry arms, opt-in (runtime 0.162.0): re-send from `last_step_held` on `STEP_GAP`, re-admit on a refused challenge, re-issue the commit on `GATE_ANSWER_EXPIRED` / `GATE_ANSWER_LOST` | `StepJournal`, `stage_b_retry_classifier(gate=)`, `with_session_retry(journal=, arm_budget=, on_retry=)` (+ `_async`), `RETRY_KINDS` | `StepJournal`, `stageBRetryClassifier({ gate })`, `withSessionRetry({ journal, armBudget, onRetry })`, `RETRY_KINDS` | N/A, no client | N/A, no client | N/A, no client |
 
 Go, Java and Kotlin have no client to bind an agent to, so their #202 default lives on a
 transport-agnostic `RequestCredentials`: the same explicit-wins-else-bound-else-nothing rule, with the
@@ -542,6 +575,32 @@ it only on a data plane in the `allow` subject-header posture, behind a trusted 
 `deny` posture (`SEAM_GRPC_SUBJECT_HEADERS=deny`) and a peer-cert plane strip it, and the read is at
 `Public` whatever the SDK sent. The header is not part of the #508 call signature. Against a runtime
 older than 0.101.0, `replay_decision` ignores it.
+
+The Stage B refusal rows classify; they never retry on their own. Every one keys on the Seam-domain
+`ErrorInfo.reason`, so the same Gate code under ABORTED or FAILED_PRECONDITION reads the same, an
+ABORTED with no Gate reason is not a Gate refusal, and an unknown `GATE_*` reason is a Gate refusal
+that is neither the outage class nor retryable. The runtime maps `GATE_UNAVAILABLE` to UNAVAILABLE,
+`GATE_ANSWER_LOST` to ABORTED (its only ABORTED) and every other Gate code to FAILED_PRECONDITION, with
+no `RetryInfo`. **A caller that maps an unclassified error to an outage must classify `AbortedError`
+first**: before 0.162.0 an ABORTED was `InternalError`, and a `GATE_ANSWER_LOST` read as a transport
+failure would run a `FAIL_OPEN` policy ungated. `step_gap` returns none for a missing or non-canonical
+`last_step_held` rather than guess a resend point. The nonce texts (`unknown or already-used admission
+challenge`, `admission challenge expired`) are bare runtime literals, not test-pinned there, so a text
+drift moves only the hint, never `is_refused_challenge`.
+
+The Stage B retry arms are opt-in too: without `stage_b_retry_classifier` the helper retries exactly
+what `is_retryable` says, as before. With it, `STEP_GAP` re-sends the caller's `StepJournal` entries
+after `last_step_held` (an unacked or pre-SB-F6 step always counts), in send order, then retries the
+refused call; each resend is a fresh, re-signed call, idempotent because the message id is over the
+payload. A refused challenge re-admits through `refresh_challenge`, once. `gate=True` (wrap the commit
+of an incremental session only) re-issues the commit on `GATE_ANSWER_EXPIRED` (re-seal) or
+`GATE_ANSWER_LOST` (a new attempt; `ask_id` is the runtime's, no request carries it). Neither is ever the
+outage class: `GATE_UNAVAILABLE` propagates on its first refusal to the caller's own fallback. The two
+Gate codes share one budget, `STEP_GAP` has its own, each `arm_budget` rounds (default 1), so a
+persistent refusal raises the runtime's last typed error; a `STEP_GAP` on a resend raises the original.
+A `RunDecision` re-invoked after a Gate refusal is unspecified at 0.162.0, so wrap no `run_decision` in
+`gate=True`. The journal is caller-owned, one per session, holds only this participant's steps, and
+clears itself on a reply carrying the seal-ack `locator` or a `decision_id`.
 
 The D79 rows are opt-in. The SDK still never retries `SESSION_UNAVAILABLE` on its own; a caller wraps
 the calls it chooses in `with_session_retry`, which re-invokes them with the server's `RetryInfo` plus
@@ -843,8 +902,8 @@ so it cannot reach the taxonomy. Use `canonicalize_tool_input()`
 
 ### `canonical=` hands you the derivation, and the responsibility with it
 
-`authorize(canonical=…)` (`python/seam_sdk/client.py:461`, `python/seam_sdk/aio.py:236`; `opts.canonical`
-in TypeScript, `ts/src/client.ts:1219`) is additive and keyword-only. The SDK does **not** verify the
+`authorize(canonical=…)` (`python/seam_sdk/client.py:472`, `python/seam_sdk/aio.py:236`; `opts.canonical`
+in TypeScript, `ts/src/client.ts:1222`) is additive and keyword-only. The SDK does **not** verify the
 bytes — re-deriving to check would reinstate the second derivation the parameter exists to remove.
 So two things become possible that were not:
 
@@ -1043,7 +1102,7 @@ covered `{}` — so it did not mean what you thought. Convert at the boundary:
 `date.toISOString()`, `Object.fromEntries(map)`, `[...set]`. The error names the type and the
 conversion.
 
-**This reaches you through `authorize()`, not only through the helper.** `ts/src/client.ts:1017` calls
+**This reaches you through `authorize()`, not only through the helper.** `ts/src/client.ts:1020` calls
 `jcsCanonicalize(toolInput ?? {})` directly, so `authorize({ toolInput: { deadline: new Date() } })`
 now throws where it previously signed a digest over `{"deadline":{}}`. That is the case worth
 checking in your own code, because it is the one where the aliased digest was being *signed*.

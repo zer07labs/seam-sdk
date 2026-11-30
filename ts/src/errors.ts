@@ -429,6 +429,104 @@ export function authorizeRecordError(e: unknown): unknown {
   }
   return t;
 }
+/** `ABORTED` — today exactly one refusal: `GATE_ANSWER_LOST` (runtime 0.162.0, Stage B SB-F1). The Gate's
+ * answer was lost before the seal: nothing sealed, the decision id not claimed. Re-ask as a **new attempt**
+ * ({@link gateRetry}), never the outage path. Before 0.162.0 an `ABORTED` mapped to {@link InternalError}.
+ * Branch on {@link gateRefusal}, not on this class alone: an `ABORTED` without a Gate reason is not a Gate
+ * refusal. */
+export class AbortedError extends SeamRpcError {}
+
+/** The Gate refusal codes the runtime defines at 0.162.0 (`seam_traits::GateRefusalCode::ALL`), in its
+ * declaration order, carried as `ErrorInfo.reason` in the Seam domain. An unknown `GATE_*` reason is still a
+ * Gate refusal ({@link gateRefusal} returns it raw), never the outage class. */
+export const GATE_DISAGREES_REASON = "GATE_DISAGREES";
+export const GATE_ESCALATE_REASON = "GATE_ESCALATE";
+/** The one Gate **outage class** (gRPC `UNAVAILABLE`, HTTP 503): the only Gate code a `FAIL_OPEN` policy
+ * may run ungated. */
+export const GATE_UNAVAILABLE_REASON = "GATE_UNAVAILABLE";
+export const GATE_INVALID_RESPONSE_REASON = "GATE_INVALID_RESPONSE";
+export const GATE_REJECTED_REASON = "GATE_REJECTED";
+/** `FAILED_PRECONDITION` (HTTP 409): the Gate answer's act-by passed before the seal. Get a fresh answer
+ * and seal again (`"RESEAL"`). Never the outage class. */
+export const GATE_ANSWER_EXPIRED_REASON = "GATE_ANSWER_EXPIRED";
+/** `ABORTED` (HTTP 409): the Gate answer was lost; nothing sealed. Re-ask as a new attempt
+ * (`"NEW_ATTEMPT"`). Never the outage class. */
+export const GATE_ANSWER_LOST_REASON = "GATE_ANSWER_LOST";
+export const GATE_REFUSAL_REASONS: readonly string[] = Object.freeze([
+  GATE_DISAGREES_REASON,
+  GATE_ESCALATE_REASON,
+  GATE_UNAVAILABLE_REASON,
+  GATE_INVALID_RESPONSE_REASON,
+  GATE_REJECTED_REASON,
+  GATE_ANSWER_EXPIRED_REASON,
+  GATE_ANSWER_LOST_REASON,
+]);
+/** `FAILED_PRECONDITION` (seam-runtime `docs/specs/error-model.md`): a step arrived past a gap in the
+ * transcript the server holds; `ErrorInfo.metadata["last_step_held"]` is the highest step it holds.
+ * Re-send this participant's later steps, then retry. Not written until SB-F6. */
+export const STEP_GAP_REASON = "STEP_GAP";
+/** The two runtime texts of a refused admission nonce (`seam-trust-aitp`). Not test-pinned runtime-side,
+ * so a logging hint only ({@link refusedChallengeHint}), never what a decision keys on. */
+export const REFUSED_CHALLENGE_TEXTS: readonly string[] = Object.freeze([
+  "unknown or already-used admission challenge",
+  "admission challenge expired",
+]);
+const U32_DECIMAL = /^(?:0|[1-9][0-9]{0,9})$/;
+const U32_MAX = 0xffff_ffff;
+
+/** What a Gate refusal asks the client to do. Both re-issue the commit; the label is for logging. */
+export type GateRetry = "RESEAL" | "NEW_ATTEMPT";
+
+/** The Gate refusal code (`ErrorInfo.reason`, Seam domain) `e` carries, or `undefined`. Keyed on the
+ * reason, never the status: the same code under `ABORTED` or `FAILED_PRECONDITION` classifies the same. */
+export function gateRefusal(e: unknown): string | undefined {
+  if (!(e instanceof SeamRpcError)) return undefined;
+  const reason = e.reason;
+  return reason !== undefined && reason.startsWith("GATE_") ? reason : undefined;
+}
+
+/** True only for `GATE_UNAVAILABLE`, under any status. `GATE_ANSWER_EXPIRED` and `GATE_ANSWER_LOST` are
+ * never the outage class. */
+export function isGateOutage(e: unknown): boolean {
+  return gateRefusal(e) === GATE_UNAVAILABLE_REASON;
+}
+
+/** `"RESEAL"` for `GATE_ANSWER_EXPIRED`, `"NEW_ATTEMPT"` for `GATE_ANSWER_LOST`, `undefined` otherwise.
+ * {@link isRetryable} stays false for both: the remedy is a re-issued commit with its own bound. */
+export function gateRetry(e: unknown): GateRetry | undefined {
+  const code = gateRefusal(e);
+  if (code === GATE_ANSWER_EXPIRED_REASON) return "RESEAL";
+  if (code === GATE_ANSWER_LOST_REASON) return "NEW_ATTEMPT";
+  return undefined;
+}
+
+/** `last_step_held` of a `STEP_GAP` refusal, or `undefined` — also when the metadata is missing or not a
+ * canonical decimal u32: a resend point is never guessed. */
+export function stepGap(e: unknown): number | undefined {
+  if (!(e instanceof SeamRpcError) || e.reason !== STEP_GAP_REASON) return undefined;
+  const meta = e.errorMetadata ?? {};
+  const raw = Object.prototype.hasOwnProperty.call(meta, "last_step_held") ? meta.last_step_held : undefined;
+  if (typeof raw !== "string" || !U32_DECIMAL.test(raw)) return undefined;
+  const value = Number(raw);
+  return value <= U32_MAX ? value : undefined;
+}
+
+/** True when `e` is the refusal of a call's admission presentation: an {@link UnauthenticatedError}. The
+ * remedy is a fresh challenge (re-admit), then the call again. Meaningful only for a call that carried a
+ * presentation; the runtime gives every ticket and nonce failure one class, so this does not key on the
+ * text (see {@link refusedChallengeHint}). */
+export function isRefusedChallenge(e: unknown): boolean {
+  return e instanceof UnauthenticatedError;
+}
+
+/** Which {@link REFUSED_CHALLENGE_TEXTS} entry an {@link UnauthenticatedError} carries, or `undefined`. A
+ * logging hint only. */
+export function refusedChallengeHint(e: unknown): string | undefined {
+  if (!(e instanceof UnauthenticatedError)) return undefined;
+  const text = e.rawMessage ?? "";
+  return REFUSED_CHALLENGE_TEXTS.find((t) => text.includes(t));
+}
+
 export class DeadlineExceededError extends SeamRpcError {}
 export class UnimplementedError extends SeamRpcError {}
 export class InternalError extends SeamRpcError {}
@@ -445,6 +543,7 @@ const BY_CODE: Partial<Record<Code, typeof SeamRpcError>> = {
   [Code.DeadlineExceeded]: DeadlineExceededError,
   [Code.Unimplemented]: UnimplementedError,
   [Code.Internal]: InternalError,
+  [Code.Aborted]: AbortedError,
 };
 
 /**

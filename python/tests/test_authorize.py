@@ -38,6 +38,7 @@ from seam_sdk.crypto import (
     tool_input_digest,
 )
 from seam_sdk.errors import UnauthenticatedError
+from _sids import sid
 
 SEED = bytes(range(32))
 
@@ -526,8 +527,10 @@ def test_every_public_method_enforces_timeout(hanging_server):
     calls = [
         lambda: client.authorize(agent, "t", {}, timeout=0.1),
         lambda: client.admit(agent, timeout=0.1),
-        lambda: client.run_decision(agent, "s", ["a"], [("a", "yes")], timeout=0.1),
-        lambda: client.open_session(agent, "s", ["a"], timeout=0.1),
+        lambda: client.run_decision(
+            agent, sid("s"), ["a"], [("a", "yes")], timeout=0.1
+        ),
+        lambda: client.open_session(agent, sid("s"), ["a"], timeout=0.1),
         lambda: client.submit_proposal("s", "a", "p", "o", timeout=0.1),
         lambda: client.submit_vote("s", "a", "p", "v", timeout=0.1),
         lambda: client.submit_commit("s", "c", "act", timeout=0.1),
@@ -625,9 +628,9 @@ def test_aio_deadlines_enforced(hanging_server):
                 lambda: client.authorize(agent, "t", {}, timeout=0.1),
                 lambda: client.admit(agent, timeout=0.1),
                 lambda: client.run_decision(
-                    agent, "s", ["a"], [("a", "y")], timeout=0.1
+                    agent, sid("s"), ["a"], [("a", "y")], timeout=0.1
                 ),
-                lambda: client.open_session(agent, "s", ["a"], timeout=0.1),
+                lambda: client.open_session(agent, sid("s"), ["a"], timeout=0.1),
                 lambda: client.submit_proposal("s", "a", "p", "o", timeout=0.1),
                 lambda: client.submit_vote("s", "a", "p", "v", timeout=0.1),
                 lambda: client.submit_commit("s", "c", "act", timeout=0.1),
@@ -683,13 +686,13 @@ def test_on_behalf_of_passthrough_aio():
 
         agent = Agent(SEED)
         await client.run_decision(
-            agent, "s", ["a"], [("a", "y")], on_behalf_of=["user:alice"]
+            agent, sid("s"), ["a"], [("a", "y")], on_behalf_of=["user:alice"]
         )
         assert list(seen["RunDecision"].on_behalf_of) == ["user:alice"]
-        await client.open_session(agent, "s", ["a"], on_behalf_of=["user:bob"])
+        await client.open_session(agent, sid("s"), ["a"], on_behalf_of=["user:bob"])
         assert list(seen["OpenSession"].on_behalf_of) == ["user:bob"]
         # Default: absent, not an empty sentinel value.
-        await client.run_decision(agent, "s", ["a"], [("a", "y")])
+        await client.run_decision(agent, sid("s"), ["a"], [("a", "y")])
         assert list(seen["RunDecision"].on_behalf_of) == []
         await client.close()
 
@@ -713,12 +716,14 @@ def test_on_behalf_of_passthrough_sync():
     client._presentation = lambda agent, timeout=None: pb.PinnedPresentation()  # type: ignore
 
     agent = Agent(SEED)
-    client.run_decision(agent, "s", ["a"], [("a", "y")], on_behalf_of=["user:alice"])
+    client.run_decision(
+        agent, sid("s"), ["a"], [("a", "y")], on_behalf_of=["user:alice"]
+    )
     assert list(seen["RunDecision"].on_behalf_of) == ["user:alice"]
-    client.open_session(agent, "s", ["a"], on_behalf_of=["user:bob", "user:carol"])
+    client.open_session(agent, sid("s"), ["a"], on_behalf_of=["user:bob", "user:carol"])
     assert list(seen["OpenSession"].on_behalf_of) == ["user:bob", "user:carol"]
     # Default: absent, not an empty sentinel value.
-    client.run_decision(agent, "s", ["a"], [("a", "y")])
+    client.run_decision(agent, sid("s"), ["a"], [("a", "y")])
     assert list(seen["RunDecision"].on_behalf_of) == []
 
 

@@ -1,0 +1,120 @@
+package com.zer07labs.seam;
+
+import com.google.rpc.ErrorInfo;
+import io.grpc.Status;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.regex.Pattern;
+
+/**
+ * Stage B (runtime 0.162.0) refusal classification: the Gate refusal codes, STEP_GAP and the refused
+ * admission challenge.
+ *
+ * <p>Every classifier keys on the Seam-domain {@code ErrorInfo.reason} ({@link TenantRouting#errorInfo}),
+ * never on the gRPC status alone: the same Gate reason under ABORTED and under FAILED_PRECONDITION
+ * classifies the same, and an ABORTED with no Gate reason is not a Gate refusal. The runtime maps
+ * GATE_UNAVAILABLE to UNAVAILABLE, GATE_ANSWER_LOST to ABORTED (its only ABORTED), and every other Gate
+ * code to FAILED_PRECONDITION. None of them carries RetryInfo.
+ */
+public final class Refusals {
+    private Refusals() {}
+
+    public static final String GATE_DISAGREES_REASON = "GATE_DISAGREES";
+    public static final String GATE_ESCALATE_REASON = "GATE_ESCALATE";
+    /** The one Gate outage class: the only Gate code a FAIL_OPEN policy may run ungated. */
+    public static final String GATE_UNAVAILABLE_REASON = "GATE_UNAVAILABLE";
+    public static final String GATE_INVALID_RESPONSE_REASON = "GATE_INVALID_RESPONSE";
+    public static final String GATE_REJECTED_REASON = "GATE_REJECTED";
+    /** The Gate answer's act-by passed before the seal: get a fresh answer and seal again. */
+    public static final String GATE_ANSWER_EXPIRED_REASON = "GATE_ANSWER_EXPIRED";
+    /** ABORTED: the Gate answer was lost, nothing sealed. Re-ask as a new attempt; never the outage path. */
+    public static final String GATE_ANSWER_LOST_REASON = "GATE_ANSWER_LOST";
+
+    /** The Gate codes at runtime 0.162.0 ({@code GateRefusalCode::ALL}), in its declaration order. */
+    public static final List<String> GATE_REFUSAL_REASONS =
+            List.of(
+                    GATE_DISAGREES_REASON,
+                    GATE_ESCALATE_REASON,
+                    GATE_UNAVAILABLE_REASON,
+                    GATE_INVALID_RESPONSE_REASON,
+                    GATE_REJECTED_REASON,
+                    GATE_ANSWER_EXPIRED_REASON,
+                    GATE_ANSWER_LOST_REASON);
+
+    /**
+     * A FAILED_PRECONDITION refusal: a step arrived past a gap in the transcript the server holds;
+     * {@code metadata["last_step_held"]} is the highest step it holds. Not written until SB-F6.
+     */
+    public static final String STEP_GAP_REASON = "STEP_GAP";
+
+    /**
+     * The two runtime texts of a refused admission nonce. Not test-pinned runtime-side, so a logging hint
+     * only ({@link #refusedChallengeHint}), never what a decision keys on.
+     */
+    public static final List<String> REFUSED_CHALLENGE_TEXTS =
+            List.of("unknown or already-used admission challenge", "admission challenge expired");
+
+    /** What a Gate refusal asks the client to do. Both re-issue the commit. */
+    public enum GateRetry {
+        /** GATE_ANSWER_EXPIRED: get a fresh answer and seal again. */
+        RESEAL,
+        /** GATE_ANSWER_LOST: re-ask as a new attempt. */
+        NEW_ATTEMPT
+    }
+
+    private static final Pattern U32_DECIMAL = Pattern.compile("0|[1-9][0-9]{0,9}");
+
+    /**
+     * The Gate code {@code t} carries, or empty. An unknown {@code GATE_} reason is returned raw: it is still
+     * a Gate refusal, never the outage class.
+     */
+    public static Optional<String> gateRefusal(Throwable t) {
+        if (t == null) return Optional.empty();
+        return TenantRouting.errorInfo(t).map(ErrorInfo::getReason).filter(r -> r.startsWith("GATE_"));
+    }
+
+    /** True only for GATE_UNAVAILABLE, under any status. EXPIRED and LOST are never the outage class. */
+    public static boolean isGateOutage(Throwable t) {
+        return gateRefusal(t).filter(GATE_UNAVAILABLE_REASON::equals).isPresent();
+    }
+
+    /** RESEAL for GATE_ANSWER_EXPIRED, NEW_ATTEMPT for GATE_ANSWER_LOST, empty otherwise. */
+    public static Optional<GateRetry> gateRetry(Throwable t) {
+        String code = gateRefusal(t).orElse("");
+        if (code.equals(GATE_ANSWER_EXPIRED_REASON)) return Optional.of(GateRetry.RESEAL);
+        if (code.equals(GATE_ANSWER_LOST_REASON)) return Optional.of(GateRetry.NEW_ATTEMPT);
+        return Optional.empty();
+    }
+
+    /**
+     * {@code last_step_held} of a STEP_GAP refusal, or empty: also when the metadata is missing or not a
+     * canonical decimal u32. A resend point is never guessed.
+     */
+    public static OptionalLong stepGap(Throwable t) {
+        if (t == null) return OptionalLong.empty();
+        Optional<ErrorInfo> info = TenantRouting.errorInfo(t);
+        if (info.isEmpty() || !STEP_GAP_REASON.equals(info.get().getReason())) return OptionalLong.empty();
+        String raw = info.get().getMetadataMap().get("last_step_held");
+        if (raw == null || !U32_DECIMAL.matcher(raw).matches()) return OptionalLong.empty();
+        long v = Long.parseLong(raw);
+        return v <= 0xFFFF_FFFFL ? OptionalLong.of(v) : OptionalLong.empty();
+    }
+
+    /**
+     * True when {@code t} refused a call's admission presentation: UNAUTHENTICATED. The remedy is a fresh
+     * challenge, then the call again. Meaningful only for a call that carried a presentation; the runtime
+     * gives every ticket and nonce failure one class, so this does not key on the text.
+     */
+    public static boolean isRefusedChallenge(Throwable t) {
+        return t != null && Status.fromThrowable(t).getCode() == Status.Code.UNAUTHENTICATED;
+    }
+
+    /** Which {@link #REFUSED_CHALLENGE_TEXTS} entry an UNAUTHENTICATED {@code t} carries, or empty. A hint. */
+    public static Optional<String> refusedChallengeHint(Throwable t) {
+        if (!isRefusedChallenge(t)) return Optional.empty();
+        String msg = Status.fromThrowable(t).getDescription();
+        if (msg == null) return Optional.empty();
+        return REFUSED_CHALLENGE_TEXTS.stream().filter(msg::contains).findFirst();
+    }
+}

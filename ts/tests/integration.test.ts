@@ -30,6 +30,7 @@ import {
 import { SeamCoordination } from "../gen/seam/api/v1/seam_pb.js";
 import { demoVoting } from "./demo_voters.js";
 import { governanceEnv, mintOperatorToken } from "./operator_token.js";
+import { sid as mintSid } from "./_sids.js";
 
 const BIN = process.env.SEAM_GRPC_BIN;
 const SKIP = !BIN && !process.env.SEAM_GRPC_ADDR;
@@ -101,7 +102,7 @@ test("full round trip: admit → decide → seal → read → verify", { skip: S
   await withServer(8098, async (addr) => {
     const client = demoVoting(SeamClient.connect(`http://${addr}`));
     const agent = demoAgent();
-    const dec = await client.runDecision(agent, "ts-1-sid-0123456789abcdef", ["fraud-v3", "risk-v2"], [["fraud-v3", "APPROVE"], ["risk-v2", "APPROVE"]]);
+    const dec = await client.runDecision(agent, mintSid("ts-1"), ["fraud-v3", "risk-v2"], [["fraud-v3", "APPROVE"], ["risk-v2", "APPROVE"]]);
     // #1687: a one-shot vote value is exactly APPROVE/REJECT/ABSTAIN (the voter signs it as sealed).
     assert.equal(dec.decidedValue, "APPROVE");
     assert.equal(dec.outcome, "Resolved");
@@ -151,8 +152,8 @@ test("H4: request features never affect the sealed record", { skip: SKIP }, asyn
   await withServer(8095, async (addr) => {
     const client = demoVoting(SeamClient.connect(`http://${addr}`));
     const votes: [string, string][] = [["fraud-v3", "APPROVE"], ["risk-v2", "APPROVE"]];
-    const plain = await client.runDecision(demoAgent(), "ts-feat-off-sid-0123456789abcdef", ["fraud-v3", "risk-v2"], votes);
-    const feat = await client.runDecision(demoAgent(), "ts-feat-on-sid-0123456789abcdef", ["fraud-v3", "risk-v2"], votes, {
+    const plain = await client.runDecision(demoAgent(), mintSid("ts-feat-off"), ["fraud-v3", "risk-v2"], votes);
+    const feat = await client.runDecision(demoAgent(), mintSid("ts-feat-on"), ["fraud-v3", "risk-v2"], votes, {
       amount_band: "high",
       channel: "card-present",
     });
@@ -172,7 +173,7 @@ test("BP-2: outcome fields follow the advertised gate", { skip: SKIP }, async ()
   await withServer(8094, async (addr) => {
     const client = demoVoting(SeamClient.connect(`http://${addr}`));
     const votes: [string, string][] = [["fraud-v3", "APPROVE"], ["risk-v2", "APPROVE"]];
-    const dec = await client.runDecision(demoAgent(), "ts-bp2-sid-0123456789abcdef", ["fraud-v3", "risk-v2"], votes);
+    const dec = await client.runDecision(demoAgent(), mintSid("ts-bp2"), ["fraud-v3", "risk-v2"], votes);
     const features = await client.serverWireFeatures();
     // Every runtime this lane runs (seamd:main) is 0.71.0+; below that the fields would be dropped.
     assert.ok(features.includes(WIRE_FEATURE_ENROLL_KIND), String(features));
@@ -205,7 +206,7 @@ test("R5b: a getAuthorizeRecord miss is the one typed NOT_FOUND, and the advert 
     const agent = demoAgent();
     // Enrol (admit) the caller, so the miss is the record's and not the caller's.
     const votes: [string, string][] = [["fraud-v3", "APPROVE"], ["risk-v2", "APPROVE"]];
-    await client.runDecision(agent, "ts-r5b-sid-0123456789abcdef", ["fraud-v3", "risk-v2"], votes);
+    await client.runDecision(agent, mintSid("ts-r5b"), ["fraud-v3", "risk-v2"], votes);
     assert.ok((await client.serverWireFeatures()).includes(WIRE_FEATURE_AUTHORIZE_RECORDS));
     const unknown = "01JDZ8N0K3TSR5BUNKNOWN0000";
     const e = await client.getAuthorizeRecord(unknown, { credential: agent }).then(
@@ -221,7 +222,7 @@ test("#1687: an unsigned vote is refused; a signed one-shot seals a record that 
   await withServer(8093, async (addr) => {
     // The runtime refuses a vote without its voter's proof — no flag, no dev bypass.
     const plain = SeamClient.connect(`http://${addr}`);
-    const sid = "ts-unsigned-sid-0123456789abcdef";
+    const sid = mintSid("ts-unsigned");
     await plain.openSession(demoAgent(), { sessionId: sid, participants: ["lead", "peer"] });
     await plain.submitProposal(sid, "lead", "p1", "BLOCK");
     await assert.rejects(plain.submitVote(sid, "peer", "p1", "APPROVE"), (e: unknown) => {
@@ -230,12 +231,12 @@ test("#1687: an unsigned vote is refused; a signed one-shot seals a record that 
       return true;
     });
     await assert.rejects(
-      plain.runDecision(demoAgent(), "ts-unsigned-1s-sid-0123456789abcdef", ["fraud-v3"], [["fraud-v3", "APPROVE"]]),
+      plain.runDecision(demoAgent(), mintSid("ts-unsigned-1s"), ["fraud-v3"], [["fraud-v3", "APPROVE"]]),
       PermissionDeniedError,
     );
     // The same one-shot signed with the voters' enrolled (demo) keys seals, and verifyDecision re-checks it.
     const signed = demoVoting(SeamClient.connect(`http://${addr}`));
-    const dec = await signed.runDecision(demoAgent(), "ts-signed-1s-sid-0123456789abcdef", ["fraud-v3", "risk-v2"], [
+    const dec = await signed.runDecision(demoAgent(), mintSid("ts-signed-1s"), ["fraud-v3", "risk-v2"], [
       ["fraud-v3", "APPROVE"],
       ["risk-v2", "APPROVE", "looks fine"],
     ]);
@@ -250,10 +251,10 @@ test("#1687: an unsigned vote is refused; a signed one-shot seals a record that 
 test("session lifecycle: open → propose → vote → commit seals", { skip: SKIP }, async () => {
   await withServer(8097, async (addr) => {
     const client = demoVoting(SeamClient.connect(`http://${addr}`));
-    await client.openSession(demoAgent(), { sessionId: "ts-sess-sid-0123456789abcdef", participants: ["lead", "peer"] });
-    await client.submitProposal("ts-sess-sid-0123456789abcdef", "lead", "p1", "BLOCK");
-    await client.submitVote("ts-sess-sid-0123456789abcdef", "peer", "p1", "APPROVE");
-    const step = await client.submitCommit("ts-sess-sid-0123456789abcdef", "c1", "BLOCK");
+    await client.openSession(demoAgent(), { sessionId: mintSid("ts-sess"), participants: ["lead", "peer"] });
+    await client.submitProposal(mintSid("ts-sess"), "lead", "p1", "BLOCK");
+    await client.submitVote(mintSid("ts-sess"), "peer", "p1", "APPROVE");
+    const step = await client.submitCommit(mintSid("ts-sess"), "c1", "BLOCK");
     assert.equal(step.state, "Resolved");
     assert.ok(step.decisionId);
   });
@@ -267,21 +268,21 @@ test("6.2 budget loop: hard breach suspends, mgmt-plane resume continues and sea
     const client = demoVoting(SeamClient.connect(`http://${dataAddr}`));
     const admin = SeamAdminClient.connect(mgmtUrl, { token: mintOperatorToken(["session:resume"]) });
     await client.openSession(demoAgent(), {
-      sessionId: "ts-budget-sid-0123456789abcdef",
+      sessionId: mintSid("ts-budget"),
       participants: ["lead", "peer"],
       limits: { tokens: 1000n },
     });
     // The proposal reports the full allowance — applied, ledger now exhausted.
-    await client.submitProposal("ts-budget-sid-0123456789abcdef", "lead", "p1", "BLOCK", { tokens: 1000n, costMicros: 40n });
+    await client.submitProposal(mintSid("ts-budget"), "lead", "p1", "BLOCK", { tokens: 1000n, costMicros: 40n });
     // The next step breaches the hard token limit: Suspended (a resolved step, not a thrown error).
-    let step = await client.submitVote("ts-budget-sid-0123456789abcdef", "peer", "p1", "APPROVE");
+    let step = await client.submitVote(mintSid("ts-budget"), "peer", "p1", "APPROVE");
     assert.equal(step.state, "Suspended");
     // The R9 approver raises the token dimension and resumes — now via SeamAdmin (mgmt plane), named.
-    await admin.resumeSession("ts-budget-sid-0123456789abcdef", "op:approver", { raise: { tokens: 5000n } });
+    await admin.resumeSession(mintSid("ts-budget"), "op:approver", { raise: { tokens: 5000n } });
     // Re-submit (the breached vote was never applied): now within budget → continues, then seals.
-    step = await client.submitVote("ts-budget-sid-0123456789abcdef", "peer", "p1", "APPROVE");
+    step = await client.submitVote(mintSid("ts-budget"), "peer", "p1", "APPROVE");
     assert.notEqual(step.state, "Suspended");
-    step = await client.submitCommit("ts-budget-sid-0123456789abcdef", "c1", "BLOCK");
+    step = await client.submitCommit(mintSid("ts-budget"), "c1", "BLOCK");
     assert.equal(step.state, "Resolved");
     assert.ok(step.decisionId);
   });
@@ -358,7 +359,7 @@ test("deny plane: a credentialed read succeeds, the same read without one is ref
     const client = demoVoting(SeamClient.connect(baseUrl));
     const agent = demoAgent();
     try {
-      const id = await seal(client, agent, "ts-deny-cred-sid-0123456789abcdef");
+      const id = await seal(client, agent, mintSid("ts-deny-cred"));
       // WITH the credential: the reads succeed.
       assert.equal((await client.getDecision(id, { credential: agent })).decisionId, id);
       assert.equal((await client.replayDecision(id, { credential: agent })).chainVerified, true);
@@ -386,8 +387,8 @@ test("deny plane: a header subject and a wrong-context signature are both refuse
     const client = demoVoting(SeamClient.connect(baseUrl));
     const agent = demoAgent();
     try {
-      const first = await seal(client, agent, "ts-deny-a-sid-0123456789abcdef");
-      const second = await seal(client, agent, "ts-deny-b-sid-0123456789abcdef");
+      const first = await seal(client, agent, mintSid("ts-deny-a"));
+      const second = await seal(client, agent, mintSid("ts-deny-b"));
       const ticket = await client.admit(agent);
       const coord = createClient(SeamCoordination, createGrpcTransport({ baseUrl }));
       const cred = (rpcName: string, resourceId: string) => ({
@@ -464,7 +465,7 @@ test("#275 P2 deny plane: a refreshed submitVote lands once; resends are deduped
   await withDenyPlane(async (baseUrl) => {
     const client = demoVoting(SeamClient.connect(baseUrl));
     const agent = demoAgent();
-    const sid = "ts-submit-retry-sid-0123456789abcdef";
+    const sid = mintSid("ts-submit-retry");
     try {
       for (const step of await voteThenResendTwice(client, agent, sid, 1000n)) {
         assert.ok(!["Resolved", "Suspended", "Cancelled", "Expired"].includes(step.state), step.state);
@@ -501,7 +502,7 @@ test("#275 P2 deny plane: the refreshed vote is debited (exactly once, with the 
   await withDenyPlane(async (baseUrl) => {
     const client = demoVoting(SeamClient.connect(baseUrl));
     const agent = demoAgent();
-    const sid = "ts-submit-debit-sid-0123456789abcdef";
+    const sid = mintSid("ts-submit-debit");
     try {
       await voteThenResendTwice(client, agent, sid, VOTE_TOKENS);
       const commit = await client.submitCommit(sid, "c1", "BLOCK", undefined, { credential: agent });

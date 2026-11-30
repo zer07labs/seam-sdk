@@ -210,7 +210,7 @@ for (const [name, bad] of [
 test("runDecision votes carry their proofs", async () => {
   const calls: Recorded[] = [];
   const client = new SeamClient(fakeTransport(calls));
-  await client.runDecision(new Agent(new Uint8Array(32).fill(42)), "sid-0123456789abcdefghijkl", ["risk", "fraud", "x"], [
+  await client.runDecision(new Agent(new Uint8Array(32).fill(42)), sid("voter-pop"), ["risk", "fraud", "x"], [
     ["risk", "APPROVE", "", POP],
     ["fraud", "REJECT", "too risky"],
     ["x", "ABSTAIN", "", POP_PB],
@@ -221,7 +221,7 @@ test("runDecision votes carry their proofs", async () => {
   assert.equal(votes[1]!["proof"], undefined);
   assert.deepEqual(wireSig(votes[2]!), POP.signature);
   await assert.rejects(
-    client.runDecision(new Agent(new Uint8Array(32).fill(42)), "sid-0123456789abcdefghijkl", ["a"], [
+    client.runDecision(new Agent(new Uint8Array(32).fill(42)), sid("voter-pop"), ["a"], [
       ["a", "b", "c", POP, "extra"] as unknown as readonly [string, string],
     ]),
     TypeError,
@@ -231,6 +231,7 @@ test("runDecision votes carry their proofs", async () => {
 // ── the sealed record re-check (verifyVoterRecord / verifyCommitmentVoters) ────────────────────────
 
 import { verifyCommitmentVoters, verifyVoterRecord, type ExplanationEntryInput } from "../src/crypto.js";
+import { sid } from "./_sids.js";
 
 const TCT = JSON.parse(readFileSync(join(here, "..", "..", "conformance", "vectors.json"), "utf8")).tct as {
   issuer_aid: string;

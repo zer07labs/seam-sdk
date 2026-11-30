@@ -100,7 +100,43 @@ const DOMAINS: &[(&str, &[&str])] = &[
         ],
     ),
     ("seam.audit.context-recall.v1", &["context_recalled"]),
+    // `epoch_commit` (retention E5w, runtime #2200): NOT the framed preimage — see
+    // [`epoch_commit_digest`]. Mirrors seam-runtime `crates/seam-verify/src/entry.rs`.
+    (EPOCH_COMMIT_DOMAIN, &["epoch_commit"]),
 ];
+
+/// The `epoch_commit` domain. Spec: `docs/seam-event.v1.md` §"(b′) preimages: the closed entry tables", the
+/// one row that is not the framed preimage (`epoch-archive.v1` §8).
+const EPOCH_COMMIT_DOMAIN: &str = "seam.audit.epoch-commit.v1";
+
+/// An `epoch_commit` entry's digest: `SHA-256("seam.audit.epoch-commit.v1" ‖ closure_sha256)`, both raw (no
+/// length prefix), where `closure_sha256` is the 32 bytes the entry's `subject` spells as 64 lowercase hex.
+/// The spec fixes the rest of the shape — cell chain (envelope `tenant` `""`), `reason` `""`, `actor`
+/// absent — and says "any other shape is a rewrite", so any other shape is `None` here.
+fn epoch_commit_digest(e: &Event, a: &AuditEntry) -> Option<[u8; 32]> {
+    let s = a.subject.as_bytes();
+    let lower_hex = |c: &u8| c.is_ascii_digit() || (b'a'..=b'f').contains(c);
+    if s.len() != 64
+        || !s.iter().all(lower_hex)
+        || !a.reason.is_empty()
+        || a.actor.is_some()
+        || !e.tenant.is_empty()
+    {
+        return None;
+    }
+    let nib = |c: u8| {
+        if c.is_ascii_digit() {
+            c - b'0'
+        } else {
+            c - b'a' + 10
+        }
+    };
+    let closure: Vec<u8> = s.chunks(2).map(|p| (nib(p[0]) << 4) | nib(p[1])).collect();
+    let mut h = Sha256::new();
+    h.update(EPOCH_COMMIT_DOMAIN.as_bytes());
+    h.update(&closure);
+    Some(h.finalize().into())
+}
 
 /// The domain a chained `AUDIT_ENTRY` with `action` is digested under; `None` for `fact_appended` and
 /// for an action this build does not know (a newer producer), which is reported uncovered rather than
@@ -268,7 +304,14 @@ pub(crate) fn recompute(e: &Event) -> Body {
             if e.classification != audit_classification(&a.action) {
                 return Body::Rewritten("AUDIT_ENTRY's classification");
             }
-            ("AUDIT_ENTRY", audit_entry_digest(e, a, domain))
+            if domain == EPOCH_COMMIT_DOMAIN {
+                match epoch_commit_digest(e, a) {
+                    Some(d) => ("AUDIT_ENTRY", d),
+                    None => return Body::Rewritten("AUDIT_ENTRY's epoch_commit shape"),
+                }
+            } else {
+                ("AUDIT_ENTRY", audit_entry_digest(e, a, domain))
+            }
         }
         "CHAIN_HEAD_ATTESTATION" => {
             let Some(a) = e.attestation.as_ref() else {
@@ -358,6 +401,62 @@ mod tests {
             .into_iter()
             .find(|e| e.seq == seq)
             .expect("that seq")
+    }
+
+    /// An `epoch_commit` entry built to the spec's shape: cell chain, `Internal`, `reason` `""`, no actor.
+    /// Its digest is a known answer computed outside this crate from the spec formula
+    /// (`SHA-256("seam.audit.epoch-commit.v1" ‖ 0x00..=0x1f)`), so the test does not grade itself.
+    fn epoch_commit_event() -> Event {
+        let mut e = rows("tests/goldens/entry_domains.jsonl")
+            .into_iter()
+            .find(|e| e.kind == "AUDIT_ENTRY" && e.audit.is_some())
+            .expect("the goldens carry an AUDIT_ENTRY");
+        e.tenant = String::new();
+        e.classification = "Internal".into();
+        e.audit = Some(AuditEntry {
+            action: "epoch_commit".into(),
+            subject: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f".into(),
+            reason: String::new(),
+            actor: None,
+        });
+        let kat = "fd406fec31f6cd45919f027717e70f7429c0f253e4690e906e80cea6227bde69";
+        e.digest = Some(
+            (0..kat.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&kat[i..i + 2], 16).unwrap())
+                .collect(),
+        );
+        e
+    }
+
+    #[test]
+    fn an_epoch_commit_recomputes_under_the_raw_preimage() {
+        assert_eq!(audit_domain("epoch_commit"), Some(EPOCH_COMMIT_DOMAIN));
+        assert_eq!(recompute(&epoch_commit_event()), Body::Recomputed);
+    }
+
+    /// Any shape the spec does not fix is a rewrite, not uncovered: "any other shape is a rewrite".
+    #[test]
+    fn an_epoch_commit_of_any_other_shape_is_a_rewrite() {
+        let shape = Body::Rewritten("AUDIT_ENTRY's epoch_commit shape");
+        let edits: [fn(&mut Event); 6] = [
+            |e| e.tenant = "acme".into(),
+            |e| e.audit.as_mut().unwrap().reason = "x".into(),
+            |e| e.audit.as_mut().unwrap().actor = Some(String::new()),
+            |e| e.audit.as_mut().unwrap().subject.make_ascii_uppercase(),
+            |e| {
+                e.audit.as_mut().unwrap().subject.pop();
+            },
+            |e| e.audit.as_mut().unwrap().subject.replace_range(0..1, "g"),
+        ];
+        for (i, edit) in edits.iter().enumerate() {
+            let mut e = epoch_commit_event();
+            edit(&mut e);
+            assert_eq!(recompute(&e), shape, "edit {i}");
+        }
+        let mut e = epoch_commit_event();
+        e.digest.as_mut().unwrap()[0] ^= 1;
+        assert_eq!(recompute(&e), Body::Rewritten("AUDIT_ENTRY"));
     }
 
     /// KAT: a runtime-written attestation row's wire `digest` is what [`chain_attest_digest`] computes.

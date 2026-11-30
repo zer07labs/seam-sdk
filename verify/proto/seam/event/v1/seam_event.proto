@@ -140,6 +140,8 @@ message GoverningConfig {
 message SeamEvent {
   string schema_version = 1;
   string event_id = 2;
+  // The global outbox seq. RETIRED at T2 (SB-F7): no new reader. The replacement is `chain_locator`
+  // (tag 34: the chain + `flow_seq`). The tag is `reserved` when T2 deletes the field.
   uint64 seq = 3;
   uint64 occurred_at = 4;
   string tenant = 5;
@@ -184,6 +186,8 @@ message SeamEvent {
   // existing events' bytes — and every digest — are unchanged. UNSEALED: in no digest, checksum or signature, so
   // it detects loss/duplication in the stream, not adversarial suppression (see CHAIN_HEAD_ATTESTATION). NOT the
   // audit chain's `audit_entry.tenant_seq` (chained entries only) nor `GET /v1/audit` `chain_index`.
+  // RETIRED at T2 (SB-F7): no new reader. The replacement is `chain_locator` (tag 34: the chain + `flow_seq`).
+  // The tag is `reserved` when T2 deletes the field.
   optional uint64 tenant_seq = 25;
   // The advisory EVENT_REDRIVEN wrapper (tag 26, #1176) — an operator re-drove an existing outbox event
   // by reference (`SeamEvents.RedriveEvents`). Additive: absent on every other kind, so existing events'
@@ -201,8 +205,9 @@ message SeamEvent {
   // sets it in W1, so it is absent on every emitted event; readers decode it. Absent = unattributed.
   FlowRef flow_ref = 28;
   // Flows W1 (tag 29) — the chain this CHAINED event belongs to (`chain_bundle` v2). UNSEALED, but bound
-  // transitively through the chain genesis. NO WRITER YET (the `tenant` chain scheme never emits it); absent
-  // on advisory kinds. If an event carries both 28 and a flow-kind 29, their `flow_id` and `env` must agree,
+  // transitively through the chain genesis. Written since W4 R4c-a on every chained event the Postgres writer
+  // appends, with `seq` = the event's `tenant_seq` (the tenant chain position); absent on advisory kinds.
+  // It is the W4 audit chain, not the Stage B chain: that is `chain_locator` (tag 34). If an event carries both 28 and a flow-kind 29, their `flow_id` and `env` must agree,
   // and on `sandbox` their `version` too.
   ChainRef chain = 29;
   // Flows train 1 (tag 30, `chain_bundle` v2) — the CHAIN_MANIFEST payload: the signed, tenant-chained list
@@ -221,6 +226,11 @@ message SeamEvent {
   uint32 leaf_index = 31;
   uint32 leaf_count = 32;
   repeated bytes inclusion_path = 33;
+  // SB-F1 (tag 34) — the Stage B position of this event: its chain `(tenant, flow_id, env, version, stripe)`
+  // and its `flow_seq` in that chain (`docs/specs/seam-entry.v1.md`). NO WRITER until SB-F3: absent on every
+  // event emitted before it. It replaces `seq` (tag 3) and `tenant_seq` (tag 25), which retire at T2 (SB-F7).
+  // UNSEALED on the event; the position is bound by the chain link over the entry.
+  ChainLocator chain_locator = 34;
 }
 
 // Flows W1 — the flow attribution on `SeamEvent.flow_ref` (tag 28). UNSEALED. Mirrors `FlowRefPb`.
@@ -240,6 +250,27 @@ message ChainRef {
   uint64 seq = 3;      // the 0-based position in its chain (convenience; verifiers recompute it)
   uint32 kind = 4;     // 0 = cell, 1 = tenant, 2 = flow
   uint32 version = 5;  // the chain key's version part: >= 1 exactly when kind = 2 and env = "sandbox", else 0
+}
+
+// SB-F1 — a Stage B log position: one chain and the entry's `flow_seq` in it. Carried on
+// `SeamEvent.chain_locator` (tag 34) and on `seam.api.v1.SessionStep.locator` (the seal ack). Mirrors
+// seam-store's `ChainLocator`. The chain is the Ring 0 `ChainKey` (`docs/specs/seam-entry.v1.md`, the envelope),
+// and `seam_types::ChainKey::new` is the COMPLETE validity rule set for the chain part (the tenant and flow id
+// grammar included). In short:
+//   * `env` is "sandbox" | "live" | ""; `_control` <=> env "" + version 0 + stripe 0;
+//   * `_default` is Live (version 0, stripe 0); the rest of the leading-`_` flow id space is refused;
+//   * `version` >= 1 exactly when env = "sandbox"; 0 on "live" and on `_control`;
+//   * `stripe` is always present, 0 for an unstriped flow;
+//   * `flow_seq` is 0-based, gap-free and commit-ordered WITHIN the chain (one Raft group, one `flow_seq`
+//     space per chain). Two locators order only when their chains are equal; there is no cross-chain order.
+// From SB-F3 (the first writer) a reader refuses a malformed locator; no converter exists yet in F1.
+message ChainLocator {
+  string tenant = 1;
+  string flow_id = 2;
+  string env = 3;
+  uint32 version = 4;
+  uint32 stripe = 5;
+  uint64 flow_seq = 6;
 }
 
 // Flows train 1 — the CHAIN_MANIFEST payload (`SeamEvent.chain_manifest`, tag 30; `chain_bundle` v2).
@@ -314,7 +345,9 @@ message ErasureItem {
 message EventRedriven {
   bytes event = 1;               // the original outbox row, verbatim seam-event.v1 protobuf
   string original_event_id = 2;  // the inner event's event_id (the consumers' dedup key)
-  uint64 original_seq = 3;       // the inner event's global outbox seq (a DLQ letter's `seq` header)
+  // The inner event's global outbox seq (a DLQ letter's `seq` header). RETIRED at T2 (SB-F7): no new reader.
+  // The replacement is the inner event's `chain_locator` (chain + `flow_seq`).
+  uint64 original_seq = 3;
   string original_kind = 4;      // the inner event's kind
 }
 

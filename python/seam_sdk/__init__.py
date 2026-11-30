@@ -112,13 +112,28 @@ from .crypto import (
     select_commitment_version,
 )
 from ._flow import flow_ref_of
+from ._locator import (
+    ChainLocator,
+    MalformedLocatorError,
+    StepPosition,
+    locator_of,
+    step_position,
+)
 from .ids import (
+    CONTROL_FLOW_ID,
+    DEFAULT_FLOW_ID,
     DecisionId,
+    DecisionIdV2,
     InvalidDecisionIdError,
+    InvalidFlowIdError,
     InvalidSessionIdError,
     decision_id_for_session,
+    is_reserved_flow_id,
     is_valid_session_id,
+    new_session_id,
     parse_decision_id,
+    session_id_unix_ms,
+    validate_flow_id,
     validate_session_id,
 )
 from .identity import (
@@ -132,6 +147,7 @@ from .identity import (
 from .errors import (
     NOT_GOVERNED_REASON,
     is_not_governed,
+    AbortedError,
     AlreadyExistsError,
     AuthorizeRecordNotFoundError,
     AuthorizeRecordUnavailableError,
@@ -165,6 +181,19 @@ from .errors import (
     is_subject_erased,
     is_tenant_moving,
     is_wrong_cell,
+    GATE_ANSWER_EXPIRED_REASON,
+    GATE_ANSWER_LOST_REASON,
+    GATE_REFUSAL_REASONS,
+    GATE_UNAVAILABLE_REASON,
+    REFUSED_CHALLENGE_TEXTS,
+    STEP_GAP_REASON,
+    GateRetry,
+    gate_refusal,
+    gate_retry,
+    is_gate_outage,
+    is_refused_challenge,
+    refused_challenge_hint,
+    step_gap,
     map_rpc_error,
 )
 from .dpop import (
@@ -196,9 +225,12 @@ from .retry import (
     RetryClassifier,
     load_shed_retry_classifier,
     DEFAULT_RETRY_BUDGET_S,
+    RETRY_KINDS,
+    stage_b_retry_classifier,
     with_session_retry,
     with_session_retry_async,
 )
+from .steps import StepJournal
 
 __all__ = [
     "Agent",
@@ -244,6 +276,11 @@ __all__ = [
     "select_commitment_version",
     # Flows A7 (S4): SeamEvent.flow_ref, attributed and UNSEALED; absence is normal
     "flow_ref_of",
+    "ChainLocator",
+    "MalformedLocatorError",
+    "StepPosition",
+    "locator_of",
+    "step_position",
     # Advisory authorization (Authorize verb)
     "AuthorizeResult",
     "canonicalize_tool_input",
@@ -341,12 +378,20 @@ __all__ = [
     "pop_message_id",
     "RecordDigestStripError",
     "UnsupportedRecordDigestVersion",
+    "CONTROL_FLOW_ID",
+    "DEFAULT_FLOW_ID",
     "DecisionId",
+    "DecisionIdV2",
     "InvalidDecisionIdError",
+    "InvalidFlowIdError",
     "InvalidSessionIdError",
     "decision_id_for_session",
+    "is_reserved_flow_id",
     "is_valid_session_id",
+    "new_session_id",
     "parse_decision_id",
+    "session_id_unix_ms",
+    "validate_flow_id",
     "validate_session_id",
     "verify_chain_head_attestation",
     "verify_chain_head_attestation_message",
@@ -374,9 +419,28 @@ __all__ = [
     "AuthorizeRecordUnavailableError",
     "KEY_ACCESS_DENIED_REASON",
     "is_authorize_record_unavailable",
+    # Stage B (runtime 0.162.0): Gate act-by refusals, STEP_GAP and the refused nonce
+    "AbortedError",
+    "GATE_ANSWER_EXPIRED_REASON",
+    "GATE_ANSWER_LOST_REASON",
+    "GATE_REFUSAL_REASONS",
+    "GATE_UNAVAILABLE_REASON",
+    "REFUSED_CHALLENGE_TEXTS",
+    "STEP_GAP_REASON",
+    "GateRetry",
+    "gate_refusal",
+    "gate_retry",
+    "is_gate_outage",
+    "is_refused_challenge",
+    "refused_challenge_hint",
+    "step_gap",
     "DEFAULT_RETRY_BUDGET_S",
     "with_session_retry",
     "with_session_retry_async",
+    # Stage B retry arms (runtime 0.162.0): STEP_GAP resend, re-challenge, Gate re-seal / new attempt
+    "RETRY_KINDS",
+    "StepJournal",
+    "stage_b_retry_classifier",
     # Cell routing (seam-runtime k8s P15, D123) — the x-seam-tenant hint and WRONG_CELL
     "TENANT_HEADER",
     "TenantInterceptor",

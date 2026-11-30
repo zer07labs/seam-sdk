@@ -26,6 +26,10 @@ first, don't discover it downstream.
 
 from __future__ import annotations
 
+import enum
+import re
+from typing import Optional
+
 import grpc
 
 
@@ -661,6 +665,136 @@ def is_authorize_record_unavailable(exc: BaseException) -> bool:
     return isinstance(exc, AuthorizeRecordUnavailableError)
 
 
+class AbortedError(SeamRpcError):
+    """`ABORTED` — today exactly one refusal: ``GATE_ANSWER_LOST`` (runtime 0.162.0, Stage B SB-F1).
+
+    The Gate's answer was lost before the seal: nothing was sealed and the decision id is not claimed.
+    The remedy is a **new attempt** (re-issue the commit; the runtime picks a new ``ask_id`` for the same
+    decision id), never the outage path: see :func:`gate_retry`. Before 0.162.0 an ``ABORTED`` mapped to
+    :class:`InternalError`; it is its own class so a caller cannot mistake it for a hard fault. Branch on
+    :func:`gate_refusal`, never on this class alone: an ``ABORTED`` without a Gate reason is not a Gate
+    refusal.
+    """
+
+
+#: Every Gate refusal code the runtime defines at 0.162.0 (``seam_traits::GateRefusalCode::ALL``), in its
+#: declaration order. The wire carries it as ``ErrorInfo.reason`` in the Seam domain. An unknown
+#: ``GATE_*`` reason is still a Gate refusal (:func:`gate_refusal` returns it raw), never the outage class.
+GATE_DISAGREES_REASON = "GATE_DISAGREES"
+GATE_ESCALATE_REASON = "GATE_ESCALATE"
+#: The one Gate **outage class** (gRPC ``UNAVAILABLE``, HTTP 503): the only Gate code a ``FAIL_OPEN``
+#: policy may run ungated. :func:`is_gate_outage` is true for this reason and nothing else.
+GATE_UNAVAILABLE_REASON = "GATE_UNAVAILABLE"
+GATE_INVALID_RESPONSE_REASON = "GATE_INVALID_RESPONSE"
+GATE_REJECTED_REASON = "GATE_REJECTED"
+#: ``FAILED_PRECONDITION`` (HTTP 409): the Gate answer's act-by passed before the seal. Get a fresh
+#: answer and seal again (:attr:`GateRetry.RESEAL`). Never the outage class.
+GATE_ANSWER_EXPIRED_REASON = "GATE_ANSWER_EXPIRED"
+#: ``ABORTED`` (HTTP 409): the Gate answer was lost; nothing sealed. Re-ask as a new attempt
+#: (:attr:`GateRetry.NEW_ATTEMPT`). Never the outage class.
+GATE_ANSWER_LOST_REASON = "GATE_ANSWER_LOST"
+GATE_REFUSAL_REASONS = (
+    GATE_DISAGREES_REASON,
+    GATE_ESCALATE_REASON,
+    GATE_UNAVAILABLE_REASON,
+    GATE_INVALID_RESPONSE_REASON,
+    GATE_REJECTED_REASON,
+    GATE_ANSWER_EXPIRED_REASON,
+    GATE_ANSWER_LOST_REASON,
+)
+#: ``FAILED_PRECONDITION`` (seam-runtime ``docs/specs/error-model.md``): a step arrived past a gap in the
+#: transcript the server holds. ``ErrorInfo.metadata["last_step_held"]`` is the highest step it holds;
+#: re-send this participant's later steps, then retry. Not written until SB-F6.
+STEP_GAP_REASON = "STEP_GAP"
+_U32_DECIMAL = re.compile(r"0|[1-9][0-9]{0,9}")
+_U32_MAX = 0xFFFF_FFFF
+#: The two runtime texts of a refused admission nonce (``seam-trust-aitp``). Not test-pinned runtime-side,
+#: so they are a logging hint only (:func:`refused_challenge_hint`), never what a decision keys on.
+REFUSED_CHALLENGE_TEXTS = (
+    "unknown or already-used admission challenge",
+    "admission challenge expired",
+)
+
+
+class GateRetry(enum.Enum):
+    """What a Gate refusal asks the client to do. Both re-issue the commit; the label is for logging."""
+
+    #: ``GATE_ANSWER_EXPIRED``: a fresh Gate answer, then seal again.
+    RESEAL = "RESEAL"
+    #: ``GATE_ANSWER_LOST``: re-ask as a new attempt (same decision id, new runtime-chosen ``ask_id``).
+    NEW_ATTEMPT = "NEW_ATTEMPT"
+
+
+def gate_refusal(exc: BaseException) -> Optional[str]:
+    """The Gate refusal code (``ErrorInfo.reason``, Seam domain) ``exc`` carries, or ``None``.
+
+    Keyed on the reason, never on the status: the same code under ``ABORTED`` or ``FAILED_PRECONDITION``
+    classifies the same. An unknown ``GATE_*`` code is returned raw, so a newer runtime's code is still
+    recognisably a Gate refusal.
+    """
+    if not isinstance(exc, SeamRpcError):
+        return None
+    reason = exc.reason
+    return reason if reason is not None and reason.startswith("GATE_") else None
+
+
+def is_gate_outage(exc: BaseException) -> bool:
+    """True only for ``GATE_UNAVAILABLE``, under any status: the one Gate code a fail policy may treat as
+    an outage. ``GATE_ANSWER_EXPIRED`` and ``GATE_ANSWER_LOST`` are never the outage class."""
+    return gate_refusal(exc) == GATE_UNAVAILABLE_REASON
+
+
+def gate_retry(exc: BaseException) -> Optional[GateRetry]:
+    """:attr:`GateRetry.RESEAL` for ``GATE_ANSWER_EXPIRED``, :attr:`GateRetry.NEW_ATTEMPT` for
+    ``GATE_ANSWER_LOST``, ``None`` for anything else. :func:`is_retryable` stays False for both: the
+    remedy is a re-issued commit, decided by the retry helper with its own bound, not a blind replay."""
+    code = gate_refusal(exc)
+    if code == GATE_ANSWER_EXPIRED_REASON:
+        return GateRetry.RESEAL
+    if code == GATE_ANSWER_LOST_REASON:
+        return GateRetry.NEW_ATTEMPT
+    return None
+
+
+def step_gap(exc: BaseException) -> Optional[int]:
+    """``last_step_held`` of a ``STEP_GAP`` refusal, or ``None``.
+
+    ``None`` too when the metadata is missing or is not a canonical decimal u32: a resend point is never
+    guessed, and the raw error is left for the caller to raise.
+    """
+    if not isinstance(exc, SeamRpcError) or exc.reason != STEP_GAP_REASON:
+        return None
+    raw = (exc.error_metadata or {}).get("last_step_held")
+    if not isinstance(raw, str) or not _U32_DECIMAL.fullmatch(raw):
+        return None
+    value = int(raw)
+    return value if value <= _U32_MAX else None
+
+
+def is_refused_challenge(exc: BaseException) -> bool:
+    """True when ``exc`` is the refusal of a call's admission presentation: an
+    :class:`UnauthenticatedError`. The remedy is a fresh challenge (re-admit), then the call again.
+
+    Meaningful only for a call that carried a presentation (``open_session``, ``run_decision``, a
+    credentialed step): the caller knows that, the error does not. The runtime gives every ticket and
+    nonce failure one class, so this deliberately does not key on the text; see
+    :func:`refused_challenge_hint` for logging.
+    """
+    return isinstance(exc, UnauthenticatedError)
+
+
+def refused_challenge_hint(exc: BaseException) -> Optional[str]:
+    """Which :data:`REFUSED_CHALLENGE_TEXTS` entry an :class:`UnauthenticatedError` carries, or ``None``.
+    A logging hint only: the texts are not a pinned contract."""
+    if not isinstance(exc, UnauthenticatedError):
+        return None
+    details = exc.details() or ""
+    for text in REFUSED_CHALLENGE_TEXTS:
+        if text in details:
+            return text
+    return None
+
+
 class DeadlineExceededError(SeamRpcError):
     """`DEADLINE_EXCEEDED`."""
 
@@ -685,6 +819,7 @@ _BY_CODE = {
     grpc.StatusCode.DEADLINE_EXCEEDED: DeadlineExceededError,
     grpc.StatusCode.UNIMPLEMENTED: UnimplementedError,
     grpc.StatusCode.INTERNAL: InternalError,
+    grpc.StatusCode.ABORTED: AbortedError,
 }
 
 

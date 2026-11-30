@@ -24,6 +24,7 @@ import {
   tamperSignature,
   STREAM_ID,
 } from "./operator_token.js";
+import { sid } from "./_sids.js";
 
 const BIN = process.env.SEAM_GRPC_BIN;
 const SKIP = !BIN;
@@ -78,7 +79,7 @@ function admin(mgmtUrl: string, ...scopes: string[]): SeamAdminClient {
 async function sealOne(dataAddr: string): Promise<{ subject: string; decisionId: string }> {
   const client = demoVoting(SeamClient.connect(`http://${dataAddr}`));
   const agent = new Agent(new Uint8Array(32).fill(42));
-  const dec = await client.runDecision(agent, "ts-admin-seal-sid-0123456789abcdef", ["fraud-v3", "risk-v2"], [["fraud-v3", "APPROVE"], ["risk-v2", "APPROVE"]]);
+  const dec = await client.runDecision(agent, sid("ts-admin-seal"), ["fraud-v3", "risk-v2"], [["fraud-v3", "APPROVE"], ["risk-v2", "APPROVE"]]);
   assert.equal(dec.outcome, "Resolved");
   return { subject: agent.aid, decisionId: dec.decisionId };
 }

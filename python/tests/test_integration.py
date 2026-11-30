@@ -42,6 +42,7 @@ from seam_sdk import (
     policy_enforcement_of,
     seal_attestation_of,
 )
+from _sids import sid as _sid
 
 
 @pytest.fixture
@@ -61,11 +62,11 @@ def test_full_round_trip(server):
     client = DemoVotingClient.connect(server)
     agent = Agent(bytes([42] * 32))  # the enrolled reference agent
 
-    # Session ids follow the runtime's P4 rule (a v4/v7 UUID, or a token of at least 22 chars from
-    # [A-Za-z0-9_-]); every live id in this file carries the same suffix to clear the floor.
+    # Session ids are UUIDv7, minted per label by `_sids.sid` (the SDK refuses any other form before
+    # the RPC, Stage B D2).
     dec = client.run_decision(
         agent,
-        "py-int-sid-0123456789abcdef",
+        _sid("py-int"),
         ["fraud-v3", "risk-v2"],
         [("fraud-v3", "APPROVE"), ("risk-v2", "APPROVE")],
     )
@@ -129,10 +130,10 @@ def test_session_lifecycle_seals(server):
     client = DemoVotingClient.connect(server)
     agent = Agent(bytes([42] * 32))
 
-    client.open_session(agent, "py-sess-sid-0123456789abcdef", ["lead", "peer"])
-    client.submit_proposal("py-sess-sid-0123456789abcdef", "lead", "p1", "BLOCK")
-    client.submit_vote("py-sess-sid-0123456789abcdef", "peer", "p1", "APPROVE")
-    step = client.submit_commit("py-sess-sid-0123456789abcdef", "c1", "BLOCK")
+    client.open_session(agent, _sid("py-sess"), ["lead", "peer"])
+    client.submit_proposal(_sid("py-sess"), "lead", "p1", "BLOCK")
+    client.submit_vote(_sid("py-sess"), "peer", "p1", "APPROVE")
+    step = client.submit_commit(_sid("py-sess"), "c1", "BLOCK")
 
     assert step.state == "Resolved"
     assert step.decision_id
@@ -147,11 +148,11 @@ def test_features_do_not_affect_the_record(server):
     votes = [("fraud-v3", "APPROVE"), ("risk-v2", "APPROVE")]
 
     plain = client.run_decision(
-        agent, "py-feat-off-sid-0123456789abcdef", ["fraud-v3", "risk-v2"], votes
+        agent, _sid("py-feat-off"), ["fraud-v3", "risk-v2"], votes
     )
     feat = client.run_decision(
         agent,
-        "py-feat-on-sid-0123456789abcdef",
+        _sid("py-feat-on"),
         ["fraud-v3", "risk-v2"],
         votes,
         features={"amount_band": "high", "channel": "card-present"},
@@ -176,7 +177,7 @@ def test_outcome_fields_follow_the_advertised_gate(server):
     client = DemoVotingClient.connect(server)
     dec = client.run_decision(
         Agent(bytes([42] * 32)),
-        "py-bp2-sid-0123456789abcdef",
+        _sid("py-bp2"),
         ["fraud-v3", "risk-v2"],
         [("fraud-v3", "APPROVE"), ("risk-v2", "APPROVE")],
     )
@@ -248,33 +249,33 @@ def test_budget_suspend_resume_loop(dual_plane):
     # Open with a 1000-token allowance (data plane).
     client.open_session(
         agent,
-        "py-budget-sid-0123456789abcdef",
+        _sid("py-budget"),
         ["lead", "peer"],
         limits=BudgetLimits(tokens=1000),
     )
     # The proposal reports the full allowance — applied, ledger now exhausted.
     client.submit_proposal(
-        "py-budget-sid-0123456789abcdef",
+        _sid("py-budget"),
         "lead",
         "p1",
         "BLOCK",
         usage=StepUsage(tokens=1000, cost_micros=40),
     )
     # The next step breaches the hard token limit: refused + Suspended (not an error).
-    step = client.submit_vote("py-budget-sid-0123456789abcdef", "peer", "p1", "APPROVE")
+    step = client.submit_vote(_sid("py-budget"), "peer", "p1", "APPROVE")
     assert step.state == "Suspended", step.state
 
     # The R9 approver raises the token dimension and resumes — now via SeamAdmin (mgmt plane), named.
     admin.resume_session(
-        "py-budget-sid-0123456789abcdef",
+        _sid("py-budget"),
         approver="op:approver",
         raise_=BudgetLimits(tokens=5000),
     )
     # Re-submit (the breached vote was never applied): now within budget → continues (data plane).
-    step = client.submit_vote("py-budget-sid-0123456789abcdef", "peer", "p1", "APPROVE")
+    step = client.submit_vote(_sid("py-budget"), "peer", "p1", "APPROVE")
     assert step.state != "Suspended", step.state
     # And the session seals.
-    step = client.submit_commit("py-budget-sid-0123456789abcdef", "c1", "BLOCK")
+    step = client.submit_commit(_sid("py-budget"), "c1", "BLOCK")
     assert step.state == "Resolved"
     assert step.decision_id
 
@@ -390,7 +391,7 @@ def test_get_authorize_record_live_miss_is_the_one_typed_not_found(server):
     # Enrol (admit) the caller, so the miss is the record's and not the caller's.
     client.run_decision(
         agent,
-        "py-r5b-sid-0123456789abcdef",
+        _sid("py-r5b"),
         ["fraud-v3", "risk-v2"],
         [("fraud-v3", "APPROVE"), ("risk-v2", "APPROVE")],
     )
@@ -430,7 +431,7 @@ def test_authorize_live_on_behalf_of_decision(server):
     agent = Agent(bytes([42] * 32))
     dec = client.run_decision(
         agent,
-        "py-obo-sid-0123456789abcdef",
+        _sid("py-obo"),
         ["fraud-v3", "risk-v2"],
         [("fraud-v3", "APPROVE"), ("risk-v2", "APPROVE")],
         on_behalf_of=["user:alice@example.com"],
@@ -484,7 +485,7 @@ def _seal(client: SeamClient, agent: Agent, tag: str) -> str:
 def test_deny_plane_credentialed_read_succeeds_and_bare_read_is_refused(deny_plane):
     client = DemoVotingClient.connect(deny_plane)
     agent = Agent(bytes([42] * 32))
-    decision_id = _seal(client, agent, "py-deny-cred-sid-0123456789abcdef")
+    decision_id = _seal(client, agent, _sid("py-deny-cred"))
 
     # WITH the credential: the reads succeed.
     assert client.get_decision(decision_id, credential=agent).decision_id == decision_id
@@ -527,8 +528,8 @@ def test_deny_plane_refuses_a_header_subject_and_a_wrong_context_signature(
 
     client = DemoVotingClient.connect(deny_plane)
     agent = Agent(bytes([42] * 32))
-    first = _seal(client, agent, "py-deny-a-sid-0123456789abcdef")
-    second = _seal(client, agent, "py-deny-b-sid-0123456789abcdef")
+    first = _seal(client, agent, _sid("py-deny-a"))
+    second = _seal(client, agent, _sid("py-deny-b"))
     ticket = client.admit(agent)
     channel = grpc.insecure_channel(deny_plane)
     request.addfinalizer(channel.close)
@@ -658,7 +659,7 @@ def test_submit_retry_lands_once_and_resends_are_deduped(deny_plane):
     its tally holds ONE approve. Then the resolving commit itself is resent."""
     client = DemoVotingClient.connect(deny_plane)
     agent = Agent(bytes([42] * 32))
-    sid = "py-submit-retry-sid-0123456789abcdef"
+    sid = _sid("py-submit-retry")
     first, same, other = _vote_then_resend_twice(client, agent, sid, 1000)
 
     for step in (first, same, other):
@@ -703,7 +704,7 @@ def test_submit_retry_debits_the_vote_exactly_once(deny_plane):
     (1000-token limit → Resolved) that pins the debit to exactly one."""
     client = DemoVotingClient.connect(deny_plane)
     agent = Agent(bytes([42] * 32))
-    sid = "py-submit-debit-sid-0123456789abcdef"
+    sid = _sid("py-submit-debit")
     _vote_then_resend_twice(client, agent, sid, _VOTE_TOKENS)
 
     commit = client.submit_commit(sid, "c1", "BLOCK", credential=agent)
@@ -718,7 +719,7 @@ def test_submit_retry_after_client_seal_returns_sealed_id(deny_plane):
         deny_plane
     )  # its own ticket cache: its call is independent
     agent = Agent(bytes([42] * 32))
-    sid = "py-submit-sealed-sid-0123456789abcdef"
+    sid = _sid("py-submit-sealed")
     client.open_session(agent, sid, ["lead", "peer"], credential=agent)
     client.submit_proposal(sid, "lead", "p1", "BLOCK", credential=agent)
 
@@ -767,7 +768,7 @@ def test_an_unsigned_vote_is_refused_and_a_signed_one_seals_a_verifiable_record(
     re-checks offline (``verify_decision`` now runs ``verify_commitment_voters``)."""
     agent = Agent(bytes([42] * 32))
     plain = SeamClient.connect(server)
-    sid = "py-unsigned-sid-0123456789abcdef"
+    sid = _sid("py-unsigned")
     plain.open_session(agent, sid, ["lead", "peer"])
     plain.submit_proposal(sid, "lead", "p1", "BLOCK")
     with pytest.raises(PermissionDeniedError) as e:
@@ -778,7 +779,7 @@ def test_an_unsigned_vote_is_refused_and_a_signed_one_seals_a_verifiable_record(
     with pytest.raises(PermissionDeniedError):
         plain.run_decision(
             agent,
-            "py-unsigned-1s-sid-0123456789abcdef",
+            _sid("py-unsigned-1s"),
             ["fraud-v3"],
             [("fraud-v3", "APPROVE")],
         )
@@ -786,7 +787,7 @@ def test_an_unsigned_vote_is_refused_and_a_signed_one_seals_a_verifiable_record(
     signed = DemoVotingClient.connect(server)
     dec = signed.run_decision(
         agent,
-        "py-signed-1s-sid-0123456789abcdef",
+        _sid("py-signed-1s"),
         ["fraud-v3", "risk-v2"],
         [("fraud-v3", "APPROVE"), ("risk-v2", "APPROVE", "looks fine")],
     )

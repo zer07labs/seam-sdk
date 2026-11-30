@@ -25,6 +25,7 @@ import {
 import { demoVoting } from "./demo_voters.js";
 import { STREAM_ID, governanceEnv, mintOperatorToken } from "./operator_token.js";
 import { RecordDigestStripError, UnsupportedRecordDigestVersion } from "../src/crypto.js";
+import { sid } from "./_sids.js";
 
 const vectors = JSON.parse(
   readFileSync(new URL("../../conformance/vectors.json", import.meta.url), "utf8"),
@@ -276,8 +277,8 @@ test(
       const agent = new Agent(new Uint8Array(32).fill(42));
 
       // Interactive open → SESSION_LIFECYCLE; one-shot decision → v4 DECISION_SEALED.
-      await data.openSession(agent, { sessionId: "p6-ts-sid-0123456789abcdef", participants: ["lead", "peer"] });
-      const dec = await data.runDecision(agent, "p6d-sid-0123456789abcdef", ["fraud-v3", "risk-v2"], [
+      await data.openSession(agent, { sessionId: sid("p6-ts"), participants: ["lead", "peer"] });
+      const dec = await data.runDecision(agent, sid("p6d"), ["fraud-v3", "risk-v2"], [
         ["fraud-v3", "APPROVE"],
         ["risk-v2", "APPROVE"],
       ]);

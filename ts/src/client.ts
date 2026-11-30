@@ -8,6 +8,8 @@ import { create, toBinary, type DescMessage, type MessageInitShape } from "@bufb
 import { ed25519 } from "@noble/curves/ed25519";
 
 import { requesterMessage } from "./requester.js";
+import { decisionOf } from "./_decision.js";
+import { validateSessionId } from "./ids.js";
 import {
   AllocationAvailability,
   ApprovalRequestRequestSchema,
@@ -173,8 +175,9 @@ export interface SeamClientOptions {
 /** {@link CredentialedCallOptions} plus `submitCommit`'s write-side override hint (#141) —
  * deliberately not folded into the base options either, for the same reason `credential` isn't. */
 export interface SubmitCommitOptions extends CredentialedCallOptions {
-  /** The prior decision this one replaces, **by its decision id** (`dec:{tenant}:{session}` — build it
-   * with `decisionIdForSession`). The runtime resolves it within this session's tenant, hashes the
+  /** The prior decision this one replaces, **by its decision id** — the id the runtime returned for it,
+   * v1 `dec:{tenant}:{session}` (build it with `decisionIdForSession`) or, from SB-F3, v2
+   * `dec:{tenant}:{flow_id}:{l|s<version>}:{uuidv7}` (runtime-minted; pass it through unchanged). The runtime resolves it within this session's tenant, hashes the
    * prior's sealed commitment, and seals `{session}/sha256:<hex>` into the record — so the served
    * `Commitment.supersedes` is that stored form, not what was sent. A prior that is missing, in
    * another tenant, not `Resolved`, or carries no MACP commitment is refused with one uniform
@@ -1520,6 +1523,8 @@ export class SeamClient {
     onBehalfOf?: string[],
     opts?: UnaryCallOptions,
   ) {
+    // Stage B (D2): a non-UUIDv7 session id is refused before the handshake spends a challenge.
+    validateSessionId(sessionId);
     return this.coord.runDecision(
       {
         sessionId,
@@ -1560,6 +1565,8 @@ export class SeamClient {
       timeoutMs?: number;
     },
   ) {
+    // Stage B (D2): a non-UUIDv7 session id is refused before the handshake spends a challenge.
+    validateSessionId(opts.sessionId);
     const requester = requesterMessage(opts.requester);
     const init = {
       sessionId: opts.sessionId,
@@ -2309,15 +2316,6 @@ export class SeamClient {
   }
 }
 
-/** `[tenant, sessionId]` of a `dec:{tenant}:{session_id}` decision id, or `undefined` when it is not
- * one. The tenant holds no `:`; the session id is everything after it. Python's `_decision_of`. */
-function decisionOf(decisionId: string): readonly [string, string] | undefined {
-  if (!decisionId.startsWith("dec:")) return undefined;
-  const rest = decisionId.slice(4);
-  const sep = rest.indexOf(":");
-  if (sep <= 0 || sep === rest.length - 1) return undefined;
-  return [rest.slice(0, sep), rest.slice(sep + 1)];
-}
 
 // The lowercase words `seam-explanation-digest:v2` frames, by `ExplanationKind` value. An unknown or
 // UNSPECIFIED kind maps to a word the digest refuses, so verification fails closed rather than guessing.
