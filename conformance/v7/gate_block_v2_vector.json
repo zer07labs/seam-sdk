@@ -1,0 +1,133 @@
+{
+  "spec": "docs/specs/seam-gate-block.v2.md",
+  "gate_digest_domain": "seam-gate-digest:v2",
+  "max_block_payload_len": 65536,
+  "tags": {
+    "0x00": "reserved",
+    "0x01": "reserved (Gate body v1 discriminator)",
+    "0x02": "decision-api gate-response v2 (RESERVED; layout defined by decision-api)",
+    "0xff": "test/fixture only (never accepted by the runtime boundary)"
+  },
+  "cases": [
+    {
+      "name": "answered_fixture_block",
+      "note": "answered, refuse_seal: the fixed 162 B opaque payload under the test tag 0xff",
+      "gate_body": "0201000000000000032001000001a1fdfa45f6ff7365616d206f7061717565206761746520626c6f636b20666978747572652076317cfbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538a",
+      "decoded": {
+        "status": "answered",
+        "timeout_ms": 800,
+        "on_outage": "refuse_seal",
+        "requested_at_ms": 1795262399990,
+        "block_tag": 255,
+        "block_payload_len": 162
+      },
+      "gate_digest_v2": "2a4b3ef8a695ddc2e463a88a64507470b64f304c4af69c4f4993fd58c527417c"
+    },
+    {
+      "name": "unavailable_timeout",
+      "note": "an outage-fallback seal: seal_gate_unavailable after a timeout",
+      "gate_body": "0202000000000000032002000001a1fdfa45f601000001a1fdfa4916",
+      "decoded": {
+        "status": "unavailable",
+        "timeout_ms": 800,
+        "on_outage": "seal_gate_unavailable",
+        "requested_at_ms": 1795262399990,
+        "reason": "timeout",
+        "given_up_at_ms": 1795262400790
+      },
+      "gate_digest_v2": "759d7bc03216eb229d47610b447a1af475537d0f4431b3eff46b6544a937f3ab"
+    },
+    {
+      "name": "unavailable_circuit_open",
+      "note": "seal_gate_unavailable, circuit open at the call",
+      "gate_body": "020200000000000000fa02000001a1fdfa45f605000001a1fdfa45f6",
+      "decoded": {
+        "status": "unavailable",
+        "timeout_ms": 250,
+        "on_outage": "seal_gate_unavailable",
+        "requested_at_ms": 1795262399990,
+        "reason": "circuit_open",
+        "given_up_at_ms": 1795262399990
+      },
+      "gate_digest_v2": "336783a9b92a79f3766699cbaa7e8f995cefe60965f7b6a8da5d035f5f4ae208"
+    }
+  ],
+  "refusals": [
+    {
+      "name": "empty",
+      "rule": "gate_v2_truncated",
+      "gate_body": ""
+    },
+    {
+      "name": "version_v1",
+      "rule": "gate_v2_unknown_version",
+      "gate_body": "0101000000000000032001000001a1fdfa45f6ff7365616d206f7061717565206761746520626c6f636b20666978747572652076317cfbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538a"
+    },
+    {
+      "name": "status_3",
+      "rule": "gate_v2_status_invalid",
+      "gate_body": "0203000000000000032001000001a1fdfa45f6ff7365616d206f7061717565206761746520626c6f636b20666978747572652076317cfbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538a"
+    },
+    {
+      "name": "on_outage_0",
+      "rule": "gate_v2_on_outage_invalid",
+      "gate_body": "0201000000000000032000000001a1fdfa45f6ff7365616d206f7061717565206761746520626c6f636b20666978747572652076317cfbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538a"
+    },
+    {
+      "name": "prefix_truncated",
+      "rule": "gate_v2_truncated",
+      "gate_body": "0201000000000000032001000001a1"
+    },
+    {
+      "name": "answered_without_block",
+      "rule": "gate_v2_truncated",
+      "gate_body": "0201000000000000032001000001a1fdfa45f6"
+    },
+    {
+      "name": "block_tag_00",
+      "rule": "gate_block_tag_reserved",
+      "gate_body": "0201000000000000032001000001a1fdfa45f6007365616d206f7061717565206761746520626c6f636b20666978747572652076317cfbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538a"
+    },
+    {
+      "name": "block_tag_01",
+      "rule": "gate_block_tag_reserved",
+      "gate_body": "0201000000000000032001000001a1fdfa45f6017365616d206f7061717565206761746520626c6f636b20666978747572652076317cfbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538a"
+    },
+    {
+      "name": "block_payload_empty",
+      "rule": "gate_block_payload_empty",
+      "gate_body": "0201000000000000032001000001a1fdfa45f6ff"
+    },
+    {
+      "name": "block_payload_too_long",
+      "rule": "gate_block_payload_too_long",
+      "gate_body_prefix": "0201000000000000032001000001a1fdfa45f6ff",
+      "zero_fill": 65537
+    },
+    {
+      "name": "unavailable_under_refuse_seal",
+      "rule": "gate_v2_unavailable_under_refuse_seal",
+      "gate_body": "0202000000000000032001000001a1fdfa45f601000001a1fdfa4916"
+    },
+    {
+      "name": "reason_reserved",
+      "rule": "gate_v2_reason_reserved",
+      "gate_body": "0202000000000000032002000001a1fdfa45f604000001a1fdfa4916"
+    },
+    {
+      "name": "reason_unknown",
+      "rule": "gate_v2_reason_invalid",
+      "gate_body": "0202000000000000032002000001a1fdfa45f609000001a1fdfa4916"
+    },
+    {
+      "name": "unavailable_truncated",
+      "rule": "gate_v2_truncated",
+      "gate_body": "0202000000000000032002000001a1fdfa45f601000001a1fdfa49"
+    },
+    {
+      "name": "unavailable_trailing_byte",
+      "rule": "gate_v2_trailing_bytes",
+      "gate_body": "0202000000000000032002000001a1fdfa45f601000001a1fdfa491600"
+    }
+  ]
+}

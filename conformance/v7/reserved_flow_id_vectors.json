@@ -1,0 +1,77 @@
+{
+  "contract": "SB-F1 P1 reserved flow ids",
+  "plan": "plans/sbf1-stage-b-f1-contract.md",
+  "decisions": "D-SBF-19, D-SBF-21",
+  "reserved_flow_ids": [
+    "_default",
+    "_control"
+  ],
+  "rule": "every leading-_ id is reserved (Q-R, A7)",
+  "cases": [
+    {
+      "flow_id": "_default",
+      "grammar_ok": true,
+      "reserved": true
+    },
+    {
+      "flow_id": "_control",
+      "grammar_ok": true,
+      "reserved": true
+    },
+    {
+      "flow_id": "_x",
+      "grammar_ok": true,
+      "reserved": true
+    },
+    {
+      "flow_id": "_",
+      "grammar_ok": true,
+      "reserved": true
+    },
+    {
+      "flow_id": "__",
+      "grammar_ok": true,
+      "reserved": true
+    },
+    {
+      "flow_id": "x_",
+      "grammar_ok": true,
+      "reserved": false
+    },
+    {
+      "flow_id": "a_b",
+      "grammar_ok": true,
+      "reserved": false
+    },
+    {
+      "flow_id": "f0123456789AB",
+      "grammar_ok": true,
+      "reserved": false
+    },
+    {
+      "flow_id": "",
+      "grammar_ok": false,
+      "reserved": false
+    },
+    {
+      "flow_id": "a:b",
+      "grammar_ok": false,
+      "reserved": false
+    },
+    {
+      "flow_id": "_a:b",
+      "grammar_ok": false,
+      "reserved": true
+    },
+    {
+      "flow_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "grammar_ok": true,
+      "reserved": false
+    },
+    {
+      "flow_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "grammar_ok": false,
+      "reserved": false
+    }
+  ]
+}

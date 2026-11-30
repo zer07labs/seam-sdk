@@ -1,0 +1,175 @@
+{
+  "cases": [
+    {
+      "chain": {
+        "env": "",
+        "flow_id": "_control",
+        "stripe": 0,
+        "tenant": "acme",
+        "version": 0
+      },
+      "entry_digest_sha256": "fd1aeed0a37809b2deb6ab385922bfa625aac140bfb3c1fb304daf8ba47be60e",
+      "entry_preimage_hex": "0d0000007365616d2d656e7472793a76314800000001040400000061636d65080000005f636f6e74726f6c00000000000000000000000000000000001d00000001010a00000065726173652d3030303101080000005ea1ed00e7a5e001",
+      "envelope_hex": "01040400000061636d65080000005f636f6e74726f6c00000000000000000000000000000000001d00000001010a00000065726173652d3030303101080000005ea1ed00e7a5e001",
+      "flow_seq": 0,
+      "name": "control_chain_erasure",
+      "payload": {
+        "body_form": "sealed",
+        "body_hex": "5ea1ed00e7a5e001",
+        "control_kind": "erasure",
+        "control_kind_byte": 1,
+        "request_id": "erase-0001"
+      },
+      "payload_hex": "01010a00000065726173652d3030303101080000005ea1ed00e7a5e001"
+    },
+    {
+      "chain": {
+        "env": "",
+        "flow_id": "_control",
+        "stripe": 0,
+        "tenant": "acme",
+        "version": 0
+      },
+      "entry_digest_sha256": "2a072b7a66af0b57ef2002b8ff351e5ca49e9c3017177795efda5c37441798e5",
+      "entry_preimage_hex": "0d0000007365616d2d656e7472793a76314100000001040400000061636d65080000005f636f6e74726f6c000000000000000000000000000000000116000000010709000000636572742d303030310002000000ce47",
+      "envelope_hex": "01040400000061636d65080000005f636f6e74726f6c000000000000000000000000000000000116000000010709000000636572742d303030310002000000ce47",
+      "flow_seq": 1,
+      "name": "control_chain_seal_key_cert",
+      "payload": {
+        "body_form": "plain",
+        "body_hex": "ce47",
+        "control_kind": "seal_key_cert",
+        "control_kind_byte": 7,
+        "request_id": "cert-0001"
+      },
+      "payload_hex": "010709000000636572742d303030310002000000ce47"
+    },
+    {
+      "chain": {
+        "env": "live",
+        "flow_id": "f0123456789AB",
+        "stripe": 0,
+        "tenant": "acme",
+        "version": 0
+      },
+      "entry_digest_sha256": "8ccc392b176646629ff3904a27aed1bffed0f560f46a81946d8e4b45785c28f3",
+      "entry_preimage_hex": "0d0000007365616d2d656e7472793a76314500000001040400000061636d650d000000663031323334353637383941420200000000000000000000000000000009150000000106080000007265742d3030303100020000007b7d",
+      "envelope_hex": "01040400000061636d650d000000663031323334353637383941420200000000000000000000000000000009150000000106080000007265742d3030303100020000007b7d",
+      "flow_seq": 9,
+      "name": "live_retention_change",
+      "payload": {
+        "body_form": "plain",
+        "body_hex": "7b7d",
+        "control_kind": "retention_change",
+        "control_kind_byte": 6,
+        "request_id": "ret-0001"
+      },
+      "payload_hex": "0106080000007265742d3030303100020000007b7d"
+    },
+    {
+      "chain": {
+        "env": "sandbox",
+        "flow_id": "Fxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "stripe": 4294967295,
+        "tenant": "acme-sandbox",
+        "version": 4294967295
+      },
+      "entry_digest_sha256": "014748e93bba2487e038ea980beb26fa18c2cff03450c953f94f74486631fe19",
+      "entry_preimage_hex": "0d0000007365616d2d656e7472793a7631bf00000001040c00000061636d652d73616e64626f7880000000467878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787801ffffffffffffffff000000000000000014000000010309000000737573702d303030310000000000",
+      "envelope_hex": "01040c00000061636d652d73616e64626f7880000000467878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787801ffffffffffffffff000000000000000014000000010309000000737573702d303030310000000000",
+      "flow_seq": 0,
+      "name": "sandbox_suspend_empty_body",
+      "payload": {
+        "body_form": "plain",
+        "body_hex": "",
+        "control_kind": "suspend",
+        "control_kind_byte": 3,
+        "request_id": "susp-0001"
+      },
+      "payload_hex": "010309000000737573702d303030310000000000"
+    }
+  ],
+  "entry_domain": "seam-entry:v1",
+  "group": "entry_control",
+  "kind": "control",
+  "kind_byte": 4,
+  "producer": {
+    "generator": "crates/seam-store/tests/entry_golden.rs",
+    "regen_env": "BLESS_GOLDEN",
+    "repo": "seam-runtime",
+    "twin": "scripts/entry_v1_vectors.py"
+  },
+  "refusals": [
+    {
+      "envelope_hex": "01040400000061636d65080000005f636f6e74726f6c00000000000000000000000000000000001c00000001010a00000065726173652d3030303101080000005ea1ed00e7a5e0",
+      "mutation": {
+        "op": "truncate"
+      },
+      "name": "truncated",
+      "of": "control_chain_erasure",
+      "payload_hex": "01010a00000065726173652d3030303101080000005ea1ed00e7a5e0",
+      "refused": "malformed"
+    },
+    {
+      "envelope_hex": "01040400000061636d65080000005f636f6e74726f6c00000000000000000000000000000000001e00000001010a00000065726173652d3030303101080000005ea1ed00e7a5e00100",
+      "mutation": {
+        "bytes_hex": "00",
+        "op": "append"
+      },
+      "name": "trailing_byte",
+      "of": "control_chain_erasure",
+      "payload_hex": "01010a00000065726173652d3030303101080000005ea1ed00e7a5e00100",
+      "refused": "trailing_bytes"
+    },
+    {
+      "envelope_hex": "01040400000061636d65080000005f636f6e74726f6c00000000000000000000000000000000001d00000002010a00000065726173652d3030303101080000005ea1ed00e7a5e001",
+      "mutation": {
+        "at": 0,
+        "bytes_hex": "02",
+        "op": "replace"
+      },
+      "name": "wrong_version",
+      "of": "control_chain_erasure",
+      "payload_hex": "02010a00000065726173652d3030303101080000005ea1ed00e7a5e001",
+      "refused": "payload_version"
+    },
+    {
+      "envelope_hex": "01040400000061636d65080000005f636f6e74726f6c00000000000000000000000000000000001d00000001080a00000065726173652d3030303101080000005ea1ed00e7a5e001",
+      "mutation": {
+        "at": 1,
+        "bytes_hex": "08",
+        "op": "replace"
+      },
+      "name": "unknown_control_kind",
+      "of": "control_chain_erasure",
+      "payload_hex": "01080a00000065726173652d3030303101080000005ea1ed00e7a5e001",
+      "refused": "control_kind"
+    },
+    {
+      "envelope_hex": "01040400000061636d65080000005f636f6e74726f6c00000000000000000000000000000000001d00000001000a00000065726173652d3030303101080000005ea1ed00e7a5e001",
+      "mutation": {
+        "at": 1,
+        "bytes_hex": "00",
+        "op": "replace"
+      },
+      "name": "zero_control_kind",
+      "of": "control_chain_erasure",
+      "payload_hex": "01000a00000065726173652d3030303101080000005ea1ed00e7a5e001",
+      "refused": "control_kind"
+    },
+    {
+      "envelope_hex": "01040400000061636d65080000005f636f6e74726f6c00000000000000000000000000000000001d00000001010a00000065726173652d3030303100080000005ea1ed00e7a5e001",
+      "mutation": {
+        "at": 16,
+        "bytes_hex": "00",
+        "op": "replace"
+      },
+      "name": "body_form_mismatch",
+      "of": "control_chain_erasure",
+      "payload_hex": "01010a00000065726173652d3030303100080000005ea1ed00e7a5e001",
+      "refused": "control_form"
+    }
+  ],
+  "spec": "seam-runtime docs/specs/seam-entry.v1.md",
+  "status": "SB-F1 P4a; frozen at T1 by P8"
+}
