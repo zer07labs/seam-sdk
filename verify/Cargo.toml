@@ -7,7 +7,7 @@
 
 [package]
 name = "seam-verify"
-version = "0.13.0"
+version = "0.14.0"
 edition = "2021"
 license = "Apache-2.0"
 description = "Independently verify a Seam audit chain and an erasure certificate. Links nothing of Seam's."
@@ -41,7 +41,9 @@ categories = ["command-line-utilities", "cryptography"]
 # digest, Gate body and chain-key unit tests are in `src/commitment.rs`, `src/gate.rs` and
 # `src/chain_key.rs`, which ship. `tests/commitment_v6_voter_vectors.rs` too (it reads
 # `../conformance/commitment_digest_v6_voter_vector.json`); the voter check's unit tests are in
-# `src/voter.rs`, which ship.
+# `src/voter.rs`, which ship. `tests/record_v7_vectors.rs` and `tests/stage_b_vectors.rs` too (they
+# read `../conformance/v7/`); record format v7's and Stage B's unit tests are in `src/record_v7.rs`
+# and `src/stage_b.rs`, which ship.
 exclude = [
     "tests/conformance.rs",
     "tests/commitment_vectors.rs",
@@ -50,6 +52,8 @@ exclude = [
     "tests/chain_vectors.rs",
     "tests/voter_vectors.rs",
     "tests/selection_vectors.rs",
+    "tests/record_v7_vectors.rs",
+    "tests/stage_b_vectors.rs",
 ]
 
 # MSRV. There was NONE before publishing was contemplated, and crates.io would have accepted that

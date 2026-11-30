@@ -199,3 +199,98 @@ def test_a_huge_sandbox_version_is_a_typed_refusal_not_a_value_error():
     with pytest.raises(InvalidDecisionIdError):
         parse_decision_id(did)
     assert _decision_of(did) is None
+
+
+# --- The hub's Stage B id vectors (``conformance/v7/``, vendored from ``zer07labs/seam``, byte-pinned by
+# the golden gate). They are authored from the runtime's own parsers, so a disagreement here is an SDK
+# bug. Errors are matched by the reason each refusal names, since the SDK raises one type per id kind.
+# Not covered: the vectors' ``open_window`` and ``id_day`` tables, which are runtime-side rules this
+# SDK does not implement (it neither admits sessions nor partitions by day; ``seam-verify`` does).
+
+_HUB = pathlib.Path(__file__).parents[2] / "conformance" / "v7"
+HUB_SESSION = json.loads((_HUB / "session_uuid_v7_vectors.json").read_text())
+HUB_DECISION = json.loads((_HUB / "decision_id_v2_vectors.json").read_text())
+HUB_FLOW = json.loads((_HUB / "reserved_flow_id_vectors.json").read_text())
+
+_SESSION_REASON = {
+    "shape": "canonical lowercase UUID",
+    "version": "UUID version 7",
+    "variant": "RFC 9562 variant",
+}
+_DECISION_REASON = {
+    "shape": ("must start with 'dec:'", "must be dec:{tenant}"),
+    "tenant": ("tenant must match",),
+    "flow_id": ("flow id must match",),
+    "reserved_flow_id": ("reserved for the runtime",),
+    "placement": ("placement must be",),
+    "uuid": ("session part:",),
+}
+
+
+@pytest.mark.parametrize(
+    "case", HUB_SESSION["uuids"], ids=lambda c: c.get("name", c["input"])
+)
+def test_hub_session_uuid_v7_vectors(case):
+    sid = case["input"]
+    if case["accept"]:
+        assert validate_session_id(sid) == sid
+        assert session_id_unix_ms(sid) == case["unix_ms"]
+        return
+    assert not is_valid_session_id(sid)
+    with pytest.raises(InvalidSessionIdError) as e:
+        validate_session_id(sid)
+    assert _SESSION_REASON[case["error"]] in str(e.value)
+
+
+@pytest.mark.parametrize("case", HUB_DECISION["accept"], ids=lambda c: c["input"][:48])
+def test_hub_decision_id_v2_accepts(case):
+    got = parse_decision_id(case["input"])
+    assert isinstance(got, DecisionIdV2)
+    assert (got.tenant, got.flow_id, got.placement, got.session_id) == (
+        case["tenant"],
+        case["flow_id"],
+        case["placement"],
+        case["uuid"],
+    )
+    assert str(got) == case["input"]
+
+
+# The one deliberate divergence: the runtime's v2 parser refuses the old 3-part form as ``shape``, but
+# ``parse_decision_id`` reads both forms and returns a v1 ``DecisionId`` for it (records written before
+# SB-F3 carry v1 ids). The vector still holds for the v2 grammar: the id is never read as a v2.
+_V1_BY_DESIGN = {"old_3_part"}
+
+
+@pytest.mark.parametrize("case", HUB_DECISION["refuse"], ids=lambda c: c["name"])
+def test_hub_decision_id_v2_refusals(case):
+    if case["name"] in _V1_BY_DESIGN:
+        got = parse_decision_id(case["input"])
+        assert isinstance(got, DecisionId) and not isinstance(got, DecisionIdV2)
+        return
+    with pytest.raises(InvalidDecisionIdError) as e:
+        parse_decision_id(case["input"])
+    assert any(r in str(e.value) for r in _DECISION_REASON[case["error"]]), (
+        case["error"],
+        str(e.value),
+    )
+
+
+def test_hub_reserved_flow_ids_are_the_sdk_constants():
+    from seam_sdk.ids import CONTROL_FLOW_ID, DEFAULT_FLOW_ID
+
+    assert HUB_FLOW["reserved_flow_ids"] == [DEFAULT_FLOW_ID, CONTROL_FLOW_ID]
+
+
+@pytest.mark.parametrize(
+    "case", HUB_FLOW["cases"], ids=lambda c: c["flow_id"][:16] or "empty"
+)
+def test_hub_reserved_flow_id_vectors(case):
+    fid = case["flow_id"]
+    assert is_reserved_flow_id(fid) is case["reserved"]
+    if case["grammar_ok"] and not case["reserved"]:
+        assert validate_flow_id(fid) == fid
+        return
+    with pytest.raises(InvalidFlowIdError) as e:
+        validate_flow_id(fid)
+    want = "must match" if not case["grammar_ok"] else "reserved for the runtime"
+    assert want in str(e.value)

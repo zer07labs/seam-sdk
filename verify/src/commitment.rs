@@ -108,7 +108,7 @@ pub struct Commitment {
     pub signed_artifact: String,
 }
 
-fn be64_frame(h: &mut Sha256, x: &[u8]) {
+pub(crate) fn be64_frame(h: &mut Sha256, x: &[u8]) {
     h.update((x.len() as u64).to_be_bytes());
     h.update(x);
 }
@@ -482,7 +482,7 @@ pub fn verify_seal_key_cert(
 }
 
 /// Strict unpadded base64url: the alphabet only, no `=`, and canonical (re-encoding gives the input back).
-fn b64url_strict(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn b64url_strict(s: &str) -> Option<Vec<u8>> {
     use base64::Engine;
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
     let raw = b64.decode(s).ok()?;
@@ -576,7 +576,7 @@ pub fn tct_jti(decision_id: &str, sealed_at_ms: i64) -> Result<String, String> {
 /// dividing; dividing first would accept the values in (i64::MAX, i64::MAX rounded up to a whole second].
 /// The `jti` must be exactly the canonical form the seal path mints (lowercase, hyphenated). Pinned
 /// across every SDK verifier by `conformance/tct_sealed_at_vector.json` (its cases and `jti_kat`).
-fn check_seals_record(
+pub(crate) fn check_seals_record(
     claims: &serde_json::Value,
     iat: i64,
     decision_id: &str,
@@ -654,7 +654,7 @@ fn verify_tct_claims(
 /// Returns the parsed claims and the verified `iat`. Shared by the v5-only [`verify_tct`] and the
 /// version-selecting [`verify_commitment_tct`], so the two cannot drift on any check but the one that
 /// differs.
-fn verify_tct_envelope(
+pub(crate) fn verify_tct_envelope(
     pinned_aid: &str,
     token: &str,
     now_secs: u64,
@@ -771,7 +771,7 @@ fn verify_tct_envelope(
 /// [`SEAL_KEY_CERT_EXT_KEY`] (checked by [`verify_tct_envelope`]); returns the statement object. (A
 /// Seam-minted TCT carries no other namespace; this verifier has always refused one, under v5 and v6
 /// alike, and since S-4 the certificate is the one other member.)
-fn sole_seam_statement(
+pub(crate) fn sole_seam_statement(
     claims: &serde_json::Value,
 ) -> Result<&serde_json::Map<String, serde_json::Value>, String> {
     let Some(ext) = claims.get("ext").and_then(|e| e.as_object()) else {
@@ -804,6 +804,9 @@ fn sole_seam_statement(
 /// The v6 domain tag, field 0.
 pub const COMMITMENT_DIGEST_DOMAIN_V6: &[u8] = b"seam-commitment-digest:v6";
 
+/// The v7 domain tag, field 0 (Stage B F1). Recomputed only by [`crate::record_v7`].
+pub const COMMITMENT_DIGEST_DOMAIN_V7: &[u8] = b"seam-commitment-digest:v7";
+
 /// The statement member that names the digest version, REQUIRED from v6 on.
 pub const COMMITMENT_DIGEST_DOMAIN_MEMBER: &str = "commitment_digest_domain";
 
@@ -815,6 +818,10 @@ pub const GOVERNING_TRAILER: u8 = 0x06;
 pub enum CommitmentDigestVersion {
     V5,
     V6,
+    /// `seam-commitment-digest:v7` (Stage B F1). Selected from a statement here, but recomputed only
+    /// over a record format v7 with its chain env ([`crate::record_v7::verify_record_v7`]): the v7
+    /// digest frames the env from the chain key, which a bare commitment does not carry.
+    V7,
 }
 
 /// A refusal of the whole commitment, before anything is hashed. `rule` is the spec's rule name, which is
@@ -827,7 +834,7 @@ pub struct CommitmentRefusal {
 }
 
 impl CommitmentRefusal {
-    fn new(rule: &'static str, detail: impl Into<String>) -> Self {
+    pub(crate) fn new(rule: &'static str, detail: impl Into<String>) -> Self {
         Self {
             rule,
             detail: detail.into(),
@@ -917,7 +924,8 @@ pub fn served_commitment_trailers(
 /// env refuses (`v5_refuses_env`). Under v6 it refuses, before hashing, a present field 9/10/11 that is
 /// not 32 bytes (`slot_length_not_32`), an env that is not exactly `sandbox`/`live`
 /// (`env_not_sandbox_or_live`, the empty string included: empty is not absence), and an env without a
-/// governing document (`env_without_governing_doc`).
+/// governing document (`env_without_governing_doc`). Under v7 it refuses (`v7_not_bare`): a v7
+/// digest is only ever computed over a decoded v7 record, by [`crate::record_v7`], never framed here.
 pub fn commitment_digest_under(
     version: CommitmentDigestVersion,
     c: &Commitment,
@@ -925,6 +933,12 @@ pub fn commitment_digest_under(
     field_10: Option<&[u8]>,
     env: Option<&[u8]>,
 ) -> Result<[u8; 32], CommitmentRefusal> {
+    if version == CommitmentDigestVersion::V7 {
+        return Err(CommitmentRefusal::new(
+            "v7_not_bare",
+            "a v7 commitment digest is computed over a v7 record (record_v7), not framed here",
+        ));
+    }
     if version == CommitmentDigestVersion::V5 {
         if env.is_some() {
             return Err(CommitmentRefusal::new(
@@ -1247,6 +1261,12 @@ pub fn decode_commitment_trailers(
                 "a v6 commitment carries a 0x06 body v1",
             ));
         }
+        Some(CommitmentDigestVersion::V7) => {
+            return Err(CommitmentRefusal::new(
+                "v7_not_bare",
+                "v7 trailers are decoded with their record (record_v7), not as a bare commitment",
+            ));
+        }
         _ => {}
     }
     if let Some(g) = &out.gate {
@@ -1291,15 +1311,20 @@ fn select_from_statement(
     let version = match obj.len() {
         2 if has("type") && has("commitment_digest") => CommitmentDigestVersion::V5,
         3 if has("type") && has("commitment_digest") && has(COMMITMENT_DIGEST_DOMAIN_MEMBER) => {
-            if obj[COMMITMENT_DIGEST_DOMAIN_MEMBER].as_str()
-                != std::str::from_utf8(COMMITMENT_DIGEST_DOMAIN_V6).ok()
-            {
+            let domain = obj[COMMITMENT_DIGEST_DOMAIN_MEMBER].as_str();
+            if domain == std::str::from_utf8(COMMITMENT_DIGEST_DOMAIN_V6).ok() {
+                CommitmentDigestVersion::V6
+            } else if domain == std::str::from_utf8(COMMITMENT_DIGEST_DOMAIN_V7).ok() {
+                CommitmentDigestVersion::V7
+            } else {
+                // The rule name stays the v6 one (the runtime's, and the v7 vector's): it names the
+                // refusal, not the set of domains this reader knows.
                 return Err(CommitmentRefusal::new(
                     "statement_domain_not_v6",
-                    "commitment_digest_domain is not the string seam-commitment-digest:v6",
+                    "commitment_digest_domain is not the string seam-commitment-digest:v6 or \
+                     seam-commitment-digest:v7",
                 ));
             }
-            CommitmentDigestVersion::V6
         }
         _ => {
             return Err(CommitmentRefusal::new(
@@ -1334,7 +1359,9 @@ fn select_from_statement(
     })
 }
 
-fn select_from_ext(ext: &serde_json::Value) -> Result<SelectedStatement, CommitmentRefusal> {
+pub(crate) fn select_from_ext(
+    ext: &serde_json::Value,
+) -> Result<SelectedStatement, CommitmentRefusal> {
     let Some(ext) = ext.as_object() else {
         return Err(CommitmentRefusal::new(
             "statement_not_object",
@@ -1425,7 +1452,7 @@ fn verify_commitment_tct_iat(
     verify_commitment_tct_claims(pinned_aid, c, trailers, now_secs).map(|(v, _, iat)| (v, iat))
 }
 
-fn verify_commitment_tct_claims(
+pub(crate) fn verify_commitment_tct_claims(
     pinned_aid: &str,
     c: &Commitment,
     trailers: &[u8],
@@ -1435,6 +1462,13 @@ fn verify_commitment_tct_claims(
     sole_seam_statement(&claims)?;
     let sel = select_from_ext(&claims["ext"])
         .map_err(|r| format!("the TCT's statement selects no commitment digest version: {r}"))?;
+    if sel.version == CommitmentDigestVersion::V7 {
+        return Err(
+            "the TCT's statement selects seam-commitment-digest:v7, which verifies only over a record \
+             format v7 with its chain env (record_v7::verify_record_v7), never a bare commitment"
+                .into(),
+        );
+    }
     let t = decode_commitment_trailers(trailers, Some(sel.version))
         .map_err(|r| format!("the commitment's trailers are refused: {r}"))?;
     let explanation = explanation_digest(&c.explanation)?;
@@ -1458,6 +1492,7 @@ fn verify_commitment_tct_claims(
                 None,
             )
         }
+        CommitmentDigestVersion::V7 => return Err("a v7 statement is refused above".into()),
         CommitmentDigestVersion::V6 => {
             if c.certificate_digest.is_some() {
                 return Err(
@@ -1488,6 +1523,7 @@ fn verify_commitment_tct_claims(
         let tag = match sel.version {
             CommitmentDigestVersion::V5 => "seam-commitment-digest:v5",
             CommitmentDigestVersion::V6 => "seam-commitment-digest:v6",
+            CommitmentDigestVersion::V7 => "seam-commitment-digest:v7",
         };
         return Err(format!(
             "the TCT's ext does not bind this Commitment's {tag} (commitment_digest_mismatch: forged \
@@ -1701,5 +1737,15 @@ mod tests {
         let mut e = entry(None);
         e.kind = "EXPLANATION_KIND_EVALUATION".into();
         assert!(explanation_digest(&[e]).is_err());
+    }
+
+    #[test]
+    fn a_bare_v7_commitment_is_refused_not_hashed_under_v6() {
+        let c = empty_commitment();
+        let err = commitment_digest_under(CommitmentDigestVersion::V7, &c, &[0; 32], None, None)
+            .unwrap_err();
+        assert_eq!(err.rule, "v7_not_bare");
+        let err = decode_commitment_trailers(&[], Some(CommitmentDigestVersion::V7)).unwrap_err();
+        assert_eq!(err.rule, "v7_not_bare");
     }
 }

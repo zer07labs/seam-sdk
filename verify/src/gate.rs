@@ -1,4 +1,5 @@
-//! The Gate block v1: the `0x05` trailer body and `seam-gate-digest:v1` (v6 commitment field 10).
+//! The Gate block: body v1 (the `0x05` trailer body and `seam-gate-digest:v1`, v6 commitment field 10)
+//! and body v2 (`seam-gate-digest:v2`, the v7 gate slot; see the v2 section below).
 //!
 //! Written from `seam-runtime/docs/specs/seam-gate-block.v1.md` (not vendored) and pinned by
 //! `conformance/gate_block_vector.json`. A seventh reading of the same text, linking none of the others.
@@ -244,6 +245,186 @@ pub fn gate_digest(body: &[u8]) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update((GATE_DIGEST_DOMAIN.len() as u64).to_be_bytes());
     h.update(GATE_DIGEST_DOMAIN);
+    h.update(body);
+    h.finalize().into()
+}
+
+// ==================================================================================================
+// The Gate body v2 (`seam-gate-block.v2.md`, Stage B F1) — the only Gate body a v7 commitment frames.
+//
+// ```text
+// gate_body (v2) = u8(0x02) ‖ u8(status) ‖ be64(timeout_ms) ‖ u8(on_outage) ‖ be64(requested_at_ms)
+//   answered:    ‖ u8(block_tag) ‖ block_payload            (to the end of the body)
+//   unavailable: ‖ u8(reason) ‖ be64(given_up_at_ms)
+// gate_digest_v2 = SHA-256( be64(19) ‖ "seam-gate-digest:v2" ‖ gate_body )
+// ```
+//
+// v2 drops the attempt/domain/flow/env frames (the chain key carries flow and env) and seals the answer
+// as one opaque tagged block. Pinned by `conformance/v7/gate_block_v2_vector.json`. v1 above is unchanged.
+// ==================================================================================================
+
+/// The version byte leading a Gate body v2. Like v1's, it is inside the hashed body.
+pub const GATE_BODY_V2: u8 = 0x02;
+
+/// The Gate body v2 digest's domain tag (19 ASCII bytes).
+pub const GATE_DIGEST_DOMAIN_V2: &[u8] = b"seam-gate-digest:v2";
+
+/// The largest answered block payload (bytes after the tag) a v2 body may carry.
+pub const GATE_BLOCK_MAX_LEN: usize = 65536;
+
+/// Why a Gate body v2 is refused. The rule names are the vector's (`gate_block_v2_vector.json`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GateV2Refusal {
+    Truncated,
+    UnknownVersion,
+    StatusInvalid,
+    OnOutageInvalid,
+    BlockTagReserved,
+    BlockPayloadEmpty,
+    BlockPayloadTooLong,
+    UnavailableUnderRefuseSeal,
+    ReasonReserved,
+    ReasonInvalid,
+    TrailingBytes,
+}
+
+impl GateV2Refusal {
+    /// The spec's rule name.
+    pub fn rule(self) -> &'static str {
+        match self {
+            Self::Truncated => "gate_v2_truncated",
+            Self::UnknownVersion => "gate_v2_unknown_version",
+            Self::StatusInvalid => "gate_v2_status_invalid",
+            Self::OnOutageInvalid => "gate_v2_on_outage_invalid",
+            Self::BlockTagReserved => "gate_block_tag_reserved",
+            Self::BlockPayloadEmpty => "gate_block_payload_empty",
+            Self::BlockPayloadTooLong => "gate_block_payload_too_long",
+            Self::UnavailableUnderRefuseSeal => "gate_v2_unavailable_under_refuse_seal",
+            Self::ReasonReserved => "gate_v2_reason_reserved",
+            Self::ReasonInvalid => "gate_v2_reason_invalid",
+            Self::TrailingBytes => "gate_v2_trailing_bytes",
+        }
+    }
+}
+
+impl std::fmt::Display for GateV2Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Gate body v2 refused: {}", self.rule())
+    }
+}
+
+/// What a v2 Gate call produced, as sealed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GateResultV2 {
+    /// `status = 1`: one opaque block, `tag ≥ 0x02`, `1..=65536` payload bytes, never parsed here.
+    Answered { tag: u8, payload: Vec<u8> },
+    /// `status = 2`: the same reason set as v1 (`4` reserved, refused).
+    Unavailable { reason: u8, given_up_at_ms: u64 },
+}
+
+/// One decoded Gate body v2.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GateBodyV2 {
+    pub timeout_ms: u64,
+    /// `1` refuse_seal or `2` seal_gate_unavailable.
+    pub on_outage: u8,
+    pub requested_at_ms: u64,
+    pub result: GateResultV2,
+}
+
+/// `refuse_seal` / `seal_gate_unavailable`, the vector's spelling of `on_outage`.
+pub fn on_outage_word(on_outage: u8) -> Option<&'static str> {
+    match on_outage {
+        1 => Some("refuse_seal"),
+        2 => Some("seal_gate_unavailable"),
+        _ => None,
+    }
+}
+
+/// The vector's spelling of an unavailable `reason` (`4` is reserved and has none).
+pub fn reason_word(reason: u8) -> Option<&'static str> {
+    match reason {
+        1 => Some("timeout"),
+        2 => Some("connect"),
+        3 => Some("http_5xx"),
+        5 => Some("circuit_open"),
+        6 => Some("token_mint"),
+        _ => None,
+    }
+}
+
+/// Decode a Gate body v2 (version byte included). Strict, in the runtime's order: empty or any overrun
+/// is `gate_v2_truncated`; the version, status and on_outage bytes are checked as read; an answered
+/// block runs to the end of the body; an outage under `refuse_seal` refuses before its reason is read.
+pub fn decode_gate_body_v2(body: &[u8]) -> Result<GateBodyV2, GateV2Refusal> {
+    let t = GateV2Refusal::Truncated;
+    let (&version, _) = body.split_first().ok_or(t)?;
+    if version != GATE_BODY_V2 {
+        return Err(GateV2Refusal::UnknownVersion);
+    }
+    let status = *body.get(1).ok_or(t)?;
+    if status != 1 && status != 2 {
+        return Err(GateV2Refusal::StatusInvalid);
+    }
+    let be64 = |at: usize| -> Result<u64, GateV2Refusal> {
+        let raw = body.get(at..at + 8).ok_or(t)?;
+        Ok(u64::from_be_bytes(raw.try_into().expect("8 bytes")))
+    };
+    let timeout_ms = be64(2)?;
+    let on_outage = *body.get(10).ok_or(t)?;
+    if on_outage != 1 && on_outage != 2 {
+        return Err(GateV2Refusal::OnOutageInvalid);
+    }
+    let requested_at_ms = be64(11)?;
+    let rest = &body[19..];
+    let result = if status == 1 {
+        let (&tag, payload) = rest.split_first().ok_or(t)?;
+        if tag < 0x02 {
+            return Err(GateV2Refusal::BlockTagReserved);
+        }
+        if payload.is_empty() {
+            return Err(GateV2Refusal::BlockPayloadEmpty);
+        }
+        if payload.len() > GATE_BLOCK_MAX_LEN {
+            return Err(GateV2Refusal::BlockPayloadTooLong);
+        }
+        GateResultV2::Answered {
+            tag,
+            payload: payload.to_vec(),
+        }
+    } else {
+        if on_outage == 1 {
+            return Err(GateV2Refusal::UnavailableUnderRefuseSeal);
+        }
+        let (&reason, after) = rest.split_first().ok_or(t)?;
+        match reason {
+            1 | 2 | 3 | 5 | 6 => {}
+            4 => return Err(GateV2Refusal::ReasonReserved),
+            _ => return Err(GateV2Refusal::ReasonInvalid),
+        }
+        let raw = after.get(..8).ok_or(t)?;
+        if after.len() > 8 {
+            return Err(GateV2Refusal::TrailingBytes);
+        }
+        GateResultV2::Unavailable {
+            reason,
+            given_up_at_ms: u64::from_be_bytes(raw.try_into().expect("8 bytes")),
+        }
+    };
+    Ok(GateBodyV2 {
+        timeout_ms,
+        on_outage,
+        requested_at_ms,
+        result,
+    })
+}
+
+/// `seam-gate-digest:v2` over a Gate body v2, hashed whole (version byte included). Like v1 it does not
+/// decode: a verifier decodes first ([`decode_gate_body_v2`]) and frames the v7 gate slot only from this.
+pub fn gate_digest_v2(body: &[u8]) -> [u8; 32] {
+    let mut h = Sha256::new();
+    h.update((GATE_DIGEST_DOMAIN_V2.len() as u64).to_be_bytes());
+    h.update(GATE_DIGEST_DOMAIN_V2);
     h.update(body);
     h.finalize().into()
 }

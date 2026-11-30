@@ -59,6 +59,16 @@
 //! * **The voters** (seam-runtime#1687, [`voter`]): every sealed vote, ballot and objection's
 //!   `seam-voter-pop-v1` record re-checked offline, all from this decision's session, addressed to the
 //!   pinned issuer. A record proves distinct keys, not distinct parties.
+//! * **Record format v7** (Stage B F1, seamd-v0.162.0; [`record_v7`], [`stage_b`]) — readers only: the
+//!   runtime at 0.162.0 still writes v6, and no seal path writes v7 before Stage B F3. The v7 body
+//!   (format and dictionary bytes, the TCT rebuilt from its stored header and the seal-key certificate it
+//!   references, the v6 trailers and a Gate body v2), `seam-commitment-digest:v7` recomputed with the
+//!   chain's env, the Stage B identifiers (UUIDv7 session ids, decision id v2, the reserved flow ids, the
+//!   chain key and placement), the entry envelope v1 and its `seam-entry:v1` digest, and the Record /
+//!   Control entry payloads v1. [`stage_b::verify_record_entry_v7`] verifies one exported record from the
+//!   issuer AID alone: its TCT under the env of the header's decision-id placement, and the header's
+//!   decision id bound to the TCT's `jti`. Not checked there: the entry's inclusion under its chain head
+//!   (so `admitted_at_ms` is unauthenticated) and anything inside a Gate block.
 //!
 //! **Not** verified, and stated here so no caller infers otherwise:
 //!
@@ -106,7 +116,9 @@ mod entry;
 pub mod gate;
 pub mod manifest;
 pub mod merkle;
+pub mod record_v7;
 pub mod selection;
+pub mod stage_b;
 pub mod verify;
 pub mod voter;
 pub mod wire;
