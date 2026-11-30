@@ -17,7 +17,7 @@ than trusting a summary here.
 ## Unreleased
 
 **Breaking, whatever number this ships under** (see the top of this file): `validate_session_id` /
-`validateSessionId` (and the Go / Java / Kotlin twins) now accept **UUIDv7 only**, and a gRPC
+`validateSessionId` (and the new Go / Java / Kotlin twins) accept **UUIDv7 only**, and a gRPC
 `ABORTED` now arrives as the new `AbortedError` in Python and TypeScript (it was `InternalError`). Both
 are called out below.
 

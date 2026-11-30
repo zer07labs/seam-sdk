@@ -812,6 +812,16 @@ Delay must be finite and nonnegative. Python delays are seconds; TypeScript dela
 Only wrap unary operations safe to reissue, preserving any application idempotency key. Each
 attempt must make a new SDK call so it signs fresh bytes; do not replay signed requests.
 
+### Stage B ids and the chain locator (runtime 0.162.0)
+
+Mint session ids with `new_session_id()` / `newSessionId()` (UUIDv7). **Any other form is refused before
+the RPC** (`InvalidSessionIdError`), including the v4 and token ids that earlier releases accepted.
+`parse_decision_id` / `parseDecisionId` reads both v1 `dec:{tenant}:{session}` and v2
+`dec:{tenant}:{flow_id}:{l|s<version>}:{uuidv7}`; `validate_flow_id` refuses a leading `_`.
+`locator_of(step)` returns the seal-ack chain locator and `step_position(step)` the server-assigned
+`step_no` / `last_step_held`; both read absent or 0 until the runtime writes them (Stage B F3 / F6). See
+COMPATIBILITY §1 for what is live at 0.162.0.
+
 ### Stage B retry arms (runtime 0.162.0, opt-in)
 
 `stage_b_retry_classifier()` (TS `stageBRetryClassifier()`) adds three arms ahead of the default

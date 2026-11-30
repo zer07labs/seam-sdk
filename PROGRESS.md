@@ -5545,3 +5545,4 @@ Checkpoints:
 - P3 DONE 2026-11-30T11:37:22Z: refusal classifiers in all five languages; Opus verify PASS round 1.
 - P4 DONE 2026-11-30T11:51:44Z: StepJournal + Stage B retry arms (Python sync/async, TS); Opus verify PASS round 1 (skip-logic test and budget wording added after).
 - P5 DONE 2026-11-30T11:51:44Z: CHANGELOG Unreleased, COMPATIBILITY 0.162.0 section, docstrings, citation re-anchoring; all local gates green (pytest 3597, TS 817, go, java, kotlin, cargo test/clippy/fmt, contract exit 0, vendored spec current).
+- Final verify FAIL x1 (Gate act-by row claimed live; split to F3), fixed with README ids section and COMPATIBILITY §4 id/locator rows.
