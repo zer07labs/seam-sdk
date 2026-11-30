@@ -1,0 +1,297 @@
+{
+  "spec": "docs/specs/seam-commitment-digest.v7.md",
+  "commitment_digest_domain": "seam-commitment-digest:v7",
+  "gate_digest_domain": "seam-gate-digest:v2",
+  "explanation_digest_domain": "seam-explanation-digest:v2",
+  "cases": [
+    {
+      "name": "v7_ungoverned",
+      "note": "no Gate, no governing doc",
+      "commitment": {
+        "id": "cmt:loan-42",
+        "action": "approuvé — limit raised",
+        "authority": "macp.mode.decision.v1",
+        "auth_method": "aitp-pinned-handshake",
+        "trust_basis": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:Trusted",
+        "supersedes": "s-loan-41/sha256:9f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+        "committer": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "explanation_digest": "f9b8647e95d7b6b10506bb341053b25205cec95e5a68fe05424f2d714cc89d56",
+      "selection_digest": null,
+      "gate_body": null,
+      "gate_digest_v2": null,
+      "governing_doc_sha256": null,
+      "env": null,
+      "field_4": "010000000000000009732d6c6f616e2d34319f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+      "field_6": "00000000000000000754727573746564",
+      "commitment_digest": "c5d2bd28e1b7014faf8ef1bb0716140cce2741a06e1adf214cfb5ae5b2f2b65f"
+    },
+    {
+      "name": "v7_governed_env_absent",
+      "note": "the governed-without-gate record (body v2, env absent)",
+      "commitment": {
+        "id": "cmt:loan-42",
+        "action": "approuvé — limit raised",
+        "authority": "macp.mode.decision.v1",
+        "auth_method": "aitp-pinned-handshake",
+        "trust_basis": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:Trusted",
+        "supersedes": "s-loan-41/sha256:9f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+        "committer": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "explanation_digest": "f9b8647e95d7b6b10506bb341053b25205cec95e5a68fe05424f2d714cc89d56",
+      "selection_digest": null,
+      "gate_body": null,
+      "gate_digest_v2": null,
+      "governing_doc_sha256": "3488696887c9b0454b0947e69ec0b51c62c9d63f3f840ea98f3fd3b8e1004a05",
+      "env": null,
+      "field_4": "010000000000000009732d6c6f616e2d34319f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+      "field_6": "00000000000000000754727573746564",
+      "commitment_digest": "bbb466129634288ddf127995cd9bf7c61fe6a714f4709ec5675441e881d07ecd"
+    },
+    {
+      "name": "v7_gate_answered_env_live",
+      "note": "Gate body v2 answered (the fixture block); chain env live; no explanation",
+      "commitment": {
+        "id": "cmt:loan-42",
+        "action": "approuvé — limit raised",
+        "authority": "macp.mode.decision.v1",
+        "auth_method": "aitp-pinned-handshake",
+        "trust_basis": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:Trusted",
+        "supersedes": "s-loan-41/sha256:9f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+        "committer": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "explanation_digest": "cabe83af912ea38ef4525f5a7d8580b4c4e217417edc0c93f936d2c18c4fd8f5",
+      "selection_digest": null,
+      "gate_body": "0201000000000000032001000001a1fdfa45f6ff7365616d206f7061717565206761746520626c6f636b20666978747572652076317cfbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538a",
+      "gate_digest_v2": "2a4b3ef8a695ddc2e463a88a64507470b64f304c4af69c4f4993fd58c527417c",
+      "governing_doc_sha256": "3488696887c9b0454b0947e69ec0b51c62c9d63f3f840ea98f3fd3b8e1004a05",
+      "env": "live",
+      "field_4": "010000000000000009732d6c6f616e2d34319f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+      "field_6": "00000000000000000754727573746564",
+      "commitment_digest": "226e4e63b16c698d2c1bc5d235161bb63568926e1db23bde38c03ecc2cc5565d"
+    },
+    {
+      "name": "v7_gate_unavailable_env_sandbox",
+      "note": "an outage-fallback seal (Gate body v2 unavailable); chain env sandbox",
+      "commitment": {
+        "id": "cmt:loan-42",
+        "action": "approuvé — limit raised",
+        "authority": "macp.mode.decision.v1",
+        "auth_method": "aitp-pinned-handshake",
+        "trust_basis": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:Trusted",
+        "supersedes": "s-loan-41/sha256:9f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+        "committer": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "explanation_digest": "cabe83af912ea38ef4525f5a7d8580b4c4e217417edc0c93f936d2c18c4fd8f5",
+      "selection_digest": null,
+      "gate_body": "0202000000000000032002000001a1fdfa45f601000001a1fdfa4916",
+      "gate_digest_v2": "759d7bc03216eb229d47610b447a1af475537d0f4431b3eff46b6544a937f3ab",
+      "governing_doc_sha256": "3488696887c9b0454b0947e69ec0b51c62c9d63f3f840ea98f3fd3b8e1004a05",
+      "env": "sandbox",
+      "field_4": "010000000000000009732d6c6f616e2d34319f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+      "field_6": "00000000000000000754727573746564",
+      "commitment_digest": "4be66ab586521e2ac8aa3ee4dcf4a58c22227c03900a77c4175c4dac9d04c018"
+    },
+    {
+      "name": "v7_ungoverned_env_live",
+      "note": "no governing doc, chain env live: v7 needs no doc for its env",
+      "commitment": {
+        "id": "cmt:loan-42",
+        "action": "approuvé — limit raised",
+        "authority": "macp.mode.decision.v1",
+        "auth_method": "aitp-pinned-handshake",
+        "trust_basis": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:Trusted",
+        "supersedes": "s-loan-41/sha256:9f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+        "committer": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "explanation_digest": "cabe83af912ea38ef4525f5a7d8580b4c4e217417edc0c93f936d2c18c4fd8f5",
+      "selection_digest": null,
+      "gate_body": null,
+      "gate_digest_v2": null,
+      "governing_doc_sha256": null,
+      "env": "live",
+      "field_4": "010000000000000009732d6c6f616e2d34319f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+      "field_6": "00000000000000000754727573746564",
+      "commitment_digest": "f7697f94458e09bde36a53228f261f4f4b6491151ab4495ef40fe1aa896c9e36"
+    },
+    {
+      "name": "v7_trust_basis_stored",
+      "note": "trust_basis not of the committer:level form: stored (flag 1)",
+      "commitment": {
+        "id": "cmt:loan-42",
+        "action": "approuvé — limit raised",
+        "authority": "macp.mode.decision.v1",
+        "auth_method": "aitp-pinned-handshake",
+        "trust_basis": "operator:manual-review",
+        "supersedes": "s-loan-41/sha256:9f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+        "committer": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "explanation_digest": "f9b8647e95d7b6b10506bb341053b25205cec95e5a68fe05424f2d714cc89d56",
+      "selection_digest": null,
+      "gate_body": null,
+      "gate_digest_v2": null,
+      "governing_doc_sha256": null,
+      "env": null,
+      "field_4": "010000000000000009732d6c6f616e2d34319f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+      "field_6": "0100000000000000166f70657261746f723a6d616e75616c2d726576696577",
+      "commitment_digest": "73848146cc572cc09d5d0f6d358dd55b325fb454256971c8ad0ef7bdeddd5fed"
+    },
+    {
+      "name": "v7_trust_basis_other_committer",
+      "note": "a level form naming another AID: stored (flag 1)",
+      "commitment": {
+        "id": "cmt:loan-42",
+        "action": "approuvé — limit raised",
+        "authority": "macp.mode.decision.v1",
+        "auth_method": "aitp-pinned-handshake",
+        "trust_basis": "aid:pubkey:ed25519:someone-else:Trusted",
+        "supersedes": "s-loan-41/sha256:9f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+        "committer": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "explanation_digest": "f9b8647e95d7b6b10506bb341053b25205cec95e5a68fe05424f2d714cc89d56",
+      "selection_digest": null,
+      "gate_body": null,
+      "gate_digest_v2": null,
+      "governing_doc_sha256": null,
+      "env": null,
+      "field_4": "010000000000000009732d6c6f616e2d34319f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+      "field_6": "0100000000000000276169643a7075626b65793a656432353531393a736f6d656f6e652d656c73653a54727573746564",
+      "commitment_digest": "f35e980a464a15390b25f41769584eba08cfe2a573e798d3903018e3c78cb6d5"
+    },
+    {
+      "name": "v7_supersedes_absent",
+      "note": "no supersedes, a selection digest",
+      "commitment": {
+        "id": "cmt:loan-42",
+        "action": "approuvé — limit raised",
+        "authority": "macp.mode.decision.v1",
+        "auth_method": "aitp-pinned-handshake",
+        "trust_basis": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:Trusted",
+        "supersedes": null,
+        "committer": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "explanation_digest": "f9b8647e95d7b6b10506bb341053b25205cec95e5a68fe05424f2d714cc89d56",
+      "selection_digest": "b71424be32b4e9de8d5b7b1ce5333d1469a68c6ee7b936ba44d175ccd3723c15",
+      "gate_body": null,
+      "gate_digest_v2": null,
+      "governing_doc_sha256": null,
+      "env": null,
+      "field_4": "00",
+      "field_6": "00000000000000000754727573746564",
+      "commitment_digest": "0e7f6bfaa44d5d50eb95a2044b5692b1f1d80c521701512ffc786fb988c13fc1"
+    },
+    {
+      "name": "v7_empty",
+      "note": "every field empty: committer empty, so trust_basis is stored",
+      "commitment": {
+        "id": "",
+        "action": "",
+        "authority": "",
+        "auth_method": "",
+        "trust_basis": "",
+        "committer": "",
+        "supersedes": null
+      },
+      "explanation_digest": "cabe83af912ea38ef4525f5a7d8580b4c4e217417edc0c93f936d2c18c4fd8f5",
+      "selection_digest": null,
+      "gate_body": null,
+      "gate_digest_v2": null,
+      "governing_doc_sha256": null,
+      "env": null,
+      "field_4": "00",
+      "field_6": "010000000000000000",
+      "commitment_digest": "7cd16b8bd6fd207ab697907dbc803a45a430f5e8a1c545829fbba986030358a5"
+    }
+  ],
+  "negatives": [
+    {
+      "name": "supersedes_not_binary",
+      "commitment": {
+        "id": "cmt:loan-42",
+        "action": "approuvé — limit raised",
+        "authority": "macp.mode.decision.v1",
+        "auth_method": "aitp-pinned-handshake",
+        "trust_basis": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:Trusted",
+        "supersedes": "s-loan-41",
+        "committer": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "governing_doc_sha256": null,
+      "env": null,
+      "rule": "v7_supersedes_not_binary"
+    },
+    {
+      "name": "supersedes_upper_hex",
+      "commitment": {
+        "id": "cmt:loan-42",
+        "action": "approuvé — limit raised",
+        "authority": "macp.mode.decision.v1",
+        "auth_method": "aitp-pinned-handshake",
+        "trust_basis": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:Trusted",
+        "supersedes": "s/sha256:ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB",
+        "committer": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "governing_doc_sha256": null,
+      "env": null,
+      "rule": "v7_supersedes_not_binary"
+    },
+    {
+      "name": "supersedes_short_hex",
+      "commitment": {
+        "id": "cmt:loan-42",
+        "action": "approuvé — limit raised",
+        "authority": "macp.mode.decision.v1",
+        "auth_method": "aitp-pinned-handshake",
+        "trust_basis": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:Trusted",
+        "supersedes": "s/sha256:ababababababababababababababababababababababababababababababab",
+        "committer": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "governing_doc_sha256": null,
+      "env": null,
+      "rule": "v7_supersedes_not_binary"
+    },
+    {
+      "name": "env_not_sandbox_or_live",
+      "commitment": {
+        "id": "cmt:loan-42",
+        "action": "approuvé — limit raised",
+        "authority": "macp.mode.decision.v1",
+        "auth_method": "aitp-pinned-handshake",
+        "trust_basis": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:Trusted",
+        "supersedes": "s-loan-41/sha256:9f58e9d114d11860d48aa2bcb8cda458b9618b1cc8560595a802b68c4af85d41",
+        "committer": "aid:pubkey:ed25519:3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "governing_doc_sha256": "3488696887c9b0454b0947e69ec0b51c62c9d63f3f840ea98f3fd3b8e1004a05",
+      "env": "Live",
+      "rule": "env_not_sandbox_or_live"
+    }
+  ],
+  "statement_selection": [
+    {
+      "name": "v7_three_members",
+      "statement": "{\"type\":\"seam:commitment\",\"commitment_digest\":\"c5d2bd28e1b7014faf8ef1bb0716140cce2741a06e1adf214cfb5ae5b2f2b65f\",\"commitment_digest_domain\":\"seam-commitment-digest:v7\"}",
+      "expect": "v7"
+    },
+    {
+      "name": "v7_ext",
+      "ext": "{\"com.zer07labs.seam\":{\"type\":\"seam:commitment\",\"commitment_digest\":\"c5d2bd28e1b7014faf8ef1bb0716140cce2741a06e1adf214cfb5ae5b2f2b65f\",\"commitment_digest_domain\":\"seam-commitment-digest:v7\"}}",
+      "expect": "v7"
+    },
+    {
+      "name": "v6_still_v6",
+      "statement": "{\"type\":\"seam:commitment\",\"commitment_digest\":\"c5d2bd28e1b7014faf8ef1bb0716140cce2741a06e1adf214cfb5ae5b2f2b65f\",\"commitment_digest_domain\":\"seam-commitment-digest:v6\"}",
+      "expect": "v6"
+    },
+    {
+      "name": "domain_v8",
+      "statement": "{\"type\":\"seam:commitment\",\"commitment_digest\":\"c5d2bd28e1b7014faf8ef1bb0716140cce2741a06e1adf214cfb5ae5b2f2b65f\",\"commitment_digest_domain\":\"seam-commitment-digest:v8\"}",
+      "expect": "refused",
+      "rule": "statement_domain_not_v6"
+    },
+    {
+      "name": "domain_v7_upper",
+      "statement": "{\"type\":\"seam:commitment\",\"commitment_digest\":\"c5d2bd28e1b7014faf8ef1bb0716140cce2741a06e1adf214cfb5ae5b2f2b65f\",\"commitment_digest_domain\":\"SEAM-COMMITMENT-DIGEST:V7\"}",
+      "expect": "refused",
+      "rule": "statement_domain_not_v6"
+    }
+  ]
+}

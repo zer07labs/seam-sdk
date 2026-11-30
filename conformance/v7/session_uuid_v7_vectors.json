@@ -1,0 +1,197 @@
+{
+  "contract": "SB-F1 P1 UUIDv7 session-id rule, open window, id_day",
+  "plan": "plans/sbf1-stage-b-f1-contract.md",
+  "decisions": "D-SBF-19, D-SBF-21",
+  "open_window_ms": 300000,
+  "day_ms": 86400000,
+  "uuids": [
+    {
+      "input": "019b0c4e-8f00-7abc-8def-0123456789ab",
+      "accept": true,
+      "unix_ms": 1765438033664,
+      "id_day": 20433
+    },
+    {
+      "input": "019b0c4e-8f00-7abc-9def-0123456789ab",
+      "accept": true,
+      "unix_ms": 1765438033664,
+      "id_day": 20433
+    },
+    {
+      "input": "019b0c4e-8f00-7abc-adef-0123456789ab",
+      "accept": true,
+      "unix_ms": 1765438033664,
+      "id_day": 20433
+    },
+    {
+      "input": "019b0c4e-8f00-7abc-bdef-0123456789ab",
+      "accept": true,
+      "unix_ms": 1765438033664,
+      "id_day": 20433
+    },
+    {
+      "input": "00000000-0000-7000-8000-000000000000",
+      "accept": true,
+      "unix_ms": 0,
+      "id_day": 0
+    },
+    {
+      "input": "ffffffff-ffff-7fff-bfff-ffffffffffff",
+      "accept": true,
+      "unix_ms": 281474976710655,
+      "id_day": 3257812
+    },
+    {
+      "name": "uppercase",
+      "input": "019B0C4E-8F00-7ABC-8DEF-0123456789AB",
+      "accept": false,
+      "error": "shape"
+    },
+    {
+      "name": "v4",
+      "input": "019b0c4e-8f00-4abc-8def-0123456789ab",
+      "accept": false,
+      "error": "version"
+    },
+    {
+      "name": "v8",
+      "input": "019b0c4e-8f00-8abc-8def-0123456789ab",
+      "accept": false,
+      "error": "version"
+    },
+    {
+      "name": "variant_0",
+      "input": "019b0c4e-8f00-7abc-0def-0123456789ab",
+      "accept": false,
+      "error": "variant"
+    },
+    {
+      "name": "variant_7",
+      "input": "019b0c4e-8f00-7abc-7def-0123456789ab",
+      "accept": false,
+      "error": "variant"
+    },
+    {
+      "name": "variant_c",
+      "input": "019b0c4e-8f00-7abc-cdef-0123456789ab",
+      "accept": false,
+      "error": "variant"
+    },
+    {
+      "name": "variant_f",
+      "input": "019b0c4e-8f00-7abc-fdef-0123456789ab",
+      "accept": false,
+      "error": "variant"
+    },
+    {
+      "name": "unhyphenated",
+      "input": "019b0c4e8f007abc8def0123456789ab",
+      "accept": false,
+      "error": "shape"
+    },
+    {
+      "name": "braces",
+      "input": "{019b0c4e-8f00-7abc-8def-0123456789ab}",
+      "accept": false,
+      "error": "shape"
+    },
+    {
+      "name": "urn",
+      "input": "urn:uuid:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "accept": false,
+      "error": "shape"
+    },
+    {
+      "name": "empty",
+      "input": "",
+      "accept": false,
+      "error": "shape"
+    },
+    {
+      "name": "hyphen_moved",
+      "input": "019b0c4-e-8f00-7abc-8def-0123456789a",
+      "accept": false,
+      "error": "shape"
+    },
+    {
+      "name": "non_hex",
+      "input": "g19b0c4e-8f00-7abc-8def-0123456789ab",
+      "accept": false,
+      "error": "shape"
+    },
+    {
+      "name": "mixed_case_one",
+      "input": "019b0c4e-8f00-7abc-8def-0123456789Ab",
+      "accept": false,
+      "error": "shape"
+    },
+    {
+      "name": "trailing_space",
+      "input": "019b0c4e-8f00-7abc-8def-0123456789ab ",
+      "accept": false,
+      "error": "shape"
+    }
+  ],
+  "open_window": [
+    {
+      "id_ms": 1795262400000,
+      "leader_now_ms": 1795262400000,
+      "ok": true
+    },
+    {
+      "id_ms": 1795262700000,
+      "leader_now_ms": 1795262400000,
+      "ok": true
+    },
+    {
+      "id_ms": 1795262100000,
+      "leader_now_ms": 1795262400000,
+      "ok": true
+    },
+    {
+      "id_ms": 1795262700001,
+      "leader_now_ms": 1795262400000,
+      "ok": false
+    },
+    {
+      "id_ms": 1795262099999,
+      "leader_now_ms": 1795262400000,
+      "ok": false
+    },
+    {
+      "id_ms": 18446744073709551615,
+      "leader_now_ms": 0,
+      "ok": false
+    },
+    {
+      "id_ms": 0,
+      "leader_now_ms": 18446744073709551615,
+      "ok": false
+    }
+  ],
+  "id_day": [
+    {
+      "ms": 1795996799999,
+      "day": 20786,
+      "note": "2026-11-29T23:59:59.999Z"
+    },
+    {
+      "ms": 1795996800000,
+      "day": 20787,
+      "note": "2026-11-30T00:00:00.000Z"
+    },
+    {
+      "ms": 0,
+      "day": 0
+    },
+    {
+      "ms": 281474976710655,
+      "day": 3257812
+    },
+    {
+      "ms": 18446744073709551615,
+      "day": 4294967295,
+      "note": "saturates"
+    }
+  ]
+}

@@ -1,0 +1,154 @@
+{
+  "contract": "SB-F1 P1 decision id v2 dec:{tenant}:{flow_id}:{l|s<version>}:{uuidv7}",
+  "plan": "plans/sbf1-stage-b-f1-contract.md",
+  "decisions": "D-SBF-19, D-SBF-21",
+  "accept": [
+    {
+      "input": "dec:acme:f0123456789AB:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "tenant": "acme",
+      "flow_id": "f0123456789AB",
+      "placement": "l",
+      "uuid": "019b0c4e-8f00-7abc-8def-0123456789ab"
+    },
+    {
+      "input": "dec:acme:f0123456789AB:s1:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "tenant": "acme",
+      "flow_id": "f0123456789AB",
+      "placement": "s1",
+      "uuid": "019b0c4e-8f00-7abc-8def-0123456789ab"
+    },
+    {
+      "input": "dec:acme:f0123456789AB:s4294967295:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "tenant": "acme",
+      "flow_id": "f0123456789AB",
+      "placement": "s4294967295",
+      "uuid": "019b0c4e-8f00-7abc-8def-0123456789ab"
+    },
+    {
+      "input": "dec:acme:_default:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "tenant": "acme",
+      "flow_id": "_default",
+      "placement": "l",
+      "uuid": "019b0c4e-8f00-7abc-8def-0123456789ab"
+    },
+    {
+      "input": "dec:t-1_x:f_1-2:s7:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "tenant": "t-1_x",
+      "flow_id": "f_1-2",
+      "placement": "s7",
+      "uuid": "019b0c4e-8f00-7abc-8def-0123456789ab"
+    }
+  ],
+  "refuse": [
+    {
+      "name": "old_3_part",
+      "input": "dec:acme:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "shape"
+    },
+    {
+      "name": "d2_original_4_part",
+      "input": "dec:acme:f1:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "shape"
+    },
+    {
+      "name": "six_parts",
+      "input": "dec:acme:f1:l:019b0c4e-8f00-7abc-8def-0123456789ab:x",
+      "error": "shape"
+    },
+    {
+      "name": "two_parts",
+      "input": "dec:acme",
+      "error": "shape"
+    },
+    {
+      "name": "wrong_prefix",
+      "input": "dex:acme:f1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "shape"
+    },
+    {
+      "name": "empty",
+      "input": "",
+      "error": "shape"
+    },
+    {
+      "name": "empty_tenant",
+      "input": "dec::f1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "tenant"
+    },
+    {
+      "name": "tenant_charset",
+      "input": "dec:ac.me:f1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "tenant"
+    },
+    {
+      "name": "empty_flow",
+      "input": "dec:acme::l:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "flow_id"
+    },
+    {
+      "name": "flow_charset",
+      "input": "dec:acme:f.1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "flow_id"
+    },
+    {
+      "name": "reserved_control",
+      "input": "dec:acme:_control:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "reserved_flow_id"
+    },
+    {
+      "name": "reserved_other",
+      "input": "dec:acme:_x:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "reserved_flow_id"
+    },
+    {
+      "name": "default_sandbox",
+      "input": "dec:acme:_default:s1:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "reserved_flow_id"
+    },
+    {
+      "name": "placement_s0",
+      "input": "dec:acme:f1:s0:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "placement"
+    },
+    {
+      "name": "placement_leading_zero",
+      "input": "dec:acme:f1:s01:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "placement"
+    },
+    {
+      "name": "placement_letter",
+      "input": "dec:acme:f1:x1:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "placement"
+    },
+    {
+      "name": "placement_upper",
+      "input": "dec:acme:f1:L:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "placement"
+    },
+    {
+      "name": "placement_overflow",
+      "input": "dec:acme:f1:s4294967296:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "placement"
+    },
+    {
+      "name": "placement_bare_s",
+      "input": "dec:acme:f1:s:019b0c4e-8f00-7abc-8def-0123456789ab",
+      "error": "placement"
+    },
+    {
+      "name": "uuid_v4",
+      "input": "dec:acme:f1:l:019b0c4e-8f00-4abc-8def-0123456789ab",
+      "error": "uuid"
+    },
+    {
+      "name": "uuid_upper",
+      "input": "dec:acme:f1:l:019B0C4E-8F00-7ABC-8DEF-0123456789AB",
+      "error": "uuid"
+    },
+    {
+      "name": "uuid_session_token",
+      "input": "dec:acme:f1:l:abcdefghijklmnopqrstuv",
+      "error": "uuid"
+    }
+  ]
+}
