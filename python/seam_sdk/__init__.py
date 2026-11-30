@@ -112,13 +112,28 @@ from .crypto import (
     select_commitment_version,
 )
 from ._flow import flow_ref_of
+from ._locator import (
+    ChainLocator,
+    MalformedLocatorError,
+    StepPosition,
+    locator_of,
+    step_position,
+)
 from .ids import (
+    CONTROL_FLOW_ID,
+    DEFAULT_FLOW_ID,
     DecisionId,
+    DecisionIdV2,
     InvalidDecisionIdError,
+    InvalidFlowIdError,
     InvalidSessionIdError,
     decision_id_for_session,
+    is_reserved_flow_id,
     is_valid_session_id,
+    new_session_id,
     parse_decision_id,
+    session_id_unix_ms,
+    validate_flow_id,
     validate_session_id,
 )
 from .identity import (
@@ -244,6 +259,11 @@ __all__ = [
     "select_commitment_version",
     # Flows A7 (S4): SeamEvent.flow_ref, attributed and UNSEALED; absence is normal
     "flow_ref_of",
+    "ChainLocator",
+    "MalformedLocatorError",
+    "StepPosition",
+    "locator_of",
+    "step_position",
     # Advisory authorization (Authorize verb)
     "AuthorizeResult",
     "canonicalize_tool_input",
@@ -341,12 +361,20 @@ __all__ = [
     "pop_message_id",
     "RecordDigestStripError",
     "UnsupportedRecordDigestVersion",
+    "CONTROL_FLOW_ID",
+    "DEFAULT_FLOW_ID",
     "DecisionId",
+    "DecisionIdV2",
     "InvalidDecisionIdError",
+    "InvalidFlowIdError",
     "InvalidSessionIdError",
     "decision_id_for_session",
+    "is_reserved_flow_id",
     "is_valid_session_id",
+    "new_session_id",
     "parse_decision_id",
+    "session_id_unix_ms",
+    "validate_flow_id",
     "validate_session_id",
     "verify_chain_head_attestation",
     "verify_chain_head_attestation_message",

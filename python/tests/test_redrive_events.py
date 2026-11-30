@@ -12,6 +12,7 @@ from seam_sdk import Agent, SeamAdminClient
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 from seam_sdk._gen.seam.api.v1 import seam_pb2_grpc as rpc
 from seam_sdk._gen.seam.event.v1 import seam_event_pb2 as ev
+from _sids import sid
 
 # ── Unit: request shaping, server-free ───────────────────────────────────────────────────────────
 
@@ -94,7 +95,7 @@ def test_redrive_round_trip_live(tmp_path):
         agent = Agent(bytes([42] * 32))
         dec = data.run_decision(
             agent,
-            "redrive-1-sid-0123456789abcdef",
+            sid("redrive-1"),
             ["fraud-v3", "risk-v2"],
             [("fraud-v3", "APPROVE"), ("risk-v2", "APPROVE")],
         )

@@ -27,6 +27,7 @@ from seam_sdk._authorize import TicketCache
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 from seam_sdk.aio import SeamClient as AioSeamClient
 from seam_sdk.crypto import request_sig_payload, tool_input_digest
+from _sids import sid
 
 SEED = bytes(range(32))
 CRED_SEED = bytes(range(32, 64))
@@ -94,7 +95,7 @@ CALLS = {
         "rpc": "/seam.api.v1.SeamCoordination/OpenSession",
         "bodyless": False,
         "invoke": lambda c, cred: c.open_session(
-            Agent(SEED), "s1", ["a", "b"], credential=cred
+            Agent(SEED), sid("s1"), ["a", "b"], credential=cred
         ),
     },
     "SubmitProposal": {
@@ -359,14 +360,16 @@ def test_run_decision_carries_per_vote_reasons(aio: bool) -> None:
         client._presentation = _pres
 
         def run(votes):
-            return asyncio.run(client.run_decision(agent, "s", ["a", "b", "c"], votes))
+            return asyncio.run(
+                client.run_decision(agent, sid("s"), ["a", "b", "c"], votes)
+            )
     else:
         client = object.__new__(SeamClient)
         client._coord = _Recorder(seen)
         client._presentation = lambda agent, timeout=None: pb.PinnedPresentation()
 
         def run(votes):
-            return client.run_decision(agent, "s", ["a", "b", "c"], votes)
+            return client.run_decision(agent, sid("s"), ["a", "b", "c"], votes)
 
     run(
         [
@@ -411,7 +414,9 @@ def test_run_decision_refuses_a_malformed_vote_before_any_rpc(bad, aio: bool) ->
 
         def call():
             return asyncio.run(
-                client.run_decision(Agent(CRED_SEED), "s", ["a"], [("a", "y"), bad])
+                client.run_decision(
+                    Agent(CRED_SEED), sid("s"), ["a"], [("a", "y"), bad]
+                )
             )
     else:
         client = object.__new__(SeamClient)
@@ -424,7 +429,9 @@ def test_run_decision_refuses_a_malformed_vote_before_any_rpc(bad, aio: bool) ->
         client._presentation = _pres
 
         def call():
-            return client.run_decision(Agent(CRED_SEED), "s", ["a"], [("a", "y"), bad])
+            return client.run_decision(
+                Agent(CRED_SEED), sid("s"), ["a"], [("a", "y"), bad]
+            )
 
     with pytest.raises(TypeError, match=r"votes\[1\]"):
         call()
@@ -440,7 +447,10 @@ def test_run_decision_accepts_any_non_string_sequence_as_a_vote() -> None:
     client._coord = _Recorder(seen)
     client._presentation = lambda agent, timeout=None: pb.PinnedPresentation()
     client.run_decision(
-        Agent(CRED_SEED), "s", ["a"], [UserList(["a", "y"]), UserList(["b", "n", "r"])]
+        Agent(CRED_SEED),
+        sid("s"),
+        ["a"],
+        [UserList(["a", "y"]), UserList(["b", "n", "r"])],
     )
     assert [(v.agent, v.value, v.reason) for v in seen["RunDecision"][0].votes] == [
         ("a", "y", ""),
@@ -622,3 +632,52 @@ def test_register_context_is_replay_guarded_and_resolve_context_is_not() -> None
     assert "/seam.api.v1.SeamCoordination/SubmitVote" in _REPLAY_GUARDED
     assert "/seam.api.v1.SeamCoordination/ReportOutcome" not in _REPLAY_GUARDED
     assert aio._REPLAY_GUARDED is _REPLAY_GUARDED
+
+
+@pytest.mark.parametrize("aio", [False, True], ids=["sync", "aio"])
+@pytest.mark.parametrize("verb", ["open_session", "run_decision"])
+@pytest.mark.parametrize(
+    "bad",
+    ["8f14e45f-ceea-467a-9575-6c2b2a1f8d3e", "abc-DEF_0123456789xyzQ", "s"],
+    ids=["uuid4", "token", "short"],
+)
+def test_a_non_v7_session_id_is_refused_before_the_challenge(bad, verb, aio) -> None:
+    """Stage B D2: the id is checked before the presentation is built, so a refused id spends no
+    admission challenge and sends no RPC."""
+    from seam_sdk import InvalidSessionIdError
+
+    seen: dict = {}
+    reached = []
+    args = (
+        (Agent(CRED_SEED), bad, ["a"])
+        if verb == "open_session"
+        else (Agent(CRED_SEED), bad, ["a"], [("a", "y")])
+    )
+    if aio:
+        client = object.__new__(AioSeamClient)
+        client._coord = _AioRecorder(seen)
+
+        async def _apres(agent, timeout=None):
+            reached.append("presentation")
+            return pb.PinnedPresentation()
+
+        client._presentation = _apres
+
+        def call():
+            return asyncio.run(getattr(client, verb)(*args))
+    else:
+        client = object.__new__(SeamClient)
+        client._coord = _Recorder(seen)
+
+        def _pres(agent, timeout=None):
+            reached.append("presentation")
+            return pb.PinnedPresentation()
+
+        client._presentation = _pres
+
+        def call():
+            return getattr(client, verb)(*args)
+
+    with pytest.raises(InvalidSessionIdError):
+        call()
+    assert seen == {} and reached == []

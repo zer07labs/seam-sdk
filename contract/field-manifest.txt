@@ -513,10 +513,13 @@ SessionStep/collective_outcome
 SessionStep/decided_value
 SessionStep/decision_id
 SessionStep/flow_ref
+SessionStep/last_step_held
+SessionStep/locator
 SessionStep/opened_at_millis
 SessionStep/policy_enforcement
 SessionStep/selection
 SessionStep/state
+SessionStep/step_no
 SessionStep/vote_policy
 StepUsage/cost_micros
 StepUsage/tokens

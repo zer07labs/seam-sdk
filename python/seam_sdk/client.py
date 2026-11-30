@@ -48,6 +48,7 @@ from .errors import (  # noqa: F401  (SeamError re-exported)
 )
 from ._outcome import ObservedAt, check_outcome_fields
 from ._requester import requester_pb
+from .ids import InvalidDecisionIdError, parse_decision_id, validate_session_id
 from .selection import selection_block_of
 from .tenant import TenantInterceptor
 
@@ -145,8 +146,18 @@ def _vote_messages(votes) -> list:
 
 
 def _decision_of(decision_id: str) -> Optional[tuple[str, str]]:
-    """``(tenant, session_id)`` of a ``dec:{tenant}:{session_id}`` decision id, or ``None`` when it is
-    not one. The tenant holds no ``:``; the session id is everything after it."""
+    """``(tenant, session_id)`` of a decision id, or ``None`` when it is not one.
+
+    A Stage B v2 id ``dec:{tenant}:{flow_id}:{l|s<version>}:{uuidv7}`` (five parts, strictly parsed by
+    :func:`seam_sdk.ids.parse_decision_id`) names its session in the last part. Otherwise it is read
+    as v1 ``dec:{tenant}:{session_id}``: the tenant holds no ``:``, the session id is everything after
+    it (unvalidated, as before — the binding check downstream is what refuses a wrong one)."""
+    if decision_id.count(":") == 4:
+        try:
+            v2 = parse_decision_id(decision_id)
+        except InvalidDecisionIdError:
+            return None
+        return v2.tenant, v2.session_id
     prefix, _, rest = decision_id.partition(":")
     tenant, sep, session = rest.partition(":")
     if prefix != "dec" or not sep or not tenant or not session:
@@ -795,6 +806,9 @@ class SeamClient:
         decision otherwise; neither rule is mirrored here. A malformed entry (not a 2- or 3-element
         non-string sequence) raises ``TypeError`` before any RPC.
         """
+        validate_session_id(
+            session_id
+        )  # before the challenge: a refused id spends no nonce
         req = pb.RunDecisionRequest(
             session_id=session_id,
             participants=list(participants),
@@ -834,7 +848,12 @@ class SeamClient:
         per-request identity (#508), defaulting to the bound agent (#202) — see :meth:`get_decision`. ``requester`` is the
         human principal the session was opened for, as the control plane's pseudonymous ``p_…`` id (RT4,
         runtime 0.95.0); it is optional, sent with kind ``REQUESTER_KIND_HUMAN``, and an id the runtime
-        would refuse raises ``ValueError`` before any RPC, without echoing it."""
+        would refuse raises ``ValueError`` before any RPC, without echoing it. ``session_id`` must be a
+        UUIDv7 (:func:`seam_sdk.new_session_id`); any other form raises
+        :class:`~seam_sdk.InvalidSessionIdError` before any RPC, so it spends no admission challenge."""
+        validate_session_id(
+            session_id
+        )  # before the challenge: a refused id spends no nonce
         requester_msg = requester_pb(requester)
         req = pb.OpenSessionRequest(
             session_id=session_id,

@@ -5518,3 +5518,27 @@ Local gates:
   `record_stored` set together). Re-vendored the whole file at `4ee4d27`. The change is wording only: the
   verifier carries both fields and asserts neither, so seam-verify is unchanged. pytest 3421 passed, verify
   cargo 0 failed, and the spec gate is OK via gh.
+
+## w12-stage-b-t1 (waves scale-retention-authorize wave 12, 2026-11-30)
+
+Stage B T1 contract train step 3: SDK on runtime 0.162.0 (seamd-v0.162.0, #2233 SB-F1). Plan:
+`plans/w12-stage-b-t1.md`. Branch `w12/stage-b-t1` in worktree `../seam-sdk-wt-w12`, cut from origin/main
+`729c7dc` (v0.159.0). PR strategy: one PR (P1–P5) + release 0.162.0; verify v7 = second PR after hub wave 30
+(leader ruling A).
+
+Repo map:
+- `python/seam_sdk/client.py` / `aio.py` — session clients; `run_decision` :766/:481, `open_session` :816/:506, `_decision_of` :147-154.
+- `python/seam_sdk/ids.py` — session/decision id helpers (v4|v7|token today, v1 decision id only).
+- `python/seam_sdk/errors.py` — status classes, `_BY_CODE` :676-688 (no ABORTED), `is_retryable` :607.
+- `python/seam_sdk/retry.py` — `load_shed_retry_classifier` :56, `with_session_retry` :99/:159.
+- `python/seam_sdk/_flow.py` — `flow_ref_of` pattern for `locator_of`.
+- `ts/src/{client,ids,errors,retry,flow,index}.ts` — TS twins (client `runDecision` :1514, `openSession` :1547, `decisionOf` :2314).
+- `go/routing`, `java/.../TenantRouting.java`, `kotlin/.../TenantRouting.kt` — classifier homes; no session client.
+- `contract/field-manifest.txt`, `contract/event-field-manifest.txt`, `scripts/check-contract.sh` — contract gate.
+- `verify/docs/seam-event.v1.md` + `scripts/check_vendored_spec.py` — stale vendored spec (pin `4ee4d27`).
+- `conformance/` — shared vectors; per-language loaders (py `test_conformance.py`, ts `conformance.test.ts`, go `crypto_test.go`, java/kotlin `ConformanceTest`).
+- `verify/src/bundle.rs:881-892`, `verify/src/commitment.rs:815` — PR 2 (v7) scope, untouched here.
+
+Checkpoints:
+- plan written; phases P1–P5 TODO.
+- P1+P2 DONE (one commit, as P2 builds on P1's regenerated stubs). Verify round 1 FAIL x3 (huge sandbox version crashed int(); TS decisionOf v2 untested; Env not refused first), all fixed; round 2 PASS. Tier: Opus.

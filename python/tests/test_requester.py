@@ -19,6 +19,7 @@ from seam_sdk import (
 )
 from seam_sdk.aio import SeamClient as AioSeamClient
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
+from _sids import sid
 
 SEED = bytes(range(32))
 
@@ -90,7 +91,7 @@ def _sync_client(seen, presented):
 def test_sync_open_session_sends_a_human_requester():
     seen, presented = {}, []
     client = _sync_client(seen, presented)
-    client.open_session(Agent(SEED), "s", ["a"], requester="p_abc")
+    client.open_session(Agent(SEED), sid("s"), ["a"], requester="p_abc")
     req = seen["OpenSession"]
     assert req.HasField("requester")
     assert req.requester.kind == pb.REQUESTER_KIND_HUMAN
@@ -100,7 +101,7 @@ def test_sync_open_session_sends_a_human_requester():
 def test_sync_open_session_without_a_requester_leaves_the_field_absent():
     seen, presented = {}, []
     client = _sync_client(seen, presented)
-    client.open_session(Agent(SEED), "s", ["a"])
+    client.open_session(Agent(SEED), sid("s"), ["a"])
     assert not seen["OpenSession"].HasField("requester")
 
 
@@ -109,7 +110,7 @@ def test_a_refused_id_raises_before_any_rpc_and_never_echoes_it(rid):
     seen, presented = {}, []
     client = _sync_client(seen, presented)
     with pytest.raises(ValueError) as exc:
-        client.open_session(Agent(SEED), "s", ["a"], requester=rid)
+        client.open_session(Agent(SEED), sid("s"), ["a"], requester=rid)
     assert "OpenSession" not in seen
     assert presented == [], (
         "no presentation (no admit handshake) for a refused requester"
@@ -139,17 +140,19 @@ def test_aio_open_session_sends_and_refuses_the_same():
         client._presentation = _presentation  # type: ignore[method-assign]
         agent = Agent(SEED)
 
-        await client.open_session(agent, "s", ["a"], requester="p_abc")
+        await client.open_session(agent, sid("s"), ["a"], requester="p_abc")
         assert seen["OpenSession"].requester.kind == pb.REQUESTER_KIND_HUMAN
         assert seen["OpenSession"].requester.id == "p_abc"
 
-        await client.open_session(agent, "s2", ["a"])
+        await client.open_session(agent, sid("s2"), ["a"])
         assert not seen["OpenSession"].HasField("requester")
 
         seen.clear()
         presented.clear()
         with pytest.raises(ValueError) as exc:
-            await client.open_session(agent, "s3", ["a"], requester="alice@example.com")
+            await client.open_session(
+                agent, sid("s3"), ["a"], requester="alice@example.com"
+            )
         assert "OpenSession" not in seen and presented == []
         assert "alice@example.com" not in str(exc.value)
         await client.close()

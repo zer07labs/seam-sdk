@@ -434,8 +434,10 @@ def test_the_committed_manifest_is_not_empty_and_names_every_message() -> None:
     # 172 since Authorize D3 (seam-runtime#2073): POLICY_DENIED retired, SeamEvent.policy_denied (tag 24)
     # reserved and the PolicyDenied message (3 fields) deleted.
     # 174 since R5 (seam-runtime#2166, #2076): AuthorizeEvaluated.outcome (tag 12) and record_stored (13).
-    assert len(fields) == 174, (
-        f"expected 174 declared event fields, found {len(fields)}"
+    # 181 since Stage B SB-F1 (runtime 0.162.0): SeamEvent.chain_locator (tag 34) and its ChainLocator
+    # message (6 fields), carried by locator_of / locatorOf.
+    assert len(fields) == 181, (
+        f"expected 181 declared event fields, found {len(fields)}"
     )
     messages = {line.split("/")[0] for line in fields}
     assert messages == {
@@ -446,6 +448,7 @@ def test_the_committed_manifest_is_not_empty_and_names_every_message() -> None:
         "CertificateRef",
         "ChainHead",
         "ChainHeadAttestation",
+        "ChainLocator",
         "ChainManifest",
         "ChainManifestEntry",
         "ChainRef",

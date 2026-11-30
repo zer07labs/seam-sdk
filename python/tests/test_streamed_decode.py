@@ -23,6 +23,7 @@ from seam_sdk.crypto import (  # noqa: E402
     UnsupportedRecordDigestVersion,
 )
 from seam_sdk.admin import SeamAdminClient  # noqa: E402
+from _sids import sid
 
 VECTORS = json.loads(
     (pathlib.Path(__file__).parents[2] / "conformance" / "vectors.json").read_text()
@@ -244,10 +245,10 @@ def test_streamed_events_carry_a14_payloads_live(dual_plane):
     agent = Agent(bytes([42] * 32))
 
     # An interactive open emits SESSION_LIFECYCLE (CP-09); a one-shot decision seals a v4 DECISION_SEALED.
-    data.open_session(agent, "p6-live-sid-0123456789abcdef", ["lead", "peer"])
+    data.open_session(agent, sid("p6-live"), ["lead", "peer"])
     dec = data.run_decision(
         agent,
-        "p6-sid-0123456789abcdef",
+        sid("p6"),
         ["fraud-v3", "risk-v2"],
         [("fraud-v3", "APPROVE"), ("risk-v2", "APPROVE")],
     )

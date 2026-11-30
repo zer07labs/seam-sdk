@@ -27,6 +27,7 @@ from seam_sdk import (
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 from seam_sdk._gen.seam.api.v1 import seam_pb2_grpc as rpc
 from seam_sdk._gen.seam.event.v1 import seam_event_pb2 as ev
+from _sids import sid
 
 TENANT = "design-partner"  # the demo tenant SEAM_DEV_INSECURE enrolls the [42;32] agent under
 
@@ -294,7 +295,7 @@ def _seal_one(data_addr: str) -> tuple[str, str]:
     agent = Agent(bytes([42] * 32))
     dec = client.run_decision(
         agent,
-        "admin-seal-sid-0123456789abcdef",
+        sid("admin-seal"),
         ["fraud-v3", "risk-v2"],
         [("fraud-v3", "APPROVE"), ("risk-v2", "APPROVE")],
     )
