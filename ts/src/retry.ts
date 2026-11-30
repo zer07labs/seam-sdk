@@ -15,8 +15,24 @@
 // runtime could not write the refusal's audit entry and applied nothing, so the retry is evaluated
 // afresh. It is never a lease refusal and never an allow. When the next
 // delay would overrun the budget, the last error is thrown as-is. Wrap unary calls only.
+//
+// Stage B arms (runtime 0.162.0), opt-in through `stageBRetryClassifier`; without it nothing changes:
+// STEP_GAP re-sends the attached `journal`'s later steps then retries (once as-is with no journal); a
+// refused challenge (UNAUTHENTICATED) re-admits through `refreshChallenge`; with `gate: true` only,
+// GATE_ANSWER_EXPIRED ("reseal") and GATE_ANSWER_LOST ("newAttempt") re-issue the commit — never the
+// Gate outage, which propagates to the caller's fallback. Each arm has its own budget (`armBudget`,
+// default 1), so a persistent refusal throws the original typed error. `onRetry` observes every retry.
 
-import { isRetryable, SeamRpcError, ResourceExhaustedError, UnavailableError } from "./errors.js";
+import {
+  gateRetry,
+  isRefusedChallenge,
+  isRetryable,
+  SeamRpcError,
+  ResourceExhaustedError,
+  stepGap,
+  UnavailableError,
+} from "./errors.js";
+import type { StepCall, StepJournal } from "./steps.js";
 
 /** Total milliseconds a retry loop may spend waiting between attempts. Longer than the 30s lease TTL. */
 export const DEFAULT_RETRY_BUDGET_MS = 40_000;
@@ -26,7 +42,24 @@ export interface RetryDecision {
   delayMs: number;
   /** Require a fresh challenge/admission before retrying; at most once per invocation. */
   freshChallenge?: boolean;
+  /** The Stage B arm; undefined is a plain retry. Selects the arm's budget; `onRetry` is told it. */
+  kind?: "stepGap" | "challenge" | "reseal" | "newAttempt";
+  /** STEP_GAP's `last_step_held`: re-send the journal's steps after it before retrying. */
+  resendAfter?: number;
 }
+
+/** What `onRetry` receives. `"retry"` is every non-Stage-B retry. */
+export type RetryKind = "retry" | NonNullable<RetryDecision["kind"]>;
+export const RETRY_KINDS: readonly RetryKind[] = Object.freeze([
+  "retry",
+  "stepGap",
+  "challenge",
+  "reseal",
+  "newAttempt",
+]);
+
+const defaultDecision: RetryClassifier = (e) =>
+  isRetryable(e) ? { delayMs: Math.max(0, (e as SeamRpcError).retryAfter ?? 0) * 1000 } : undefined;
 
 /** undefined means no retry. Replaces the default classifier when supplied. */
 export type RetryClassifier = (error: unknown) => RetryDecision | undefined;
@@ -43,6 +76,32 @@ export const loadShedRetryClassifier: RetryClassifier = (e) => {
   if (isRetryable(e)) return { delayMs: Math.max(0, (e as SeamRpcError).retryAfter ?? 0) * 1000 };
   return undefined;
 };
+
+/** A classifier with the Stage B arms ahead of `fallback` (default: `isRetryable`). Pass `gate: true`
+ * only around the commit call of an incremental session: a RunDecision re-invoked after a Gate refusal is
+ * unspecified at runtime 0.162.0. Stateless and safe to share. */
+export function stageBRetryClassifier(
+  opts: { gate?: boolean; fallback?: RetryClassifier } = {},
+): RetryClassifier {
+  const rest = opts.fallback ?? defaultDecision;
+  return (e) => {
+    const held = stepGap(e);
+    if (held !== undefined) return { delayMs: 0, kind: "stepGap", resendAfter: held };
+    if (isRefusedChallenge(e)) return { delayMs: 0, freshChallenge: true, kind: "challenge" };
+    if (opts.gate) {
+      const g = gateRetry(e);
+      if (g === "RESEAL") return { delayMs: 0, kind: "reseal" };
+      if (g === "NEW_ATTEMPT") return { delayMs: 0, kind: "newAttempt" };
+    }
+    return rest(e);
+  };
+}
+
+/** The budget an arm draws on; the two Gate kinds share one. */
+function armOf(kind: RetryDecision["kind"]): string | undefined {
+  if (kind === "reseal" || kind === "newAttempt") return "gate";
+  return kind === "stepGap" ? kind : undefined;
+}
 
 export interface SessionRetryOptions {
   classifier?: RetryClassifier;
@@ -61,6 +120,12 @@ export interface SessionRetryOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Injected for tests: a draw from [0, 1). */
   random?: () => number;
+  /** Stage B: this session's step journal, re-sent from on STEP_GAP. */
+  journal?: StepJournal;
+  /** Stage B: rounds per arm (STEP_GAP; the Gate re-seal / new attempt). Default 1. */
+  armBudget?: number;
+  /** Observes each retry before its delay: the arm, and the attempt that failed. */
+  onRetry?: (kind: RetryKind, attempt: number) => void;
 }
 
 /** Run `call()`, re-invoking it on `SESSION_UNAVAILABLE` with bounded, jittered backoff. `call` makes
@@ -75,6 +140,10 @@ export async function withSessionRetry<T>(
   const maxAttempts = opts.maxAttempts ?? 10;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const random = opts.random ?? Math.random;
+  const armBudget = opts.armBudget ?? 1;
+  if (!(armBudget >= 0)) throw new RangeError("armBudget must be non-negative");
+  const spent = new Map<string, number>();
+  const skip = (call as { step?: StepCall }).step ?? call;
   let waited = 0;
   let recovered = false;
   for (let attempt = 1; ; attempt++) {
@@ -82,11 +151,11 @@ export async function withSessionRetry<T>(
       return await call();
     } catch (e) {
       if (attempt >= maxAttempts) throw e;
-      const decision = opts.classifier
-        ? opts.classifier(e)
-        : isRetryable(e) ? { delayMs: Math.max(0, (e as SeamRpcError).retryAfter ?? 0) * 1000 } : undefined;
+      const decision = (opts.classifier ?? defaultDecision)(e);
       if (!decision) throw e;
       if (decision.freshChallenge && (recovered || !opts.refreshChallenge)) throw e;
+      const arm = armOf(decision.kind);
+      if (arm !== undefined && (spent.get(arm) ?? 0) >= armBudget) throw e;
       if (opts.classifier && (!Number.isFinite(decision.delayMs) || decision.delayMs < 0)) {
         throw new RangeError("retry delayMs must be finite and non-negative");
       }
@@ -94,11 +163,22 @@ export async function withSessionRetry<T>(
       const delay =
         retryAfterMs + random() * Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1));
       if (waited + delay > budgetMs) throw e;
+      if (arm !== undefined) spent.set(arm, (spent.get(arm) ?? 0) + 1);
+      opts.onRetry?.(decision.kind ?? "retry", attempt);
       await sleep(delay);
       waited += delay;
       if (decision.freshChallenge) {
         recovered = true;
         await opts.refreshChallenge!();
+      }
+      if (decision.resendAfter !== undefined && opts.journal) {
+        try {
+          await opts.journal.replay(decision.resendAfter, skip);
+        } catch (resend) {
+          // A resend refused STEP_GAP again: surface the original refusal.
+          if (stepGap(resend) !== undefined) throw e;
+          throw resend;
+        }
       }
     }
   }

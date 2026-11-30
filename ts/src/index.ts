@@ -38,6 +38,8 @@ export * from "./errors.js";
 export * from "./tenant.js";
 // Opt-in `SESSION_UNAVAILABLE` retry (Python's `seam_sdk.with_session_retry`).
 export * from "./retry.js";
+// Stage B step journal (Python's `seam_sdk.StepJournal`): re-send from `last_step_held` on STEP_GAP.
+export * from "./steps.js";
 // Session / decision ids — the runtime's P4 / P5 rules (Python's `seam_sdk.ids`).
 export * from "./ids.js";
 // Identity custody (seam-sdk#201, #274): the schema-v1 bootstrap file — the same six names Python's

@@ -225,9 +225,12 @@ from .retry import (
     RetryClassifier,
     load_shed_retry_classifier,
     DEFAULT_RETRY_BUDGET_S,
+    RETRY_KINDS,
+    stage_b_retry_classifier,
     with_session_retry,
     with_session_retry_async,
 )
+from .steps import StepJournal
 
 __all__ = [
     "Agent",
@@ -434,6 +437,10 @@ __all__ = [
     "DEFAULT_RETRY_BUDGET_S",
     "with_session_retry",
     "with_session_retry_async",
+    # Stage B retry arms (runtime 0.162.0): STEP_GAP resend, re-challenge, Gate re-seal / new attempt
+    "RETRY_KINDS",
+    "StepJournal",
+    "stage_b_retry_classifier",
     # Cell routing (seam-runtime k8s P15, D123) — the x-seam-tenant hint and WRONG_CELL
     "TENANT_HEADER",
     "TenantInterceptor",
