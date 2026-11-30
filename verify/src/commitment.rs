@@ -924,7 +924,8 @@ pub fn served_commitment_trailers(
 /// env refuses (`v5_refuses_env`). Under v6 it refuses, before hashing, a present field 9/10/11 that is
 /// not 32 bytes (`slot_length_not_32`), an env that is not exactly `sandbox`/`live`
 /// (`env_not_sandbox_or_live`, the empty string included: empty is not absence), and an env without a
-/// governing document (`env_without_governing_doc`).
+/// governing document (`env_without_governing_doc`). Under v7 it refuses (`v7_not_bare`): a v7
+/// digest is only ever computed over a decoded v7 record, by [`crate::record_v7`], never framed here.
 pub fn commitment_digest_under(
     version: CommitmentDigestVersion,
     c: &Commitment,
@@ -932,6 +933,12 @@ pub fn commitment_digest_under(
     field_10: Option<&[u8]>,
     env: Option<&[u8]>,
 ) -> Result<[u8; 32], CommitmentRefusal> {
+    if version == CommitmentDigestVersion::V7 {
+        return Err(CommitmentRefusal::new(
+            "v7_not_bare",
+            "a v7 commitment digest is computed over a v7 record (record_v7), not framed here",
+        ));
+    }
     if version == CommitmentDigestVersion::V5 {
         if env.is_some() {
             return Err(CommitmentRefusal::new(
@@ -1252,6 +1259,12 @@ pub fn decode_commitment_trailers(
             return Err(CommitmentRefusal::new(
                 "v6_refuses_governing_body_v1",
                 "a v6 commitment carries a 0x06 body v1",
+            ));
+        }
+        Some(CommitmentDigestVersion::V7) => {
+            return Err(CommitmentRefusal::new(
+                "v7_not_bare",
+                "v7 trailers are decoded with their record (record_v7), not as a bare commitment",
             ));
         }
         _ => {}
@@ -1724,5 +1737,15 @@ mod tests {
         let mut e = entry(None);
         e.kind = "EXPLANATION_KIND_EVALUATION".into();
         assert!(explanation_digest(&[e]).is_err());
+    }
+
+    #[test]
+    fn a_bare_v7_commitment_is_refused_not_hashed_under_v6() {
+        let c = empty_commitment();
+        let err = commitment_digest_under(CommitmentDigestVersion::V7, &c, &[0; 32], None, None)
+            .unwrap_err();
+        assert_eq!(err.rule, "v7_not_bare");
+        let err = decode_commitment_trailers(&[], Some(CommitmentDigestVersion::V7)).unwrap_err();
+        assert_eq!(err.rule, "v7_not_bare");
     }
 }
