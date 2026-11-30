@@ -198,7 +198,7 @@ the dispatch (`WIRE_FRAMING_VERSION: "4"`, runtime `publish.yml:164`), so there 
 - **Docs:** COMPATIBILITY error rows (`:510-516`, `:546-551`).
 
 ### P4 — Step journal + retry helper: resend from `last_step_held`, re-challenge, Gate re-seal / new attempt (Python, TS)
-- **Status:** TODO
+- **Status:** DONE (tests live in `test_steps.py` / `steps.test.ts`, not `test_retry.py`; the challenge arm stays once-only, outside `arm_budget`)
 - **Delivers:**
   - A `StepJournal` (Python `seam_sdk.steps`, TS `steps.ts`) that a caller (the adapters core) attaches per session.
     - `journal.record(call, reply)` keeps this participant's sent step calls as re-invokable thunks, with the reply's `step_no` (None when 0). It records only OK replies and ambiguous transport failures (DEADLINE_EXCEEDED, or UNAVAILABLE with no reason) — never a definitive refusal (INVALID_ARGUMENT, PERMISSION_DENIED, …).
@@ -232,7 +232,7 @@ the dispatch (`WIRE_FRAMING_VERSION: "4"`, runtime `publish.yml:164`), so there 
   - COMPATIBILITY retry rows.
 
 ### P5 — Docs, CHANGELOG, release readiness
-- **Status:** TODO
+- **Status:** DONE (citation anchors in COMPATIBILITY / DECISIONS / PROGRESS shifted with the new CHANGELOG and client.py lines)
 - **Delivers:**
   - CHANGELOG `## Unreleased`, with the BREAKING session-id refusal at the top, the locator, the step position, the journal, the refusal classification, and the note that verify v7 follows in a second PR.
   - COMPATIBILITY: a runtime 0.162.0 section, with what is live and what is forward-compatible until F3/F6.

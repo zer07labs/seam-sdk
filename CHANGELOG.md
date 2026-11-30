@@ -16,6 +16,45 @@ than trusting a summary here.
 
 ## Unreleased
 
+**Breaking, whatever number this ships under** (see the top of this file): `validate_session_id` /
+`validateSessionId` (and the Go / Java / Kotlin twins) now accept **UUIDv7 only**, and a gRPC
+`ABORTED` now arrives as the new `AbortedError` in Python and TypeScript (it was `InternalError`). Both
+are called out below.
+
+### Stage B T1 — ids, locator, refusals and retry arms (runtime 0.162.0, write-path Stage B §7)
+
+- **Breaking — session ids are UUIDv7, minted here.** `new_session_id()` / `newSessionId()` /
+  `ids.NewSessionID()` / `SeamIds.newSessionId()` mint a CSPRNG UUIDv7 (RFC 9562). The session-id
+  validators refuse every other form (v4, opaque tokens, uppercase), and the Python and TS clients run
+  that check in `open_session` / `run_decision` **before any RPC**, so a refused id spends no nonce.
+  Runtime 0.162.0 still accepts v4 and token ids; it becomes v7-only at Stage B F3, so mint with
+  `new_session_id()` now. `session_id_unix_ms` reads the embedded timestamp.
+- **Breaking — `ABORTED` is `AbortedError`** (Python, TS), a `SeamRpcError` that is not retryable. Code
+  that caught `InternalError` for it must catch `AbortedError`. Go / Java / Kotlin classify by status
+  code and `ErrorInfo`, so no new type there.
+- **Decision id v2.** `parse_decision_id` / `parseDecisionId` accept v1 `dec:{tenant}:{session}` and v2
+  `dec:{tenant}:{flow_id}:{l|s<version>}:{uuidv7}`, returning `DecisionId` or `DecisionIdV2`. The v1 form
+  keeps the legacy session rule (v4, v7 or token) so pre-Stage-B records stay addressable. The runtime
+  writes v1 until F3.
+- **Reserved flow ids.** `validate_flow_id` checks `^[A-Za-z0-9_-]{1,128}$` and refuses a leading `_`
+  (`_default`, `_control` are the runtime's); `is_reserved_flow_id` names them.
+- **The chain locator.** `locator_of(step | event)` returns the seal-ack `ChainLocator` (chain,
+  `flow_seq`), and `step_position(step)` the server-assigned `step_no` / `last_step_held`. Both read
+  absent or 0 until F3 / F6.
+- **Refusal classifiers, all five languages.** Keyed on `ErrorInfo.reason` in `seam.zer07labs.com`,
+  never the status alone: `gate_refusal`, `gate_retry` (`GATE_ANSWER_EXPIRED` → re-seal with a fresh
+  answer, `GATE_ANSWER_LOST` → re-ask as a new attempt), `is_gate_outage` (only `GATE_UNAVAILABLE`;
+  EXPIRED and LOST are never the outage path), `step_gap` (`last_step_held`, a canonical decimal u32
+  only) and `is_refused_challenge` (`UNAUTHENTICATED`; the runtime text is a hint).
+- **Retry arms, opt-in (Python, TS).** `StepJournal` records this participant's steps with the
+  `step_no` each reply reported, and clears on a sealed reply. `stage_b_retry_classifier(gate=…)` plus
+  `with_session_retry(…, journal=, arm_budget=1, on_retry=)` re-send from `last_step_held` on
+  `STEP_GAP`, refresh the challenge once on a refused nonce, and (with `gate=True`) re-seal or start a
+  new attempt, the two Gate arms sharing one budget. `run_decision` is not wrapped. A re-order refusal
+  is not modelled: the runtime has only `STEP_GAP`.
+- **Regenerated stubs** from the BSR, byte-identical to `seamd-v0.162.0`; **seam-verify 0.13.0**
+  recognises `epoch_commit` (retention E5w). Record format v7 in the verifier follows in a second PR.
+
 ## 0.159.0 — 2026-11-30
 
 ## 0.158.0 — 2026-11-30

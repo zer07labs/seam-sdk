@@ -811,3 +811,43 @@ in Python, or `{ delayMs, freshChallenge }` in TypeScript; `None` / `undefined` 
 Delay must be finite and nonnegative. Python delays are seconds; TypeScript delays are milliseconds.
 Only wrap unary operations safe to reissue, preserving any application idempotency key. Each
 attempt must make a new SDK call so it signs fresh bytes; do not replay signed requests.
+
+### Stage B retry arms (runtime 0.162.0, opt-in)
+
+`stage_b_retry_classifier()` (TS `stageBRetryClassifier()`) adds three arms ahead of the default
+classification; nothing changes without it. Send each step through a per-session `StepJournal` so a
+`STEP_GAP` can re-send this participant's steps after `last_step_held`, then retry:
+
+```python
+from seam_sdk import StepJournal, stage_b_retry_classifier, with_session_retry
+
+journal = StepJournal()  # one per session; clears itself on the seal ack
+step = journal.wrap(lambda: client.submit_proposal(session_id, me, proposal_id, option, credential=agent))
+with_session_retry(step, classifier=stage_b_retry_classifier(), journal=journal,
+                   refresh_challenge=lambda: client.admit(agent))
+
+commit = journal.wrap(lambda: client.submit_commit(session_id, commitment_id, action, credential=agent))
+with_session_retry(commit, classifier=stage_b_retry_classifier(gate=True), journal=journal,
+                   on_retry=lambda kind, attempt: log.info("retry %s after attempt %d", kind, attempt))
+```
+
+```typescript
+import { StepJournal, stageBRetryClassifier, withSessionRetry } from "@zer07labs/seam-sdk";
+
+const journal = new StepJournal();
+const commit = journal.wrap(() => client.submitCommit(sessionId, commitmentId, action, undefined, { credential: agent }));
+await withSessionRetry(commit, { classifier: stageBRetryClassifier({ gate: true }), journal });
+```
+
+- `STEP_GAP` (from SB-F6): re-send the journal's later and unacked steps in send order, then retry.
+  Without a journal the call is retried once as-is.
+- A refused admission challenge (`UNAUTHENTICATED`): `refresh_challenge` re-admits, then the call is
+  re-invoked, once.
+- `gate=True` only, around the commit of an incremental session: `GATE_ANSWER_EXPIRED` re-seals and
+  `GATE_ANSWER_LOST` re-asks as a new attempt, both by re-issuing the commit. Neither is ever the Gate
+  outage: `GATE_UNAVAILABLE` propagates to your own fallback. Do not wrap `run_decision` with it.
+
+The `STEP_GAP` and Gate arms each get `arm_budget` rounds (default 1; the two Gate codes share one), and
+the challenge arm is once-only, so a persistent refusal raises the runtime's typed error. An error from a
+resend itself propagates (a `STEP_GAP` there raises the original refusal). Callers that treat an unclassified error as an outage must classify
+`AbortedError` (`GATE_ANSWER_LOST`) first; it was `InternalError` before 0.162.0.

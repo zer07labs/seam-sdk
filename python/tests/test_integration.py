@@ -62,8 +62,8 @@ def test_full_round_trip(server):
     client = DemoVotingClient.connect(server)
     agent = Agent(bytes([42] * 32))  # the enrolled reference agent
 
-    # Session ids follow the runtime's P4 rule (a v4/v7 UUID, or a token of at least 22 chars from
-    # [A-Za-z0-9_-]); every live id in this file carries the same suffix to clear the floor.
+    # Session ids are UUIDv7, minted per label by `_sids.sid` (the SDK refuses any other form before
+    # the RPC, Stage B D2).
     dec = client.run_decision(
         agent,
         _sid("py-int"),
