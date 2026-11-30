@@ -168,7 +168,7 @@ v6-only (a `seam-commitment-digest:v7` statement there is refused, never verifie
 
 | Consumer | Constraint on `seam-sdk` | Verified at |
 |---|---|---|
-| `seam-adapters` (`seam-agent-core[sdk]`) | `seam-sdk>=0.145.0,<0.146` | `seam-adapters/core/pyproject.toml:179` |
+| `seam-adapters` (`seam-agent-core[sdk]`) | `seam-sdk>=0.162.0,<0.163` | `seam-adapters/core/pyproject.toml:185` |
 
 **One caveat on this row: the lockfile number is not a real resolution.**
 `seam-adapters/uv.lock:4217` resolved `seam-sdk` **0.17.0** when this row was first verified. That
