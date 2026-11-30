@@ -44,7 +44,7 @@ the SDK against the runtime release that **dispatches** it. It cannot see the im
 runs.
 
 This has already happened. The pinned-key admission proof's timestamp changed from big-endian to
-ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:1585`). The release gate held that SDK until runtime 0.33.2,
+ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:1606`). The release gate held that SDK until runtime 0.33.2,
 the first runtime whose verifier accepts both forms, dispatched `wire_framing_version: 3`. A deployment that
 kept a runtime image built before 0.33.2, while moving to an SDK at or above it, rejects **every**
 admission with `pinned_key signature invalid`. seam-adapters' partner quickstart failed exactly this way
@@ -152,13 +152,15 @@ runtime writes the field.
 | Reserved `_` flow ids refused | Live on the SDK side | — |
 | `SessionStep.locator` (`locator_of`) | Absent | F3 |
 | `step_no` / `last_step_held` (`step_position`), `STEP_GAP` resend | Read 0; nothing emits `STEP_GAP` yet, so the arm never fires | F6 |
+| Record format v7 in `seam-verify` 0.14.0 (`record_v7`, `stage_b`, `verify_record_entry_v7`) | Readers only: the runtime writes record format v6 (`mint_commitment_tct` keeps minting v6), so no 0.162.0 record is v7. A v6 record verifies exactly as under 0.13.0 | F3 (the first v7 writer) |
 
 Pin the SDK and the runtime together as always (§1). An adapter must move to `new_session_id()`
 **before** it raises its pin to 0.162.0, since the refusal is client-side and fires on the first
 `open_session` with a v4 or token id. A caller that caught `InternalError` for an `ABORTED` must catch
 `AbortedError`: left as is, a `GATE_ANSWER_LOST` reads as a hard fault instead of "re-ask". A
-`RunDecision` re-invoked after a Gate refusal is unspecified at this tag, and the record-format-v7
-verifier follows in a later SDK release.
+`RunDecision` re-invoked after a Gate refusal is unspecified at this tag. `seam-verify` 0.14.0
+reads record format v7 ahead of its writer; the Python, TS, Go, Java and Kotlin commitment checks stay
+v6-only (a `seam-commitment-digest:v7` statement there is refused, never verified under v6).
 
 ---
 
@@ -427,6 +429,7 @@ block but not that the action is the winner. The live view on every step of a se
 | `DecisionSealed.governing_config` (tag 18) = `GoverningConfig{tenant_snapshot_id}` in the generated `seam.event.v1` stubs (D6) | seam-runtime 0.70.0 (seam-runtime#1573, #1340) | **compatible** — additive event field outside every digest; an earlier runtime never sets it, and a consumer reads it as absent. No framing change (`wire-framing.json` `supported` stays 3); vectors unchanged; `seam-verify` neither requires nor attests it | runtime `main` @ `4a7b47c` (seam-runtime#1573; BSR `main` byte-identical to the train pin `756c75ef`) |
 | Outcome-ingestion wave 0: `who_am_i()` / `whoAmI()` (`SeamTrust/WhoAmI`), the enrolment-kind constants and `enroll_tenant(kind=)` / `enrollTenant(…, { kind })`; generated stubs carry `EnrollTenantRequest.kind`, `TenantView.kind`, `ServerInfoResponse.wire_features`, `ReportOutcomeResponse.wire_features`, the gated `ReportOutcomeRequest` `reward`/`metrics`/`observed_at_millis` (not exposed by the hand-written clients), and `LearningDecision` tags 10-14 / `LearningOutcome` tags 4-7 (BP-2a) | seam-runtime 0.71.0 (seam-runtime#1579, #1572) | **compatible, except these verbs** — `who_am_i` on an earlier runtime raises `UnimplementedError`; an earlier runtime ignores `kind` and enrols `agent`, so send it only while `ServerInfo.wire_features` lists `enroll.kind`. Every field is additive; no 0.71.0 event carries the BP-2a fields. No framing change (`wire-framing.json` `supported` stays 3); vectors unchanged; `seam-verify` neither requires nor attests the new fields. Behaviour on 0.71.0: an `outcome_reporter` / `changeset_worker` credential is refused `PERMISSION_DENIED` (lead `SUBJECT_KIND_CONFINED`) on every verb outside its kind; both outcome conflicts carry ErrorInfo metadata `cause` (`idempotency_conflict` \| `reporter_class_mismatch`); `ENROLMENT_KIND_CONFLICT` is `FAILED_PRECONDITION` | runtime `main` @ `ca64dee1` (seam-runtime#1579; BSR `main` byte-identical to the train pin `5966780f`) |
 | Outcome fields on the hand-written clients: `report_outcome(reward=, metrics=, observed_at=)` / `reportOutcome(…, { reward, metrics, observedAt })` and `server_wire_features()` / `serverWireFeatures()` (Branchpoint BP-2, J3 train 1) | seam-runtime 0.73.0 (seam-runtime#1591, BP-2c: accepts the fields and advertises `outcome.reward_metrics` + `outcome.observed_at`) | **compatible, except these fields** — 0.71.0 and 0.72.x refuse a report carrying any of them `INVALID_ARGUMENT` (nothing recorded); **before 0.71.0 they are silently dropped** and the outcome is recorded without them, so send them only while `server_wire_features()` lists the feature. `server_wire_features()` is `()` / `[]` on 0.63.0-0.70.x and `UNIMPLEMENTED` before 0.63.0. Omitting all three sends byte-identical requests. No proto, manifest or framing change; `seam-verify` neither requires nor attests the fields | BSR `main` (no new tags: the fields are in the BSR since 0.71.0); spec `seam-event.v1.md` @ `432b4421` tracking `feat/bp-2c` (seam-runtime#1591) |
+| `seam-verify` 0.14.0: record format v7, `seam-commitment-digest:v7`, Gate body v2, entry envelope / payloads v1 and the Stage B ids (Stage B F1) | none to verify v6: every v6 record and stream verifies as under 0.13.0. A v7 record needs a runtime that writes one (Stage B F3; 0.162.0 does not) | **compatible** — additive reader. One selection outcome moved: a `seam-commitment-digest:v7` statement now selects v7 (it was refused), so `verify_commitment_tct` refuses it pointing at `record_v7::verify_record_v7` rather than as an unknown domain. No proto, manifest or framing change | hub `conformance/v7/` (golden slice `c72ec36f616a`, seam-sdk#493), runtime `f78d4e03c` |
 
 The protocol pass has no compatibility window in either direction: an earlier runtime refuses this
 SDK's derived PoP `message_id`, and this SDK treats an earlier runtime's v1-v3 records as
@@ -438,7 +441,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:2735-2757`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:2756-2778`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was

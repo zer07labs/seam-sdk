@@ -568,6 +568,33 @@ Stated plainly, because a verifier that oversells itself is worse than none:
   case. If a stream from a newer runtime reads as `ENTRY REWRITE` on every entry of one kind, try a newer
   `seam-verify` before concluding it was tampered with.
 
+### 4. Record format v7 — library only (Stage B F1, seamd-v0.162.0)
+
+**Readers before writers.** seam-runtime 0.162.0 still writes record format v6; no seal path writes v7
+before Stage B F3. This crate reads v7 now so a v7 record verifies the day one is written. There is no
+subcommand yet; the surface is the library:
+
+- `record_v7::RecordV7::decode` — the v7 body, strictly: the format byte `0x07` and dictionary byte
+  `0x00`, the TCT rebuilt from its stored header and the seal-key certificate its reference names
+  (`seal_key_cert` member), the v6 trailers in order and a Gate body v2 (`gate::decode_gate_body_v2`).
+- `record_v7::verify_record_v7` — the TCT verified against a pinned AID, the statement selecting the
+  version, and the digest recomputed under it only: `seam-commitment-digest:v7` with the **chain's** env
+  (a v7 record verifies under its own env and under no other), v5/v6 as before for a v6 record
+  re-expressed in format v7.
+- `stage_b` — UUIDv7 session ids and their open window and UTC day, decision id v2
+  (`dec:{tenant}:{flow_id}:{l|s<version>}:{uuidv7}`), the reserved flow ids, the Stage B chain key and
+  placement, the entry envelope v1 and its `seam-entry:v1` digest, and the Record / Control entry
+  payloads v1 (their refusal codes are the runtime's).
+- `stage_b::verify_record_entry_v7` — one exported record from the issuer AID alone: the Record entry
+  payload and its Control kind 7 (seal-key certificate) entry decoded strictly, the TCT verified under the
+  env of the header's decision-id placement, and the header's decision id bound to the TCT's `jti`. Not
+  checked: the entry's inclusion under its chain head (so `admitted_at_ms` is unauthenticated) and
+  anything inside a Gate block.
+
+Pinned by the hub-vendored vectors in `../conformance/v7/` (`tests/record_v7_vectors.rs`,
+`tests/stage_b_vectors.rs`, not shipped in the crate package) and by unit tests in `src/record_v7.rs` and
+`src/stage_b.rs`, which ship.
+
 ---
 
 ## Layout

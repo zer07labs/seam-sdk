@@ -16,6 +16,27 @@ than trusting a summary here.
 
 ## Unreleased
 
+### `seam-verify` 0.14.0 — record format v7 (Stage B F1, seamd-v0.162.0)
+
+**Readers before writers:** runtime 0.162.0 still writes record format v6, and no seal path writes v7
+before Stage B F3. Every v6 record and stream verifies exactly as under 0.13.0. The SDKs (Python, TS,
+Go, Java, Kotlin) stay v6-only for commitment selection.
+
+- **`record_v7`** — the v7 body decoded strictly: format byte `0x07`, dictionary byte `0x00`, the TCT
+  rebuilt from its stored header and the seal-key certificate it references, the v6 trailers, and the
+  Gate body v2 (`gate::decode_gate_body_v2`, `gate_digest_v2`). `verify_record_v7` recomputes
+  `seam-commitment-digest:v7` with the chain's env, so a v7 record verifies under its own env and no
+  other. `verify_record_v7_sealed_for` and `bound_seal_ms` bind it to the record it seals.
+- **`stage_b`** — UUIDv7 session ids (open window, UTC day), decision id v2, the reserved flow ids, the
+  Stage B chain key and placement, the entry envelope v1 and its `seam-entry:v1` digest, and the Record
+  / Control entry payloads v1, with the runtime's refusal codes. `verify_record_entry_v7` verifies one
+  exported record from the issuer AID alone.
+- **Selection:** a `seam-commitment-digest:v7` statement now selects v7 (it was refused).
+  `verify_commitment_tct` refuses it and points at `record_v7::verify_record_v7`. The v6 vector's
+  `domain_v7` row is asserted as v7, as the runtime's own v6 test does.
+- **Tests:** pinned by the hub-vendored `conformance/v7/` vectors (seam-sdk#493). The Python and TS id
+  tests also run the `session_uuid_v7`, `decision_id_v2` and `reserved_flow_id` vectors.
+
 ## 0.162.0 — 2026-11-30
 
 **Breaking, whatever number this ships under** (see the top of this file): `validate_session_id` /

@@ -190,3 +190,96 @@ test("the commitment binding reads the session of either decision-id form", asyn
   for (const [did, want] of cases) assert.deepEqual(decisionOf(did), want, did.slice(0, 60));
   assert.equal("decisionOf" in sdk, false, "decisionOf stays internal");
 });
+
+// --- The hub's Stage B id vectors (`conformance/v7/`, vendored from `zer07labs/seam`, byte-pinned by
+// the golden gate), authored from the runtime's own parsers: a disagreement here is an SDK bug. Errors
+// are matched by the reason each refusal names. Not covered: the `open_window` and `id_day` tables,
+// runtime-side rules this SDK does not implement (`seam-verify` does). Mirrors `python/tests/test_ids.py`.
+
+const hub = (name: string): unknown =>
+  JSON.parse(readFileSync(new URL(`../../conformance/v7/${name}_vectors.json`, import.meta.url), "utf8"));
+const HUB_SESSION = hub("session_uuid_v7") as {
+  uuids: { name?: string; input: string; accept: boolean; unix_ms?: number; error?: string }[];
+};
+const HUB_DECISION = hub("decision_id_v2") as {
+  accept: { input: string; tenant: string; flow_id: string; placement: string; uuid: string }[];
+  refuse: { name: string; input: string; error: string }[];
+};
+const HUB_FLOW = hub("reserved_flow_id") as {
+  reserved_flow_ids: string[];
+  cases: { flow_id: string; grammar_ok: boolean; reserved: boolean }[];
+};
+
+const SESSION_REASON: Record<string, string> = {
+  shape: "canonical lowercase UUID",
+  version: "UUID version 7",
+  variant: "RFC 9562 variant",
+};
+const DECISION_REASON: Record<string, string[]> = {
+  shape: ["must start with 'dec:'", "must be dec:{tenant}"],
+  tenant: ["tenant must match"],
+  flow_id: ["flow id must match"],
+  reserved_flow_id: ["reserved for the runtime"],
+  placement: ["placement must be"],
+  uuid: ["session part:"],
+};
+
+const reasonOf = (f: () => unknown, type: new (...a: never[]) => Error): string => {
+  try {
+    f();
+  } catch (e) {
+    assert.ok(e instanceof type, String(e));
+    return e.message;
+  }
+  assert.fail("expected a refusal");
+};
+
+test("hub session_uuid_v7 vectors", () => {
+  for (const c of HUB_SESSION.uuids) {
+    if (c.accept) {
+      assert.equal(validateSessionId(c.input), c.input);
+      assert.equal(sessionIdUnixMs(c.input), c.unix_ms, c.input);
+      continue;
+    }
+    assert.equal(isValidSessionId(c.input), false, c.name);
+    const why = reasonOf(() => validateSessionId(c.input), InvalidSessionIdError);
+    assert.ok(why.includes(SESSION_REASON[c.error as string] as string), `${c.name}: ${why}`);
+  }
+});
+
+test("hub decision_id_v2 accepts", () => {
+  for (const c of HUB_DECISION.accept) {
+    const got = parseDecisionId(c.input);
+    assert.ok("form" in got && got.form === 2, c.input);
+    const placement = got.env === "live" ? "l" : `s${got.version}`;
+    assert.deepEqual([got.tenant, got.flowId, placement, got.sessionId], [c.tenant, c.flow_id, c.placement, c.uuid]);
+    assert.equal(formatDecisionId(got), c.input);
+  }
+});
+
+test("hub decision_id_v2 refusals (old_3_part reads as v1 by design)", () => {
+  for (const c of HUB_DECISION.refuse) {
+    if (c.name === "old_3_part") {
+      // The runtime's v2 parser refuses it as `shape`; parseDecisionId reads both forms, and a record
+      // written before SB-F3 carries a v1 id. It is still never read as a v2.
+      const got = parseDecisionId(c.input);
+      assert.equal("form" in got, false);
+      continue;
+    }
+    const why = reasonOf(() => parseDecisionId(c.input), InvalidDecisionIdError);
+    assert.ok((DECISION_REASON[c.error] as string[]).some((r) => why.includes(r)), `${c.name}: ${why}`);
+  }
+});
+
+test("hub reserved_flow_id vectors", () => {
+  assert.deepEqual(HUB_FLOW.reserved_flow_ids, [sdk.DEFAULT_FLOW_ID, sdk.CONTROL_FLOW_ID]);
+  for (const c of HUB_FLOW.cases) {
+    assert.equal(isReservedFlowId(c.flow_id), c.reserved, c.flow_id);
+    if (c.grammar_ok && !c.reserved) {
+      assert.equal(validateFlowId(c.flow_id), c.flow_id);
+      continue;
+    }
+    const why = reasonOf(() => validateFlowId(c.flow_id), InvalidFlowIdError);
+    assert.ok(why.includes(c.grammar_ok ? "reserved for the runtime" : "must match"), `${c.flow_id}: ${why}`);
+  }
+});

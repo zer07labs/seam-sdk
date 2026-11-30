@@ -314,6 +314,9 @@ fn the_scheme_free_decode_matches() {
     }
 }
 
+/// The v6 selection row record format v7 superseded (see `every_statement_selection_row_matches`).
+const SUPERSEDED_BY_V7: &str = "domain_v7";
+
 #[test]
 fn every_statement_selection_row_matches() {
     let v = load("commitment_digest_v6_vector.json");
@@ -324,6 +327,14 @@ fn every_statement_selection_row_matches() {
             (None, Some(e)) => select_commitment_version_in_ext(e.as_str().unwrap().as_bytes()),
             _ => panic!("{name}: neither statement nor ext"),
         };
+        // The v6 file's `domain_v7` row predates record format v7 and stays byte-unchanged (vendored):
+        // since seam-verify 0.14.0 that statement selects v7, as the runtime's own v6 test asserts
+        // (seam-runtime f78d4e03c `crates/seam-trust-aitp/tests/commitment_digest_v6_vector.rs:396`,
+        // `SUPERSEDED_BY_V7`). The v7 vector owns the v7 selection rows.
+        if name == SUPERSEDED_BY_V7 {
+            assert_eq!(got.map(|s| s.version), Ok(V::V7), "{name}: selects v7");
+            continue;
+        }
         match row["expect"].as_str().unwrap() {
             "v5" => assert_eq!(got.map(|s| s.version), Ok(V::V5), "{name}"),
             "v6" => assert_eq!(got.map(|s| s.version), Ok(V::V6), "{name}"),
