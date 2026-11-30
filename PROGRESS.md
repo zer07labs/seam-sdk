@@ -5542,3 +5542,4 @@ Repo map:
 Checkpoints:
 - plan written; phases P1–P5 TODO.
 - P1+P2 DONE (one commit, as P2 builds on P1's regenerated stubs). Verify round 1 FAIL x3 (huge sandbox version crashed int(); TS decisionOf v2 untested; Env not refused first), all fixed; round 2 PASS. Tier: Opus.
+- P3 DONE 2026-11-30T11:37:22Z: refusal classifiers in all five languages; Opus verify PASS round 1.

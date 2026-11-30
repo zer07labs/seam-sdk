@@ -513,6 +513,10 @@ grpc-java 1.66.0, both as floors that a caller's newer gRPC replaces.
 | Read ErrorInfo metadata; `WRONG_CELL` (D123, runtime 0.58.0), never retryable | `error_metadata`, `WRONG_CELL_REASON`, `is_wrong_cell` | `errorMetadata`, `WRONG_CELL_REASON`, `isWrongCell` | `routing.SeamErrorInfo`, `routing.WrongCellReason`, `routing.IsWrongCell` | `TenantRouting.errorInfo`, `WRONG_CELL_REASON`, `isWrongCell` | `TenantRouting.errorInfo`, `WRONG_CELL_REASON`, `isWrongCell` |
 | `TENANT_MOVING` (k8s P16, runtime 0.59.0), retryable after `RetryInfo`; `move_id` / `target_cell` in the metadata | `TENANT_MOVING_REASON`, `is_tenant_moving`; `is_retryable` and `with_session_retry` include it | `TENANT_MOVING_REASON`, `isTenantMoving`; `isRetryable` and `withSessionRetry` include it | `routing.TenantMovingReason`, `routing.IsTenantMoving` | `TENANT_MOVING_REASON`, `isTenantMoving` | `TENANT_MOVING_REASON`, `isTenantMoving` |
 | `SUBJECT_ERASED` (#1774, runtime 0.96.0): `PERMISSION_DENIED`, a bound subject is erased; never retryable, fixed message | `SUBJECT_ERASED_REASON`, `is_subject_erased`; not in `is_retryable` | `SUBJECT_ERASED_REASON`, `isSubjectErased`; not in `isRetryable` | `crypto.SubjectErasedReason` | `RequestCredentials.SUBJECT_ERASED_REASON` | `RequestCredentials.SUBJECT_ERASED_REASON` |
+| Gate refusals (Stage B SB-F1, runtime 0.162.0): the seven `GATE_*` reasons, keyed on `ErrorInfo.reason`, never the status; `GATE_UNAVAILABLE` (UNAVAILABLE) is the only outage class; `GATE_ANSWER_EXPIRED` (FAILED_PRECONDITION) → re-seal, `GATE_ANSWER_LOST` (ABORTED) → new attempt; none in `is_retryable` | `GATE_REFUSAL_REASONS`, `gate_refusal`, `is_gate_outage`, `gate_retry` → `GateRetry.RESEAL` / `NEW_ATTEMPT` | `GATE_REFUSAL_REASONS`, `gateRefusal`, `isGateOutage`, `gateRetry` → `"RESEAL"` / `"NEW_ATTEMPT"` | `refusal.GateRefusal`, `refusal.IsGateOutage`, `refusal.GateRetry` → `refusal.Reseal` / `NewAttempt` | `Refusals.gateRefusal`, `isGateOutage`, `gateRetry` → `Refusals.GateRetry` | `Refusals.gateRefusal`, `isGateOutage`, `gateRetry` → `Refusals.GateRetry` |
+| ABORTED is its own status class (**BREAKING**, runtime 0.162.0; it was `InternalError`) | `AbortedError` | `AbortedError` | N/A, the status code | N/A, the status code | N/A, the status code |
+| `STEP_GAP` (SB-F6; no writer at 0.162.0): `last_step_held` as a canonical decimal u32, else none | `STEP_GAP_REASON`, `step_gap` | `STEP_GAP_REASON`, `stepGap` | `refusal.StepGapReason`, `refusal.StepGap` | `Refusals.STEP_GAP_REASON`, `stepGap` | `Refusals.STEP_GAP_REASON`, `stepGap` |
+| Refused admission challenge: UNAUTHENTICATED; the two nonce texts are a hint only | `is_refused_challenge`, `refused_challenge_hint`, `REFUSED_CHALLENGE_TEXTS` | `isRefusedChallenge`, `refusedChallengeHint`, `REFUSED_CHALLENGE_TEXTS` | `refusal.IsRefusedChallenge`, `refusal.RefusedChallengeHint` | `Refusals.isRefusedChallenge`, `refusedChallengeHint` | `Refusals.isRefusedChallenge`, `refusedChallengeHint` |
 | Classify it, and an opt-in retry loop (D79) | `is_retryable` / `is_session_unavailable`, `with_session_retry` (+ `_async`) | `isRetryable` / `isSessionUnavailable`, `withSessionRetry` | N/A, no client | N/A, no client | N/A, no client |
 
 Go, Java and Kotlin have no client to bind an agent to, so their #202 default lives on a
@@ -542,6 +546,18 @@ it only on a data plane in the `allow` subject-header posture, behind a trusted 
 `deny` posture (`SEAM_GRPC_SUBJECT_HEADERS=deny`) and a peer-cert plane strip it, and the read is at
 `Public` whatever the SDK sent. The header is not part of the #508 call signature. Against a runtime
 older than 0.101.0, `replay_decision` ignores it.
+
+The Stage B refusal rows classify; they never retry on their own. Every one keys on the Seam-domain
+`ErrorInfo.reason`, so the same Gate code under ABORTED or FAILED_PRECONDITION reads the same, an
+ABORTED with no Gate reason is not a Gate refusal, and an unknown `GATE_*` reason is a Gate refusal
+that is neither the outage class nor retryable. The runtime maps `GATE_UNAVAILABLE` to UNAVAILABLE,
+`GATE_ANSWER_LOST` to ABORTED (its only ABORTED) and every other Gate code to FAILED_PRECONDITION, with
+no `RetryInfo`. **A caller that maps an unclassified error to an outage must classify `AbortedError`
+first**: before 0.162.0 an ABORTED was `InternalError`, and a `GATE_ANSWER_LOST` read as a transport
+failure would run a `FAIL_OPEN` policy ungated. `step_gap` returns none for a missing or non-canonical
+`last_step_held` rather than guess a resend point. The nonce texts (`unknown or already-used admission
+challenge`, `admission challenge expired`) are bare runtime literals, not test-pinned there, so a text
+drift moves only the hint, never `is_refused_challenge`.
 
 The D79 rows are opt-in. The SDK still never retries `SESSION_UNAVAILABLE` on its own; a caller wraps
 the calls it chooses in `with_session_retry`, which re-invokes them with the server's `RetryInfo` plus

@@ -162,7 +162,7 @@ the dispatch (`WIRE_FRAMING_VERSION: "4"`, runtime `publish.yml:164`), so there 
   - `client.py:1053`, `aio.py:734`, `client.ts:176-177` (supersedes docstrings).
 
 ### P3 — Refusal classification: ABORTED, Gate EXPIRED/LOST, STEP_GAP, refused nonce (all five languages)
-- **Status:** TODO
+- **Status:** DONE (ABORTED → new AbortedError in Python + TS; Go/Java/Kotlin classify via status code + ErrorInfo, no new error type there)
 - **Delivers:**
   - Python and TS get an `AbortedError` status class in `_BY_CODE`/`BY_CODE`.
   - Typed predicates, in Python and TS plus the Go, Java and Kotlin classifier modules (where `routing` classifies today):
