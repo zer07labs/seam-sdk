@@ -868,6 +868,7 @@ jobs:
       - spec-pin
       - sibling-quotes
       - workflow-guards
+      - golden-local
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
