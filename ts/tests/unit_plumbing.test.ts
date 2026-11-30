@@ -63,6 +63,9 @@ import {
   ResolveContextRequestSchema,
   VoteRequestSchema,
 } from "../gen/seam/api/v1/seam_pb.js";
+import { sid } from "./_sids.js";
+import { randomUUID } from "node:crypto";
+import { InvalidSessionIdError } from "../src/ids.js";
 
 const SEED = new Uint8Array(32).fill(7);
 
@@ -392,7 +395,7 @@ const CREDENTIAL_CALLS: Record<string, CredentialSpec> = {
     bodyless: false,
     schema: OpenSessionRequestSchema,
     invoke: (c, cred) =>
-      c.openSession(new Agent(SEED), { sessionId: "s1", participants: ["a", "b"], credential: cred }),
+      c.openSession(new Agent(SEED), { sessionId: sid("s1"), participants: ["a", "b"], credential: cred }),
   },
   SubmitProposal: {
     rpc: "/seam.api.v1.SeamCoordination/SubmitProposal",
@@ -645,7 +648,7 @@ test("openSession / admin resumeSession never send the retired budget scalar", a
   const calls: Recorded[] = [];
   const { handle } = fakeSeam();
   const client = new SeamClient(fakeTransport(calls, handle));
-  await client.openSession(new Agent(SEED), { sessionId: "s", participants: ["a", "b"] });
+  await client.openSession(new Agent(SEED), { sessionId: sid("s"), participants: ["a", "b"] });
   const open = calls.find((c) => c.method === "OpenSession")!;
   assert.equal("budget" in open.input, false);
 
@@ -668,21 +671,40 @@ test("openSession sends requester {HUMAN, id} only when given, and refuses a bad
   const { handle } = fakeSeam();
   const client = new SeamClient(fakeTransport(calls, handle));
 
-  await client.openSession(new Agent(SEED), { sessionId: "s", participants: ["a"], requester: "p_abc" });
+  await client.openSession(new Agent(SEED), { sessionId: sid("s"), participants: ["a"], requester: "p_abc" });
   const sent = calls.find((c) => c.method === "OpenSession")!.input.requester as { kind: number; id: string };
   assert.equal(sent.kind, 1); // REQUESTER_KIND_HUMAN
   assert.equal(sent.id, "p_abc");
 
   calls.length = 0;
-  await client.openSession(new Agent(SEED), { sessionId: "s2", participants: ["a"] });
+  await client.openSession(new Agent(SEED), { sessionId: sid("s2"), participants: ["a"] });
   assert.equal(calls.find((c) => c.method === "OpenSession")!.input.requester, undefined);
 
   calls.length = 0;
   await assert.rejects(
-    client.openSession(new Agent(SEED), { sessionId: "s3", participants: ["a"], requester: "alice@example.com" }),
+    client.openSession(new Agent(SEED), { sessionId: sid("s3"), participants: ["a"], requester: "alice@example.com" }),
     (e: unknown) => e instanceof RangeError && !e.message.includes("alice@example.com"),
   );
   assert.equal(calls.length, 0, "no IssueChallenge, no OpenSession for a refused requester");
+});
+
+// ── Stage B (D2): a non-UUIDv7 session id is refused before the challenge is spent ───────────────
+
+test("openSession and runDecision refuse a non-v7 session id before any RPC", async () => {
+  for (const bad of [randomUUID(), "A".repeat(22), "s", sid("v7").toUpperCase()]) {
+    const calls: Recorded[] = [];
+    const { handle } = fakeSeam();
+    const client = new SeamClient(fakeTransport(calls, handle));
+    await assert.rejects(
+      client.openSession(new Agent(SEED), { sessionId: bad, participants: ["a"] }),
+      (e: unknown) => e instanceof InvalidSessionIdError && (bad.length < 8 || !e.message.includes(bad)),
+    );
+    await assert.rejects(
+      client.runDecision(new Agent(SEED), bad, ["a"], [["a", "y"]]),
+      InvalidSessionIdError,
+    );
+    assert.equal(calls.length, 0, `no IssueChallenge, no RPC for ${bad}`);
+  }
 });
 
 // ── Ticket refresh: adopt a concurrently-minted ticket, never stampede ───────────────────────────
@@ -986,7 +1008,7 @@ test("runDecision carries per-vote reasons (seam-aegis#119): pairs and triples m
   const calls: Recorded[] = [];
   const { handle } = fakeSeam();
   const client = new SeamClient(fakeTransport(calls, handle));
-  await client.runDecision(new Agent(SEED), "s", ["a", "b", "c"], [
+  await client.runDecision(new Agent(SEED), sid("s"), ["a", "b", "c"], [
     ["a", "APPROVE", "within the approved budget"],
     ["b", "REJECT"],
     ["c", "ABSTAIN", ""],
@@ -1005,7 +1027,7 @@ test("runDecision refuses a malformed vote before any RPC", async () => {
   const client = new SeamClient(fakeTransport(calls, handle));
   for (const bad of [["a"], ["a", "v", "r", "x"]]) {
     await assert.rejects(
-      client.runDecision(new Agent(SEED), "s", ["a"], [["a", "y"], bad as unknown as RunDecisionVote]),
+      client.runDecision(new Agent(SEED), sid("s"), ["a"], [["a", "y"], bad as unknown as RunDecisionVote]),
       (e: unknown) => e instanceof TypeError && /votes\[1\]/.test(String(e)),
     );
   }

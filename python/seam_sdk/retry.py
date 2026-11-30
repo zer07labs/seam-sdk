@@ -20,6 +20,22 @@ per-RPC ``timeout``. When the next delay would overrun the budget, the last erro
 
 Wrap unary calls. A streaming response surfaces its error while it is consumed, not when the call
 returns, so it would escape this helper.
+
+Stage B arms (runtime 0.162.0) are opt-in through :func:`stage_b_retry_classifier`; without it nothing
+below changes what is retried:
+
+* ``STEP_GAP`` (from SB-F6): with a :class:`~seam_sdk.steps.StepJournal` attached (``journal=``), re-send
+  this participant's steps after ``last_step_held``, then retry the refused call. A resend is idempotent
+  (the message id is over the payload). Without a journal the call is retried once as-is.
+* A refused admission challenge (``UNAUTHENTICATED``): ``refresh_challenge`` re-admits, then the call is
+  re-invoked — the same once-only recovery as ``fresh_challenge`` above.
+* ``GATE_ANSWER_EXPIRED`` (re-seal) and ``GATE_ANSWER_LOST`` (a new attempt), only with ``gate=True``:
+  re-issue the commit step, which makes the runtime ask the Gate again. Wrap the commit call only.
+  Neither is ever the Gate outage (``GATE_UNAVAILABLE`` propagates: the outage fallback is the caller's).
+
+The ``STEP_GAP`` arm and the Gate arm each have their own budget (``arm_budget``, default 1 round); the
+challenge arm is once-only, as before, whatever the budget. A persistent refusal raises the last typed
+error. ``on_retry(kind, attempt)`` observes every retry.
 """
 
 from __future__ import annotations
@@ -29,9 +45,21 @@ import math
 import random
 import time
 from dataclasses import dataclass
-from typing import Awaitable, Callable, Optional, TypeVar
+from typing import TYPE_CHECKING, Awaitable, Callable, Optional, TypeVar
 
-from .errors import ResourceExhaustedError, SeamRpcError, UnavailableError, is_retryable
+from .errors import (
+    GateRetry,
+    ResourceExhaustedError,
+    SeamRpcError,
+    UnavailableError,
+    gate_retry,
+    is_refused_challenge,
+    is_retryable,
+    step_gap,
+)
+
+if TYPE_CHECKING:
+    from .steps import StepJournal
 
 T = TypeVar("T")
 
@@ -48,9 +76,96 @@ class RetryDecision:
 
     delay_s: float = 0.0
     fresh_challenge: bool = False
+    #: The Stage B arm: ``"step_gap"``, ``"challenge"``, ``"reseal"`` or ``"new_attempt"``; ``None`` is a
+    #: plain retry. It selects the arm's budget and is what ``on_retry`` is told.
+    kind: Optional[str] = None
+    #: ``STEP_GAP``'s ``last_step_held``: re-send the journal's steps after it before retrying.
+    resend_after: Optional[int] = None
 
 
 RetryClassifier = Callable[[BaseException], Optional[RetryDecision]]
+
+#: The retry kinds ``on_retry`` receives. ``"retry"`` is every non-Stage-B retry.
+RETRY_KINDS = ("retry", "step_gap", "challenge", "reseal", "new_attempt")
+
+_GATE_KIND = {GateRetry.RESEAL: "reseal", GateRetry.NEW_ATTEMPT: "new_attempt"}
+
+
+def _default_decision(exc: BaseException) -> Optional[RetryDecision]:
+    if isinstance(exc, SeamRpcError) and is_retryable(exc):
+        return RetryDecision(max(0.0, exc.retry_after or 0.0))
+    return None
+
+
+def stage_b_retry_classifier(
+    *, gate: bool = False, fallback: Optional[RetryClassifier] = None
+) -> RetryClassifier:
+    """A classifier with the Stage B arms, ahead of ``fallback`` (default: :func:`is_retryable`).
+
+    * ``STEP_GAP`` → kind ``"step_gap"`` with its ``last_step_held``;
+    * a refused challenge (``UNAUTHENTICATED``) → kind ``"challenge"``, ``fresh_challenge=True``;
+    * with ``gate=True`` only: ``GATE_ANSWER_EXPIRED`` → ``"reseal"``, ``GATE_ANSWER_LOST`` →
+      ``"new_attempt"``. Pass ``gate=True`` only around the commit call of an incremental session:
+      a ``RunDecision`` re-invoked after a Gate refusal is unspecified at runtime 0.162.0.
+
+    Every other error goes to ``fallback``. Stateless and safe to share.
+    """
+    rest = fallback if fallback is not None else _default_decision
+
+    def classify(exc: BaseException) -> Optional[RetryDecision]:
+        held = step_gap(exc)
+        if held is not None:
+            return RetryDecision(kind="step_gap", resend_after=held)
+        if is_refused_challenge(exc):
+            return RetryDecision(fresh_challenge=True, kind="challenge")
+        if gate:
+            g = gate_retry(exc)
+            if g is not None:
+                return RetryDecision(kind=_GATE_KIND[g])
+        return rest(exc)
+
+    return classify
+
+
+def _arm(kind: Optional[str]) -> Optional[str]:
+    """The budget an arm draws on; the two Gate kinds share one."""
+    if kind in ("reseal", "new_attempt"):
+        return "gate"
+    return kind if kind in ("step_gap",) else None
+
+
+class _Arms:
+    """Per-loop Stage B state: what each arm has spent."""
+
+    def __init__(self, arm_budget: int) -> None:
+        if arm_budget < 0:
+            raise ValueError("arm_budget must be non-negative")
+        self.budget = arm_budget
+        self.spent: dict[str, int] = {}
+        self.recovered = False
+
+    def admit(self, decision: Optional[RetryDecision], refresh: object) -> bool:
+        """Whether ``decision`` may run: its arm has budget, and a fresh challenge can be had."""
+        if decision is None:
+            return False
+        if decision.fresh_challenge and (self.recovered or refresh is None):
+            return False
+        arm = _arm(decision.kind)
+        if arm is not None and self.spent.get(arm, 0) >= self.budget:
+            return False
+        return True
+
+    def spend(self, decision: RetryDecision) -> None:
+        arm = _arm(decision.kind)
+        if arm is not None:
+            self.spent[arm] = self.spent.get(arm, 0) + 1
+        if decision.fresh_challenge:
+            self.recovered = True
+
+
+def _skip(call: Callable[..., object]) -> object:
+    """The journal entry a journaled ``call`` sends, so a resend does not send it twice."""
+    return getattr(call, "step", call)
 
 
 def load_shed_retry_classifier(exc: BaseException) -> Optional[RetryDecision]:
@@ -107,6 +222,9 @@ def with_session_retry(
     rng: Callable[[], float] = random.random,
     classifier: Optional[RetryClassifier] = None,
     refresh_challenge: Optional[Callable[[], object]] = None,
+    journal: Optional["StepJournal"] = None,
+    arm_budget: int = 1,
+    on_retry: Optional[Callable[[str, int], None]] = None,
 ) -> T:
     """Run ``call()``, re-invoking it on ``SESSION_UNAVAILABLE`` with bounded, jittered backoff.
 
@@ -115,24 +233,19 @@ def with_session_retry(
     ``classifier`` replaces the default classification and supplies the server delay (seconds).
     ``None`` means no retry. ``refresh_challenge`` must obtain a fresh challenge and complete
     admission before returning; it runs after backoff, at most once. Its failure propagates.
-    The helper never retries a cancelled call or replays signed transport bytes.
+    ``journal``, ``arm_budget`` and ``on_retry`` serve the Stage B arms (module docstring); a
+    ``STEP_GAP`` raised by a resend raises the original refusal. The helper never retries a
+    cancelled call or replays signed transport bytes: a resend is a fresh, re-signed SDK call.
     """
     attempt, waited = 1, 0.0
-    recovered = False
+    arms = _Arms(arm_budget)
     while True:
         try:
             return call()
         except Exception as exc:
-            decision = (
-                classifier(exc)
-                if classifier is not None
-                else RetryDecision(max(0.0, exc.retry_after or 0.0))
-                if isinstance(exc, SeamRpcError) and is_retryable(exc)
-                else None
-            )
-            if decision is not None and decision.fresh_challenge:
-                if recovered or refresh_challenge is None:
-                    raise
+            decision = (classifier or _default_decision)(exc)
+            if not arms.admit(decision, refresh_challenge):
+                raise
             delay = _next_delay(
                 exc,
                 attempt,
@@ -147,11 +260,22 @@ def with_session_retry(
             )
             if delay is None:
                 raise
-        sleep(delay)
-        waited += delay
-        if decision is not None and decision.fresh_challenge:
-            recovered = True
-            refresh_challenge()
+            assert decision is not None
+            arms.spend(decision)
+            if on_retry is not None:
+                on_retry(decision.kind or "retry", attempt)
+            sleep(delay)
+            waited += delay
+            if decision.fresh_challenge:
+                assert refresh_challenge is not None
+                refresh_challenge()
+            if decision.resend_after is not None and journal is not None:
+                try:
+                    journal.replay(decision.resend_after, skip=_skip(call))
+                except Exception as resend_exc:
+                    if step_gap(resend_exc) is not None:
+                        raise exc from resend_exc
+                    raise
         attempt += 1
 
 
@@ -166,25 +290,22 @@ async def with_session_retry_async(
     rng: Callable[[], float] = random.random,
     classifier: Optional[RetryClassifier] = None,
     refresh_challenge: Optional[Callable[[], Awaitable[object]]] = None,
+    journal: Optional["StepJournal"] = None,
+    arm_budget: int = 1,
+    on_retry: Optional[Callable[[str, int], None]] = None,
 ) -> T:
     """:func:`with_session_retry` for :mod:`seam_sdk.aio`: ``call`` returns a fresh awaitable per
-    attempt, e.g. ``await with_session_retry_async(lambda: client.submit_proposal(...))``."""
+    attempt, e.g. ``await with_session_retry_async(lambda: client.submit_proposal(...))``. The
+    ``journal`` holds async calls (:meth:`~seam_sdk.steps.StepJournal.wrap_async`)."""
     attempt, waited = 1, 0.0
-    recovered = False
+    arms = _Arms(arm_budget)
     while True:
         try:
             return await call()
         except Exception as exc:
-            decision = (
-                classifier(exc)
-                if classifier is not None
-                else RetryDecision(max(0.0, exc.retry_after or 0.0))
-                if isinstance(exc, SeamRpcError) and is_retryable(exc)
-                else None
-            )
-            if decision is not None and decision.fresh_challenge:
-                if recovered or refresh_challenge is None:
-                    raise
+            decision = (classifier or _default_decision)(exc)
+            if not arms.admit(decision, refresh_challenge):
+                raise
             delay = _next_delay(
                 exc,
                 attempt,
@@ -199,9 +320,20 @@ async def with_session_retry_async(
             )
             if delay is None:
                 raise
-        await sleep(delay)
-        waited += delay
-        if decision is not None and decision.fresh_challenge:
-            recovered = True
-            await refresh_challenge()
+            assert decision is not None
+            arms.spend(decision)
+            if on_retry is not None:
+                on_retry(decision.kind or "retry", attempt)
+            await sleep(delay)
+            waited += delay
+            if decision.fresh_challenge:
+                assert refresh_challenge is not None
+                await refresh_challenge()
+            if decision.resend_after is not None and journal is not None:
+                try:
+                    await journal.replay_async(decision.resend_after, skip=_skip(call))
+                except Exception as resend_exc:
+                    if step_gap(resend_exc) is not None:
+                        raise exc from resend_exc
+                    raise
         attempt += 1

@@ -32,6 +32,7 @@ from seam_sdk import Agent, SeamClient
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 from seam_sdk._gen.seam.api.v1 import seam_pb2_grpc as rpc
 from seam_sdk.errors import (
+    AbortedError,
     AlreadyExistsError,
     DeadlineExceededError,
     FailedPreconditionError,
@@ -63,6 +64,7 @@ MAPPING = [
     (grpc.StatusCode.DEADLINE_EXCEEDED, DeadlineExceededError),
     (grpc.StatusCode.UNIMPLEMENTED, UnimplementedError),
     (grpc.StatusCode.INTERNAL, InternalError),
+    (grpc.StatusCode.ABORTED, AbortedError),
 ]
 
 #: Statuses with no dedicated subclass. They must still map — to InternalError — because the
@@ -70,7 +72,6 @@ MAPPING = [
 UNMAPPED = [
     grpc.StatusCode.UNKNOWN,
     grpc.StatusCode.CANCELLED,
-    grpc.StatusCode.ABORTED,
     grpc.StatusCode.OUT_OF_RANGE,
     grpc.StatusCode.DATA_LOSS,
 ]

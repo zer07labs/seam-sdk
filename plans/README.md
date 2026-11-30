@@ -10,7 +10,7 @@ against a status table alone.
 
 | Plan | Status |
 |---|---|
-| _(none)_ | |
+| [`w12-stage-b-t1.md`](w12-stage-b-t1.md) | Stage B T1 on runtime 0.162.0 (wave 12): P1–P5 DONE; record-format-v7 verifier is PR 2 on #493 |
 
 ## Cross-repo asks
 

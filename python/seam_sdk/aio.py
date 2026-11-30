@@ -43,6 +43,7 @@ from .client import (
     _REPLAY_GUARDED,
 )
 from .crypto import CallSigDecision, build_presentation, verify_tct
+from .ids import validate_session_id
 from .errors import (
     FailedPreconditionError,
     IssuerMismatchError,
@@ -492,6 +493,9 @@ class SeamClient:
         """Admit (the PoP handshake) → run a coordinated decision → seal, in one call.
         See :meth:`seam_sdk.SeamClient.run_decision` for ``votes`` (per-vote ``reason``),
         ``features`` and ``on_behalf_of``."""
+        validate_session_id(
+            session_id
+        )  # before the challenge: a refused id spends no nonce
         req = pb.RunDecisionRequest(
             session_id=session_id,
             participants=list(participants),
@@ -516,6 +520,9 @@ class SeamClient:
         credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.SessionStep:
+        validate_session_id(
+            session_id
+        )  # before the challenge: a refused id spends no nonce
         requester_msg = requester_pb(requester)
         req = pb.OpenSessionRequest(
             session_id=session_id,
@@ -731,8 +738,10 @@ class SeamClient:
         """Submit a MACP commit, sealing ``commitment_id``'s decision.
 
         ``supersedes`` names the prior decision this one replaces, **by its decision id**
-        (``dec:{tenant}:{session}`` — build it with :func:`seam_sdk.decision_id_for_session`). The
-        runtime resolves it within this session's tenant, hashes the prior's sealed commitment, and
+        — the id the runtime returned for it: v1 ``dec:{tenant}:{session}`` (build it with
+        :func:`seam_sdk.decision_id_for_session`) or, from SB-F3, v2
+        ``dec:{tenant}:{flow_id}:{l|s<version>}:{uuidv7}`` (runtime-minted; pass it through
+        unchanged). The runtime resolves it within this session's tenant, hashes the prior's sealed commitment, and
         seals ``{session}/sha256:<hex>`` into the record — so the served ``Commitment.supersedes`` is
         that stored form, not what was sent. A prior that is missing, in another tenant, not
         ``Resolved``, or carries no MACP commitment is refused with one uniform ``INVALID_ENVELOPE``

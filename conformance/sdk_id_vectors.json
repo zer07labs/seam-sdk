@@ -1,0 +1,478 @@
+{
+  "description": "seam-sdk id vectors (Stage B T1, runtime 0.162.0). Authored in this repo from the runtime grammar at seamd-v0.162.0: seam-types session_id.rs (SessionUuidV7::parse), ids.rs (DecisionId::parse v1, DecisionIdV2::parse), chain_key.rs (ChainKey::new, Placement::parse), flows.rs (reserved flow ids). Every SDK language loads this file; it is not a copy of the runtime's or the hub's vectors.",
+  "uuid7_construction": {
+    "note": "RFC 9562 UUIDv7 of (unix_ms, 10 random bytes): bytes 0-5 = unix_ms big-endian, then rand with byte 6's high nibble set to 7 and byte 8's top two bits set to 10.",
+    "cases": [
+      {
+        "unix_ms": 0,
+        "rand_hex": "00000000000000000000",
+        "uuid": "00000000-0000-7000-8000-000000000000"
+      },
+      {
+        "unix_ms": 1688096058518,
+        "rand_hex": "ffffffffffffffffffff",
+        "uuid": "01890a5d-ac96-7fff-bfff-ffffffffffff"
+      },
+      {
+        "unix_ms": 281474976710655,
+        "rand_hex": "0123456789abcdef0123",
+        "uuid": "ffffffff-ffff-7123-8567-89abcdef0123"
+      },
+      {
+        "unix_ms": 1764470000000,
+        "rand_hex": "a5a5a5a5a5a5a5a5a5a5",
+        "uuid": "019ad29b-8980-75a5-a5a5-a5a5a5a5a5a5"
+      }
+    ],
+    "refused_unix_ms": [
+      -1,
+      281474976710656
+    ]
+  },
+  "session_ids": {
+    "valid": [
+      "01890a5d-ac96-774b-bcce-b302099a8057",
+      "019a1b2c-3d4e-7f00-8123-456789abcdef",
+      "00000000-0000-7000-8000-000000000000",
+      "ffffffff-ffff-7fff-bfff-ffffffffffff"
+    ],
+    "invalid": [
+      {
+        "id": "8f14e45f-ceea-467a-9575-6c2b2a1f8d3e",
+        "why": "version 4"
+      },
+      {
+        "id": "01890A5D-AC96-774B-BCCE-B302099A8057",
+        "why": "uppercase hex"
+      },
+      {
+        "id": "01890a5d-ac96-774b-7cce-b302099a8057",
+        "why": "variant 0"
+      },
+      {
+        "id": "01890a5d-ac96-774b-ccce-b302099a8057",
+        "why": "variant 110"
+      },
+      {
+        "id": "01890a5d-ac96-174b-bcce-b302099a8057",
+        "why": "version 1"
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "why": "nil"
+      },
+      {
+        "id": "abc-DEF_0123456789xyzQ",
+        "why": "token form (accepted only as a v1 decision id's session half)"
+      },
+      {
+        "id": "01890a5dac96774bbcceb302099a8057",
+        "why": "no hyphens"
+      },
+      {
+        "id": "01890a5d-ac96-774b-bcce-b302099a805",
+        "why": "35 characters"
+      },
+      {
+        "id": "01890a5d-ac96-774b-bcce-b302099a80570",
+        "why": "37 characters"
+      },
+      {
+        "id": "{01890a5d-ac96-774b-bcce-b302099a8057}",
+        "why": "braced"
+      },
+      {
+        "id": "01890a5d-ac96-774b-bcce-b302099a805g",
+        "why": "non-hex"
+      },
+      {
+        "id": "",
+        "why": "empty"
+      }
+    ]
+  },
+  "flow_ids": {
+    "caller_valid": [
+      "payments",
+      "a",
+      "A-z_0-9",
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "pay_ments-2"
+    ],
+    "caller_invalid": [
+      {
+        "id": "_default",
+        "why": "reserved"
+      },
+      {
+        "id": "_control",
+        "why": "reserved"
+      },
+      {
+        "id": "_x",
+        "why": "reserved"
+      },
+      {
+        "id": "_",
+        "why": "reserved"
+      },
+      {
+        "id": "",
+        "why": "empty"
+      },
+      {
+        "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "why": "over 128"
+      },
+      {
+        "id": "pay.ments",
+        "why": "charset"
+      },
+      {
+        "id": "pay:ments",
+        "why": "charset"
+      },
+      {
+        "id": "é",
+        "why": "charset"
+      }
+    ]
+  },
+  "decision_ids": {
+    "valid": [
+      {
+        "id": "dec:acme:8f14e45f-ceea-467a-9575-6c2b2a1f8d3e",
+        "form": 1,
+        "tenant": "acme",
+        "session_id": "8f14e45f-ceea-467a-9575-6c2b2a1f8d3e"
+      },
+      {
+        "id": "dec:acme:01890a5d-ac96-774b-bcce-b302099a8057",
+        "form": 1,
+        "tenant": "acme",
+        "session_id": "01890a5d-ac96-774b-bcce-b302099a8057"
+      },
+      {
+        "id": "dec:acme:abc-DEF_0123456789xyzQ",
+        "form": 1,
+        "tenant": "acme",
+        "session_id": "abc-DEF_0123456789xyzQ"
+      },
+      {
+        "id": "dec:acme:payments:l:01890a5d-ac96-774b-bcce-b302099a8057",
+        "form": 2,
+        "tenant": "acme",
+        "flow_id": "payments",
+        "env": "live",
+        "version": 0,
+        "session_id": "01890a5d-ac96-774b-bcce-b302099a8057"
+      },
+      {
+        "id": "dec:acme:payments:s1:01890a5d-ac96-774b-bcce-b302099a8057",
+        "form": 2,
+        "tenant": "acme",
+        "flow_id": "payments",
+        "env": "sandbox",
+        "version": 1,
+        "session_id": "01890a5d-ac96-774b-bcce-b302099a8057"
+      },
+      {
+        "id": "dec:t_1-A:f:s4294967295:019a1b2c-3d4e-7f00-8123-456789abcdef",
+        "form": 2,
+        "tenant": "t_1-A",
+        "flow_id": "f",
+        "env": "sandbox",
+        "version": 4294967295,
+        "session_id": "019a1b2c-3d4e-7f00-8123-456789abcdef"
+      },
+      {
+        "id": "dec:acme:_default:l:01890a5d-ac96-774b-bcce-b302099a8057",
+        "form": 2,
+        "tenant": "acme",
+        "flow_id": "_default",
+        "env": "live",
+        "version": 0,
+        "session_id": "01890a5d-ac96-774b-bcce-b302099a8057"
+      }
+    ],
+    "invalid": [
+      {
+        "id": "acme:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "no prefix"
+      },
+      {
+        "id": "DEC:acme:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "prefix case"
+      },
+      {
+        "id": "dec:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "two parts"
+      },
+      {
+        "id": "dec:acme:payments:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "four parts (the D2-original form)"
+      },
+      {
+        "id": "dec:acme:payments:l:01890a5d-ac96-774b-bcce-b302099a8057:x",
+        "why": "six parts"
+      },
+      {
+        "id": "dec::01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "empty tenant (v1)"
+      },
+      {
+        "id": "dec::payments:l:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "empty tenant (v2)"
+      },
+      {
+        "id": "dec:ac.me:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "tenant charset (v1)"
+      },
+      {
+        "id": "dec:ac.me:payments:l:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "tenant charset (v2)"
+      },
+      {
+        "id": "dec:acme:01890A5D-AC96-774B-BCCE-B302099A8057",
+        "why": "v1 session half not canonical lowercase"
+      },
+      {
+        "id": "dec:acme:short",
+        "why": "v1 token under 22"
+      },
+      {
+        "id": "dec:acme:payments:l:8f14e45f-ceea-467a-9575-6c2b2a1f8d3e",
+        "why": "v2 session part version 4"
+      },
+      {
+        "id": "dec:acme:payments:l:abc-DEF_0123456789xyzQ",
+        "why": "v2 session part token"
+      },
+      {
+        "id": "dec:acme:payments:s0:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "s0"
+      },
+      {
+        "id": "dec:acme:payments:s01:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "leading zero"
+      },
+      {
+        "id": "dec:acme:payments:s4294967296:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "over u32"
+      },
+      {
+        "id": "dec:acme:payments:s:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "no version"
+      },
+      {
+        "id": "dec:acme:payments:L:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "placement case"
+      },
+      {
+        "id": "dec:acme:payments:live:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "placement word"
+      },
+      {
+        "id": "dec:acme:payments:s+1:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "signed version"
+      },
+      {
+        "id": "dec:acme::l:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "empty flow id"
+      },
+      {
+        "id": "dec:acme:pay.ments:l:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "flow id charset"
+      },
+      {
+        "id": "dec:acme:_default:s1:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "_default only on l"
+      },
+      {
+        "id": "dec:acme:_control:l:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "_control is never a decision's flow"
+      },
+      {
+        "id": "dec:acme:_x:l:01890a5d-ac96-774b-bcce-b302099a8057",
+        "why": "reserved flow id"
+      }
+    ]
+  },
+  "chain_locators": {
+    "note": "ChainKey::new check for check; 'error' names the ChainKeyError variant, plus Env for an env string ChainEnv::parse refuses.",
+    "valid": [
+      {
+        "tenant": "acme",
+        "flow_id": "payments",
+        "env": "live",
+        "version": 0,
+        "stripe": 0
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "payments",
+        "env": "live",
+        "version": 0,
+        "stripe": 7
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "payments",
+        "env": "sandbox",
+        "version": 1,
+        "stripe": 0
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "payments",
+        "env": "sandbox",
+        "version": 4294967295,
+        "stripe": 4294967295
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "_default",
+        "env": "live",
+        "version": 0,
+        "stripe": 0
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "_control",
+        "env": "",
+        "version": 0,
+        "stripe": 0
+      }
+    ],
+    "invalid": [
+      {
+        "tenant": "",
+        "flow_id": "payments",
+        "env": "live",
+        "version": 0,
+        "stripe": 0,
+        "error": "Tenant"
+      },
+      {
+        "tenant": "ac.me",
+        "flow_id": "payments",
+        "env": "live",
+        "version": 0,
+        "stripe": 0,
+        "error": "Tenant"
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "",
+        "env": "live",
+        "version": 0,
+        "stripe": 0,
+        "error": "FlowId"
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "env": "live",
+        "version": 0,
+        "stripe": 0,
+        "error": "FlowId"
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "_x",
+        "env": "live",
+        "version": 0,
+        "stripe": 0,
+        "error": "ReservedFlowId"
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "payments",
+        "env": "Live",
+        "version": 0,
+        "stripe": 0,
+        "error": "Env"
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "payments",
+        "env": "prod",
+        "version": 0,
+        "stripe": 0,
+        "error": "Env"
+      },
+      {
+        "tenant": "Bad Tenant",
+        "flow_id": "_x",
+        "env": "prod",
+        "version": 0,
+        "stripe": 0,
+        "error": "Env"
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "payments",
+        "env": "",
+        "version": 0,
+        "stripe": 0,
+        "error": "ControlEnv"
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "_control",
+        "env": "live",
+        "version": 0,
+        "stripe": 0,
+        "error": "ControlEnv"
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "payments",
+        "env": "sandbox",
+        "version": 0,
+        "stripe": 0,
+        "error": "SandboxVersionZero"
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "payments",
+        "env": "live",
+        "version": 1,
+        "stripe": 0,
+        "error": "LiveVersionNonZero"
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "_control",
+        "env": "",
+        "version": 1,
+        "stripe": 0,
+        "error": "ControlVersion"
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "_default",
+        "env": "sandbox",
+        "version": 1,
+        "stripe": 0,
+        "error": "DefaultEnv"
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "_default",
+        "env": "live",
+        "version": 0,
+        "stripe": 1,
+        "error": "ReservedStripe"
+      },
+      {
+        "tenant": "acme",
+        "flow_id": "_control",
+        "env": "",
+        "version": 0,
+        "stripe": 1,
+        "error": "ReservedStripe"
+      }
+    ]
+  }
+}

@@ -28,6 +28,7 @@ import hashlib
 import json
 import pathlib
 import sys
+import time
 from typing import Any, Mapping, Optional
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -75,7 +76,16 @@ OPERATOR_KEYS = [
     for k in json.loads(_OPERATOR_KEYS_GOLDEN.read_text())["operator_keys"]
 ]
 
-GENERATED_AT = 1
+#: Every root and tenant document carries a signed ``not_after_ms`` that the runtime judges on every
+#: fetch (seam-runtime SX-R2, #2230: enforcement is unconditional from runtime 0.162.0): it must satisfy
+#: ``0 < not_after_ms - generated_at <= 24 h``, ``generated_at`` no more than 5 min ahead of the
+#: runtime clock, and the document is refused more than 5 min past ``not_after_ms``. So both are
+#: wall-clock milliseconds, stamped the way the runtime's own ``governing::demo::fresh_at`` does: a
+#: process-stable base 12 h in the past and a 24 h lifetime, so a document written now stays admissible
+#: for the next 12 h of a test run. A runtime older than SX-R ignores the field.
+LIFETIME_MS = 24 * 60 * 60 * 1000
+GENERATED_AT = int(time.time() * 1000) - LIFETIME_MS // 2
+NOT_AFTER_MS = GENERATED_AT + LIFETIME_MS
 
 
 def _pub(seed: bytes) -> str:
@@ -149,6 +159,7 @@ def default_root(**sections: Any) -> dict:
     return {
         "snapshot_id": f"sdk-test-root-{GENERATED_AT}",
         "generated_at": GENERATED_AT,
+        "not_after_ms": NOT_AFTER_MS,
         "tenant": "default",
         "tenant_roster": {
             "schema_version": 1,
@@ -167,6 +178,7 @@ def default_tenant_doc(**sections: Any) -> dict:
     return {
         "snapshot_id": f"sdk-test-{DEMO_TENANT}-{GENERATED_AT}",
         "generated_at": GENERATED_AT,
+        "not_after_ms": NOT_AFTER_MS,
         "tenant": DEMO_TENANT,
         "namespaces": [
             {
