@@ -3605,3 +3605,17 @@ reversible.
 - **No vendored record fixture.** The runtime ships none at 4ee4d273a. The decode tests build the view
   from the generated message and pin its field numbers.
 
+
+## 2026-11-30 — Stage B T1 on runtime 0.162.0 (wave 12, `plans/w12-stage-b-t1.md`)
+
+Settled by Opus at reconcile. Each is reversible in a later release.
+
+- **No client-side ±5-minute window check on a UUIDv7 timestamp.** The runtime measures that window on the
+  leader's clock, so a client check would only disagree with it under clock skew. `session_id_unix_ms` exposes
+  the timestamp for a caller that wants one.
+- **The step journal is opt-in and caller-owned.** The adapters core owns the protocol choreography and one
+  journal per session; an implicit journal in the client would hold calls the caller never meant to replay.
+- **Go, Java and Kotlin get the id primitives and refusal predicates, not the retry arms.** They have no
+  session client to wrap, so "all five languages" holds at the primitive level.
+- **No re-order refusal is modelled.** The runtime defines `STEP_GAP` only; no reason name is invented.
+- **Record format v7 in the verifier ships as a second PR** on seam-sdk#493 (leader ruling A, 2026-11-30).
