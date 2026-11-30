@@ -1286,8 +1286,10 @@ QUOTED = [
         # seam-agent-core 0.39.0 (seam-adapters#311, 4187134, Authorize D3). Then 0.132.0,<0.133 ->
         # 0.134.0,<0.135 on 2026-11-27 by seam-agent-core 0.40.0 (seam-adapters#313, c203262, the seal
         # jti binding, seam-sdk#461/#463). Then 0.134.0,<0.135 -> 0.145.0,<0.146 on 2026-11-28 by
-        # seam-agent-core 0.43.0 (seam-adapters#317, 2ed6b98, call_sig v4, runtime R5).
-        "seam-sdk>=0.145.0,<0.146",
+        # seam-agent-core 0.43.0 (seam-adapters#317, 2ed6b98, call_sig v4, runtime R5). Then
+        # 0.145.0,<0.146 -> 0.162.0,<0.163 on 2026-11-30 by seam-agent-core 0.44.0
+        # (seam-adapters#320, 9f54479, Stage B T1).
+        "seam-sdk>=0.162.0,<0.163",
     ),
     (
         "COMPATIBILITY.md",
