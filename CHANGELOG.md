@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.163.0 — 2026-11-30
+
 ### `seam-verify` 0.14.0 — record format v7 (Stage B F1, seamd-v0.162.0)
 
 **Readers before writers:** runtime 0.162.0 still writes record format v6, and no seal path writes v7
