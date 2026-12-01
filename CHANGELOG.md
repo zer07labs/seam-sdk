@@ -16,6 +16,18 @@ than trusting a summary here.
 
 ## Unreleased
 
+### L0.5c decision-lifecycle contract surface (seam-runtime#2236, 0.165.0) — carried, not wired
+
+The contract gained `SeamCoordination/PrepareDecision`, the Gate request/response fields
+(`GateCase`, `GateUnit`, `GateAnswer`, `GateOutcome`, `SealStatus`, the label fields and enums on
+`ReportOutcome`), and on `seam-event.v1` the `LearningOutcome` label fields (tags 8-14),
+`DecisionSealed.gate`/`subject_commitments` (tags 20/21) and `CertificateRef` provenance
+`GATE_SEALED` (2). The runtime refuses every one of the request fields and the verb
+(`GATE_LIFECYCLE_NOT_BUILT`) and produces none of the event fields, so the hand-written clients add no
+method for them yet: they arrive only as generated-message passthrough. `certificate_provenance` still
+reads 2 as `UNSPECIFIED`. The vendored `verify/docs/seam-event.v1.md` is re-pinned to runtime 65cfddc;
+`seam-verify` is unchanged.
+
 ## 0.164.0 — 2026-11-30
 
 ## 0.163.0 — 2026-11-30
