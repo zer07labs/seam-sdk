@@ -40,6 +40,8 @@ below breaks a caller that relied on the old behaviour; there is no compatibilit
   Secret with `defaultMode: 0440` + `fsGroup`). Files written by `create_identity_file` are already
   `0600`; a hand-written or `COPY`-ed file may not be. Windows is not checked.
 
+## 0.168.0 — 2026-12-01
+
 ### L0.5c decision-lifecycle contract surface (seam-runtime#2236, 0.165.0) — carried, not wired
 
 The contract gained `SeamCoordination/PrepareDecision`, the Gate request/response fields
