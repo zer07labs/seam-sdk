@@ -78,5 +78,9 @@ deliberately links nothing of Seam's.
   `--write-manifest` first turns the refusal back into the silent pass it exists to remove, and a
   bare run additionally rewrites the api manifest from whatever the local stubs happen to be.
 
-<!-- Shared cross-repo context (zer07labs/seam, cloned as a sibling). -->
+<!-- Shared cross-repo context (zer07labs/seam, cloned as a sibling). -->- **Rollback floor — security-q1 (TLS by default, owner-only key files, TS `agent.seed()`).** No
+  compatibility switch exists, by design: a caller broken by it fixes the call site (`allow_insecure=True`
+  / `{ allowInsecure: true }` for a deliberate plaintext target, `chmod 600` the key file, `seed()`), or
+  pins the SDK below the first version that carries it. Never re-add a plaintext-by-default path.
+
 @../seam/CLAUDE.md

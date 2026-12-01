@@ -44,7 +44,7 @@ the SDK against the runtime release that **dispatches** it. It cannot see the im
 runs.
 
 This has already happened. The pinned-key admission proof's timestamp changed from big-endian to
-ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:1610`). The release gate held that SDK until runtime 0.33.2,
+ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:1634`). The release gate held that SDK until runtime 0.33.2,
 the first runtime whose verifier accepts both forms, dispatched `wire_framing_version: 3`. A deployment that
 kept a runtime image built before 0.33.2, while moving to an SDK at or above it, rejects **every**
 admission with `pinned_key signature invalid`. seam-adapters' partner quickstart failed exactly this way
@@ -113,7 +113,7 @@ field.
 
 `SeamAuthorization/GetAuthorizeRecord` reads back the decision an `Authorize` call recorded. The Python
 client's `get_authorize_record` (`python/seam_sdk/client.py:565`, async twin in `aio.py`) and TypeScript's
-`getAuthorizeRecord` (`ts/src/client.ts:1485`) call it. Go, Java and Kotlin call the generated stub
+`getAuthorizeRecord` (`ts/src/client.ts:1525`) call it. Go, Java and Kotlin call the generated stub
 directly and classify its errors with `IsAuthorizeRecordNotFound` / `IsAuthorizeRecordUnavailable`
 (`go/routing/routing.go:155`) and the matching `TenantRouting` methods.
 
@@ -441,7 +441,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:2760-2782`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:2784-2806`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was
@@ -546,6 +546,9 @@ grpc-java 1.66.0, both as floors that a caller's newer gRPC replaces.
 | Chain locator and step position (Stage B, runtime 0.162.0; absent / 0 until F3 / F6) | `locator_of`, `step_position`, `MalformedLocatorError` | `locatorOf`, `stepPosition`, `MalformedLocatorError` | N/A, the generated field | N/A, the generated field | N/A, the generated field |
 | Gate refusals (Stage B SB-F1, runtime 0.162.0): the seven `GATE_*` reasons, keyed on `ErrorInfo.reason`, never the status; `GATE_UNAVAILABLE` (UNAVAILABLE) is the only outage class; `GATE_ANSWER_EXPIRED` (FAILED_PRECONDITION) → re-seal, `GATE_ANSWER_LOST` (ABORTED) → new attempt; none in `is_retryable` | `GATE_REFUSAL_REASONS`, `gate_refusal`, `is_gate_outage`, `gate_retry` → `GateRetry.RESEAL` / `NEW_ATTEMPT` | `GATE_REFUSAL_REASONS`, `gateRefusal`, `isGateOutage`, `gateRetry` → `"RESEAL"` / `"NEW_ATTEMPT"` | `refusal.GateRefusal`, `refusal.IsGateOutage`, `refusal.GateRetry` → `refusal.Reseal` / `NewAttempt` | `Refusals.gateRefusal`, `isGateOutage`, `gateRetry` → `Refusals.GateRetry` | `Refusals.gateRefusal`, `isGateOutage`, `gateRetry` → `Refusals.GateRetry` |
 | ABORTED is its own status class (**BREAKING**, runtime 0.162.0; it was `InternalError`) | `AbortedError` | `AbortedError` | N/A, the status code | N/A, the status code | N/A, the status code |
+| TLS by default; plaintext only to loopback or on explicit opt-in (**BREAKING**, security-q1; no runtime dependency) | `connect(allow_insecure=)` (sync + aio + `SeamAdminClient`); remote with no `credentials=` → system-root TLS | `connect(url, { allowInsecure })`; `InsecureTransportError` | N/A, no client | N/A, no client | N/A, no client |
+| Refuse a key file group or others can access, one message in every language (**BREAKING**, security-q1; libpq rule, root-owned `0440` allowed, Windows unchecked) | both loaders (fstat) | both loaders (fstat) | both loaders (fstat) | both loaders (`unix:mode,uid`) | both loaders (`unix:mode,uid`) |
+| Agent seed out of `JSON.stringify` / `util.inspect` (**BREAKING** in TS: `agent.seed` → `agent.seed()`, security-q1) | unchanged: `Agent.seed` attribute; the default `repr` omits it (not in this item's scope) | `#seed` + `seed()` copy | unchanged: unexported field, `Seed()` copy | unchanged: private field, `seed()` copy | unchanged: private field, `seed()` copy |
 | `STEP_GAP` (SB-F6; no writer at 0.162.0): `last_step_held` as a canonical decimal u32, else none | `STEP_GAP_REASON`, `step_gap` | `STEP_GAP_REASON`, `stepGap` | `refusal.StepGapReason`, `refusal.StepGap` | `Refusals.STEP_GAP_REASON`, `stepGap` | `Refusals.STEP_GAP_REASON`, `stepGap` |
 | Refused admission challenge: UNAUTHENTICATED; the two nonce texts are a hint only | `is_refused_challenge`, `refused_challenge_hint`, `REFUSED_CHALLENGE_TEXTS` | `isRefusedChallenge`, `refusedChallengeHint`, `REFUSED_CHALLENGE_TEXTS` | `refusal.IsRefusedChallenge`, `refusal.RefusedChallengeHint` | `Refusals.isRefusedChallenge`, `refusedChallengeHint` | `Refusals.isRefusedChallenge`, `refusedChallengeHint` |
 | Classify it, and an opt-in retry loop (D79) | `is_retryable` / `is_session_unavailable`, `with_session_retry` (+ `_async`) | `isRetryable` / `isSessionUnavailable`, `withSessionRetry` | N/A, no client | N/A, no client | N/A, no client |
@@ -906,7 +909,7 @@ so it cannot reach the taxonomy. Use `canonicalize_tool_input()`
 ### `canonical=` hands you the derivation, and the responsibility with it
 
 `authorize(canonical=…)` (`python/seam_sdk/client.py:481`, `python/seam_sdk/aio.py:244`; `opts.canonical`
-in TypeScript, `ts/src/client.ts:1222`) is additive and keyword-only. The SDK does **not** verify the
+in TypeScript, `ts/src/client.ts:1262`) is additive and keyword-only. The SDK does **not** verify the
 bytes — re-deriving to check would reinstate the second derivation the parameter exists to remove.
 So two things become possible that were not:
 
@@ -1105,7 +1108,7 @@ covered `{}` — so it did not mean what you thought. Convert at the boundary:
 `date.toISOString()`, `Object.fromEntries(map)`, `[...set]`. The error names the type and the
 conversion.
 
-**This reaches you through `authorize()`, not only through the helper.** `ts/src/client.ts:1020` calls
+**This reaches you through `authorize()`, not only through the helper.** `ts/src/client.ts:1055` calls
 `jcsCanonicalize(toolInput ?? {})` directly, so `authorize({ toolInput: { deadline: new Date() } })`
 now throws where it previously signed a digest over `{"deadline":{}}`. That is the case worth
 checking in your own code, because it is the one where the aliased digest was being *signed*.

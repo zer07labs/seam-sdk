@@ -103,7 +103,8 @@ class AioTenantInterceptor(
     grpc.aio.StreamStreamClientInterceptor,
 ):
     """:class:`TenantInterceptor` for ``grpc.aio``, passed at channel construction:
-    ``grpc.aio.insecure_channel(target, interceptors=[AioTenantInterceptor("acme")])``."""
+    ``grpc.aio.secure_channel(target, creds, interceptors=[AioTenantInterceptor("acme")])`` — or
+    ``insecure_channel`` for a loopback target only; :meth:`seam_sdk.aio.SeamClient.connect` picks for you."""
 
     def __init__(self, tenant: str):
         self.tenant = _require_tenant(tenant)

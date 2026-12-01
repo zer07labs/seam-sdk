@@ -16,6 +16,30 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Security hardening Q1 — **BREAKING** in four places (security-q1)
+
+This ships under whatever version the runtime computes, which may be a minor or a patch. Each item
+below breaks a caller that relied on the old behaviour; there is no compatibility switch.
+
+- **Python: TLS by default.** `SeamClient.connect`, `aio.SeamClient.connect` and
+  `SeamAdminClient.connect` with no `credentials=` used to open a plaintext channel to *any* target —
+  and the admin client then sent its operator token in the clear. They now open verified TLS
+  (`grpc.ssl_channel_credentials()`) unless the target is loopback (`localhost`, `127.0.0.0/8`, `::1`,
+  `unix:`) or you pass the new `allow_insecure=True`. A remote plaintext server now fails at the TLS
+  handshake. `credentials=` together with `allow_insecure=True` raises `ValueError`.
+- **TypeScript: plaintext `http://` to a non-loopback host is refused.** `SeamClient.connect` and
+  `SeamAdminClient.connect` throw `InsecureTransportError` (exported) unless the host is `localhost`,
+  `127.0.0.0/8` or `[::1]`, or you pass `{ allowInsecure: true }`. Non-`http(s)` URLs are refused too.
+- **TypeScript: `agent.seed` → `agent.seed()`.** The seed lives in a `#seed` private field; `seed()`
+  returns a copy. `JSON.stringify(agent)` is `{"aid": …}`; `util.inspect` and `String(agent)` print the
+  AID only.
+- **All languages: a key file accessible by group or others is refused.** Python, TS, Go, Java and
+  Kotlin identity loaders (full and facts) refuse it with one message:
+  `bootstrap file <path> is accessible by group or others (mode 0644); it holds a private key — run: chmod 600 <path>`.
+  libpq rule: no group/other bits for any owner; a root-owned file may be group-readable (a Kubernetes
+  Secret with `defaultMode: 0440` + `fsGroup`). Files written by `create_identity_file` are already
+  `0600`; a hand-written or `COPY`-ed file may not be. Windows is not checked.
+
 ## 0.164.0 — 2026-11-30
 
 ## 0.163.0 — 2026-11-30
