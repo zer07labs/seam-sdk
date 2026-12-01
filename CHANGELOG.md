@@ -16,6 +16,14 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Docs — `REFUSAL_UNRECORDED`'s retry hint is jittered on Authorize and Admit (w61, seam-runtime#2279)
+
+seam-runtime FAILOPEN-2 (0.170.0) draws the `RetryInfo` of a `REFUSAL_UNRECORDED` refusal on `Authorize`
+and `Admit` per refusal from [0.5 s, 1.5 s) instead of a constant 1 s. HTTP `Retry-After` therefore reads
+`1` or `2`. Other `REFUSAL_UNRECORDED` paths, and every other retry hint, are unchanged. The doc comments
+that stated a fixed 1 s now say this, in all five languages. **No behaviour change:** every client already
+waits for whatever delay the server sends.
+
 ### Security hardening Q1 — **BREAKING** in four places (security-q1)
 
 This ships under whatever version the runtime computes, which may be a minor or a patch. Each item
