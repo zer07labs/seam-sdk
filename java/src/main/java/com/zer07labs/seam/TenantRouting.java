@@ -59,7 +59,8 @@ public final class TenantRouting {
      * The ErrorInfo reason of a FAILED_PRECONDITION refusal with RetryInfo (Authorize D3): the runtime
      * reached a commit-time refusal (a policy or scope denial) but could not write its chained audit
      * entry, so the refusal is not delivered as final. The call applied nothing. Never an allow: no fail
-     * policy may run the action on it. Retryable after the RetryInfo delay (1s); the retry is evaluated
+     * policy may run the action on it. Retryable after the RetryInfo delay (1 s on most paths; Authorize
+     * and Admit draw it per refusal from [0.5 s, 1.5 s), seam-runtime FAILOPEN-2); the retry is evaluated
      * afresh. A replay-guarded write's request proof was burned at admission, so a retry must sign under
      * a fresh admission ticket. Select on this reason, never the message.
      */

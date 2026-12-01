@@ -146,10 +146,12 @@ export const TENANT_MOVING_REASON = "TENANT_MOVING";
  * entry, so the refusal is **not delivered as final** (seam-runtime Authorize D3, `docs/specs/error-model.md`
  * §REFUSAL_UNRECORDED). The call applied nothing: an interactive session stays open, a one-shot run is
  * dropped. **Never an allow** — it is a refusal of unknown outcome, so no fail policy may run the action on
- * it. **Retryable:** re-issue the same call after `retryAfter` (1s today); it is evaluated afresh and
- * usually answers the refusal itself. It is not a session-lease refusal ({@link isSessionUnavailable} is
- * false). The proof of a replay-guarded write was burned at admission, so the client drops that ticket
- * exactly as for {@link TENANT_MOVING_REASON}. Branch on this reason, never the message. */
+ * it. **Retryable:** re-issue the same call after `retryAfter` (1s on most paths; Authorize and Admit draw
+ * it per refusal from [0.5s, 1.5s), so HTTP `Retry-After` reads 1 or 2 — seam-runtime FAILOPEN-2); it is
+ * evaluated afresh and usually answers the refusal itself. It is not a session-lease refusal
+ * ({@link isSessionUnavailable} is false). The proof of a replay-guarded write was burned at admission, so
+ * the client drops that ticket exactly as for {@link TENANT_MOVING_REASON}. Branch on this reason, never the
+ * message. */
 export const REFUSAL_UNRECORDED_REASON = "REFUSAL_UNRECORDED";
 /** `ErrorInfo.reason` of an `UNAVAILABLE` (HTTP 503) refusal with no `RetryInfo`: the tenant's key custody
  * refused to open a key (a KEK revoked or disabled, a KMS unreachable). On `getAuthorizeRecord` it surfaces as {@link AuthorizeRecordUnavailableError}.
