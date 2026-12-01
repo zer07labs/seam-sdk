@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.170.0 — 2026-12-01
+
 ### Docs — `REFUSAL_UNRECORDED`'s retry hint is jittered on Authorize and Admit (w61, seam-runtime#2279)
 
 seam-runtime FAILOPEN-2 (0.170.0) draws the `RetryInfo` of a `REFUSAL_UNRECORDED` refusal on `Authorize`
