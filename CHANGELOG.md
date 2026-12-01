@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.168.0 — 2026-12-01
+
 ### L0.5c decision-lifecycle contract surface (seam-runtime#2236, 0.165.0) — carried, not wired
 
 The contract gained `SeamCoordination/PrepareDecision`, the Gate request/response fields
