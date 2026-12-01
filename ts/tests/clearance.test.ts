@@ -143,7 +143,7 @@ test("clearance: with a credential it rides beside the #508 signature, which is 
     assert.equal(h[CLEARANCE_HEADER], "Financial", verb);
     const payload = requestSigPayload(TICKET, `/seam.api.v1.SeamCoordination/${rpc}`, DECISION, "");
     const sig = Buffer.from(h["x-seam-call-sig-bin"]!, "base64");
-    assert.ok(ed25519.verify(sig, payload, ed25519.getPublicKey(cred.seed)), `${verb}: signature`);
+    assert.ok(ed25519.verify(sig, payload, ed25519.getPublicKey(cred.seed())), `${verb}: signature`);
   }
 });
 

@@ -533,7 +533,7 @@ test("credential=: omitted sends no headers, on every one of the 19 target verbs
 
 test("credential=: attaches a ticket + signature that verifies, on every one of the 19 target verbs", async () => {
   const credential = new Agent(new Uint8Array(32).fill(3));
-  const pubkey = ed25519.getPublicKey(credential.seed);
+  const pubkey = ed25519.getPublicKey(credential.seed());
   for (const [name, spec] of Object.entries(CREDENTIAL_CALLS)) {
     const calls: Recorded[] = [];
     const client = new SeamClient(fakeTransport(calls, minimalHandle));
@@ -571,7 +571,7 @@ test("credential=: a different credential's key does not verify the signature", 
     const bodyDigest = expectedBodyDigest(spec, call.input);
     const payload = requestSigPayload(CREDENTIAL_TICKET, spec.rpc, spec.resourceId ?? "", bodyDigest);
     assert.equal(
-      ed25519.verify(sig, payload, ed25519.getPublicKey(credB.seed)),
+      ed25519.verify(sig, payload, ed25519.getPublicKey(credB.seed())),
       false,
       `${name}: signature verified against the WRONG credential's key`,
     );
@@ -590,7 +590,7 @@ function assertSignedBy(name: string, spec: CredentialSpec, call: Recorded, sign
     spec.resourceId ?? "",
     expectedBodyDigest(spec, call.input),
   );
-  assert.ok(ed25519.verify(sig, payload, ed25519.getPublicKey(signer.seed)), `${name}: wrong signer`);
+  assert.ok(ed25519.verify(sig, payload, ed25519.getPublicKey(signer.seed())), `${name}: wrong signer`);
 }
 
 test("bound agent: every target verb attaches its credential, and an explicit credential wins", async () => {
@@ -616,7 +616,7 @@ test("bound agent: every target verb attaches its credential, and an explicit cr
       spec.resourceId ?? "",
       expectedBodyDigest(spec, call.input),
     );
-    assert.equal(ed25519.verify(sig, payload, ed25519.getPublicKey(bound.seed)), false, `${name}: bound key used`);
+    assert.equal(ed25519.verify(sig, payload, ed25519.getPublicKey(bound.seed())), false, `${name}: bound key used`);
   }
 });
 
@@ -1172,7 +1172,7 @@ test("#275: no credential, no bound agent — one send, no admission, no retry",
 
 test("#275: the retry is re-signed under the new ticket over the identical body", async () => {
   const cred = new Agent(new Uint8Array(32).fill(3));
-  const pubkey = ed25519.getPublicKey(cred.seed);
+  const pubkey = ed25519.getPublicKey(cred.seed());
   for (const name of REFRESHING) {
     const spec = CREDENTIAL_CALLS[name]!;
     const calls: Recorded[] = [];
@@ -1740,7 +1740,7 @@ test("withSessionRetry re-signs every attempt under a fresh ticket over the same
 
 test("registerContext / resolveContext carry both headers and sign the bodied framing for /seam.api.v1.SeamContext/*", async () => {
   const credential = new Agent(new Uint8Array(32).fill(3));
-  const pubkey = ed25519.getPublicKey(credential.seed);
+  const pubkey = ed25519.getPublicKey(credential.seed());
   for (const name of ["RegisterContext", "ResolveContext"]) {
     const spec = CREDENTIAL_CALLS[name]!;
     const calls: Recorded[] = [];

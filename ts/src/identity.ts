@@ -77,7 +77,7 @@ export class LoadedIdentity {
     return { aid: this.aid, agentId: this.agentId, tenant: this.tenant, endpoint: this.endpoint };
   }
 
-  /** `util.inspect` / `console.log` must not walk into `agent` (whose `seed` is a public field). */
+  /** `util.inspect` / `console.log` print only the public fields (the `Agent` itself renders its AID only). */
   [inspect.custom](): string {
     return this.toString();
   }
@@ -301,7 +301,7 @@ export function createIdentityFile(
 
   const final = path;
   const agent = Agent.generate();
-  const body = identityFileBody(agent.seed, fields);
+  const body = identityFileBody(agent.seed(), fields);
 
   const directory = nodePath.dirname(nodePath.resolve(final));
   const nonce = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(8))).toString("hex");

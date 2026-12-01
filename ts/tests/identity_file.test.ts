@@ -56,8 +56,8 @@ function assertIdentityError(fn: () => unknown, match: RegExp | string): void {
 test("generate is 32 fresh CSPRNG bytes", () => {
   const a = Agent.generate();
   const b = Agent.generate();
-  assert.equal(a.seed.length, 32);
-  assert.notEqual(hex(a.seed), hex(b.seed));
+  assert.equal(a.seed().length, 32);
+  assert.notEqual(hex(a.seed()), hex(b.seed()));
   assert.notEqual(a.aid, b.aid);
 });
 
@@ -86,8 +86,8 @@ test("toString / inspect / JSON of a loaded identity do not print the seed", () 
   const { path } = createIdentityFile(join(dir, "id.json"), FIELDS);
   const loaded = loadIdentityFile(path);
   assert.ok(loaded instanceof LoadedIdentity);
-  const seedHex = hex(loaded.agent.seed);
-  const seedDec = Array.from(loaded.agent.seed).join(", ");
+  const seedHex = hex(loaded.agent.seed());
+  const seedDec = Array.from(loaded.agent.seed()).join(", ");
   for (const rendered of [
     String(loaded),
     `${loaded}`,
@@ -221,7 +221,7 @@ test("an existing adapters file (extra keys) still loads", () => {
     }),
   );
   const loaded = loadIdentityFile(p);
-  assert.equal(hex(loaded.agent.seed), hex(seed));
+  assert.equal(hex(loaded.agent.seed()), hex(seed));
   assert.equal(loaded.aid, new Agent(seed).aid);
 });
 
@@ -266,7 +266,7 @@ test("a legacy file written by Python (no aid) loads with Python's AID", () => {
   assert.ok(!("aid" in JSON.parse(fs.readFileSync(FIXTURE, "utf8"))));
   const loaded = loadIdentityFile(FIXTURE);
   assert.equal(loaded.aid, FIXTURE_AID);
-  assert.equal(hex(loaded.agent.seed), FIXTURE_SEED_HEX);
+  assert.equal(hex(loaded.agent.seed()), FIXTURE_SEED_HEX);
   assert.deepEqual([loaded.agentId, loaded.tenant, loaded.endpoint], ["ap-clerk", "acmé", "seam.example:443"]);
 });
 
@@ -274,7 +274,7 @@ test("a file written by Python with a recorded aid loads with that aid", () => {
   const loaded = loadIdentityFile(AID_FIXTURE);
   assert.equal(loaded.aid, FIXTURE_AID);
   assert.equal(JSON.parse(fs.readFileSync(AID_FIXTURE, "utf8")).aid, FIXTURE_AID);
-  assert.equal(hex(loaded.agent.seed), FIXTURE_SEED_HEX);
+  assert.equal(hex(loaded.agent.seed()), FIXTURE_SEED_HEX);
 });
 
 test("the TS writer lays the file out byte-for-byte as Python does", () => {

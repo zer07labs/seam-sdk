@@ -1,3 +1,26 @@
+# PROGRESS — plans/security-q1.md (security-hardening W0, Q1)
+
+Branch `security-q1-tls-seed-keyperms` off main `44e1373`. One PR. Plan: `plans/security-q1.md`.
+
+## Repo map (security-q1)
+- `python/seam_sdk/client.py:384-408` `SeamClient.connect` (channel choice); `:241-262` `Agent` (seed attr, repr seed-free).
+- `python/seam_sdk/aio.py:159-177` async `connect` (`grpc.aio.*_channel(..., interceptors=)`).
+- `python/seam_sdk/admin.py:435-478` `SeamAdminClient.connect` (bearer/DPoP interceptor over channel).
+- `python/seam_sdk/identity.py:142-160` `_read_and_validate` (shared by `load_identity_file` :93 / `load_identity_facts` :112); `:54` `IdentityFileError`.
+- `python/seam_sdk/errors.py` — import-light, roster-diffed by seam-adapters: add NO SeamError subclass.
+- `ts/src/client.ts:257-290` `Agent`; seed readers :213, :285, :1173, :1265; `connect` :1140; `SeamClientOptions`.
+- `ts/src/admin.ts:338` `SeamAdminClient.connect`, `AdminConnectOptions`.
+- `ts/src/identity.ts:198-215` `readAndValidate`; `:304` `identityFileBody(agent.seed…)`.
+- `ts/src/index.ts` public exports.
+- `go/identity/identity.go:177-191` `readAndValidate`; Java `java/src/main/java/com/zer07labs/seam/IdentityFile.java:225-245`; Kotlin `kotlin/src/main/kotlin/com/zer07labs/seam/IdentityFile.kt:170-190`.
+- Fixture-loading tests (need 0600 temp copies): `go/identity/identity_test.go`, `java/.../IdentityFileTest.java`, `ConformanceTest.java`, `kotlin/.../IdentityFileTest.kt`, `ConformanceTest.kt`, `ts/tests/identity_file.test.ts`, `python/tests/test_identity_file.py`.
+- Docs: `README.md:738-740` TLS bullet; `go/README.md:35-36`; `CHANGELOG.md` Unreleased; `COMPATIBILITY.md`; `CLAUDE.md` rollback floor.
+
+## Checkpoints (security-q1)
+- 2026-12-01 plan written; consumer sweep done (Q-3/Q-4 decided).
+
+---
+
 # PROGRESS — plans/post-onboarding-sdk-asks.md
 
 Checkpoint trail and repo map for #275 (B-SDK-REFRESH) and #274 (B-CORE-FACTS). The plan is

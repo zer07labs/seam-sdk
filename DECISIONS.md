@@ -3619,3 +3619,21 @@ Settled by Opus at reconcile. Each is reversible in a later release.
   session client to wrap, so "all five languages" holds at the primitive level.
 - **No re-order refusal is modelled.** The runtime defines `STEP_GAP` only; no reason name is invented.
 - **Record format v7 in the verifier ships as a second PR** on seam-sdk#493 (leader ruling A, 2026-11-30).
+
+## 2026-12-01 — security-q1: Python TLS-by-default (not refusal) and the libpq key-file rule
+
+**Python transport.** `connect()` with no `credentials` opens verified TLS (system roots) to any
+non-loopback target; plaintext only for loopback/unix targets or `allow_insecure=True`; both
+`credentials` and `allow_insecure=True` raise `ValueError`. Refusal (adapters' choice) was weighed:
+it fails louder, but the owner's Q1 decision reads "TLS by default", and a remote endpoint that does
+serve TLS now just works. Known cost: a plaintext remote server reached with no opt-in fails at the
+handshake as `UnavailableError`, which a fail-open caller (seam-adapters FAIL_OPEN, whose
+`allow_insecure=True` forwards `credentials=None`) treats as availability. Adapters must forward
+`allow_insecure=True`; filed there as a security issue, to land before its pin raise. TS has no
+default to flip (scheme is in the URL), so it refuses `http://` to non-loopback hosts.
+
+**Key-file mode.** libpq rule in all five languages: a file owned by the current user is refused
+for any `0o077` bit; a root-owned file is refused for any `0o037` bit (group-read allowed), so a k8s
+Secret mounted with `defaultMode: 0400` under `fsGroup` (arrives 0440, root:fsGroup) loads, while
+world-readable files (docker secrets 0444) are always refused. No opt-out flag. Skipped where POSIX
+modes do not exist (Windows; untested — no Windows CI lane).

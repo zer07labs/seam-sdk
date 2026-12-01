@@ -107,7 +107,7 @@ for (const c of VECTOR.cases) {
     });
     assert.equal(proof.issuedAtMs, BigInt(c.issued_at_ms));
     assert.deepEqual(
-      enrollPop(agent.seed, { tenant: c.tenant, namespace: c.namespace, participantId: c.participant_id, issuedAtMs: c.issued_at_ms, nonce: c.nonce }),
+      enrollPop(agent.seed(), { tenant: c.tenant, namespace: c.namespace, participantId: c.participant_id, issuedAtMs: c.issued_at_ms, nonce: c.nonce }),
       proof,
     );
     assert.ok(
