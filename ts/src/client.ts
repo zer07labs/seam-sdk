@@ -2,6 +2,7 @@
 // crypto shim. `runDecision` owns the full binding path (pinned-key PoP admission → decide → seal);
 // `verifyDecision` verifies a sealed decision's rooted TCT locally — zero server trust beyond the fetch.
 
+import { assertTransportSecurity } from "./transport_security.js";
 import { Code, createClient, type Client } from "@connectrpc/connect";
 import { createGrpcTransport, Http2SessionManager } from "@connectrpc/connect-node";
 import { create, toBinary, type DescMessage, type MessageInitShape } from "@bufbuild/protobuf";
@@ -170,6 +171,10 @@ export interface SeamClientOptions {
    * {@link tenantHeaderInterceptor} to its `interceptors` instead. Omitted, no header is sent: right for
    * a direct-to-cell endpoint. */
   tenant?: string;
+  /** Permit a plaintext `http://` base URL to a non-loopback host. Off by default: {@link SeamClient.connect}
+   * accepts `http://` only for `localhost`, `127.0.0.0/8` and `[::1]`, and throws
+   * {@link InsecureTransportError} otherwise. Use `https://` for anything that crosses a network. */
+  allowInsecure?: boolean;
 }
 
 /** {@link CredentialedCallOptions} plus `submitCommit`'s write-side override hint (#141) —
@@ -210,7 +215,7 @@ function signedHeaders(
   resourceId: string,
   bodyDigest: string,
 ): Record<string, string> {
-  const sig = requestSig(signer.seed, ticket, rpcFullName, resourceId, bodyDigest);
+  const sig = requestSig(signer.seed(), ticket, rpcFullName, resourceId, bodyDigest);
   return {
     "x-seam-ticket-bin": Buffer.from(ticket).toString("base64"),
     "x-seam-call-sig-bin": Buffer.from(sig).toString("base64"),
@@ -254,10 +259,40 @@ export class IssuerMismatchError extends Error {
   }
 }
 
+/**
+ * An agent identity: an Ed25519 seed and the AID derived from it.
+ *
+ * The seed lives in an ECMAScript `#private` field (security-q1): it is not an own property, so
+ * `JSON.stringify`, `Object.keys`, spread and `util.inspect` never see it (a TS `private` field would be
+ * enumerable at runtime). {@link Agent.seed} returns a copy, mirroring Java's `Agent.seed()`.
+ */
 export class Agent {
-  constructor(public readonly seed: Uint8Array) {
+  readonly #seed: Uint8Array;
+
+  constructor(seed: Uint8Array) {
     if (seed.length !== 32) throw new Error("agent seed must be 32 bytes");
+    this.#seed = Uint8Array.from(seed);
   }
+
+  /** A copy of the 32-byte private seed. Treat it as a secret: never log or serialize it. */
+  seed(): Uint8Array {
+    return Uint8Array.from(this.#seed);
+  }
+
+  /** `JSON.stringify` gets the AID only — never the seed. */
+  toJSON(): { aid: string } {
+    return { aid: this.aid };
+  }
+
+  toString(): string {
+    return `Agent(aid=${JSON.stringify(this.aid)})`;
+  }
+
+  /** `util.inspect` / `console.log` render the AID only. */
+  [Symbol.for("nodejs.util.inspect.custom")](): string {
+    return this.toString();
+  }
+
   /** A new agent identity from 32 CSPRNG bytes (`crypto.getRandomValues`). To persist it, use
    * {@link createIdentityFile}, which generates and writes in one step and never returns the seed. */
   static generate(): Agent {
@@ -265,7 +300,7 @@ export class Agent {
   }
 
   get aid(): string {
-    return aidFromPubkey(ed25519.getPublicKey(this.seed));
+    return aidFromPubkey(ed25519.getPublicKey(this.#seed));
   }
 
   /** This agent's consent to being enrolled under `tenant`/`namespace` (seam-runtime #1157): the `pop`
@@ -282,7 +317,7 @@ export class Agent {
     namespace: string,
     opts?: { participantId?: string; issuedAtMs?: number | bigint; nonce?: string },
   ): EnrollProof {
-    return enrollPop(this.seed, {
+    return enrollPop(this.#seed, {
       tenant,
       namespace,
       participantId: opts?.participantId ?? "",
@@ -1136,8 +1171,13 @@ export class SeamClient {
     this.session = session;
   }
 
-  /** Connect to a Seam gRPC endpoint (e.g. `http://127.0.0.1:8090`, or `https://…` for TLS). */
+  /**
+   * Connect to a Seam gRPC endpoint: `https://…` (TLS), or `http://` to a loopback host
+   * (`http://127.0.0.1:8090`). A plaintext `http://` URL to any other host throws
+   * {@link InsecureTransportError} before anything is opened, unless `allowInsecure: true` is passed.
+   */
   static connect(baseUrl: string, options?: SeamClientOptions): SeamClient {
+    assertTransportSecurity(baseUrl, options?.allowInsecure === true);
     // Built before the session, so a refused tenant leaves nothing open behind it.
     const tenant = options?.tenant !== undefined ? [tenantHeaderInterceptor(options.tenant)] : [];
     // An explicit session manager (rather than the transport's internal one) is the only public
@@ -1170,7 +1210,7 @@ export class SeamClient {
 
   private async presentation(agent: Agent, opts?: UnaryCallOptions) {
     const ch = await this.admission.issueChallenge(create(IssueChallengeRequestSchema), call(opts));
-    const body = buildPresentation(agent.seed, ch.receiverAid, ch.nonce, Date.now());
+    const body = buildPresentation(agent.seed(), ch.receiverAid, ch.nonce, Date.now());
     return { presentationJson: new TextEncoder().encode(JSON.stringify(body)) };
   }
 
@@ -1262,7 +1302,7 @@ export class SeamClient {
       return {
         ...wire,
         toolInput: opts?.digestOnly ? new Uint8Array(0) : canonical,
-        callSig: callSigV4(agent.seed, wire),
+        callSig: callSigV4(agent.seed(), wire),
       };
     };
 

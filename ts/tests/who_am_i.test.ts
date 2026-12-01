@@ -57,7 +57,7 @@ function assertVerbOnlyCredential(opts: Record<string, unknown>, signer: Agent):
   assert.deepEqual([...Buffer.from(headers["x-seam-ticket-bin"]!, "base64")], [...TICKET]);
   const payload = requestSigPayload(TICKET, RPC, "", ""); // no resource id, no body digest
   const sig = Buffer.from(headers["x-seam-call-sig-bin"]!, "base64");
-  assert.ok(ed25519.verify(sig, payload, ed25519.getPublicKey(signer.seed)), "signature does not verify");
+  assert.ok(ed25519.verify(sig, payload, ed25519.getPublicKey(signer.seed())), "signature does not verify");
 }
 
 test("whoAmI (unbound): returns the four fields with no credential headers", async () => {

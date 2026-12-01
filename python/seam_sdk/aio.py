@@ -56,6 +56,7 @@ from .errors import (
 )
 from ._outcome import ObservedAt
 from ._requester import requester_pb
+from ._transport import channel_credentials
 from .tenant import AioTenantInterceptor
 
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
@@ -164,15 +165,20 @@ class SeamClient:
         credentials: Optional[grpc.ChannelCredentials] = None,
         agent: Optional[Agent] = None,
         tenant: Optional[str] = None,
+        allow_insecure: bool = False,
     ) -> "SeamClient":
-        """Connect to a Seam data-plane endpoint. Plaintext by default (the dev/loopback path); pass
-        ``credentials=grpc.ssl_channel_credentials()`` (or a configured creds object) to use TLS.
+        """Connect to a Seam data-plane endpoint. Transport is **TLS by default**: with no ``credentials`` a non-loopback ``target`` gets
+        ``grpc.ssl_channel_credentials()`` (verified TLS, system roots). Plaintext is used only for a loopback
+        target (``localhost``, ``127.0.0.0/8``, ``[::1]``, ``unix:``) or when ``allow_insecure=True`` is passed
+        explicitly; ``credentials`` together with ``allow_insecure=True`` raises :class:`ValueError`. Pass
+        ``credentials=`` for a private CA or mTLS.
         ``agent`` binds the client to that identity — see :meth:`__init__`. ``tenant`` is sent as
         ``x-seam-tenant`` on every call, exactly as on the sync client (k8s P15, D123)."""
         interceptors = [AioTenantInterceptor(tenant)] if tenant is not None else None
+        creds = channel_credentials(target, credentials, allow_insecure)
         channel = (
-            grpc.aio.secure_channel(target, credentials, interceptors=interceptors)
-            if credentials is not None
+            grpc.aio.secure_channel(target, creds, interceptors=interceptors)
+            if creds is not None
             else grpc.aio.insecure_channel(target, interceptors=interceptors)
         )
         return cls(channel, agent=agent)

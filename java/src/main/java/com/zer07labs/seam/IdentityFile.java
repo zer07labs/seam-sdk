@@ -21,6 +21,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.SecureRandom;
@@ -222,6 +223,62 @@ public final class IdentityFile {
     }
   }
 
+  /**
+   * security-q1 P4 — the libpq rule for a file that holds a private key. Owned by root (uid 0, e.g.
+   * a Kubernetes Secret mounted 0440 root:fsGroup): group read is allowed, nothing else. Any other
+   * owner: no group or other bits at all. {@code mode} is the permission bits only (0777).
+   */
+  static boolean keyFileModeProblem(int mode, int uid) {
+    return (mode & (uid == 0 ? 0037 : 0077)) != 0;
+  }
+
+  // The JVM has no fstat, so the check reads the path's attributes (following a symlink, like the
+  // read that follows) just before reading it. A file system without POSIX attributes (Windows) is
+  // not checked: it has no mode bits to judge.
+  private static void checkKeyFileMode(Path resolved) throws IOException {
+    Set<String> views = resolved.getFileSystem().supportedFileAttributeViews();
+    int mode;
+    int uid;
+    if (views.contains("unix")) {
+      Map<String, Object> a = Files.readAttributes(resolved, "unix:mode,uid");
+      mode = ((Integer) a.get("mode")) & 0777;
+      uid = (Integer) a.get("uid");
+    } else if (views.contains("posix")) {
+      PosixFileAttributes a = Files.readAttributes(resolved, PosixFileAttributes.class);
+      mode = posixMode(a.permissions());
+      uid = "root".equals(a.owner().getName()) ? 0 : -1;
+    } else {
+      return;
+    }
+    if (keyFileModeProblem(mode, uid)) {
+      throw new IdentityFileError(
+          "bootstrap file "
+              + resolved
+              + " is accessible by group or others (mode "
+              + String.format("%04o", mode)
+              + "); it holds a private key — run: chmod 600 "
+              + resolved);
+    }
+  }
+
+  private static int posixMode(Set<PosixFilePermission> perms) {
+    int mode = 0;
+    for (PosixFilePermission p : perms) {
+      mode |= switch (p) {
+        case OWNER_READ -> 0400;
+        case OWNER_WRITE -> 0200;
+        case OWNER_EXECUTE -> 0100;
+        case GROUP_READ -> 0040;
+        case GROUP_WRITE -> 0020;
+        case GROUP_EXECUTE -> 0010;
+        case OTHERS_READ -> 0004;
+        case OTHERS_WRITE -> 0002;
+        case OTHERS_EXECUTE -> 0001;
+      };
+    }
+    return mode;
+  }
+
   // The one validator both loaders run (D-FACTS-CHECKS): same checks, same order, same messages. No
   // seed bytes are produced here.
   private static Validated readAndValidate(Path resolved) {
@@ -233,6 +290,7 @@ public final class IdentityFile {
     }
     String text;
     try {
+      checkKeyFileMode(resolved);
       text = Files.readString(resolved, StandardCharsets.UTF_8);
     } catch (NoSuchFileException e) {
       throw new IdentityFileError("bootstrap file not found: " + resolved, e);

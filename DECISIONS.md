@@ -1221,7 +1221,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:2776-2798` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:2800-2822` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -2051,7 +2051,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:2810` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:2834` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -3619,6 +3619,24 @@ Settled by Opus at reconcile. Each is reversible in a later release.
   session client to wrap, so "all five languages" holds at the primitive level.
 - **No re-order refusal is modelled.** The runtime defines `STEP_GAP` only; no reason name is invented.
 - **Record format v7 in the verifier ships as a second PR** on seam-sdk#493 (leader ruling A, 2026-11-30).
+
+## 2026-12-01 — security-q1: Python TLS-by-default (not refusal) and the libpq key-file rule
+
+**Python transport.** `connect()` with no `credentials` opens verified TLS (system roots) to any
+non-loopback target; plaintext only for loopback/unix targets or `allow_insecure=True`; both
+`credentials` and `allow_insecure=True` raise `ValueError`. Refusal (adapters' choice) was weighed:
+it fails louder, but the owner's Q1 decision reads "TLS by default", and a remote endpoint that does
+serve TLS now just works. Known cost: a plaintext remote server reached with no opt-in fails at the
+handshake as `UnavailableError`, which a fail-open caller (seam-adapters FAIL_OPEN, whose
+`allow_insecure=True` forwards `credentials=None`) treats as availability. Adapters must forward
+`allow_insecure=True`; filed there as a security issue, to land before its pin raise. TS has no
+default to flip (scheme is in the URL), so it refuses `http://` to non-loopback hosts.
+
+**Key-file mode.** libpq rule in all five languages: a file owned by the current user is refused
+for any `0o077` bit; a root-owned file is refused for any `0o037` bit (group-read allowed), so a k8s
+Secret mounted with `defaultMode: 0400` under `fsGroup` (arrives 0440, root:fsGroup) loads, while
+world-readable files (docker secrets 0444) are always refused. No opt-out flag. Skipped where POSIX
+modes do not exist (Windows; untested — no Windows CI lane).
 
 ## 2026-12-01 — L0.5c contract surface recorded, not wired (seam-runtime#2236, 0.165.0; waves L1-R/seam-sdk-sync)
 

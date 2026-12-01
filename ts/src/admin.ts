@@ -12,6 +12,7 @@
 // `eraseSubject` requires a non-empty `tenant` scope and a `confirmCount` equal to the preview's
 // `wouldErase` count. `eraseSubjectConfirmed` is the common, safe path that does both.
 
+import { assertTransportSecurity } from "./transport_security.js";
 import {
   Code,
   createClient,
@@ -236,6 +237,9 @@ export interface AdminConnectOptions {
   aud?: string;
   /** Integer seconds; overrides the local clock for each proof's `iat`. Tests only. */
   clock?: () => number;
+  /** Permit a plaintext `http://` base URL to a non-loopback host (and so the operator token in the
+   * clear). Off by default: `http://` is accepted only for `localhost`, `127.0.0.0/8` and `[::1]`. */
+  allowInsecure?: boolean;
 }
 
 function resolveOperatorAud(explicit: string | undefined, claims: Record<string, unknown>): string {
@@ -317,7 +321,8 @@ export class SeamAdminClient {
 
   /**
    * Connect to a Seam **management** endpoint (`SEAM_GRPC_MGMT_LISTEN`, distinct from the data plane;
-   * use `https://…` for TLS). `token` is a control-plane-minted **operator token**; when set, every call
+   * use `https://…` for TLS — a plaintext `http://` URL to a non-loopback host throws
+   * {@link InsecureTransportError} unless `allowInsecure: true` is passed). `token` is a control-plane-minted **operator token**; when set, every call
    * carries `authorization: Bearer <token>`. Omit it only against a dev-open server (`SEAM_DEV_INSECURE`
    * with no `operator_keys` root installed).
    *
@@ -336,6 +341,7 @@ export class SeamAdminClient {
    * to, a bound token without `dpopKey`, or a token whose `aud` is a list (pass `aud`).
    */
   static connect(baseUrl: string, opts: AdminConnectOptions = {}): SeamAdminClient {
+    assertTransportSecurity(baseUrl, opts.allowInsecure === true);
     const interceptors: Interceptor[] = [errorMappingInterceptor()];
     const auth = managementAuth(opts);
     if (auth !== undefined) interceptors.push(auth);

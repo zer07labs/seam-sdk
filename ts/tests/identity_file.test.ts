@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { after, mock, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
@@ -19,20 +19,36 @@ import {
   loadIdentityFacts,
   loadIdentityFile,
 } from "../src/index.js";
-import { ENV_POINTER, identityFileBody, seedCodec } from "../src/identity.js";
+import { ENV_POINTER, identityFileBody, keyFileModeProblem, seedCodec } from "../src/identity.js";
 
 const posix = process.platform !== "win32";
 const FIELDS = { agentId: "ap-clerk", tenant: "acme", endpoint: "seam.example:443" };
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), "fixtures");
 // The pre-#274 layout (no `aid`): the legacy case.
-const FIXTURE = join(FIXTURES, "identity_v1_python.json");
+// security-q1 P4: the loader refuses a group/other-readable key file, and a git checkout gives the
+// committed fixtures 0644 — so every test loads a 0600 copy, never the checked-out file itself.
+const PRIVATE = fs.mkdtempSync(join(os.tmpdir(), "seam-id-fixtures-"));
+process.on("exit", () => fs.rmSync(PRIVATE, { recursive: true, force: true }));
+function privateCopy(src: string): string {
+  const dst = join(PRIVATE, basename(src));
+  fs.copyFileSync(src, dst);
+  fs.chmodSync(dst, 0o600);
+  return dst;
+}
+const FIXTURE = privateCopy(join(FIXTURES, "identity_v1_python.json"));
 // Written by Python's writer from FIXTURE_SEED_HEX (seam-sdk#274): records `aid` as the last key.
-const AID_FIXTURE = join(FIXTURES, "identity_v1_aid_python.json");
+const AID_FIXTURE = privateCopy(join(FIXTURES, "identity_v1_aid_python.json"));
 // Derived by Python for the fixture's seed: `load_identity_file(FIXTURE).aid`.
 const FIXTURE_AID = "aid:pubkey:ed25519:9x_uM2PCzXE8pt6di2RwwKCkod7W5kctdLdoIVtKep4";
 const FIXTURE_SEED_HEX = "ddc1524b29efe5bc1b9e9ea141b2a4740ba3e4d52f781afa3c1ffb3a3970580c";
 
 const dirs: string[] = [];
+
+/** Write a key file owner-only, explicitly — never depend on the umask. */
+function write0600(p: string, text: string): void {
+  fs.writeFileSync(p, text, { mode: 0o600 });
+  fs.chmodSync(p, 0o600);
+}
 function tmpDir(): string {
   const d = fs.mkdtempSync(join(os.tmpdir(), "seam-identity-"));
   dirs.push(d);
@@ -56,8 +72,8 @@ function assertIdentityError(fn: () => unknown, match: RegExp | string): void {
 test("generate is 32 fresh CSPRNG bytes", () => {
   const a = Agent.generate();
   const b = Agent.generate();
-  assert.equal(a.seed.length, 32);
-  assert.notEqual(hex(a.seed), hex(b.seed));
+  assert.equal(a.seed().length, 32);
+  assert.notEqual(hex(a.seed()), hex(b.seed()));
   assert.notEqual(a.aid, b.aid);
 });
 
@@ -86,8 +102,8 @@ test("toString / inspect / JSON of a loaded identity do not print the seed", () 
   const { path } = createIdentityFile(join(dir, "id.json"), FIELDS);
   const loaded = loadIdentityFile(path);
   assert.ok(loaded instanceof LoadedIdentity);
-  const seedHex = hex(loaded.agent.seed);
-  const seedDec = Array.from(loaded.agent.seed).join(", ");
+  const seedHex = hex(loaded.agent.seed());
+  const seedDec = Array.from(loaded.agent.seed()).join(", ");
   for (const rendered of [
     String(loaded),
     `${loaded}`,
@@ -137,7 +153,7 @@ for (const [name, aid, message] of [
   test(`a bad recorded aid is refused: ${name}`, () => {
     const dir = tmpDir();
     const p = join(dir, "bad.json");
-    fs.writeFileSync(p, JSON.stringify(withAid(aid)));
+    write0600(p, JSON.stringify(withAid(aid)));
     assert.throws(
       () => loadIdentityFile(p),
       (e: unknown) => e instanceof IdentityFileError && e.message === message,
@@ -148,7 +164,7 @@ for (const [name, aid, message] of [
 test("a matching recorded aid loads", () => {
   const dir = tmpDir();
   const p = join(dir, "ok.json");
-  fs.writeFileSync(p, JSON.stringify(withAid(FIXTURE_AID)));
+  write0600(p, JSON.stringify(withAid(FIXTURE_AID)));
   assert.equal(loadIdentityFile(p).aid, FIXTURE_AID);
 });
 
@@ -209,7 +225,7 @@ test("an existing adapters file (extra keys) still loads", () => {
   const dir = tmpDir();
   const seed = Uint8Array.from({ length: 32 }, (_, i) => i);
   const p = join(dir, "partner.json");
-  fs.writeFileSync(
+  write0600(
     p,
     JSON.stringify({
       version: 1,
@@ -221,7 +237,7 @@ test("an existing adapters file (extra keys) still loads", () => {
     }),
   );
   const loaded = loadIdentityFile(p);
-  assert.equal(hex(loaded.agent.seed), hex(seed));
+  assert.equal(hex(loaded.agent.seed()), hex(seed));
   assert.equal(loaded.aid, new Agent(seed).aid);
 });
 
@@ -250,7 +266,7 @@ for (const [data, match] of [
   test(`malformed file is loud: ${match}`, () => {
     const dir = tmpDir();
     const p = join(dir, "bad.json");
-    fs.writeFileSync(p, JSON.stringify(data));
+    write0600(p, JSON.stringify(data));
     assertIdentityError(() => loadIdentityFile(p), match);
   });
 }
@@ -266,7 +282,7 @@ test("a legacy file written by Python (no aid) loads with Python's AID", () => {
   assert.ok(!("aid" in JSON.parse(fs.readFileSync(FIXTURE, "utf8"))));
   const loaded = loadIdentityFile(FIXTURE);
   assert.equal(loaded.aid, FIXTURE_AID);
-  assert.equal(hex(loaded.agent.seed), FIXTURE_SEED_HEX);
+  assert.equal(hex(loaded.agent.seed()), FIXTURE_SEED_HEX);
   assert.deepEqual([loaded.agentId, loaded.tenant, loaded.endpoint], ["ap-clerk", "acmé", "seam.example:443"]);
 });
 
@@ -274,7 +290,7 @@ test("a file written by Python with a recorded aid loads with that aid", () => {
   const loaded = loadIdentityFile(AID_FIXTURE);
   assert.equal(loaded.aid, FIXTURE_AID);
   assert.equal(JSON.parse(fs.readFileSync(AID_FIXTURE, "utf8")).aid, FIXTURE_AID);
-  assert.equal(hex(loaded.agent.seed), FIXTURE_SEED_HEX);
+  assert.equal(hex(loaded.agent.seed()), FIXTURE_SEED_HEX);
 });
 
 test("the TS writer lays the file out byte-for-byte as Python does", () => {
@@ -352,7 +368,7 @@ test("identity facts agree with the full loader on every field", () => {
   const dir = tmpDir();
   const { path: created } = createIdentityFile(join(dir, "created.json"), FIELDS);
   const partner = join(dir, "partner.json");
-  fs.writeFileSync(
+  write0600(
     partner,
     JSON.stringify({
       version: 1,
@@ -389,7 +405,7 @@ test("a mismatched recorded aid is a claim to facts and a refusal to the full lo
   const dir = tmpDir();
   const other = new Agent(Uint8Array.from({ length: 32 }, (_, i) => i)).aid;
   const p = join(dir, "claim.json");
-  fs.writeFileSync(p, JSON.stringify(withAid(other)));
+  write0600(p, JSON.stringify(withAid(other)));
   assert.equal(loadIdentityFacts(p).aid, other);
   assert.throws(
     () => loadIdentityFile(p),
@@ -438,7 +454,7 @@ for (const [name, body, message] of [
   test(`both loaders refuse a bad file identically: ${name}`, () => {
     const dir = tmpDir();
     const p = join(dir, "bad.json");
-    fs.writeFileSync(p, typeof body === "string" ? body : JSON.stringify(body));
+    write0600(p, typeof body === "string" ? body : JSON.stringify(body));
     const full = messageOf(() => loadIdentityFile(p));
     assert.equal(messageOf(() => loadIdentityFacts(p)), full);
     if (message !== undefined) assert.equal(full, message);
@@ -451,3 +467,76 @@ test("both loaders refuse a missing file identically", () => {
   assert.equal(messageOf(() => loadIdentityFacts(p)), full);
   assert.equal(full, `bootstrap file not found: ${p}`);
 });
+
+// ── security-q1 P4: a key file accessible by group or others is refused ─────────────────────────
+
+function permFile(mode: number): string {
+  const p = join(tmpDir(), "perm.json");
+  write0600(p, fs.readFileSync(AID_FIXTURE, "utf8"));
+  fs.chmodSync(p, mode); // explicit — never rely on the umask
+  return p;
+}
+
+const permMessage = (p: string, mode: string): string =>
+  `bootstrap file ${p} is accessible by group or others (mode ${mode}); it holds a private key — run: chmod 600 ${p}`;
+
+for (const mode of [0o644, 0o640, 0o620, 0o604, 0o660, 0o666, 0o704]) {
+  for (const [name, loader] of [
+    ["loadIdentityFile", loadIdentityFile],
+    ["loadIdentityFacts", loadIdentityFacts],
+  ] as const) {
+    test(`${name} refuses a key file with mode ${mode.toString(8)}`, { skip: !posix }, () => {
+      const p = permFile(mode);
+      assert.throws(
+        () => loader(p),
+        (e: unknown) =>
+          e instanceof IdentityFileError && e.message === permMessage(p, mode.toString(8).padStart(4, "0")),
+      );
+    });
+  }
+}
+
+test("the 0644 message is the pinned cross-language literal", { skip: !posix }, () => {
+  const p = permFile(0o644);
+  assert.throws(
+    () => loadIdentityFile(p),
+    (e: unknown) =>
+      e instanceof IdentityFileError &&
+      e.message ===
+        `bootstrap file ${p} is accessible by group or others (mode 0644); it holds a private key — run: chmod 600 ${p}`,
+  );
+});
+
+for (const mode of [0o600, 0o400]) {
+  test(`an owner-only key file (mode ${mode.toString(8)}) loads`, { skip: !posix }, () => {
+    const p = permFile(mode);
+    assert.equal(loadIdentityFile(p).aid, FIXTURE_AID);
+    assert.equal(loadIdentityFacts(p).aid, FIXTURE_AID);
+  });
+}
+
+test("a symlink is judged by its target", { skip: !posix }, () => {
+  const target = permFile(0o644);
+  const link = join(dirname(target), "link.json");
+  fs.symlinkSync(target, link);
+  assertIdentityError(() => loadIdentityFile(link), "mode 0644");
+  fs.chmodSync(target, 0o600);
+  assert.equal(loadIdentityFile(link).aid, FIXTURE_AID);
+});
+
+for (const [mode, uid, refused] of [
+  [0o600, 1000, false],
+  [0o400, 1000, false],
+  [0o640, 1000, true],
+  [0o440, 1000, true],
+  [0o604, 1000, true],
+  [0o440, 0, false], // k8s Secret under fsGroup: 0440 root:fsGroup
+  [0o640, 0, false],
+  [0o660, 0, true],
+  [0o644, 0, true],
+  [0o444, 0, true],
+] as const) {
+  test(`the libpq rule: mode ${mode.toString(8)} uid ${uid} → ${refused ? "refused" : "ok"}`, () => {
+    assert.equal(keyFileModeProblem(mode, uid), refused);
+  });
+}

@@ -34,6 +34,8 @@ export {
   type StepPosition,
 } from "./locator.js";
 export * from "./errors.js";
+// TLS by default: `connect` refuses plaintext http:// to a non-loopback host (security-q1).
+export { InsecureTransportError } from "./transport_security.js";
 // Cell routing (seam-runtime k8s P15, D123): the `x-seam-tenant` hint (Python's `seam_sdk.tenant`).
 export * from "./tenant.js";
 // Opt-in `SESSION_UNAVAILABLE` retry (Python's `seam_sdk.with_session_retry`).

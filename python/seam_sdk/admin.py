@@ -25,6 +25,7 @@ from seam_sdk._gen.seam.api.v1 import seam_pb2_grpc as rpc
 from seam_sdk._gen.seam.event.v1 import seam_event_pb2 as ev
 
 from . import client as _client  # noqa: TC001 — referenced by the `raise_` annotation below
+from ._transport import channel_credentials
 from .errors import _MappedStub, map_rpc_error
 from .crypto import (  # noqa: E402
     EnrollProof,
@@ -442,13 +443,18 @@ class SeamAdminClient:
         dpop_key: Optional[OperatorDpopKey] = None,
         aud: Optional[str] = None,
         clock: Optional[Clock] = None,
+        allow_insecure: bool = False,
     ) -> "SeamAdminClient":
         """Connect to a Seam **management** endpoint (``SEAM_GRPC_MGMT_LISTEN``, distinct from the data
         plane). ``token`` is a control-plane-minted **operator token**; when set, every call carries
         ``authorization: Bearer <token>``. Omit it only against a dev-open server (``SEAM_DEV_INSECURE`` with
-        no ``operator_keys`` root installed). Plaintext by default; pass
-        ``credentials=grpc.ssl_channel_credentials()`` for TLS (recommended whenever a real operator token is
-        in play, so it isn't sent over cleartext).
+        no ``operator_keys`` root installed). Transport is **TLS by default**: with no ``credentials`` a non-loopback ``target`` gets
+        ``grpc.ssl_channel_credentials()`` (verified TLS, system roots). Plaintext is used only for a loopback
+        target (``localhost``, ``127.0.0.0/8``, ``[::1]``, ``unix:``) or when ``allow_insecure=True`` is passed
+        explicitly; ``credentials`` together with ``allow_insecure=True`` raises :class:`ValueError`. Pass
+        ``credentials=`` for a private CA or mTLS. A remote
+        target therefore never receives the operator token over cleartext unless ``allow_insecure=True``
+        says so.
 
         **DPoP-bound tokens** (runtime 0.54.0+). A token minted with a key binding — the management
         console reveals it once together with a private JWK — must be paired with that key::
@@ -466,9 +472,10 @@ class SeamAdminClient:
         not the one the token is bound to, a bound token without ``dpop_key``, or a token whose ``aud``
         is a list (pass ``aud=``)."""
         auth = _management_auth(token, dpop_key, aud, clock)
+        creds = channel_credentials(target, credentials, allow_insecure)
         channel = (
-            grpc.secure_channel(target, credentials)
-            if credentials is not None
+            grpc.secure_channel(target, creds)
+            if creds is not None
             else grpc.insecure_channel(target)
         )
         if auth is not None:
