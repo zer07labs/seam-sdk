@@ -33,7 +33,7 @@ All edits are in hand-written layers; no generated code (`_gen/`, `ts/gen/`, `ge
 ## Phases
 
 ### P1 — Python: TLS by default, plaintext only to loopback or on explicit opt-in
-- **Status:** TODO
+- **Status:** DONE
 - **Delivers:** `connect()` on `SeamClient`, `aio.SeamClient`, `SeamAdminClient` picks the channel as:
   `credentials` given → `secure_channel(credentials)`; else loopback target **or** `allow_insecure=True`
   → `insecure_channel`; else → `secure_channel(grpc.ssl_channel_credentials())` (verified TLS, system
@@ -77,7 +77,7 @@ All edits are in hand-written layers; no generated code (`_gen/`, `ts/gen/`, `ge
 - **Docs:** connect docstrings; README "Errors & transport security" TLS bullet (P5).
 
 ### P2 — TS: refuse `http://` to a non-loopback host unless `allowInsecure: true`
-- **Status:** TODO
+- **Status:** DONE
 - **Delivers:** `SeamClient.connect` and `SeamAdminClient.connect` validate `baseUrl` before any session:
   `https:` → ok; `http:` → ok only if the host is loopback or `allowInsecure: true`; any other scheme or an
   unparsable URL → refuse. Refusal throws exported `InsecureTransportError` naming both fixes.
@@ -105,7 +105,7 @@ All edits are in hand-written layers; no generated code (`_gen/`, `ts/gen/`, `ge
 - **Docs:** connect JSDoc; README TLS bullet (P5).
 
 ### P3 — TS: the Agent seed lives in a `#seed` private field
-- **Status:** TODO
+- **Status:** DONE
 - **Delivers:** `Agent` stores a private copy in `#seed`; `seed(): Uint8Array` returns a fresh copy
   (parity with Java `Agent.seed()` / Kotlin `seed()`); `toJSON()` returns `{ aid }`;
   `[Symbol.for("nodejs.util.inspect.custom")]` renders `Agent { aid: '…' }`. Every internal reader
@@ -132,7 +132,7 @@ All edits are in hand-written layers; no generated code (`_gen/`, `ts/gen/`, `ge
 - **Docs:** CHANGELOG breaking note (P5).
 
 ### P4 — All five languages: refuse a key file readable or writable by group or others
-- **Status:** TODO
+- **Status:** DONE
 - **Delivers:** the shared validator in Python, TS, Go, Java and Kotlin refuses a bootstrap file whose
   mode has any bit in `0o077`, with one identical message:
   `bootstrap file <path> is accessible by group or others (mode 0644); it holds a private key — run: chmod 600 <path>`.
@@ -151,9 +151,9 @@ All edits are in hand-written layers; no generated code (`_gen/`, `ts/gen/`, `ge
   the `posix` view is unsupported. Descriptor-based checks close the swap-between-check-and-read window;
   the JVM residual window is documented. Symlinks are followed (as today) so the **target's** mode is
   judged — that is the mode that decides who else can read the key. Bits `0o077` (not just read bits):
-  group/other write lets another user replace the identity. Ownership is not checked: a 0600 file owned by
-  someone else is unreadable to us anyway, and root-run processes are a deliberate operator choice.
-  Strict, no opt-out (Q-3).
+  group/other write lets another user replace the identity. As built (diverges from the first draft):
+  the libpq rule — a root-owned file may carry group read (`mode & 0o037`, so a k8s secret at
+  `defaultMode` 0440 + fsGroup loads); any other owner gets `mode & 0o077`. No opt-out (Q-3).
 - **Edge cases:** 0600 / 0400 accepted; 0640, 0604, 0620, 0644, 0666 refused; symlink → 0600 target
   accepted, → 0644 target refused; ENOENT still reports "bootstrap file not found" (order unchanged);
   facts loader refuses identically (shared validator).
@@ -167,7 +167,7 @@ All edits are in hand-written layers; no generated code (`_gen/`, `ts/gen/`, `ge
 - **Docs:** README identity-file paragraph + go/README.md bootstrap line (P5).
 
 ### P5 — Docs, CHANGELOG, compatibility, rollback floor
-- **Status:** TODO
+- **Status:** DONE
 - **Delivers:** README "Errors & transport security" TLS bullet rewritten; README/go README identity
   file note (0600 required); CHANGELOG `## Unreleased` entry with **BREAKING** call-outs (TS `agent.seed`
   → `seed()`; TS `http://` remote refused; Python remote no-credentials now TLS; 0644 key files refused,
@@ -198,7 +198,7 @@ All edits are in hand-written layers; no generated code (`_gen/`, `ts/gen/`, `ge
 - Q-3 (decided, Opus, after the consumer sweep): strict `mode & 0o077` refusal, **no opt-out**. The sweep
   found no k8s/helm/Railway bootstrap-Secret mount anywhere in the workspace (seam-runtime helm sets
   `fsGroup` but mounts no bootstrap file), so no deployed consumer is refused. An opt-out would recreate
-  the exact hole the brief closes; a future Secret mount sets `defaultMode: 0400` (documented in README).
+  the exact hole the brief closes; a future Secret mount sets `defaultMode: 0400` (documented in README). Refined at P4: the libpq root-owned exception (`0o037`) admits a root-owned 0440 + fsGroup mount too.
 - Q-4 (sweep consequences, cross-repo — issues, not writes): (a) seam-adapters compose seeds
   (`compose/dev/docker-compose.yml:196`, `compose/partner/docker-compose.yml:245`) write `/bootstrap/agent.json`
   with the default umask (0644) and `council/tests/test_selection_smoke.py:279` /

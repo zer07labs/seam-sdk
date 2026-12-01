@@ -77,8 +77,11 @@ def is_loopback_target(target: str) -> bool:
     """
     if target.startswith(("unix:", "unix-abstract:")):
         return True
-    if "://" in target and not target.startswith("dns://"):
-        return False  # an unknown resolver scheme: never guess what it dials
+    if "://" in target and not target.startswith("dns:///"):
+        # An unknown resolver scheme: never guess what it dials. ``dns://<authority>/<host>`` is refused
+        # too — the authority names only the DNS server, never the host dialled, so ``dns://[::1]/evil.com``
+        # would otherwise classify as loopback. Only the empty-authority ``dns:///host`` form qualifies.
+        return False
     if _has_address_list(target):
         return False
     host = _target_host(target)

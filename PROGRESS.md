@@ -18,6 +18,13 @@ Branch `security-q1-tls-seed-keyperms` off main `44e1373`. One PR. Plan: `plans/
 
 ## Checkpoints (security-q1)
 - 2026-12-01 plan written; consumer sweep done (Q-3/Q-4 decided).
+- 2026-12-01 P1 DONE 28ee16b: Python TLS by default (`_transport.py`, allow_insecure in client/aio/admin).
+- 2026-12-01 P2 DONE f5f1aec: TS InsecureTransportError + assertTransportSecurity in SeamClient/SeamAdminClient.connect.
+- 2026-12-01 P3 DONE 21a34da: TS Agent `#seed` + `seed()` copy; toJSON/inspect AID-only.
+- 2026-12-01 P4 DONE 1dda7df: key-file mode refusal (libpq rule) in Python/TS/Go/Java/Kotlin; fixtures 0600.
+- 2026-12-01 P5 DONE 62b2a2b: CHANGELOG/README/COMPATIBILITY/CLAUDE.md rollback floor; 46 citations remapped.
+- Gates: pytest 3764 pass/79 skip, ruff clean; TS 861 pass/0 fail, typecheck clean; go vet+test ok; java+kotlin gradle ok; contract exit 0. Tier: Opus throughout; no Fable needed (all reversible by pin).
+- 2026-12-01 Final verify (Opus) FAIL x1: `dns://[::1]/evil.com` classified loopback (authority = DNS server only). Fixed: only empty-authority `dns:///` qualifies; 4 remote cases added. Stale P4/Q-3 plan text aligned to the libpq rule as built. pytest 3768 pass.
 
 ---
 
