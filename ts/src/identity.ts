@@ -193,6 +193,26 @@ function deriveAid(seedHex: string): string {
   }
 }
 
+/**
+ * security-q1 P4 — the libpq rule for a file that holds a private key. Owned by root (uid 0, e.g. a
+ * Kubernetes Secret mounted 0440 root:fsGroup): group read is allowed, nothing else. Any other owner:
+ * no group or other bits at all. Exported for the rule-table test only.
+ */
+export function keyFileModeProblem(mode: number, uid: number): boolean {
+  return (mode & (uid === 0 ? 0o037 : 0o077)) !== 0;
+}
+
+function checkKeyFileMode(resolved: string, st: fs.Stats): void {
+  if (process.platform === "win32") return; // no POSIX mode bits; ACLs are out of scope here
+  const mode = st.mode & 0o777;
+  if (keyFileModeProblem(mode, st.uid)) {
+    throw new IdentityFileError(
+      `bootstrap file ${resolved} is accessible by group or others (mode ${mode.toString(8).padStart(4, "0")}); ` +
+        `it holds a private key — run: chmod 600 ${resolved}`,
+    );
+  }
+}
+
 // The one validator both loaders run (D-FACTS-CHECKS): same checks, same order, same messages.
 // `seed_hex` comes back as an opaque, shape-checked string; no bytes are produced here.
 function readAndValidate(path?: string): Record<string, unknown> {
@@ -202,14 +222,26 @@ function readAndValidate(path?: string): Record<string, unknown> {
       `no bootstrap file: pass a path or set $${ENV_POINTER} (one JSON + env pointer is the custody contract)`,
     );
   }
-  let raw: string;
+  let fd: number;
   try {
-    raw = fs.readFileSync(resolved, "utf8");
+    fd = fs.openSync(resolved, "r");
   } catch (e) {
     if (errCode(e) === "ENOENT") {
       throw new IdentityFileError(`bootstrap file not found: ${resolved}`, { cause: e });
     }
     throw new IdentityFileError(`cannot read bootstrap file ${resolved}: ${errText(e)}`, { cause: e });
+  }
+  let raw: string;
+  try {
+    // Judge the descriptor we read, not the path again: no window to swap the file between check and read.
+    checkKeyFileMode(resolved, fs.fstatSync(fd));
+    try {
+      raw = fs.readFileSync(fd, "utf8");
+    } catch (e) {
+      throw new IdentityFileError(`cannot read bootstrap file ${resolved}: ${errText(e)}`, { cause: e });
+    }
+  } finally {
+    fs.closeSync(fd);
   }
   let data: unknown;
   try {

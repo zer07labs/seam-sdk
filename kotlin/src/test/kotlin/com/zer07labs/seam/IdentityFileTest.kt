@@ -34,6 +34,23 @@ object UmaskProbe {
 }
 
 /** seam-sdk#201 — mirrors python/tests/test_identity_file.py. */
+private fun privateCopy(src: Path): Path {
+    val dir = Files.createTempDirectory("seam-id-fixtures-")
+    dir.toFile().deleteOnExit()
+    val dst = dir.resolve(src.fileName)
+    Files.copy(src, dst)
+    Files.setPosixFilePermissions(dst, PosixFilePermissions.fromString("rw-------"))
+    dst.toFile().deleteOnExit()
+    return dst
+}
+
+/** Write a key file owner-only, explicitly — never depend on the umask. */
+private fun write0600(p: Path, text: CharSequence): Path {
+    Files.writeString(p, text)
+    Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rw-------"))
+    return p
+}
+
 class IdentityFileTest {
     private fun posix() = "posix" in FileSystems.getDefault().supportedFileAttributeViews()
 
@@ -158,7 +175,7 @@ class IdentityFileTest {
     fun anExistingAdaptersFileStillLoads(@TempDir dir: Path) {
         val seed = ByteArray(32) { it.toByte() }
         val p = dir.resolve("partner.json")
-        Files.writeString(
+        write0600(
             p,
             """{"version": 1, "seed_hex": "${HexFormat.of().formatHex(seed)}", "agent_id": "qa-confirm", """ +
                 """"tenant": "t1", "endpoint": "localhost:50051", "comment": "extra keys are ignored"}""",
@@ -191,7 +208,7 @@ class IdentityFileTest {
         )
         cases.forEachIndexed { i, (body, want) ->
             val p = dir.resolve("bad$i.json")
-            Files.writeString(p, body)
+            write0600(p, body)
             val e = assertThrows<IdentityFileError> { IdentityFile.load(p) }
             assertTrue(e.message!!.contains(want), "$body -> ${e.message}")
         }
@@ -215,7 +232,7 @@ class IdentityFileTest {
 
     private fun writeWithAid(dir: Path, name: String, aidJson: String): Path {
         val p = dir.resolve("$name.json")
-        Files.writeString(
+        write0600(
             p,
             """{"version": 1, "seed_hex": "$FIXTURE_SEED_HEX", "agent_id": "a", "tenant": "t", """ +
                 """"endpoint": "e:1", "aid": $aidJson}""",
@@ -254,7 +271,7 @@ class IdentityFileTest {
     @Test
     fun theSharedAidFixtureLoadsWithItsRecordedAid() {
         // Written by Python's create_identity_file (seam-sdk#274); the TS suite pins its bytes.
-        val p = Path.of("..", "ts", "tests", "fixtures", "identity_v1_aid_python.json")
+        val p = aidFixture // a 0600 copy: the checkout gives the committed file 0644
         assertEquals(FIXTURE_AID, JsonParser.parseString(Files.readString(p)).asJsonObject.get("aid").asString)
         val loaded = IdentityFile.load(p)
         assertEquals(FIXTURE_AID, loaded.aid)
@@ -267,7 +284,7 @@ class IdentityFileTest {
     @Test
     fun aLegacyFileWithoutAidLoadsUnchanged(@TempDir dir: Path) {
         val p = dir.resolve("legacy.json")
-        Files.writeString(
+        write0600(
             p,
             """{"version": 1, "seed_hex": "$FIXTURE_SEED_HEX", "agent_id": "ap-clerk", "tenant": "acme", """ +
                 """"endpoint": "seam.example:443"}""",
@@ -277,8 +294,10 @@ class IdentityFileTest {
 
     // seam-sdk#274 (D-FACTS-API, D-LEGACY-AID, D-FACTS-CHECKS): the seed-free facts loader.
 
-    private val legacyFixture = Path.of("..", "ts", "tests", "fixtures", "identity_v1_python.json")
-    private val aidFixture = Path.of("..", "ts", "tests", "fixtures", "identity_v1_aid_python.json")
+    // security-q1 P4: the loader refuses a group/other-accessible key file, and a git checkout gives the
+    // committed fixtures 0644 — so every test loads a 0600 copy, never the checked-out file itself.
+    private val legacyFixture = privateCopy(Path.of("..", "ts", "tests", "fixtures", "identity_v1_python.json"))
+    private val aidFixture = privateCopy(Path.of("..", "ts", "tests", "fixtures", "identity_v1_aid_python.json"))
     private val hex64 = Regex("[0-9a-fA-F]{64}")
 
     private fun factsOf(f: IdentityFacts) = listOf(f.agentId, f.tenant, f.endpoint, f.aid)
@@ -330,7 +349,7 @@ class IdentityFileTest {
         // Criterion 4: legacy, recorded-aid, freshly created and adapters-shaped files.
         val seed = ByteArray(32) { it.toByte() }
         val partner = dir.resolve("partner.json")
-        Files.writeString(
+        write0600(
             partner,
             """{"version": 1, "seed_hex": "${HexFormat.of().formatHex(seed)}", "agent_id": "qa-confirm", """ +
                 """"tenant": "t1", "endpoint": "localhost:50051", "comment": "extra keys are ignored"}""",
@@ -392,7 +411,7 @@ class IdentityFileTest {
         var i = 0
         for ((body, want) in cases) {
             val p = dir.resolve("bad${i++}.json")
-            Files.writeString(p, body)
+            write0600(p, body)
             assertSameRefusal(p, want)
         }
         for (aid in listOf("\"${FIXTURE_AID.dropLast(1)}\"", "\"\"", "null", "42")) {
@@ -400,5 +419,69 @@ class IdentityFileTest {
         }
         val missing = dir.resolve("nope.json")
         assertSameRefusal(missing, "bootstrap file not found: $missing")
+    }
+
+    // ── security-q1 P4: a key file accessible by group or others is refused ─────────────────────
+
+    private fun permFile(dir: Path, perms: String): Path {
+        assumeTrue("posix" in FileSystems.getDefault().supportedFileAttributeViews())
+        val p = write0600(dir.resolve("perm.json"), Files.readString(aidFixture))
+        Files.setPosixFilePermissions(p, PosixFilePermissions.fromString(perms)) // never the umask
+        return p
+    }
+
+    private fun permMessage(p: Path, mode: String) =
+        "bootstrap file $p is accessible by group or others (mode $mode); it holds a private key — run: chmod 600 $p"
+
+    @Test
+    fun groupOrOtherAccessibleKeyFileIsRefusedByBothLoaders(@TempDir dir: Path) {
+        for ((perms, mode) in listOf(
+            "rw-r--r--" to "0644", "rw-r-----" to "0640", "rw--w----" to "0620", "rw----r--" to "0604",
+            "rw-rw----" to "0660", "rw-rw-rw-" to "0666", "rwx---r--" to "0704",
+        )) {
+            val p = permFile(Files.createTempDirectory(dir, "m"), perms)
+            assertEquals(permMessage(p, mode), assertThrows<IdentityFileError> { IdentityFile.load(p) }.message)
+            assertEquals(permMessage(p, mode), assertThrows<IdentityFileError> { IdentityFile.loadFacts(p) }.message)
+        }
+    }
+
+    @Test
+    fun the0644MessageIsThePinnedLiteral(@TempDir dir: Path) {
+        val p = permFile(dir, "rw-r--r--")
+        assertEquals(
+            "bootstrap file $p is accessible by group or others (mode 0644); it holds a private key — run: chmod 600 $p",
+            assertThrows<IdentityFileError> { IdentityFile.load(p) }.message,
+        )
+    }
+
+    @Test
+    fun ownerOnlyKeyFileLoads(@TempDir dir: Path) {
+        for (perms in listOf("rw-------", "r--------")) {
+            val p = permFile(Files.createTempDirectory(dir, "m"), perms)
+            assertEquals(FIXTURE_AID, IdentityFile.load(p).aid)
+            assertEquals(FIXTURE_AID, IdentityFile.loadFacts(p).aid)
+        }
+    }
+
+    @Test
+    fun aSymlinkIsJudgedByItsTarget(@TempDir dir: Path) {
+        val target = permFile(dir, "rw-r--r--")
+        val link = Files.createSymbolicLink(dir.resolve("link.json"), target)
+        assertEquals(permMessage(link, "0644"), assertThrows<IdentityFileError> { IdentityFile.load(link) }.message)
+        Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rw-------"))
+        assertEquals(FIXTURE_AID, IdentityFile.load(link).aid)
+    }
+
+    @Test
+    fun theLibpqRule() {
+        // mode (octal string), uid, refused
+        for ((mode, uid, refused) in listOf(
+            Triple("600", 1000, false), Triple("400", 1000, false), Triple("640", 1000, true),
+            Triple("440", 1000, true), Triple("604", 1000, true),
+            Triple("440", 0, false), // k8s Secret under fsGroup: 0440 root:fsGroup
+            Triple("640", 0, false), Triple("660", 0, true), Triple("644", 0, true), Triple("444", 0, true),
+        )) {
+            assertEquals(refused, IdentityFile.keyFileModeProblem(mode.toInt(8), uid), "mode $mode uid $uid")
+        }
     }
 }

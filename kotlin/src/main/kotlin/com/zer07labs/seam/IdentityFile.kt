@@ -19,6 +19,7 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.nio.file.attribute.FileAttribute
 import java.nio.file.attribute.PosixFileAttributeView
+import java.nio.file.attribute.PosixFileAttributes
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.SecureRandom
 import java.util.HexFormat
@@ -168,6 +169,40 @@ object IdentityFile {
         throw IdentityFileError("seed_hex is not valid hex", e)
     }
 
+    /**
+     * security-q1 P4 — the libpq rule for a file that holds a private key. Owned by root (uid 0, e.g. a
+     * Kubernetes Secret mounted 0440 root:fsGroup): group read is allowed, nothing else. Any other owner:
+     * no group or other bits at all. [mode] is the permission bits only (0777).
+     */
+    internal fun keyFileModeProblem(mode: Int, uid: Int): Boolean =
+        (mode and (if (uid == 0) 0b000_011_111 else 0b000_111_111)) != 0
+
+    // The JVM has no fstat, so the check reads the path's attributes (following a symlink, like the read
+    // that follows) just before reading it. A file system without POSIX attributes (Windows) is not
+    // checked: it has no mode bits to judge.
+    private fun checkKeyFileMode(resolved: Path) {
+        val views = resolved.fileSystem.supportedFileAttributeViews()
+        val mode: Int
+        val uid: Int
+        if ("unix" in views) {
+            val a = Files.readAttributes(resolved, "unix:mode,uid")
+            mode = (a["mode"] as Int) and 0b111_111_111
+            uid = a["uid"] as Int
+        } else if ("posix" in views) {
+            val a = Files.readAttributes(resolved, PosixFileAttributes::class.java)
+            mode = a.permissions().sumOf { 1 shl (8 - it.ordinal) }
+            uid = if (a.owner().name == "root") 0 else -1
+        } else {
+            return
+        }
+        if (keyFileModeProblem(mode, uid)) {
+            throw IdentityFileError(
+                "bootstrap file $resolved is accessible by group or others (mode ${"%04o".format(mode)}); " +
+                    "it holds a private key — run: chmod 600 $resolved",
+            )
+        }
+    }
+
     // The one validator both loaders run (D-FACTS-CHECKS): same checks, same order, same messages. No
     // seed bytes are produced here.
     private fun readAndValidate(resolved: Path?): Validated {
@@ -177,6 +212,7 @@ object IdentityFile {
             )
         }
         val text = try {
+            checkKeyFileMode(resolved)
             Files.readString(resolved, Charsets.UTF_8)
         } catch (e: NoSuchFileException) {
             throw IdentityFileError("bootstrap file not found: $resolved", e)

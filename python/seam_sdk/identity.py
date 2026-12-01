@@ -139,6 +139,28 @@ def load_identity_facts(path: Optional[PathLike] = None) -> IdentityFacts:
     )
 
 
+def _key_file_mode_problem(mode: int, uid: int) -> bool:
+    """True iff a bootstrap file with this mode and owner must be refused (security-q1).
+
+    The libpq rule: a file owned by anyone but root must give nothing to group or others (``0o077``);
+    a root-owned file may additionally be group-readable (``0o037``) — how a Kubernetes Secret mounted
+    with ``defaultMode: 0400`` arrives under ``fsGroup`` (0440, root:fsGroup). World access is never
+    allowed, and group/other *write* never is either: it lets someone else replace the identity.
+    """
+    return bool(mode & (0o037 if uid == 0 else 0o077))
+
+
+def _check_key_file_mode(resolved: str, st: os.stat_result) -> None:
+    if os.name == "nt":  # no POSIX modes; the writer skips fchmod there too
+        return
+    mode = st.st_mode & 0o777
+    if _key_file_mode_problem(mode, st.st_uid):
+        raise IdentityFileError(
+            f"bootstrap file {resolved} is accessible by group or others (mode {mode:04o}); "
+            f"it holds a private key — run: chmod 600 {resolved}"
+        )
+
+
 def _read_and_validate(path: Optional[PathLike]) -> dict:
     # The one validator both loaders run (D-FACTS-CHECKS): same checks, same order, same messages.
     # ``seed_hex`` comes back as an opaque, shape-checked string; no bytes are produced here.
@@ -149,14 +171,23 @@ def _read_and_validate(path: Optional[PathLike]) -> dict:
             "the custody contract)"
         )
     try:
-        with open(resolved, encoding="utf-8") as f:
-            data = json.load(f)
+        fd = os.open(resolved, os.O_RDONLY)
     except FileNotFoundError as e:
         raise IdentityFileError(f"bootstrap file not found: {resolved}") from e
+    try:
+        # The mode of what is actually read (fstat on the open descriptor), checked before a byte of
+        # it is parsed — no window for a swap between the check and the read.
+        _check_key_file_mode(resolved, os.fstat(fd))
+        with os.fdopen(fd, encoding="utf-8") as f:
+            fd = -1  # owned by ``f`` now
+            data = json.load(f)
     except json.JSONDecodeError as e:
         raise IdentityFileError(
             f"bootstrap file is not valid JSON: {resolved}: {e}"
         ) from e
+    finally:
+        if fd != -1:
+            os.close(fd)
     if not isinstance(data, dict):
         raise IdentityFileError(f"bootstrap file is not a JSON object: {resolved}")
 
