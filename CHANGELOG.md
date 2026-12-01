@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.169.0 — 2026-12-01
+
 ### Security hardening Q1 — **BREAKING** in four places (security-q1)
 
 This ships under whatever version the runtime computes, which may be a minor or a patch. Each item
