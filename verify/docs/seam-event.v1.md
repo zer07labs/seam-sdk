@@ -1,4 +1,12 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ f78d4e0 on runtime main (refreshed 2026-11-30).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 65cfddc on runtime main (refreshed 2026-12-01).
+     seam-runtime#2236 (L0.5c decision-lifecycle contract, 0.165.0) merged: CONTRACT ONLY, no runtime produces any of it
+     yet. LearningOutcome tags 8-14 (label fields), DecisionSealed.gate (GateSeal, tag 20) and subject_commitments
+     (tag 21), both outside record digest v4 and the commitment digests; CertificateRef.provenance gains
+     GATE_SEALED (2). No digest or vector change for this crate: seam-verify is unchanged, and the SDKs carry the
+     new fields as generated-message passthrough. A provenance of 2 still reads as UNSPECIFIED here, which the spec
+     names as the safe direction for a consumer that predates it (DECISIONS 2026-12-01).
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ f78d4e0 on runtime main (refreshed 2026-11-30).
      seam-runtime#2233 (SB-F1, 0.162.0) merged: additive chain_locator (ChainLocator, tag 34, UNSEALED, no writer until
      SB-F3) and the RETIRED-at-T2 notes on seq/tenant_seq; also carries #2200's (retention E5w) epoch_commit cell-chain
      audit row with its raw, unframed digest SHA-256("seam.audit.epoch-commit.v1" ‖ closure_sha256).
@@ -1007,8 +1015,37 @@ LearningOutcome {                          // payload at SeamEvent tag 15
   metrics:            map<string, double>  // tag 5, empty = absent; encoded in ascending key order
   observed_at_millis: uint64?              // tag 6, SOURCE-EVENT time, ms since the Unix epoch
   reporter_class:     string?              // tag 7, runtime-stamped; closed set below
+  // L0.5c decision lifecycle (tags 8-14) — CONTRACT ONLY, no producer yet; see below.
+  label:              string?              // tag 8, one of the domain's options; absent for EXECUTION
+  label_class:        int32?               // tag 9, 1 SETTLED, 2 PROVISIONAL, 3 EXECUTION, 4 ADJUDICATION
+  source_event_id:    string?              // tag 10, the reporter's id for the observation
+  label_provenance:   int32?               // tag 11, 1 GROUND_TRUTH, 2 DECIDER_CHOICE, 3 ACTION_CONDITIONAL
+  received_at_ms:     uint64?              // tag 12, authenticated receipt time — the outcome's only time
+  decided_day:        uint32?              // tag 13, UTC day of the decision id's UUIDv7 timestamp
+  gate_arm:           int32?               // tag 14, 0 none, 1 explore, 2 control
 }
 ```
+
+**Decision-lifecycle label fields (`LearningOutcome` tags 8-14, L0.5c — contract only).** Allocated so
+consumers mirror them before L1 emits them; **no runtime in this release produces them**, because the
+runtime refuses a `ReportOutcome` that sets a label (`GATE_LIFECYCLE_NOT_BUILT`,
+[`decision-lifecycle-api.v1.md`](decision-lifecycle-api.v1.md)). The corpus case
+`learning_outcome_labels` sets every one. Rules:
+
+- The closed sets are `int32` numbers, numbered as their `seam.api.v1` twins (`LabelClass`,
+  `LabelProvenance`). The runtime and the JSON projection carry the **number** verbatim, not a name, and an
+  unknown number passes through; a consumer that does not know a value treats it as 0 (`UNSPECIFIED`).
+- `label_provenance` is runtime-derived from the reporter's enrolment and the domain's `gate_policy`,
+  never asserted; an agent enrolment never yields `GROUND_TRUTH`. `reporter_class` (tag 7) stays a separate axis.
+- `received_at_ms` is the outcome's **only** time (decision-cert v1.6 §1.1 label contract): it counts only
+  when after the executing record's `decided_at` and by the horizon. `observed_at_millis` (tag 6) stays the
+  reporter's claim and is never the outcome's time.
+- A **logical label** is `(tenant, decision_id, source_event_id)` (decision-cert v1.6 §1.1): a repeat with
+  the same body is a no-op; a later settled label of the same source event replaces the earlier one (a
+  correction); the decision is contested when the latest settled labels of different source events
+  disagree. A provisional label never replaces or contests. (This supersedes the integration plan's §4.5
+  "dispute row" wording; `decision-lifecycle-api.v1.md` states the same rule.)
+- A `LearningOutcome` with none of tags 8-14 is a **legacy outcome** and is never certification evidence.
 
 **Branchpoint BP-2 fields (additive — outcome-ingestion-w0 BP-2a).** The tags exist on the wire so
 consumers can mirror them before the runtime emits them; `fixtures/learning_bp2_wire.json` pins one
@@ -1560,7 +1597,7 @@ DecisionSealed {
 }
 CertificateRef {
   id: string                               // tag 1 — sha256:<64 lowercase hex>
-  provenance: int32                        // tag 2 — 0 UNSPECIFIED, 1 AGENT_ASSERTED (closed)
+  provenance: int32                        // tag 2 — 0 UNSPECIFIED, 1 AGENT_ASSERTED, 2 GATE_SEALED (closed)
 }
 ```
 
@@ -1585,9 +1622,13 @@ CertificateRef {
   as evidence and MUST bind against the sealed `rationale_ref` instead.
 - **Provenance.** `AGENT_ASSERTED` (1): the evaluating agent asserted the reference and the runtime checked
   only its shape (evaluations carry no proof of possession). Any value a consumer does not know MUST read
-  as `UNSPECIFIED` (0), the least trusted reading: a value outside `{0, 1}` decodes as `UNSPECIFIED`.
+  as `UNSPECIFIED` (0), the least trusted reading: a value outside `{0, 1, 2}` decodes as `UNSPECIFIED`.
+  `GATE_SEALED` (2, allocated in L0.5c, produced from L1): the reference came from the `certificate_id` of the answer
+  the runtime's Gate verified and sealed. Provenance says where the reference came from; the id is always a
+  decision-cert certificate id, never a `decision-api:` answer-line digest
+  ([`decision-ref.v1.md`](decision-ref.v1.md)).
   Carried as a closed `int32` because this file's descriptor encoding has no enum form; the wire bytes
-  equal a proto3 enum's. A future value (2 and up, e.g. a runtime-evaluated provenance with Gate) is
+  equal a proto3 enum's. A future value (3 and up) is
   added here and in the event descriptor as a new `int32` value, **never** by turning the field into an
   enum. `spec_version` is deliberately not
   carried: the certificate states its own.
@@ -1602,6 +1643,70 @@ CertificateRef {
   "AGENT_ASSERTED"}`, the key omitted when absent.
 - **`DecisionRecordView`** (`seam.api.v1`) does not carry it yet; tag 14 there is reserved for a later
   certificate view.
+- **`GATE_SEALED` (2) — L0.5c, allocated, produced from L1.** The reference came from the answer the
+  runtime's Gate verified and sealed. No runtime in this release produces it; a consumer that predates it
+  reads it as `UNSPECIFIED` (the safe direction).
+
+### Gate seal facts — `DecisionSealed.gate` and `subject_commitments` (additive, payload tags 20/21) — L0.5c
+
+**Contract only.** No runtime in this release produces either field: the runtime refuses every Gate
+request field (`GATE_LIFECYCLE_NOT_BUILT`, [`decision-lifecycle-api.v1.md`](decision-lifecycle-api.v1.md)).
+They are allocated so consumers mirror them before L1 emits them; the corpus case `decision_sealed_gate`
+sets both.
+
+```
+DecisionSealed {
+  …                                        // tags 1-19 as above
+  gate: GateSeal?                          // tag 20 — what the Gate sealed
+  subject_commitments: repeated string     // tag 21 — the case's subjects, keyed commitments
+}
+GateSeal {
+  seal_status:    int32                    // tag 1 — as seam.api.v1 SealStatus: 0 UNSPECIFIED, 1 ANSWER, 2 GATE_UNAVAILABLE,
+                                           //   3 EXPLORE_REFUSED, 4 EXPLORE_PREPARED, 5 GATE_DISAGREES
+  answer_status:  string?                  // tag 2 — decision-api's answer status, an OPEN string
+  case_digest:    string                   // tag 3 — sha256:<64 lowercase hex>, the v2 inputs_hash
+  unit_digest:    string?                  // tag 4 — decision-api's unit digest, lowercase hex, no prefix: HMAC
+                                           //   (business_event_id unit) or SHA-256 of the first decision id
+  unit_key_id:    string?                  // tag 5
+  unit_ref:       string?                  // tag 6 — decision id of the unit's first record
+  admitted_at_ms: uint64?                  // tag 7 — seal admission; act-by is judged on it
+  gate_arm:       int32                    // tag 8 — 0 none, 1 explore, 2 control
+  prepare_id:     string?                  // tag 9 — the PrepareDecision the seal presented
+  respond_by_ms:  uint64?                  // tag 10 — first record + the resolution window W
+  decided_day:    uint32                   // tag 11 — UTC day of the decision id's UUIDv7 timestamp
+}
+```
+
+- **Outside record digest v4.** Neither field enters the record digest or
+  `seam-commitment-digest:v6`/`:v7`; a consumer MUST NOT treat them as evidence. L1 seals the Gate outcome in
+  the record and names the digest version that frames it; this mirror is advisory until then.
+- **No case bytes.** The case never rides the outbox: only `case_digest` (decision-api gate-response v2 §3,
+  SHA-256 of JCS(`{"case", "domain"}`)) does. Raw subject values never ride it either.
+- **Closed sets are `int32`** (no enum form in this file), numbered as their `seam.api.v1` twins. The runtime
+  and the JSON projection carry the number verbatim (an unknown number passes through); a consumer treats a value
+  it does not know as 0 (`UNSPECIFIED`). `CertificateRef.provenance` projecting its name is the legacy exception,
+  not the pattern.
+- **Subject commitments.** Each is `hmac-sha256:<kid>:<64 lowercase hex>`, at most 64, sorted by bytes,
+  distinct. The MAC is over `put("seam-case-subject-v1") ‖ put(tenant) ‖ put(value)`, the framing of the
+  `AUTHORIZE_EVALUATED` commitments above, with its own domain label, under the **tenant commitment
+  key** (the same key as `subject_digests`). `value` is the subject identifier's UTF-8 bytes exactly as
+  the case carries it: a string field's text, no trimming, case folding or Unicode normalisation; a
+  subject field must be a string in the case schema (a number or bool subject field is refused at
+  admission, L1). `<kid>` is that key's id as the runtime derives it from the key (`commitment_kid`:
+  8 lowercase hex), never a name the case schema chooses; it fits the decision-api listener's `kid`
+  grammar (1–64 of `A-Z a-z 0-9 . _ -`), and a rotation adds a kid rather than renaming one. Because the
+  key is shared, no key id may be destroyed while a bound row exists (subject-erasure SE §9 item 5).
+  These limits are **producer rules**; this build emits the field empty and checks none of them on
+  decode. This is the runtime's half of the
+  subject-erasure binding: the erasure coordinator matches a subject by recomputing its commitment, and
+  a row holder without the key cannot confirm a guess.
+- **`LearningDecision.features` rule.** A flow whose case schema declares subject fields never writes
+  those fields' values into `features` (enforced from L1).
+- **Wire shape.** Tags 20/21 are emitted after tag 19, so a payload with them equals the payload without
+  them plus the tag-20 message (`0xa2 0x01 <len> …`) and the tag-21 strings (`0xaa 0x01 <len> …`, one per
+  commitment). JSON: `"gate": {…}` and `"subject_commitments": [...]`, each key omitted when absent/empty.
+- **Absent** on every row this release writes, and on any row served by a replica that predates the
+  fields. Consumers MUST tolerate absence (§Versioning).
 
 ## Tenant tag — a producer rule (invariant 10)
 

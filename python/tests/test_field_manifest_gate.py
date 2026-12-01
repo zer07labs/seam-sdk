@@ -734,6 +734,9 @@ def test_the_committed_manifest_enum_section_is_not_vacuous_and_covers_every_enu
         "VoterVerification",  # #1687, runtime 0.87.0
         "RequesterKind",  # #381, runtime 0.95.0 (request-only)
         "Proof",  # R5b, runtime 0.153.0 (AuthorizeRecordView.proof)
+        "LabelClass",  # L0.5c, runtime 0.165.0 (contract only, DECISIONS 2026-12-01)
+        "LabelProvenance",  # L0.5c, runtime 0.165.0
+        "SealStatus",  # L0.5c, runtime 0.165.0
     }, names
     # UNSPECIFIED zero values are DECLARED, never filtered — removing the fail-safe default every
     # OTHER value's fail-closed behaviour depends on is exactly as real a breaking change as removing
@@ -744,10 +747,13 @@ def test_the_committed_manifest_enum_section_is_not_vacuous_and_covers_every_enu
         "BallotChoice#BALLOT_CHOICE_UNSPECIFIED",
         "CollectiveVerdict#COLLECTIVE_VERDICT_UNSPECIFIED",
         "ExplanationKind#EXPLANATION_KIND_UNSPECIFIED",
+        "LabelClass#LABEL_CLASS_UNSPECIFIED",
+        "LabelProvenance#LABEL_PROVENANCE_UNSPECIFIED",
         "Proof#PROOF_UNSPECIFIED",
         "RequesterKind#REQUESTER_KIND_UNSPECIFIED",
         "SealAttestationAvailability#SEAL_ATTESTATION_AVAILABILITY_UNSPECIFIED",
         "SealReason#SEAL_REASON_UNSPECIFIED",
+        "SealStatus#SEAL_STATUS_UNSPECIFIED",
     ):
         assert zero in entries, zero
 
