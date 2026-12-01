@@ -24,6 +24,8 @@ and `Admit` per refusal from [0.5 s, 1.5 s) instead of a constant 1 s. HTTP `Ret
 that stated a fixed 1 s now say this, in all five languages. **No behaviour change:** every client already
 waits for whatever delay the server sends.
 
+## 0.169.0 — 2026-12-01
+
 ### Security hardening Q1 — **BREAKING** in four places (security-q1)
 
 This ships under whatever version the runtime computes, which may be a minor or a patch. Each item
