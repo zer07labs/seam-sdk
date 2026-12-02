@@ -439,8 +439,10 @@ def test_the_committed_manifest_is_not_empty_and_names_every_message() -> None:
     # 201 since L0.5c (seam-runtime#2236, 0.165.0): LearningOutcome label tags 8-14,
     # DecisionSealed.gate/subject_commitments (tags 20/21) and the GateSeal message (11 fields) —
     # contract only, carried as passthrough (DECISIONS 2026-12-01).
-    assert len(fields) == 201, (
-        f"expected 201 declared event fields, found {len(fields)}"
+    # 205 since SB-F3 PR A (seam-runtime#2297, 0.171.0): SeamEvent.history_reset (tag 35) and the
+    # HistoryReset message (epoch, reason, reset_at), carried as passthrough.
+    assert len(fields) == 205, (
+        f"expected 205 declared event fields, found {len(fields)}"
     )
     messages = {line.split("/")[0] for line in fields}
     assert messages == {
@@ -462,6 +464,7 @@ def test_the_committed_manifest_is_not_empty_and_names_every_message() -> None:
         "FlowRef",
         "GateSeal",
         "GoverningConfig",
+        "HistoryReset",
         "LearningDecision",
         "LearningOutcome",
         "PolicyKey",
