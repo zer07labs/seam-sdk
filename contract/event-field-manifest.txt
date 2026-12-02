@@ -225,6 +225,9 @@ GateSeal/unit_digest
 GateSeal/unit_key_id
 GateSeal/unit_ref
 GoverningConfig/tenant_snapshot_id
+HistoryReset/epoch
+HistoryReset/reason
+HistoryReset/reset_at
 LearningDecision/algorithm_arm
 LearningDecision/algorithm_id
 LearningDecision/allocation_mode
@@ -273,6 +276,7 @@ SeamEvent/erasure_certificate
 SeamEvent/event_id
 SeamEvent/event_redriven
 SeamEvent/flow_ref
+SeamEvent/history_reset
 SeamEvent/inclusion_path
 SeamEvent/kind
 SeamEvent/leaf_count
