@@ -114,6 +114,7 @@ pub mod chain_key;
 pub mod commitment;
 mod entry;
 pub mod gate;
+pub mod gate_answer;
 pub mod manifest;
 pub mod merkle;
 pub mod record_v7;

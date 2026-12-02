@@ -33,6 +33,23 @@ from ._clearance import (
     CLEARANCES,
 )
 from ._policy import PolicyEnforcement, policy_enforcement_of
+from ._gate_v2 import (
+    GATE_BLOCK_MAX_LEN,
+    GATE_BLOCK_TAG_DECISION_API_V2,
+    GATE_BLOCK_TAG_TEST,
+    GATE_BODY_V2,
+    GATE_COMPACT_PREFIX,
+    GATE_DIGEST_DOMAIN_V2,
+    GateAnswerFacts,
+    GateBlockRefused,
+    GateBodyV2,
+    GateSealFacts,
+    check_answer_binding,
+    compact_answer_facts,
+    decode_gate_body_v2,
+    gate_digest_v2,
+    sealable_answer,
+)
 from ._seal import SealAttestation, seal_attestation_of
 from .admin import (
     DEFAULT_ADMIN_TIMEOUT_S,
@@ -273,6 +290,22 @@ __all__ = [
     "decode_commitment_trailers",
     "decode_gate_body",
     "gate_digest",
+    # Gate body v2 + the tag-0x02 block (decision lifecycle L1-R: readers only, compact only)
+    "GATE_BODY_V2",
+    "GATE_DIGEST_DOMAIN_V2",
+    "GATE_BLOCK_MAX_LEN",
+    "GATE_BLOCK_TAG_DECISION_API_V2",
+    "GATE_BLOCK_TAG_TEST",
+    "GATE_COMPACT_PREFIX",
+    "GateBlockRefused",
+    "GateBodyV2",
+    "GateAnswerFacts",
+    "GateSealFacts",
+    "decode_gate_body_v2",
+    "gate_digest_v2",
+    "sealable_answer",
+    "compact_answer_facts",
+    "check_answer_binding",
     "select_commitment_version",
     # Flows A7 (S4): SeamEvent.flow_ref, attributed and UNSEALED; absence is normal
     "flow_ref_of",
