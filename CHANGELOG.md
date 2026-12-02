@@ -16,6 +16,36 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Gate body v2 and the tag-0x02 block: a reader in all six ports (decision lifecycle L1-R)
+
+Readers only. Nothing in a client sends or seals a Gate block; these read one. Specs (seam-runtime):
+`docs/specs/seam-gate-block.v2.md` (the body, `seam-gate-digest:v2`, the tag registry and the L0.5c Q1
+prefix bytes) and `docs/specs/decision-lifecycle-rules.v1.md` §2 "Answer binding".
+
+- **Decode.** A strict Gate body v2 decoder, including the v2-only bytes: `on_outage` 3 (`escalate`) and
+  the unavailable reasons 7 (`clock_fault`), 8 (`window_violation`) and 10 (`stale_answer`). All eleven
+  `gate_v2_*` / `gate_block_*` refusals keep the runtime's check order.
+- **Digest.** `seam-gate-digest:v2` over the whole body, prefix and block. A body that does not decode is
+  refused, never hashed.
+- **Tag rule (compact only).** Only tag `0x02` whose payload starts `0xD2 0x02` (decision-api's compact
+  answer) is sealable. Refusals: `0x03..=0xFE` are `gate_block_tag_unassigned`, `0xFF` is
+  `gate_block_tag_test`, and a tag-`0x02` payload without the prefix is `gate_block_tag02_prefix`.
+- **Answer binding.** A walk of the compact answer up to `policy_digest`, and the binding rule:
+  `answer_case_digest_mismatch`, `answer_unit_mismatch`, `answer_policy_digest_mismatch`,
+  `answer_prepare_id_mismatch`, `answer_explore_missing`, `answer_unreadable`. It does not verify
+  decision-api's signature or anchor, and it does not check canonical form.
+
+Names: Python `decode_gate_body_v2`, `gate_digest_v2`, `sealable_answer`, `compact_answer_facts`,
+`check_answer_binding` and `GateBlockRefused` (a `CommitmentRefused` subclass). TypeScript, Go, Java and
+Kotlin use each language's spelling of the same names. In `seam-verify`, `gate::decode_gate_body_v2`
+accepts the Q1 bytes, and the new `gate_answer` module holds the tag rule and the walk. The verifier's
+record path still never reads a block's payload, and `seam-verify` is 0.15.0. Every port replays every
+row of `conformance/v7/gate_block_tag02_vectors.json` (blocks, mutations, q1, tag_rule) and
+`gate_block_v2_vector.json`. This is the sdk's §4.6 contract-matrix row `gate_block_vector` v2 (the
+activation barrier is L1-D).
+
+**Wire:** no proto, manifest or framing change.
+
 ## 0.174.0 — 2026-12-02
 
 ## 0.173.0 — 2026-12-02

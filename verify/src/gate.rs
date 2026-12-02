@@ -318,7 +318,8 @@ impl std::fmt::Display for GateV2Refusal {
 pub enum GateResultV2 {
     /// `status = 1`: one opaque block, `tag ≥ 0x02`, `1..=65536` payload bytes, never parsed here.
     Answered { tag: u8, payload: Vec<u8> },
-    /// `status = 2`: the same reason set as v1 (`4` reserved, refused).
+    /// `status = 2`: v1's reason set plus, v2 only (L0.5c Q1), `7` clock_fault, `8` window_violation and
+    /// `10` stale_answer (`4` reserved; `9`, `11+` unassigned).
     Unavailable { reason: u8, given_up_at_ms: u64 },
 }
 
@@ -326,22 +327,23 @@ pub enum GateResultV2 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GateBodyV2 {
     pub timeout_ms: u64,
-    /// `1` refuse_seal or `2` seal_gate_unavailable.
+    /// `1` refuse_seal, `2` seal_gate_unavailable or (v2 only, L0.5c Q1) `3` escalate.
     pub on_outage: u8,
     pub requested_at_ms: u64,
     pub result: GateResultV2,
 }
 
-/// `refuse_seal` / `seal_gate_unavailable`, the vector's spelling of `on_outage`.
+/// `refuse_seal` / `seal_gate_unavailable` / `escalate`, the vectors' spelling of a v2 `on_outage`.
 pub fn on_outage_word(on_outage: u8) -> Option<&'static str> {
     match on_outage {
         1 => Some("refuse_seal"),
         2 => Some("seal_gate_unavailable"),
+        3 => Some("escalate"),
         _ => None,
     }
 }
 
-/// The vector's spelling of an unavailable `reason` (`4` is reserved and has none).
+/// The vectors' spelling of a v2 unavailable `reason` (`4` is reserved and has none).
 pub fn reason_word(reason: u8) -> Option<&'static str> {
     match reason {
         1 => Some("timeout"),
@@ -349,6 +351,9 @@ pub fn reason_word(reason: u8) -> Option<&'static str> {
         3 => Some("http_5xx"),
         5 => Some("circuit_open"),
         6 => Some("token_mint"),
+        7 => Some("clock_fault"),
+        8 => Some("window_violation"),
+        10 => Some("stale_answer"),
         _ => None,
     }
 }
@@ -372,7 +377,7 @@ pub fn decode_gate_body_v2(body: &[u8]) -> Result<GateBodyV2, GateV2Refusal> {
     };
     let timeout_ms = be64(2)?;
     let on_outage = *body.get(10).ok_or(t)?;
-    if on_outage != 1 && on_outage != 2 {
+    if !(1..=3).contains(&on_outage) {
         return Err(GateV2Refusal::OnOutageInvalid);
     }
     let requested_at_ms = be64(11)?;
@@ -398,7 +403,7 @@ pub fn decode_gate_body_v2(body: &[u8]) -> Result<GateBodyV2, GateV2Refusal> {
         }
         let (&reason, after) = rest.split_first().ok_or(t)?;
         match reason {
-            1 | 2 | 3 | 5 | 6 => {}
+            1 | 2 | 3 | 5 | 6 | 7 | 8 | 10 => {}
             4 => return Err(GateV2Refusal::ReasonReserved),
             _ => return Err(GateV2Refusal::ReasonInvalid),
         }

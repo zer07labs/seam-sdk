@@ -577,6 +577,11 @@ subcommand yet; the surface is the library:
 - `record_v7::RecordV7::decode` — the v7 body, strictly: the format byte `0x07` and dictionary byte
   `0x00`, the TCT rebuilt from its stored header and the seal-key certificate its reference names
   (`seal_key_cert` member), the v6 trailers in order and a Gate body v2 (`gate::decode_gate_body_v2`).
+  Since 0.15.0 the body may carry the L0.5c Q1 bytes (`on_outage` 3 `escalate`; reasons 7, 8, 10).
+- `gate_answer` — reader functions for a tag-`0x02` block. `sealable_answer` applies the tag rule: only
+  decision-api's compact answer, prefix `0xD2 0x02`, is sealable. `check_answer_binding` walks the compact
+  answer to `policy_digest` and applies the binding rule. Neither is on the record path: a verifier still
+  reports a block's contents as not checked. Pinned by `tests/gate_block_tag02_vectors.rs`.
 - `record_v7::verify_record_v7` — the TCT verified against a pinned AID, the statement selecting the
   version, and the digest recomputed under it only: `seam-commitment-digest:v7` with the **chain's** env
   (a v7 record verifies under its own env and under no other), v5/v6 as before for a v6 record

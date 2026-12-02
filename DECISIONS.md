@@ -1221,7 +1221,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:2816-2838` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:2846-2868` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -2051,7 +2051,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:2850` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:2880` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -3666,3 +3666,27 @@ Opus; reversible in any later release.
   record digest, the commitment digests or any vector this crate checks (the new fields are stated
   to be outside them), so `seam-verify` is unchanged. The file is not in the golden slice, so it is
   this repo's to refresh.
+
+## 2026-12-02 — Gate block v2 reader in all six ports (decision lifecycle L1-R, `plans/l1r-gate-block-v2-readers.md`)
+
+Scope is the §4.6 contract-matrix row `gate_block_vector` v2 for the sdk (decode, compact only). Settled by Opus.
+All of these are reversible in a later release.
+
+- **Every port carries the answer-binding walk, not only Python.** The brief asks every port to replay every case
+  in `gate_block_tag02_vectors`. Its `mutations` section can be replayed only by walking the compact answer
+  to `policy_digest`. The walk is about 100 lines, and that is cheaper than a vector section that five ports
+  skip. "Reader only outside Python" (plan §4.6) is kept in the sense that matters: no port writes or seals a
+  block, and no hand-written client calls any of it yet. The client result matrix is L1-sdk.
+- **The binding check has no domain comparison.** A compact answer carries no domain, because the domain is
+  decode context (gate-response v2 §5.2). The runtime's `check_answer_binding` skips the domain check for
+  the compact form, and so does every port. The sdk reads no full-form answer, because a full-form answer
+  is never sealed (L0.5c Q2).
+- **`gate_block_not_answered` is an sdk-local rule name.** `sealable_answer` takes a decoded body. An
+  `unavailable` body has no block, so asking for its answer is refused under this name. The runtime has no
+  equivalent, because its tag rule takes an `OpaqueGateBlock`.
+- **`DecisionRef` and the `decision_ref_vectors` semantic tests are not here.** The L1 brief
+  (`l1-seam-sdk-adapters.md`) assigns them to the L1-sdk wave, with `GATE_SEALED`. The vectors stay
+  vendored, and the test is still owed before L1-D.
+- **seam-sdk#511 (verifier HISTORY_RESET / chain_locator) is not folded in.** It is off this path.
+- **`seam-verify` goes to 0.15.0.** Its decoder now accepts the Q1 bytes, so a record that 0.14.0 refused
+  decodes. That is a reader-visible change, so the crate takes a version (verify `DECISIONS.md` D-050).

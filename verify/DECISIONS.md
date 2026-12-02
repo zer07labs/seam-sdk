@@ -515,3 +515,18 @@ verify-only, `MANIFEST_DOWNGRADE` after a v3, `MANIFEST_VERSION` for boundary fi
 * **Not a compatibility path.** Existing chains keep their history below the boundary; each side is strict.
 * **Lockstep.** Lands with seam-runtime #2039 (0.124.0 train); the differential and the `seamd`
   evidence-bundle tests run against this verifier (`SEAM_SDK_DIR`).
+
+## D-050 — Gate body v2 reads the L0.5c Q1 bytes; the tag-0x02 block's tag rule and binding walk (seam-runtime#2236)
+
+**Decision.** `gate::decode_gate_body_v2` accepts `on_outage` 3 (`escalate`) and the unavailable reasons 7
+(`clock_fault`), 8 (`window_violation`) and 10 (`stale_answer`), as the runtime's `GateBodyV2::decode` does since
+0.165.0 (`docs/specs/seam-gate-block.v2.md` "v2-only prefix bytes"). The check order and every other refusal are
+unchanged. A new `gate_answer` module holds the runtime boundary's tag rule (only tag `0x02` with the `0xD2 0x02`
+prefix) and the compact answer-binding walk (`decision-lifecycle-rules.v1.md` §2), as reader functions.
+
+* **Not on the record path.** `verify_record_v7` and `stage_b::verify_record_entry_v7` still never read a block's
+  payload, and still report the block's contents as not checked (seam-gate-block.v2 "What a verifier checks
+  offline"). The module exists so that this crate replays the same `gate_block_tag02_vectors` rows as the five
+  SDK ports.
+* **Independence is untouched.** No new dependency.
+* **Version 0.15.0.** A v7 record whose Gate body carries a Q1 byte is refused by 0.14.0 and decodes under 0.15.0.
