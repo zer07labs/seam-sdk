@@ -116,6 +116,44 @@
           "conformance/v7/gate_block_v2_vector.json"
         ]
       }
+    },
+    {
+      "name": "gate_block_tag02_vectors",
+      "sha256": "6dd4b9f248a45dbcce7f61efe842b9bb1ce22b4d2513660a4569ea000f8ac548",
+      "copies": {
+        "seam-connectors": [
+          "contract/golden/gate-block-tag02/gate_block_tag02_vectors.json"
+        ],
+        "seam-runtime": [
+          "fixtures/gate_block_tag02_vectors.json"
+        ],
+        "seam-sdk": [
+          "conformance/v7/gate_block_tag02_vectors.json"
+        ]
+      },
+      "source": "seam-runtime"
+    },
+    {
+      "name": "decision_ref_vectors",
+      "sha256": "3730e292559d3a3dbb7fe084eebe9e7acbf1ffceb9bf4485004994c9e8cc9366",
+      "copies": {
+        "decision-api": [
+          "contract/golden/decision-ref/decision_ref_vectors.json"
+        ],
+        "seam-adapters": [
+          "contract/golden/decision-ref/decision_ref_vectors.json"
+        ],
+        "seam-control-plane": [
+          "contract/vendor/seam-runtime/fixtures/decision_ref_vectors.json"
+        ],
+        "seam-runtime": [
+          "fixtures/decision_ref_vectors.json"
+        ],
+        "seam-sdk": [
+          "conformance/v7/decision_ref_vectors.json"
+        ]
+      },
+      "source": "seam-runtime"
     }
   ]
 }

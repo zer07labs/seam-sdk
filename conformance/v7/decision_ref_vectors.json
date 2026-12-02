@@ -1,0 +1,329 @@
+{
+ "spec": "docs/specs/decision-ref.v1.md",
+ "generator": "scripts/decision_ref_vectors.py --write (independent, stdlib only)",
+ "golden": {
+  "file": "fixtures/decision_api_gate_response_v2_golden.json",
+  "source_commit": "cb276ad",
+  "sha256": "a5d08aceb3966be7074c01c6f45037dce42553fb04cf0f36ece451d99f1ad0f8"
+ },
+ "labels": {
+  "digest": "SHA-256(\"seam-decision-ref:test-vector\")"
+ },
+ "decision_id": "SB-F1 DecisionIdV2 (crates/seam-types/tests/fixtures/sbf1/decision_id_v2_vectors.json); not here",
+ "refs": {
+  "valid": [
+   {
+    "name": "context",
+    "ref": "sha256:6ef85800bc67f40e70e6019b9d2c764fb895a4fb3c1be6f75771490c63cc3602",
+    "scheme": "sha256",
+    "certificate_ref_id": null
+   },
+   {
+    "name": "decision_cert",
+    "ref": "decision-cert:sha256:6ef85800bc67f40e70e6019b9d2c764fb895a4fb3c1be6f75771490c63cc3602",
+    "scheme": "decision-cert",
+    "certificate_ref_id": "sha256:6ef85800bc67f40e70e6019b9d2c764fb895a4fb3c1be6f75771490c63cc3602"
+   },
+   {
+    "name": "decision_api",
+    "ref": "decision-api:sha256:6ef85800bc67f40e70e6019b9d2c764fb895a4fb3c1be6f75771490c63cc3602",
+    "scheme": "decision-api",
+    "certificate_ref_id": null
+   }
+  ],
+  "invalid": [
+   {
+    "name": "unknown_scheme",
+    "ref": "md5:6ef85800bc67f40e70e6019b9d2c764fb895a4fb3c1be6f75771490c63cc3602",
+    "rule": "decision_ref_scheme"
+   },
+   {
+    "name": "empty",
+    "ref": "",
+    "rule": "decision_ref_scheme"
+   },
+   {
+    "name": "bare_hex",
+    "ref": "6ef85800bc67f40e70e6019b9d2c764fb895a4fb3c1be6f75771490c63cc3602",
+    "rule": "decision_ref_scheme"
+   },
+   {
+    "name": "uppercase_scheme",
+    "ref": "Decision-API:sha256:6ef85800bc67f40e70e6019b9d2c764fb895a4fb3c1be6f75771490c63cc3602",
+    "rule": "decision_ref_scheme"
+   },
+   {
+    "name": "decision_api_uppercase_hex",
+    "ref": "decision-api:sha256:6EF85800BC67F40E70E6019B9D2C764FB895A4FB3C1BE6F75771490C63CC3602",
+    "rule": "decision_ref_digest"
+   },
+   {
+    "name": "decision_api_63_hex",
+    "ref": "decision-api:sha256:6ef85800bc67f40e70e6019b9d2c764fb895a4fb3c1be6f75771490c63cc360",
+    "rule": "decision_ref_digest"
+   },
+   {
+    "name": "decision_api_65_hex",
+    "ref": "decision-api:sha256:6ef85800bc67f40e70e6019b9d2c764fb895a4fb3c1be6f75771490c63cc36020",
+    "rule": "decision_ref_digest"
+   },
+   {
+    "name": "decision_api_no_sha256",
+    "ref": "decision-api:6ef85800bc67f40e70e6019b9d2c764fb895a4fb3c1be6f75771490c63cc3602",
+    "rule": "decision_ref_digest"
+   },
+   {
+    "name": "decision_cert_uppercase_hex",
+    "ref": "decision-cert:sha256:6EF85800BC67F40E70E6019B9D2C764FB895A4FB3C1BE6F75771490C63CC3602",
+    "rule": "decision_ref_digest"
+   },
+   {
+    "name": "decision_cert_trailing_space",
+    "ref": "decision-cert:sha256:6ef85800bc67f40e70e6019b9d2c764fb895a4fb3c1be6f75771490c63cc3602 ",
+    "rule": "decision_ref_digest"
+   },
+   {
+    "name": "context_short",
+    "ref": "sha256:6ef85800bc",
+    "rule": "decision_ref_digest"
+   }
+  ]
+ },
+ "gate_sealed_refs": [
+  {
+   "case": "advise_follow_model",
+   "leaf_sha256": "sha256:07536244dee308ad39a92b057fc1900a7022be577deec352ceff9c2d598e6209",
+   "ref": "decision-api:sha256:07536244dee308ad39a92b057fc1900a7022be577deec352ceff9c2d598e6209",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "advise_own_rule",
+   "leaf_sha256": "sha256:cee9ddbac1fde3a9f2581de7649992768d7af11b82f9322552d68c29c6dc38e7",
+   "ref": "decision-api:sha256:cee9ddbac1fde3a9f2581de7649992768d7af11b82f9322552d68c29c6dc38e7",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "advise_unknown_authority",
+   "leaf_sha256": "sha256:8abc0478263cdd20365cb4915fd5c43d9615b49a373154c8ab97026741da2475",
+   "ref": "decision-api:sha256:8abc0478263cdd20365cb4915fd5c43d9615b49a373154c8ab97026741da2475",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "advise_vendor_observed",
+   "leaf_sha256": "sha256:a36e117ba95eb60f2c0887bc334389c07053a743bab186e20844ec5299cf71c7",
+   "ref": "decision-api:sha256:a36e117ba95eb60f2c0887bc334389c07053a743bab186e20844ec5299cf71c7",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "business_event_unit",
+   "leaf_sha256": "sha256:7d9d5cd799daadd9301982875ccd3021e660a72e6750a8dd8dc362b044e8b585",
+   "ref": "decision-api:sha256:7d9d5cd799daadd9301982875ccd3021e660a72e6750a8dd8dc362b044e8b585",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "cap_exhausted",
+   "leaf_sha256": "sha256:dea50186ffc0c6fa0a2f38caa3a69c8154552f1b1b73e628af1492cca4914d0b",
+   "ref": "decision-api:sha256:dea50186ffc0c6fa0a2f38caa3a69c8154552f1b1b73e628af1492cca4914d0b",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "certified_automate",
+   "leaf_sha256": "sha256:491cfa2892388ec79bb6222dc442028f270874012188b5199d7aa404af99f88a",
+   "ref": "decision-api:sha256:491cfa2892388ec79bb6222dc442028f270874012188b5199d7aa404af99f88a",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "control_arm",
+   "leaf_sha256": "sha256:8f6c32e11210403301af4ab00a62a164197e57e95f5bf8da3b175c7048ee0ce8",
+   "ref": "decision-api:sha256:8f6c32e11210403301af4ab00a62a164197e57e95f5bf8da3b175c7048ee0ce8",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "exploration_automate",
+   "leaf_sha256": "sha256:c3e4f03a42d53ccc80354b1aae5bfb3e80eb67b49007708fa7318ad9f1830249",
+   "ref": "decision-api:sha256:c3e4f03a42d53ccc80354b1aae5bfb3e80eb67b49007708fa7318ad9f1830249",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "explore_skipped",
+   "leaf_sha256": "sha256:a5f645f1ad20a5848ba80a9df0d8eefb97ff128bf6e396680e8e3d8b7dd052fa",
+   "ref": "decision-api:sha256:a5f645f1ad20a5848ba80a9df0d8eefb97ff128bf6e396680e8e3d8b7dd052fa",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "held_route",
+   "leaf_sha256": "sha256:7df124611a9463bb1169a855b04155ead04227f1154a313bb02b1f9cf1706936",
+   "ref": "decision-api:sha256:7df124611a9463bb1169a855b04155ead04227f1154a313bb02b1f9cf1706936",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "jcs_numbers_exponents",
+   "leaf_sha256": "sha256:a0fa58442ca391d1c31d89e9fce8a7b6b293bd6e0e5caf10294490b3eca7c405",
+   "ref": "decision-api:sha256:a0fa58442ca391d1c31d89e9fce8a7b6b293bd6e0e5caf10294490b3eca7c405",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "jcs_numbers_integral",
+   "leaf_sha256": "sha256:dcdd8391ffbfaf2ab9b7cad41263944a59cd14efa66a6a24dbcaf034c4b5f4cc",
+   "ref": "decision-api:sha256:dcdd8391ffbfaf2ab9b7cad41263944a59cd14efa66a6a24dbcaf034c4b5f4cc",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "jcs_numbers_tenths",
+   "leaf_sha256": "sha256:8586d2fff140abac38a7a99b85fe0d9f6b83455a7e1657eccd90131ab8081088",
+   "ref": "decision-api:sha256:8586d2fff140abac38a7a99b85fe0d9f6b83455a7e1657eccd90131ab8081088",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "jcs_strings_escaped",
+   "leaf_sha256": "sha256:3ad597445718685fbb3c04c1bbda0c6f0073b2806588cbcbee5dc15d343d5767",
+   "ref": "decision-api:sha256:3ad597445718685fbb3c04c1bbda0c6f0073b2806588cbcbee5dc15d343d5767",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "key_window_in_force",
+   "leaf_sha256": "sha256:491cfa2892388ec79bb6222dc442028f270874012188b5199d7aa404af99f88a",
+   "ref": "decision-api:sha256:491cfa2892388ec79bb6222dc442028f270874012188b5199d7aa404af99f88a",
+   "golden_typed_ref": false,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "pre_seal_business_event_ok",
+   "leaf_sha256": "sha256:7d9d5cd799daadd9301982875ccd3021e660a72e6750a8dd8dc362b044e8b585",
+   "ref": "decision-api:sha256:7d9d5cd799daadd9301982875ccd3021e660a72e6750a8dd8dc362b044e8b585",
+   "golden_typed_ref": false,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "pre_seal_ok",
+   "leaf_sha256": "sha256:491cfa2892388ec79bb6222dc442028f270874012188b5199d7aa404af99f88a",
+   "ref": "decision-api:sha256:491cfa2892388ec79bb6222dc442028f270874012188b5199d7aa404af99f88a",
+   "golden_typed_ref": false,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "prepared",
+   "leaf_sha256": "sha256:c57b2808350c97451f76f1b6778442a52402da8a904b9e9cc8dff9b2456f2bbf",
+   "ref": "decision-api:sha256:c57b2808350c97451f76f1b6778442a52402da8a904b9e9cc8dff9b2456f2bbf",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "refused_paused",
+   "leaf_sha256": "sha256:f5422dcc9f5721571b656b77f00b76cab03cfd190a30db1ac191ececd9fd3c9f",
+   "ref": "decision-api:sha256:f5422dcc9f5721571b656b77f00b76cab03cfd190a30db1ac191ececd9fd3c9f",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "refused_withdrawn",
+   "leaf_sha256": "sha256:bf929986052b5a733f0fc1f3591f02f8724906d4488e874684b93c66a393b324",
+   "ref": "decision-api:sha256:bf929986052b5a733f0fc1f3591f02f8724906d4488e874684b93c66a393b324",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "route_certificate",
+   "leaf_sha256": "sha256:cee4faf6694c8d8e8b2e4b4c6fb62a36da3211fd888ca4eae5ba013a442b5138",
+   "ref": "decision-api:sha256:cee4faf6694c8d8e8b2e4b4c6fb62a36da3211fd888ca4eae5ba013a442b5138",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "route_rule",
+   "leaf_sha256": "sha256:60f390c7737287834b11224c090163fa453cce97ea804af87b2e1c31c0095332",
+   "ref": "decision-api:sha256:60f390c7737287834b11224c090163fa453cce97ea804af87b2e1c31c0095332",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "rule_automate",
+   "leaf_sha256": "sha256:aff916ff3355d648e44d10df2d65721063310da62f39f1170cf5ff9599ff701c",
+   "ref": "decision-api:sha256:aff916ff3355d648e44d10df2d65721063310da62f39f1170cf5ff9599ff701c",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "score_unavailable",
+   "leaf_sha256": "sha256:87ec95e4599b168f5e79c11858b36d00bad2b84fcc00c76852a3238324ffda30",
+   "ref": "decision-api:sha256:87ec95e4599b168f5e79c11858b36d00bad2b84fcc00c76852a3238324ffda30",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "score_unavailable_with_release",
+   "leaf_sha256": "sha256:140dbf00379c6b0c975a1e6f84a21550e71b8df3a113d34c65048667f22c6b47",
+   "ref": "decision-api:sha256:140dbf00379c6b0c975a1e6f84a21550e71b8df3a113d34c65048667f22c6b47",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "unknown_values",
+   "leaf_sha256": "sha256:1752f404f67ce02047eba01599877965e26d44f986e0c08266022582ec371f3c",
+   "ref": "decision-api:sha256:1752f404f67ce02047eba01599877965e26d44f986e0c08266022582ec371f3c",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  }
+ ],
+ "decision_id_cap": {
+  "parts_max": 85,
+  "id_max": 128,
+  "cases": [
+   {
+    "name": "live_85",
+    "tenant": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "flow_id": "ffffffffffffffffffffffffffffffffffffffffffff",
+    "placement": "l",
+    "parts_len": 85,
+    "id_len": 128,
+    "decision_id": "dec:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:ffffffffffffffffffffffffffffffffffffffffffff:l:0193a5b2-7c4e-7d10-8f00-000000000001",
+    "expect": "accept"
+   },
+   {
+    "name": "live_86",
+    "tenant": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "flow_id": "fffffffffffffffffffffffffffffffffffffffffffff",
+    "placement": "l",
+    "parts_len": 86,
+    "id_len": 129,
+    "decision_id": "dec:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:fffffffffffffffffffffffffffffffffffffffffffff:l:0193a5b2-7c4e-7d10-8f00-000000000001",
+    "expect": "decision_id_too_long"
+   },
+   {
+    "name": "sandbox_85",
+    "tenant": "tttttttttttttttttttttttttttttttttttttttt",
+    "flow_id": "ggggggggggggggggggggggggggggggggggggggg",
+    "placement": "s12345",
+    "parts_len": 85,
+    "id_len": 128,
+    "decision_id": "dec:tttttttttttttttttttttttttttttttttttttttt:ggggggggggggggggggggggggggggggggggggggg:s12345:0193a5b2-7c4e-7d10-8f00-000000000001",
+    "expect": "accept"
+   },
+   {
+    "name": "sandbox_86",
+    "tenant": "tttttttttttttttttttttttttttttttttttttttt",
+    "flow_id": "ggggggggggggggggggggggggggggggggggggggg",
+    "placement": "s123456",
+    "parts_len": 86,
+    "id_len": 129,
+    "decision_id": "dec:tttttttttttttttttttttttttttttttttttttttt:ggggggggggggggggggggggggggggggggggggggg:s123456:0193a5b2-7c4e-7d10-8f00-000000000001",
+    "expect": "decision_id_too_long"
+   }
+  ]
+ }
+}
