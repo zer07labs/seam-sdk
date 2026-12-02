@@ -228,7 +228,7 @@ fn compact_walker_refusals() {
     let mut bad_source = p.clone();
     bad_source[52] = 5;
     for (why, bytes) in [
-        ("presence", p[..6].to_vec()),
+        ("inside ask_id", p[..6].to_vec()),
         ("policy_digest", p[..at + 31].to_vec()),
         ("unit_source", bad_source),
     ] {

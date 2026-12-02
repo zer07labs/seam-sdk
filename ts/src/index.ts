@@ -21,6 +21,7 @@ export * from "./outcome.js";
 export * from "./certificate.js";
 export { REQUESTER_ID_MAX_BYTES, REQUESTER_ID_MIN_BYTES, validRequesterId } from "./requester.js";
 export * from "./crypto.js";
+export * from "./gate_v2.js";
 // Flows W2 (A7): the event's flow attribution — attributed, unsealed; absence is normal.
 export { flowRefOf, type FlowRefCarrier } from "./flow.js";
 // Stage B (SB-F1): the unsealed log position (chain, flow_seq) and a step's server-assigned position.

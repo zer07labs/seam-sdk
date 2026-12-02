@@ -154,11 +154,11 @@ def test_tag02_payload_without_the_compact_prefix_is_refused(bad):
 @pytest.mark.parametrize(
     "mutate,why",
     [
-        (lambda p: p[:4] + p[4:6], "truncated after the presence bits"),
+        (lambda p: p[:6], "truncated inside ask_id"),
         (lambda p: p[: p.index(POLICY) + 31], "truncated inside policy_digest"),
         (lambda p: p[:52] + b"\x05" + p[53:], "unknown unit source"),
     ],
-    ids=["presence", "policy_digest", "unit_source"],
+    ids=["ask_id", "policy_digest", "unit_source"],
 )
 def test_compact_walker_refusals(mutate, why):
     p = bytes.fromhex(BLOCKS["certified_automate"]["gate_body"][40:])
