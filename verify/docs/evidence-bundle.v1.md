@@ -1,4 +1,8 @@
-<!-- Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ 1603764cb on runtime main (refreshed 2026-11-27).
+<!-- Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ 1e22f2e1f on runtime main (refreshed 2026-12-02).
+     seam-runtime#2297 (SB-F3 PR A, 0.171.0) merged: wording only. The decision id form `dec:{tenant}:{session_id}`
+     (since P5) is now named in the binding-frame note. The vectors and seam-verify are unchanged.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ 1603764cb on runtime main (refreshed 2026-11-27).
      seam-runtime#2122 (P4) merged; the bytes are unchanged from the branch pin @ acbecf604. §Verifying step 4 now also requires the TCT `jti` to equal the TCT `jti`
      derivation over the chained payload's `decision_id` and `sealed_at` (a genuine seal replayed onto another record
      is refused). No manifest, digest or member-format change.
@@ -130,7 +134,7 @@ unlinked from the chain, and a binding without its Commitment proves nothing.
 {
   "format": "seam-evidence-bundle.v2",
   "scope": "decision",
-  "decision_id": "dec:{tenant}:{session_id}",
+  "decision_id": "dec:{tenant}:{flow}:{l|s<v>}:{uuid}",
   "tenant": "…",
   "exported_at": 1700000000000,
   "issuer": { "aid": "aid:pubkey:…", "ed25519_public_key": "<64 hex>", "pin": "…" },
@@ -236,8 +240,8 @@ binding_digest = ce1b699d3e67cfd8c16a3c0686eb22e1ea525b926d9d3a44a393ed838aa84ce
 
 This is pinned by `evidence_binding_payload_golden` in `crates/seam-trust-aitp/src/lib.rs`, and was
 reproduced independently from this text in Python. The example's `decision_id` is a framing vector,
-not a well-formed id: since P5 a decision id is `dec:{tenant}:{session_id}` (`DecisionId::for_session`,
-`crates/seam-types/src/ids.rs`), and `binding.json` carries that string. The binding frames
+not a well-formed id: since SB-F3 (0.171.0) a decision id is `dec:{tenant}:{flow}:{l|s<v>}:{uuid}` (`DecisionIdV2`,
+`crates/seam-types/src/ids.rs`; P5's `dec:{tenant}:{session_id}` before it), and `binding.json` carries that string. The binding frames
 `decision_id` as opaque UTF-8, so the vector is unaffected.
 
 The binding is a statement the issuer makes at export time and cannot later deny. It does not replace

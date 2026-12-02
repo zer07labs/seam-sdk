@@ -42,7 +42,19 @@ def test_key_roles_are_disjoint():
     # The runtime refuses a root in which a signer key equals a root pin or an operator key.
     root_pin = g._pub(g.ROOT_SEED)
     signer = g._pub(g.TENANT_SEED)
-    assert len({root_pin, signer, *g.OPERATOR_KEYS}) == 2 + len(g.OPERATOR_KEYS)
+    index = g._pub(g.INDEX_SEED)
+    assert len({root_pin, signer, index, *g.OPERATOR_KEYS}) == 3 + len(g.OPERATOR_KEYS)
+
+
+def test_root_carries_the_admission_freshness_sections():
+    # A 0.171.0 runtime governs only from a root with exactly config_staleness {"s_ms": 900000}
+    # (seam_config_root::freshness); index_keys is the root-only index signer role.
+    root = g.default_root()
+    assert root["config_staleness"] == {"s_ms": 900_000}
+    assert root["index_keys"] == [
+        {"alg": "ed25519", "public_key_hex": g._pub(g.INDEX_SEED)}
+    ]
+    assert 0 < root["not_after_ms"] - root["generated_at"] <= 24 * 60 * 60 * 1000
 
 
 def test_policy_digest_matches_the_runtime_init_policy():

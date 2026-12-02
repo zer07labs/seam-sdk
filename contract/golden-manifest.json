@@ -23,7 +23,7 @@
     },
     {
       "name": "entry_record_header_vectors",
-      "sha256": "c194841e0746b61cbec2b6a284ba93e70a94344f7f45bedede3c7a058a29b07d",
+      "sha256": "3b23f01330268122df013cdc6474d5c90753a2883cdcb23d016267226caaa322",
       "copies": {
         "seam-runtime": [
           "crates/seam-types/tests/fixtures/sbf1/entry_record_header_vectors.json"

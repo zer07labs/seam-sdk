@@ -1409,6 +1409,12 @@ pub const ADVISORY_KINDS: &[&str] = &[
     // empty prev_checksum by design. The ORIGINAL row is verified where it sits in the stream; the copy
     // inside the wrapper is never walked as a link (it would read as a replay).
     "EVENT_REDRIVEN",
+    // ADVISORY per spec §History reset (tag 35, SB-F3 D-F3-15, seam-runtime#2297): unchained and unsigned,
+    // no digest/checksum by design. The runtime verifier lists it too. This build does NOT yet apply the
+    // spec's verifier rule (restart the tenant's running heads at the marker and report each reset), so a
+    // stream that continues past a marker is refused at the first post-reset genesis link: fail-safe,
+    // never a false green. seam-sdk#511.
+    "HISTORY_RESET",
 ];
 
 /// Every `kind` this build was written against — the vendored spec's `enum EventKind`, in full.
@@ -1500,6 +1506,7 @@ mod tests {
             "SESSION_LIFECYCLE",
             "AUTHORIZE_EVALUATED",
             "EVENT_REDRIVEN",
+            "HISTORY_RESET",
         ]
         .into();
         let ours: BTreeSet<&str> = ADVISORY_KINDS.iter().copied().collect();
@@ -1571,8 +1578,17 @@ mod tests {
         // Layer 2 — the spec itself. Same source, same override, same no-skip rule as the advisory
         // tripwire; see `spec_event_kinds` for why there is no environment in which this cannot read.
         //
-        // No recorded gap: `CHAIN_MANIFEST`, the last one (W4 train 1), is modelled since W5 (rt#1910).
-        let (spec_path, spec_set) = spec_event_kinds(|_| true);
+        // The one recorded gap: `HISTORY_RESET` (tag 35, SB-F3, seam-runtime#2297). Its payload (epoch,
+        // reason, reset_at) is not modelled and the spec's reset rule is not applied, so a marker is
+        // disclosed as unverified content (`ChainReport::unmodelled`), never folded into a green claim.
+        // Remove the entry when seam-sdk#511 models it. (`CHAIN_MANIFEST`, the previous gap, is modelled
+        // since W5, rt#1910.)
+        const RECORDED_UNMODELLED: &[&str] = &["HISTORY_RESET"];
+        let (spec_path, spec_set) = spec_event_kinds(|l| {
+            !RECORDED_UNMODELLED
+                .iter()
+                .any(|k| l.trim_start().starts_with(k))
+        });
         let ours: BTreeSet<String> = MODELLED_KINDS.iter().map(|s| (*s).to_owned()).collect();
         assert_eq!(
             ours,

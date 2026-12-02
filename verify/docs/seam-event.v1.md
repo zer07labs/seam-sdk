@@ -1,4 +1,11 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 65cfddc on runtime main (refreshed 2026-12-01).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 1e22f2e on runtime main (refreshed 2026-12-02).
+     seam-runtime#2297 (SB-F3 PR A, 0.171.0) merged: the advisory, unchained HISTORY_RESET kind (HistoryReset, tag 35),
+     the transport partition key, and chain_locator's writer (the port-sealed DECISION_SEALED row only). The SDKs carry
+     the new fields as generated-message passthrough (contract/event-field-manifest.txt). seam-verify does NOT yet
+     implement this copy's verifier rules for HISTORY_RESET (report `history_resets`) or the chain_locator refusals;
+     that gap is tracked in its own issue, and this copy states the spec the verifier must reach.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 65cfddc on runtime main (refreshed 2026-12-01).
      seam-runtime#2236 (L0.5c decision-lifecycle contract, 0.165.0) merged: CONTRACT ONLY, no runtime produces any of it
      yet. LearningOutcome tags 8-14 (label fields), DecisionSealed.gate (GateSeal, tag 20) and subject_commitments
      (tag 21), both outside record digest v4 and the commitment digests; CertificateRef.provenance gains
@@ -226,7 +233,7 @@ SeamEvent {
   leaf_index:      u32       // S-3 — this member's 0-based place in its batch; CHAINED kinds only; see §Merkle batch link (tag 31)
   leaf_count:      u32       // S-3 — the batch's member count (>= 1); CHAINED kinds only (tag 32)
   inclusion_path:  [bytes]   // S-3 — RFC 9162 inclusion path of `digest` into the batch root, leaf to root (tag 33)
-  chain_locator:   ChainLocator? // SB-F1 — the Stage B chain + `flow_seq`; UNSEALED; NO WRITER until SB-F3; see §Stage B position `chain_locator` (tag 34)
+  chain_locator:   ChainLocator? // SB-F1 — the Stage B chain + `flow_seq`; UNSEALED; written from SB-F3 on the port-sealed DECISION_SEALED only; see §Stage B position `chain_locator` (tag 34)
 }
 
 enum EventKind {
@@ -242,6 +249,7 @@ enum EventKind {
   // tag 24 RESERVED — POLICY_DENIED retired in Authorize D3; a refusal is a chained `commit.policy_deny` AUDIT_ENTRY
   EVENT_REDRIVEN    // ADVISORY — an operator re-drove an existing outbox event by reference; wraps its bytes (not chained; tag 26)
   CHAIN_MANIFEST    // the issuer-signed list of a tenant's flow chains (Flows train 1; CHAINED on the tenant chain; tag 30)
+  HISTORY_RESET // ADVISORY — a tenant's history was deleted; drop derived state (not chained; tag 35)
 }
 ```
 
@@ -1279,6 +1287,10 @@ same lock as the global `seq`. `optional` because **`0` is a real value** (a ten
   4. `tenant_seq` absent **at or after** the `tenant_seq` cutoff is a producer defect.
   5. A gap is evidence of loss *in transit or retention*; for chained kinds confirm against the tenant's
      `CHAIN_HEAD_ATTESTATION.attested_len` before treating it as data loss.
+  6. A `HISTORY_RESET` for `T` restarts the counter: the marker is `tenant_seq = 0`, and rules
+     2-5 apply from it. That restart is never a replay. A record of `T` on the same partition at an offset below
+     the stored marker offset is deleted history and is dropped. See
+     [History reset](#history-reset-history_reset-tag-35--sb-f3).
 - **Does not** give ordering across tenants (use `seq`), is scoped to one delivery stream (key it
   `(stream_id, tenant)` when a consumer reads several cells), does not backfill, and a database restored from an
   older snapshot re-issues counters already shipped (same hazard as `seq`, `docs/runbooks/outbox-seq-reset.md`);
@@ -1301,6 +1313,97 @@ Normative. SB-F1 (train T1) states the retirement; SB-F7 (train T2) deletes.
 - **At T2** the fields are deleted and their tags are `reserved` (`reserved 3, 25;` on `SeamEvent`), so a tag is
   never reassigned. The proto marks them in comments only, never `[deprecated = true]`.
 - This replaces the earlier rule that tag 25 is permanent once consumers vendor the descriptor.
+
+### History reset: `HISTORY_RESET` (tag 35) — SB-F3
+
+**Normative. SB-F3** (D-F3-15, CONFIRMED: ruled-by Fable W8-72 review, 2026-11-30; design in
+`plans/write-path-stage-b.md` §2.9). Producer: migration 0082's boot runner (`seam-store`, P3b).
+
+```
+HistoryReset  history_reset = 35;   // SeamEvent, the HISTORY_RESET payload
+message HistoryReset { uint64 epoch = 1; string reason = 2; uint64 reset_at = 3; }
+```
+
+A cell may delete a tenant's history: its sealed records, audit chains and outbox, never its configuration.
+Migration 0082 (SB-F3) does it once for every tenant. Afterwards the tenant's `tenant_seq` restarts at `0`, and
+its tenant and flow chains restart at genesis. The global `seq` and the outbox position do not restart.
+`HISTORY_RESET` tells every consumer to drop what it derived from the deleted history.
+
+- **The marker.**
+  - **Kind:** `HISTORY_RESET`. It is **advisory, not chained**: no `prev_checksum`, `digest`, `checksum`, `chain`
+    or batch fields. Like every advisory kind it is **unsigned**.
+  - **It carries no `chain_locator`.** It is not a chain position.
+  - **Envelope:** classification fixed `Internal`, `namespace` empty, no `session_id` and no `decision_id`. The
+    envelope `tenant` is the reset tenant and is never empty; there is no system-partition marker. `event_id` is
+    `{stream_id}/{tenant}#history-reset#{epoch}`: one per (tenant, epoch), so a re-delivery dedups and a later
+    reset never collides with it.
+- **Payload.**
+  - `epoch` is the tenant's reset epoch on this `stream_id`: `1` at the first reset, +1 per later reset, never
+    lowered or reused; a tenant destroy does not reset it. The epoch is in the payload only; no other event
+    carries it.
+  - `reason` is a closed set: `seal_store_v1` (migration 0082). Any other value is refused.
+  - `reset_at` is the deletion time, in ms.
+- **Producer rules.**
+  1. The marker is written in the same transaction as the deletion, under the stream lock, so the two commit
+     together. The cell's `tenant_reset_epoch` row holds the epoch.
+  2. The marker is the tenant's **`tenant_seq = 0`** after the deletion, and the tenant's first event after it in
+     outbox order.
+  3. One marker per reset tenant that had at least one event (the cell's per-tenant counter row names it); a
+     tenant with no event has nothing to reset and gets none.
+  4. The memory backend never resets, so it never emits a marker.
+  5. `HISTORY_RESET` is a **Postgres-outbox-era kind**. In Stage B a deletion of a tenant's history is a
+     control-chain entry (`seam-entry.v1` kind 4 control, `control_kind` 4 destroy), so the Stage B publisher (F5)
+     emits no marker, and after SB-F7 no producer writes the kind.
+- **Transport rule.**
+  - On a topic with more than one partition, a relay or publisher produces the marker to **every** partition.
+  - On a single-partition topic, or a per-tenant topic, it is delivered in order.
+- **Consumer rule.** Each consumer keeps, per `(stream_id, tenant)`, the current epoch `E_c` (starting at `0`) and,
+  per partition, the offset of the marker that set it.
+  1. A marker with `epoch > E_c`: drop all of the tenant's derived state (the `tenant_seq` counter, every chain
+     running head, every `(chain, flow_seq)` tracker, fold state); commit `E_c = epoch` and the marker's offset on
+     that partition durably before acking it; restart the `tenant_seq` counter at the marker's `0`. A higher epoch
+     drops all lower-epoch state. Configuration is not on the stream and is kept.
+  2. A marker with `epoch ≤ E_c` is a duplicate: ignore it.
+  3. **Replays by position:** a record of the tenant on that partition at an offset below the stored marker offset
+     belongs to deleted history. Drop it, count it, and never write it to a sink.
+  4. The marker is a trigger for destructive lake resets, not their authority: those stay owner-gated
+     (`seam-learning/scripts/reset-learning-state.py`, `seam-connectors/docs/runbooks/flows-w4r-reset.md`).
+- **Verifier rule.** A verifier restarts the tenant's running heads at the marker, as rule 1 does. The marker is
+  unsigned, so it proves nothing about the history before it. A verifier MUST report every reset it honours: name
+  the tenant and count the resets, and in the chain-keyed walk also give a warning. `seam-verify` reports it as
+  `history_resets` in JSON, a `history reset` line in text, and a `HISTORY_RESET honoured` warning per chain-keyed
+  reset. A verified window that starts at a marker is never proof that no earlier history existed.
+- **Deploy order.** Consumers deploy their handling of this kind BEFORE any cell writes it. Until then they
+  dead-letter it as an unknown kind, and the deletion it reports cannot be undone. The 0082 handoff refuses a
+  partner or prd apply without `--consumers-ready`.
+
+### Transport partition key — SB-F3
+
+**Normative for the relay, from SB-F3** (D-F3-16, CONFIRMED: ruled-by Fable W8-72 review, 2026-11-30;
+`plans/write-path-stage-b.md` §2.9). The one implementation is `seam_store::transport_partition_key`, which the relay
+and any later publisher reuse. It needs no new wire field. A key **only chooses a partition**. It adds no
+ordering guarantee beyond "one key, one partition, in produce order", and it changes nothing on the seal path or in
+`(chain, flow_seq)`. **Open for F5:** the Stage B plan names no post-F7 source for the advisory kinds; F5 settles it
+before this rule is normative for the Stage B publisher.
+
+| Kind | Key |
+|---|---|
+| Any event that carries `chain_locator` | `escape(tenant)\|escape(flow_id)\|escape(env)\|version\|stripe`, the chain without `flow_seq` |
+| `LEARNING_DECISION`, `LEARNING_OUTCOME` | (1) `escape(tenant)\|escape(mode)` from the event's own `policy_key`, when present with a non-empty `mode` (`task_type` and `context_class` are excluded); (2) otherwise the envelope `decision_id`; (3) otherwise `event_id` |
+| `HISTORY_RESET` | sent to every partition; `escape(tenant)` on a single partition |
+| Every other kind | `event_id` |
+
+`escape` is the arm-key escaping of [`learning-keys.md`](learning-keys.md).
+- **The learning kinds never carry `chain_locator`, and they carry no reference to the decision's chain.** Their
+  decision is the envelope `decision_id`. A consumer cannot derive the id's stripe (it comes from CP stripe-count
+  history, SB R6), and the learning fold needs one arm on one consumer, which a chain key would split.
+- **Why `(tenant, mode)`.** Both are sealed facts of the decision, and the key is still a function of the arm, so
+  one arm stays on one consumer. A `TaskTypeMap` replacement between a decision and its outcome no longer moves the
+  key.
+- **Co-location.** A decision's `LEARNING_DECISION` rows and its `LEARNING_OUTCOME`s share a partition when both
+  carry a `policy_key` with a mode. When learning is enabled at the decision and disabled at the outcome, the
+  outcome falls to `decision_id` and may land elsewhere: the online join drops it as an orphan, and learning's
+  hourly batch heals it.
 
 ### Delivery stream `stream_id` (additive, tag 27 — every kind, UNSEALED) — k8s P7
 
@@ -1411,8 +1514,11 @@ Normative. The same message is `seam.api.v1.SessionStep.locator` (the seal ack).
   (one Raft group and one `flow_seq` space per chain). Two locators compare only when their chains are equal;
   there is no order across chains. A larger `flow_seq` than the next expected one on a chain is a gap, an equal
   or smaller one a duplicate.
-- **No writer until SB-F3.** Every event emitted before it has the field absent, and its bytes are what they
-  were before the field existed.
+- **The writer (SB-F3).** Only the `DECISION_SEALED` row of a seal made through the seal port carries it, at
+  the entry's own position (the same locator the port answers and `SessionStep.locator` returns). Every other kind,
+  the learning kinds included, has it absent, and so does every event emitted before SB-F3: its bytes are what
+  they were before the field existed. `seam-verify` refuses a malformed locator, one on a learning kind, and one
+  whose tenant is not the event's.
 - **UNSEALED on the event.** In no record digest, checksum or event signature. The position is bound by the
   chain link over the Stage B entry (`seam-chain-link:v1`, [`seam-entry.v1`](seam-entry.v1.md)), which covers
   the chain key and `flow_seq`.

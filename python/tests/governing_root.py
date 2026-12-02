@@ -36,6 +36,15 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 # Public constants — the runtime's demo root and tenant-document seeds. Nothing here is secret.
 ROOT_SEED = bytes([0xD0] * 32)
 TENANT_SEED = bytes([0xD1] * 32)
+#: The control plane's published-index signer (seam-runtime SB-F3 P5b, W8-88/W8-90): a root-only key role, disjoint
+#: from the root pin, the operator keys and every tenant signer. A ``file://`` root serves no signed index, so the
+#: key is carried only so the root has the shape a 0.171.0 runtime governs from (``seam-ops`` init writes the same).
+INDEX_SEED = bytes([0xD2] * 32)
+
+#: S, the admission staleness bound (``seam_config_root::freshness::CONFIG_STALENESS_MS``). The root must carry
+#: exactly ``{"s_ms": 900000}``: a 0.171.0 runtime refuses to govern from a root without it, installs no
+#: operator keys, and so answers MGMT_PLANE_LOCKED and "namespace is not governed".
+CONFIG_STALENESS_MS = 900_000
 
 DEMO_TENANT = "design-partner"
 DEMO_NAMESPACE = "design-partner/fraud"
@@ -168,6 +177,8 @@ def default_root(**sections: Any) -> dict:
         "operator_keys": [
             {"alg": "ed25519", "public_key_hex": k} for k in OPERATOR_KEYS
         ],
+        "config_staleness": {"s_ms": CONFIG_STALENESS_MS},
+        "index_keys": [{"alg": "ed25519", "public_key_hex": _pub(INDEX_SEED)}],
         **sections,
     }
 
