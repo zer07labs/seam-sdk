@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.173.0 — 2026-12-02
+
 ## 0.170.0 — 2026-12-01
 
 ### Docs — `REFUSAL_UNRECORDED`'s retry hint is jittered on Authorize and Admit (w61, seam-runtime#2279)
