@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -179,7 +180,7 @@ class IdentityFileTest {
     byte[] seed = new byte[32];
     for (int i = 0; i < 32; i++) seed[i] = (byte) i;
     Path p = dir.resolve("partner.json");
-    Files.writeString(
+    write0600(
         p,
         "{\"version\": 1, \"seed_hex\": \""
             + HexFormat.of().formatHex(seed)
@@ -217,7 +218,7 @@ class IdentityFileTest {
     int i = 0;
     for (String[] c : cases) {
       Path p = dir.resolve("bad" + i++ + ".json");
-      Files.writeString(p, c[0]);
+      write0600(p, c[0]);
       IdentityFileError e = assertThrows(IdentityFileError.class, () -> IdentityFile.load(p));
       assertTrue(e.getMessage().contains(c[1]), c[0] + " -> " + e.getMessage());
     }
@@ -247,7 +248,7 @@ class IdentityFileTest {
 
   private static Path writeWithAid(Path dir, String name, String aidJson) throws Exception {
     Path p = dir.resolve(name + ".json");
-    Files.writeString(
+    write0600(
         p,
         "{\"version\": 1, \"seed_hex\": \""
             + FIXTURE_SEED_HEX
@@ -289,7 +290,7 @@ class IdentityFileTest {
   @Test
   void theSharedAidFixtureLoadsWithItsRecordedAid() throws Exception {
     // Written by Python's create_identity_file (seam-sdk#274); the TS suite pins its bytes.
-    Path p = Path.of("..", "ts", "tests", "fixtures", "identity_v1_aid_python.json");
+    Path p = AID_FIXTURE; // a 0600 copy: the checkout gives the committed file 0644
     JsonObject data = JsonParser.parseString(Files.readString(p)).getAsJsonObject();
     assertEquals(FIXTURE_AID, data.get("aid").getAsString());
     IdentityFile.LoadedIdentity loaded = IdentityFile.load(p);
@@ -303,7 +304,7 @@ class IdentityFileTest {
   @Test
   void aLegacyFileWithoutAidLoadsUnchanged(@TempDir Path dir) throws Exception {
     Path p = dir.resolve("legacy.json");
-    Files.writeString(
+    write0600(
         p,
         "{\"version\": 1, \"seed_hex\": \""
             + FIXTURE_SEED_HEX
@@ -320,10 +321,33 @@ class IdentityFileTest {
 
   // seam-sdk#274 (D-FACTS-API, D-LEGACY-AID, D-FACTS-CHECKS): the seed-free facts loader.
 
+  // security-q1 P4: the loader refuses a group/other-accessible key file, and a git checkout gives
+  // the committed fixtures 0644 — so every test loads a 0600 copy, never the checked-out file.
   private static final Path LEGACY_FIXTURE =
-      Path.of("..", "ts", "tests", "fixtures", "identity_v1_python.json");
+      privateCopy(Path.of("..", "ts", "tests", "fixtures", "identity_v1_python.json"));
   private static final Path AID_FIXTURE =
-      Path.of("..", "ts", "tests", "fixtures", "identity_v1_aid_python.json");
+      privateCopy(Path.of("..", "ts", "tests", "fixtures", "identity_v1_aid_python.json"));
+
+  private static Path privateCopy(Path src) {
+    try {
+      Path dir = Files.createTempDirectory("seam-id-fixtures-");
+      dir.toFile().deleteOnExit();
+      Path dst = dir.resolve(src.getFileName());
+      Files.copy(src, dst);
+      Files.setPosixFilePermissions(dst, PosixFilePermissions.fromString("rw-------"));
+      dst.toFile().deleteOnExit();
+      return dst;
+    } catch (IOException e) {
+      throw new java.io.UncheckedIOException(e);
+    }
+  }
+
+  /** Write a key file owner-only, explicitly — never depend on the umask. */
+  static Path write0600(Path p, CharSequence text) throws IOException {
+    Files.writeString(p, text);
+    Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rw-------"));
+    return p;
+  }
   private static final Pattern HEX64 = Pattern.compile("[0-9a-fA-F]{64}");
 
   private static List<String> factsOf(IdentityFile.IdentityFacts f) {
@@ -384,7 +408,7 @@ class IdentityFileTest {
     byte[] seed = new byte[32];
     for (int i = 0; i < 32; i++) seed[i] = (byte) i;
     Path partner = dir.resolve("partner.json");
-    Files.writeString(
+    write0600(
         partner,
         "{\"version\": 1, \"seed_hex\": \""
             + HexFormat.of().formatHex(seed)
@@ -456,7 +480,7 @@ class IdentityFileTest {
     int i = 0;
     for (String[] c : cases) {
       Path p = dir.resolve("bad" + i++ + ".json");
-      Files.writeString(p, c[0]);
+      write0600(p, c[0]);
       assertSameRefusal(p, c[1]);
     }
     for (String aid : List.of("\"" + trimmed + "\"", "\"\"", "null", "42")) {
@@ -464,5 +488,85 @@ class IdentityFileTest {
     }
     Path missing = dir.resolve("nope.json");
     assertSameRefusal(missing, "bootstrap file not found: " + missing);
+  }
+
+  // ── security-q1 P4: a key file accessible by group or others is refused ──────────────────────
+
+  private static Path permFile(Path dir, String perms) throws IOException {
+    assumeTrue(FileSystems.getDefault().supportedFileAttributeViews().contains("posix"));
+    Path p = write0600(dir.resolve("perm.json"), Files.readString(AID_FIXTURE));
+    Files.setPosixFilePermissions(p, PosixFilePermissions.fromString(perms)); // never the umask
+    return p;
+  }
+
+  private static String permMessage(Path p, String mode) {
+    return "bootstrap file "
+        + p
+        + " is accessible by group or others (mode "
+        + mode
+        + "); it holds a private key — run: chmod 600 "
+        + p;
+  }
+
+  @Test
+  void groupOrOtherAccessibleKeyFileIsRefusedByBothLoaders(@TempDir Path dir) throws Exception {
+    String[][] cases = {
+      {"rw-r--r--", "0644"}, {"rw-r-----", "0640"}, {"rw--w----", "0620"}, {"rw----r--", "0604"},
+      {"rw-rw----", "0660"}, {"rw-rw-rw-", "0666"}, {"rwx---r--", "0704"},
+    };
+    for (String[] c : cases) {
+      Path p = permFile(Files.createTempDirectory(dir, "m"), c[0]);
+      IdentityFileError full = assertThrows(IdentityFileError.class, () -> IdentityFile.load(p));
+      assertEquals(permMessage(p, c[1]), full.getMessage());
+      IdentityFileError facts =
+          assertThrows(IdentityFileError.class, () -> IdentityFile.loadFacts(p));
+      assertEquals(permMessage(p, c[1]), facts.getMessage());
+    }
+  }
+
+  @Test
+  void the0644MessageIsThePinnedLiteral(@TempDir Path dir) throws Exception {
+    Path p = permFile(dir, "rw-r--r--");
+    IdentityFileError e = assertThrows(IdentityFileError.class, () -> IdentityFile.load(p));
+    assertEquals(
+        "bootstrap file "
+            + p
+            + " is accessible by group or others (mode 0644); it holds a private key — run: chmod 600 "
+            + p,
+        e.getMessage());
+  }
+
+  @Test
+  void ownerOnlyKeyFileLoads(@TempDir Path dir) throws Exception {
+    for (String perms : List.of("rw-------", "r--------")) {
+      Path p = permFile(Files.createTempDirectory(dir, "m"), perms);
+      assertEquals(FIXTURE_AID, IdentityFile.load(p).aid());
+      assertEquals(FIXTURE_AID, IdentityFile.loadFacts(p).aid());
+    }
+  }
+
+  @Test
+  void aSymlinkIsJudgedByItsTarget(@TempDir Path dir) throws Exception {
+    Path target = permFile(dir, "rw-r--r--");
+    Path link = Files.createSymbolicLink(dir.resolve("link.json"), target);
+    IdentityFileError e = assertThrows(IdentityFileError.class, () -> IdentityFile.load(link));
+    assertEquals(permMessage(link, "0644"), e.getMessage());
+    Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rw-------"));
+    assertEquals(FIXTURE_AID, IdentityFile.load(link).aid());
+  }
+
+  @Test
+  void theLibpqRule() {
+    int[][] cases = { // mode, uid, refused
+      {0600, 1000, 0}, {0400, 1000, 0}, {0640, 1000, 1}, {0440, 1000, 1}, {0604, 1000, 1},
+      {0440, 0, 0}, // k8s Secret under fsGroup: 0440 root:fsGroup
+      {0640, 0, 0}, {0660, 0, 1}, {0644, 0, 1}, {0444, 0, 1},
+    };
+    for (int[] c : cases) {
+      assertEquals(
+          c[2] == 1,
+          IdentityFile.keyFileModeProblem(c[0], c[1]),
+          String.format("mode %04o uid %d", c[0], c[1]));
+    }
   }
 }

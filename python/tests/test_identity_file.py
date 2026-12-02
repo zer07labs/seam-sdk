@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import atexit
 import dataclasses
 import hashlib
 import importlib.util
 import json
 import os
 import re
+import shutil
 import stat
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -34,10 +37,29 @@ FIELDS = dict(agent_id="ap-clerk", tenant="acme", endpoint="seam.example:443")
 
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "ts" / "tests" / "fixtures"
+#: Bootstrap files hold a private key, so the loaders refuse group/other access (security-q1), and git
+#: checks the committed fixtures out 0644 — every test loads a 0600 private copy made at import.
+_PRIVATE = Path(tempfile.mkdtemp(prefix="seam-identity-fixtures-"))
+atexit.register(shutil.rmtree, _PRIVATE, True)
+
+
+def _private_copy(src: Path) -> Path:
+    dst = _PRIVATE / src.name
+    dst.write_bytes(src.read_bytes())
+    dst.chmod(0o600)
+    return dst
+
+
+def _write_0600(p: Path, text: str) -> None:
+    """Write a test bootstrap body owner-only, so a validation test reaches the check it is about."""
+    p.write_text(text)
+    p.chmod(0o600)
+
+
 #: Written by this module's writer (seam-sdk#274); TS pins the same bytes.
-AID_FIXTURE = FIXTURES / "identity_v1_aid_python.json"
+AID_FIXTURE = _private_copy(FIXTURES / "identity_v1_aid_python.json")
 #: The pre-#274 layout (no ``aid``): the legacy case.
-LEGACY_FIXTURE = FIXTURES / "identity_v1_python.json"
+LEGACY_FIXTURE = _private_copy(FIXTURES / "identity_v1_python.json")
 FIXTURE_SEED_HEX = "ddc1524b29efe5bc1b9e9ea141b2a4740ba3e4d52f781afa3c1ffb3a3970580c"
 FIXTURE_AID = "aid:pubkey:ed25519:9x_uM2PCzXE8pt6di2RwwKCkod7W5kctdLdoIVtKep4"
 FIXTURE_FIELDS = dict(
@@ -167,7 +189,7 @@ def _with_aid(aid: object) -> dict:
 )
 def test_a_bad_recorded_aid_is_refused(tmp_path, aid, message):
     p = tmp_path / "bad.json"
-    p.write_text(json.dumps(_with_aid(aid)))
+    _write_0600(p, json.dumps(_with_aid(aid)))
     with pytest.raises(IdentityFileError) as e:
         load_identity_file(p)
     assert str(e.value) == message
@@ -175,7 +197,7 @@ def test_a_bad_recorded_aid_is_refused(tmp_path, aid, message):
 
 def test_a_matching_recorded_aid_loads(tmp_path):
     p = tmp_path / "ok.json"
-    p.write_text(json.dumps(_with_aid(FIXTURE_AID)))
+    _write_0600(p, json.dumps(_with_aid(FIXTURE_AID)))
     assert load_identity_file(p).aid == FIXTURE_AID
 
 
@@ -264,7 +286,8 @@ def test_an_existing_adapters_file_still_loads(tmp_path):
     # The exact shape seam-agent-core's from_bootstrap has always read, extra keys included.
     seed = bytes(range(32))
     p = tmp_path / "partner.json"
-    p.write_text(
+    _write_0600(
+        p,
         json.dumps(
             {
                 "version": 1,
@@ -274,7 +297,7 @@ def test_an_existing_adapters_file_still_loads(tmp_path):
                 "endpoint": "localhost:50051",
                 "comment": "extra keys are ignored",
             }
-        )
+        ),
     )
     loaded = load_identity_file(str(p))
     assert loaded.agent.seed == seed and loaded.aid == Agent(seed).aid
@@ -304,7 +327,7 @@ def test_env_pointer_is_read_when_no_path_is_given(tmp_path, monkeypatch):
 )
 def test_malformed_files_are_loud(tmp_path, data, match):
     p = tmp_path / "bad.json"
-    p.write_text(json.dumps(data))
+    _write_0600(p, json.dumps(data))
     with pytest.raises(IdentityFileError, match=match):
         load_identity_file(p)
 
@@ -406,7 +429,8 @@ def test_a_file_that_records_aid_is_served_without_decoding_the_seed(monkeypatch
 def _agreement_files(tmp_path) -> list:
     created, _ = create_identity_file(tmp_path / "created.json", **FIELDS)
     partner = tmp_path / "partner.json"
-    partner.write_text(
+    _write_0600(
+        partner,
         json.dumps(
             {
                 "version": 1,
@@ -416,7 +440,7 @@ def _agreement_files(tmp_path) -> list:
                 "endpoint": "localhost:50051",
                 "comment": "extra keys are ignored",
             }
-        )
+        ),
     )
     return [LEGACY_FIXTURE, AID_FIXTURE, Path(created), partner]
 
@@ -449,7 +473,7 @@ def test_a_mismatched_recorded_aid_is_a_claim_to_facts_and_a_refusal_to_the_full
 ):
     other = Agent(bytes(range(32))).aid
     p = tmp_path / "claim.json"
-    p.write_text(json.dumps(_with_aid(other)))
+    _write_0600(p, json.dumps(_with_aid(other)))
     assert load_identity_facts(p).aid == other
     with pytest.raises(IdentityFileError, match="recorded aid does not match seed_hex"):
         load_identity_file(p)
@@ -521,7 +545,7 @@ _REFUSALS = [
 def test_both_loaders_refuse_a_bad_file_identically(tmp_path, body, message):
     # Criterion 3 (D-FACTS-CHECKS): one validator, so the same refusal with the same message.
     p = tmp_path / "bad.json"
-    p.write_text(body if isinstance(body, str) else json.dumps(body))
+    _write_0600(p, body if isinstance(body, str) else json.dumps(body))
     with pytest.raises(IdentityFileError) as full_err:
         load_identity_file(p)
     with pytest.raises(IdentityFileError) as facts_err:
@@ -546,7 +570,7 @@ def test_a_whitespace_seed_changed_message_and_only_message(tmp_path, pre_aid_lo
     # The stated change: the pre-#274 loader decoded WS_SEED_DECODES to 31 bytes and refused it on
     # length; the shared validator refuses it on shape. Both are IdentityFileError (a ValueError).
     p = tmp_path / "ws.json"
-    p.write_text(json.dumps({"version": 1, "seed_hex": WS_SEED_DECODES, **FIELDS}))
+    _write_0600(p, json.dumps({"version": 1, "seed_hex": WS_SEED_DECODES, **FIELDS}))
     assert len(WS_SEED_DECODES) == len(WS_SEED_PLAN) == 64
     with pytest.raises(ValueError) as before:
         pre_aid_loader.load_identity_file(p)
@@ -554,3 +578,80 @@ def test_a_whitespace_seed_changed_message_and_only_message(tmp_path, pre_aid_lo
     with pytest.raises(IdentityFileError) as after:
         load_identity_file(p)
     assert str(after.value) == "seed_hex is not valid hex"
+
+
+# ── security-q1 P4: a key file accessible by group or others is refused ─────────────────────────
+
+
+def _perm_file(tmp_path, mode: int) -> Path:
+    p = tmp_path / "perm.json"
+    _write_0600(p, AID_FIXTURE.read_text())
+    p.chmod(mode)  # explicit — never rely on the umask
+    return p
+
+
+@pytest.mark.parametrize(
+    "mode", [0o644, 0o640, 0o620, 0o604, 0o660, 0o666, 0o700 | 0o004]
+)
+@pytest.mark.parametrize("loader", [load_identity_file, load_identity_facts])
+def test_group_or_other_accessible_key_file_is_refused(tmp_path, mode, loader):
+    p = _perm_file(tmp_path, mode)
+    with pytest.raises(IdentityFileError) as e:
+        loader(p)
+    assert str(e.value) == (
+        f"bootstrap file {p} is accessible by group or others (mode {mode:04o}); "
+        f"it holds a private key — run: chmod 600 {p}"
+    )
+
+
+def test_the_0644_message_is_the_pinned_literal(tmp_path):
+    p = _perm_file(tmp_path, 0o644)
+    with pytest.raises(IdentityFileError) as e:
+        load_identity_file(p)
+    # Byte-identical across Python, TS, Go, Java and Kotlin for the same path and mode.
+    assert str(e.value) == (
+        f"bootstrap file {p} is accessible by group or others (mode 0644); "
+        f"it holds a private key — run: chmod 600 {p}"
+    )
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o400])
+@pytest.mark.parametrize("loader", [load_identity_file, load_identity_facts])
+def test_owner_only_key_file_loads(tmp_path, mode, loader):
+    p = _perm_file(tmp_path, mode)
+    assert loader(p).aid == FIXTURE_AID
+
+
+def test_a_symlink_is_judged_by_its_target(tmp_path):
+    target = _perm_file(tmp_path, 0o644)
+    link = tmp_path / "link.json"
+    link.symlink_to(target)
+    with pytest.raises(IdentityFileError, match="mode 0644"):
+        load_identity_file(link)
+    target.chmod(0o600)
+    assert load_identity_file(link).aid == FIXTURE_AID
+
+
+def test_missing_file_is_still_not_found_first(tmp_path):
+    with pytest.raises(IdentityFileError, match="bootstrap file not found"):
+        load_identity_file(tmp_path / "absent.json")
+
+
+@pytest.mark.parametrize(
+    "mode,uid,refused",
+    [
+        (0o600, 1000, False),
+        (0o400, 1000, False),
+        (0o640, 1000, True),
+        (0o440, 1000, True),
+        (0o604, 1000, True),
+        # root-owned (k8s Secret under fsGroup arrives 0440 root:fsGroup): group-read only is allowed
+        (0o440, 0, False),
+        (0o640, 0, False),
+        (0o660, 0, True),
+        (0o644, 0, True),
+        (0o444, 0, True),
+    ],
+)
+def test_the_libpq_rule(mode, uid, refused):
+    assert identity_mod._key_file_mode_problem(mode, uid) is refused

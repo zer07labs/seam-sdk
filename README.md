@@ -735,9 +735,23 @@ runs `SeamAdminClient` in a thread.
   Python each is *also* a `grpc.RpcError` (so `except grpc.RpcError` and `.code()` still work); in TypeScript
   each *extends* `ConnectError` (so `instanceof ConnectError` and `.code` still work). Catch a specific
   subclass, or keep catching the raw transport error — both work.
-- **TLS.** Both clients are plaintext by default (the dev/loopback path). Python: pass
-  `credentials=grpc.ssl_channel_credentials()` to `connect(...)`. TypeScript: use an `https://` base URL.
-  Prefer TLS whenever a real operator token is in play, so it isn't sent over cleartext.
+- **TLS by default (BREAKING, security-q1).** Plaintext is used only where it cannot cross a network,
+  or where you ask for it. Python `connect(...)` (sync, `aio`, `SeamAdminClient`) with no `credentials=`
+  opens verified TLS with the system roots, unless the target is loopback (`localhost`, `127.0.0.0/8`,
+  `::1`, a `unix:` socket) or you pass `allow_insecure=True`. Passing both `credentials=` and
+  `allow_insecure=True` raises `ValueError`. TypeScript: an `https://` base URL is always accepted;
+  `http://` only to a loopback host or with `{ allowInsecure: true }`; anything else throws
+  `InsecureTransportError` before a socket opens. Hostnames are never resolved to decide "loopback".
+- **Key files are owner-only (BREAKING, security-q1).** Every language's identity loader
+  (`load_identity_file` / `loadIdentityFile` / `identity.LoadIdentityFile` / `IdentityFile.load`, and
+  the facts loaders) refuses a bootstrap file that group or others can access, with
+  `bootstrap file <path> is accessible by group or others (mode 0644); it holds a private key — run: chmod 600 <path>`.
+  The rule is libpq's: `0600` or `0400` for any owner; a root-owned file may also be group-readable
+  (`0440`/`0640`), which is what a Kubernetes Secret mounted with `defaultMode: 0440` and an `fsGroup`
+  gives you — or mount it `defaultMode: 0400`. Windows is not checked (no POSIX mode bits).
+- **The TS `Agent` seed is private (BREAKING, security-q1).** It lives in a `#seed` field: read it with
+  `agent.seed()` (a copy), never `agent.seed`. `JSON.stringify(agent)` is `{"aid": …}` and
+  `util.inspect` / `String()` show only the AID.
 - **Deadlines.** Every unary call is bounded in both SDKs: ~2 s on the data plane, 30 s on the
   management plane (destructive calls must not hang forever), streams unbounded. Override per call
   (`timeout=` in Python, `timeoutMs` in TS); a breach maps to the typed `DeadlineExceeded` error.

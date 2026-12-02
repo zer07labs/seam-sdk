@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -172,6 +173,47 @@ func LoadIdentityFacts(path string) (*IdentityFacts, error) {
 	return &IdentityFacts{AgentID: v.agentID, Tenant: v.tenant, Endpoint: v.endpoint, AID: aid}, nil
 }
 
+// keyFileModeProblem is the libpq rule for a file that holds a private key (security-q1 P4). Owned by
+// root (uid 0, e.g. a Kubernetes Secret mounted 0440 root:fsGroup): group read is allowed, nothing else.
+// Any other owner: no group or other bits at all. mode is the permission bits only (0o777).
+func keyFileModeProblem(mode fs.FileMode, uid uint32) bool {
+	mask := fs.FileMode(0o077)
+	if uid == 0 {
+		mask = 0o037
+	}
+	return mode&mask != 0
+}
+
+// readKeyFile opens the bootstrap file once, judges that descriptor's mode (no window to swap the file
+// between check and read), then reads it.
+func readKeyFile(resolved string) ([]byte, error) {
+	f, err := os.Open(resolved)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fail(err, "bootstrap file not found: %s", resolved)
+		}
+		return nil, fail(err, "cannot read bootstrap file %s: %v", resolved, err)
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, fail(err, "cannot read bootstrap file %s: %v", resolved, err)
+	}
+	if uid, ok := ownerUID(fi); ok {
+		mode := fi.Mode().Perm()
+		if keyFileModeProblem(mode, uid) {
+			return nil, fail(nil,
+				"bootstrap file %s is accessible by group or others (mode %04o); it holds a private key — run: chmod 600 %s",
+				resolved, uint32(mode), resolved)
+		}
+	}
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		return nil, fail(err, "cannot read bootstrap file %s: %v", resolved, err)
+	}
+	return raw, nil
+}
+
 // readAndValidate is the one validator both loaders run (D-FACTS-CHECKS): same checks, same order, same
 // messages. No seed bytes are produced here.
 func readAndValidate(path string) (*validated, error) {
@@ -182,12 +224,9 @@ func readAndValidate(path string) (*validated, error) {
 	if resolved == "" {
 		return nil, fail(nil, "no bootstrap file: pass a path or set $%s (one JSON + env pointer is the custody contract)", EnvPointer)
 	}
-	raw, err := os.ReadFile(resolved)
+	raw, err := readKeyFile(resolved)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, fail(err, "bootstrap file not found: %s", resolved)
-		}
-		return nil, fail(err, "cannot read bootstrap file %s: %v", resolved, err)
+		return nil, err
 	}
 	var top any
 	if err := json.Unmarshal(raw, &top); err != nil {

@@ -393,7 +393,7 @@ test("deny plane: a header subject and a wrong-context signature are both refuse
       const coord = createClient(SeamCoordination, createGrpcTransport({ baseUrl }));
       const cred = (rpcName: string, resourceId: string) => ({
         "x-seam-ticket-bin": Buffer.from(ticket).toString("base64"),
-        "x-seam-call-sig-bin": Buffer.from(requestSig(agent.seed, ticket, rpcName, resourceId, "")).toString("base64"),
+        "x-seam-call-sig-bin": Buffer.from(requestSig(agent.seed(), ticket, rpcName, resourceId, "")).toString("base64"),
       });
       const unauthenticated = (e: unknown) => e instanceof ConnectError && e.code === Code.Unauthenticated;
 

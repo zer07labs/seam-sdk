@@ -33,7 +33,8 @@ Also, outside `vectors.json`:
 - **`crypto.Agent`** — `GenerateAgent()` (CSPRNG) / `NewAgent(seed)`; prints its AID, never its seed.
 - **`identity`** — `CreateIdentityFile(path, agentID, tenant, endpoint) (path, aid, error)` and
   `LoadIdentityFile(path)` (`""` reads `$SEAM_BOOTSTRAP_FILE`): the schema-v1 bootstrap file, written
-  0600 / `O_EXCL|O_NOFOLLOW` / fsync / hard-link publish that never clobbers (#201).
+  0600 / `O_EXCL|O_NOFOLLOW` / fsync / hard-link publish that never clobbers (#201). The loaders refuse a
+  file that group or others can access (`chmod 600`; root-owned `0440` is allowed — security-q1).
 - **`crypto.RequestCredentials`** — the `seam-request-call-v1` credential (pinned by
   `conformance/request_sig_payload_vector.json`) with the bound-agent default (#202): an explicit
   credential wins, else the bound `Agent`, else no headers. The ticket comes from your own transport.

@@ -312,7 +312,7 @@ func TestAMatchingRecordedAIDLoads(t *testing.T) {
 
 func TestTheSharedAIDFixtureLoadsWithItsRecordedAID(t *testing.T) {
 	// Written by Python's create_identity_file (seam-sdk#274); the TS suite pins its bytes.
-	p := filepath.Join("..", "..", "ts", "tests", "fixtures", "identity_v1_aid_python.json")
+	p := aidFixture // a 0600 copy (TestMain): the checkout gives the committed file 0644
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
