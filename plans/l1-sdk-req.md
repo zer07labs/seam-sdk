@@ -240,7 +240,20 @@ because seam-sdk exports none of it:
 
 ### P3 — TypeScript: the same verb, parameters and primitives
 - **Risk:** complex
-- **Status:** TODO
+- **Status:** DONE (3 verify rounds, Opus, complex, solo). Divergences from the approach below:
+  - `runDecision` takes the Gate options in its existing 7th parameter, widened from `UnaryCallOptions` to
+    `RunDecisionOptions` (a superset: backward compatible). `submitCommit` takes them in `SubmitCommitOptions`.
+  - Extra exports: `GATE_RETRY_CLASSES`, `RunDecisionOptions`, `PrepareDecisionOptions` and `GateRequestOptions`;
+    `gateFields`/`prepareRequestInit` stay internal. The hand-written `GateCase`/`GateUnit`/`GateAnswer` shadow the
+    generated names at the root (`pb.*` keeps them), recorded in `ts/src/index.ts`'s list, now twelve.
+  - JS-only rules: byte inputs are copied element by element (a Node `Buffer`'s `slice` shares memory); the
+    stored bytes are private and every read returns a copy; a symbol or non-enumerable key is refused, since
+    `JSON.stringify` would drop it silently; `null` options are absent, as Python's `None` is; a received
+    `pb.GateAnswer` is recognised by its `$typeName` and re-checked. A literal `{__proto__: "x"}` is
+    `{}` to JS before the SDK sees it, which cannot be detected; an own `__proto__` key from JSON is accepted.
+  - An over-range integer gets the same refusal text as a float (JS has one number type).
+  - The cap vectors are read in a new `ts/tests/decision_id_cap.test.ts`; the case-grammar tests use inline
+    lists, as Python's do.
 - **Delivers:**
   - `SeamClient.prepareDecision(...)`, and the new optional fields on `runDecision`/`submitCommit` options (`gateCase`,
     `unit`, `prepareId`, `preparedAnswer`, `decisionId`).

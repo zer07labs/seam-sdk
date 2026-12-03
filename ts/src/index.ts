@@ -35,6 +35,17 @@ export {
   type StepPosition,
 } from "./locator.js";
 export * from "./errors.js";
+// L0.5c decision lifecycle, the request half (dark until a runtime implements it).
+export {
+  BUSINESS_EVENT_ID_MAX_BYTES,
+  CASE_NUMBER_MAX,
+  GateAnswer,
+  GateCase,
+  GateUnit,
+  InvalidGateRequestError,
+  type GateCaseValue,
+  type GateRequestOptions,
+} from "./lifecycle.js";
 // TLS by default: `connect` refuses plaintext http:// to a non-loopback host (security-q1).
 export { InsecureTransportError } from "./transport_security.js";
 // Cell routing (seam-runtime k8s P15, D123): the `x-seam-tenant` hint (Python's `seam_sdk.tenant`).
@@ -81,7 +92,7 @@ export type { MgmtDpopProofInput } from "./dpop.js";
 // and return — and construct the ones they must pass in, via protobuf-es `create(Schema)`, e.g.
 // `create(AnchorSchema, { … })` for `verifyPartyAnchor`.
 //
-// NINE generated names are declared on BOTH sides — by a hand-written export here and by the
+// TWELVE generated names are declared on BOTH sides — by a hand-written export here and by the
 // generated surface — and at this root the hand-written declaration is the one you get. The
 // generated type stays reachable as `pb.X`. Listed one entry per NAME, so the count can be checked
 // against the list without decoding a grouping; `python/tests/test_shadowed_names_comment.py`
@@ -99,17 +110,20 @@ export type { MgmtDpopProofInput } from "./dpop.js";
 //   `pb.Allocation`           view, and the allocation inside it under RECORDED).
 //   `ev.ChainLocator`       — the wire message behind the validated value that `locatorOf` returns
 //                             (Stage B SB-F1; `flowSeq` is the same `bigint`).
+//   `pb.GateCase`           — the wire messages behind the checked request helpers of the decision
+//   `pb.GateUnit`             lifecycle (L0.5c, dark): the clients take the helpers and build the
+//   `pb.GateAnswer`           messages; `GateAnswer.fromMessage` checks a received `pb.GateAnswer`.
 //
 // **Why they are `pb.`-only is worth stating precisely, because the obvious explanation is wrong.**
 // It is not that a star export beat another star export: this file never star-exports the generated
 // module. `export * as pb` exports exactly one name — `pb` — and contributes none of the module's
 // inner names at the root. Every generated name that DOES reach the root gets there through an
 // explicit list below — a deliberately small subset of what the two modules declare, with the
-// rest `pb.`/`ev.`-only and always so. These nine are simply not on those lists, which is a
+// rest `pb.`/`ev.`-only and always so. These twelve are simply not on those lists, which is a
 // different thing from being displaced. Ordering has nothing to do with it, and had
 // there been two competing star exports, ESM would have EXCLUDED the ambiguous name rather than
 // resolving it to the first. **The causality runs the other way from the intuition:** adding one of
-// these nine to the explicit `export type { … }` list would not "un-hide" it — it would make the
+// these twelve to the explicit `export type { … }` list would not "un-hide" it — it would make the
 // GENERATED type win the root name and silently displace the hand-written one.
 //
 // The middle five differ from the first three in a way worth knowing before reaching for `pb.`: the

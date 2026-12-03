@@ -29,6 +29,7 @@ import {
   UnknownVerdictError,
   type RunDecisionVote,
 } from "../src/client.js";
+import { GateCase } from "../src/lifecycle.js";
 import { jcsCanonicalize, requestSigPayload, toolInputDigest } from "../src/crypto.js";
 import { DEFAULT_ADMIN_TIMEOUT_MS, SeamAdminClient } from "../src/admin.js";
 import { createIdentityFile, loadIdentityFacts, loadIdentityFile } from "../src/identity.js";
@@ -55,6 +56,7 @@ import {
   CommitRequestSchema,
   EvaluationRequestSchema,
   ObjectionRequestSchema,
+  PrepareDecisionRequestSchema,
   OpenSessionRequestSchema,
   ProposalRequestSchema,
   SessionRefSchema,
@@ -386,7 +388,7 @@ interface CredentialSpec {
   invoke: (c: SeamClient, cred: Agent | undefined) => Promise<unknown>;
 }
 
-/** The same 19 verbs as `test_credential_wiring.py`'s `CALLS` table — rpc full name, bodyless vs.
+/** The same 20 verbs as `test_credential_wiring.py`'s `CALLS` table — rpc full name, bodyless vs.
  * bodied (and its request schema, to recompute the expected digest independently), and how to
  * invoke it with/without `credential`. */
 const CREDENTIAL_CALLS: Record<string, CredentialSpec> = {
@@ -432,6 +434,15 @@ const CREDENTIAL_CALLS: Record<string, CredentialSpec> = {
     bodyless: false,
     schema: CommitRequestSchema,
     invoke: (c, cred) => c.submitCommit("s1", "c1", "approve", undefined, { credential: cred }),
+  },
+  // L0.5c (dark): a credentialed, replay-guarded write, bodied like SubmitCommit (resourceId "", the whole
+  // request — askId included — is the body).
+  PrepareDecision: {
+    rpc: "/seam.api.v1.SeamCoordination/PrepareDecision",
+    bodyless: false,
+    schema: PrepareDecisionRequestSchema,
+    invoke: (c, cred) =>
+      c.prepareDecision(sid("s1"), new GateCase("payments.refund", { amount_band: "high" }), { credential: cred }),
   },
   SubmitApprovalRequest: {
     rpc: "/seam.api.v1.SeamCoordination/SubmitApprovalRequest",
@@ -520,7 +531,7 @@ function expectedBodyDigest(spec: CredentialSpec, recordedInput: Record<string, 
   return toolInputDigest(toBinary(spec.schema, msg));
 }
 
-test("credential=: omitted sends no headers, on every one of the 19 target verbs", async () => {
+test("credential=: omitted sends no headers, on every one of the 20 target verbs", async () => {
   for (const [name, spec] of Object.entries(CREDENTIAL_CALLS)) {
     const calls: Recorded[] = [];
     const client = new SeamClient(fakeTransport(calls, minimalHandle));
@@ -531,7 +542,7 @@ test("credential=: omitted sends no headers, on every one of the 19 target verbs
   }
 });
 
-test("credential=: attaches a ticket + signature that verifies, on every one of the 19 target verbs", async () => {
+test("credential=: attaches a ticket + signature that verifies, on every one of the 20 target verbs", async () => {
   const credential = new Agent(new Uint8Array(32).fill(3));
   const pubkey = ed25519.getPublicKey(credential.seed());
   for (const [name, spec] of Object.entries(CREDENTIAL_CALLS)) {
@@ -1085,11 +1096,13 @@ const REFRESHING = [
   ...SUBMITS,
   "RegisterContext",
   "ResolveContext",
+  // L0.5c (dark): refreshes once and resends once, re-signing the identical body (the same askId).
+  "PrepareDecision",
 ] as const;
 const EXCLUDED = ["OpenSession", "CancelSession", "ExpireSession"] as const;
 // The refreshing verbs the runtime's seen-proof cache burns: the submit* steps and, from runtime 0.72.0,
 // RegisterContext. ResolveContext (a read in effect) and the reads/ReportOutcome are not burned.
-const GUARDED_REFRESHING = [...SUBMITS, "RegisterContext"] as const;
+const GUARDED_REFRESHING = [...SUBMITS, "RegisterContext", "PrepareDecision"] as const;
 const UNGUARDED_REFRESHING = REFRESHING.filter((n) => !(GUARDED_REFRESHING as readonly string[]).includes(n));
 const REFRESH_WRITES = Object.keys(CREDENTIAL_CALLS).filter(
   (n) => !(REFRESHING as readonly string[]).includes(n),
@@ -1763,10 +1776,11 @@ test("registerContext / resolveContext carry both headers and sign the bodied fr
   }
 });
 
-test("REPLAY_GUARDED: RegisterContext is a member (its burned ticket is dropped), ResolveContext is not", async () => {
+test("REPLAY_GUARDED: RegisterContext and PrepareDecision are members (a burned ticket is dropped), ResolveContext is not", async () => {
   const cred = new Agent(new Uint8Array(32).fill(3));
   for (const [name, guarded] of [
     ["RegisterContext", true],
+    ["PrepareDecision", true],
     ["ResolveContext", false],
   ] as const) {
     const wire = refreshWire();

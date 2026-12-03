@@ -438,9 +438,11 @@ export function authorizeRecordError(e: unknown): unknown {
  * refusal. */
 export class AbortedError extends SeamRpcError {}
 
-/** The Gate refusal codes the runtime defines at 0.162.0 (`seam_traits::GateRefusalCode::ALL`), in its
- * declaration order, carried as `ErrorInfo.reason` in the Seam domain. An unknown `GATE_*` reason is still a
- * Gate refusal ({@link gateRefusal} returns it raw), never the outage class. */
+/** The Gate refusal codes (`seam_traits::GateRefusalCode`; seam-runtime `docs/specs/error-model.md` "Gate
+ * refusals", frozen by L0.5c: codes are added, never renamed or re-classed), carried as `ErrorInfo.reason` in
+ * the Seam domain. `PAUSED` and `INVALID_CASE` are unprefixed; every other code starts `GATE_`, and an
+ * unknown `GATE_*` reason is still a Gate refusal ({@link gateRefusal} returns it raw), never the outage
+ * class. */
 export const GATE_DISAGREES_REASON = "GATE_DISAGREES";
 export const GATE_ESCALATE_REASON = "GATE_ESCALATE";
 /** The one Gate **outage class** (gRPC `UNAVAILABLE`, HTTP 503): the only Gate code a `FAIL_OPEN` policy
@@ -454,15 +456,36 @@ export const GATE_ANSWER_EXPIRED_REASON = "GATE_ANSWER_EXPIRED";
 /** `ABORTED` (HTTP 409): the Gate answer was lost; nothing sealed. Re-ask as a new attempt
  * (`"NEW_ATTEMPT"`). Never the outage class. */
 export const GATE_ANSWER_LOST_REASON = "GATE_ANSWER_LOST";
+/** `FAILED_PRECONDITION` (HTTP 409, L0.5c): the answer is older than the `gate_policy` floor, or its
+ * projection differs from the cached policy, after the runtime's one retry. `retry_class` `fallback`. */
+export const GATE_STALE_ANSWER_REASON = "GATE_STALE_ANSWER";
+/** `FAILED_PRECONDITION` (HTTP 409, L0.5c): the domain is paused or its automation withdrawn. Nothing is
+ * sealed. `retry_class` `wait`. Unprefixed on the wire. */
+export const GATE_PAUSED_REASON = "PAUSED";
+/** `INVALID_ARGUMENT` (HTTP 400, L0.5c): the typed case fails the domain's case schema, or differs from the
+ * case its unit or `prepareId` is bound to. `retry_class` `fix_input`. Unprefixed on the wire. */
+export const GATE_INVALID_CASE_REASON = "INVALID_CASE";
+/** `INVALID_ARGUMENT` (HTTP 400, L0.5c): the request sets a decision-lifecycle field (or calls
+ * `PrepareDecision`) that this runtime does not implement. Refused, never ignored. `retry_class` `upgrade`;
+ * `field` names the first offending field (absent for the `PrepareDecision` verb). */
+export const GATE_LIFECYCLE_NOT_BUILT_REASON = "GATE_LIFECYCLE_NOT_BUILT";
+/** Every Gate refusal code, in the runtime's declaration order (`GateRefusalCode::ALL`, eleven). Three codes
+ * were inserted for L0.5c, so positions after `GATE_REJECTED` moved: key on the value. */
 export const GATE_REFUSAL_REASONS: readonly string[] = Object.freeze([
   GATE_DISAGREES_REASON,
   GATE_ESCALATE_REASON,
   GATE_UNAVAILABLE_REASON,
   GATE_INVALID_RESPONSE_REASON,
   GATE_REJECTED_REASON,
+  GATE_STALE_ANSWER_REASON,
+  GATE_PAUSED_REASON,
+  GATE_INVALID_CASE_REASON,
   GATE_ANSWER_EXPIRED_REASON,
   GATE_ANSWER_LOST_REASON,
+  GATE_LIFECYCLE_NOT_BUILT_REASON,
 ]);
+/** The two Gate codes without the `GATE_` prefix. Recognised by exact match only. */
+const UNPREFIXED_GATE_REASONS: ReadonlySet<string> = new Set([GATE_PAUSED_REASON, GATE_INVALID_CASE_REASON]);
 /** `FAILED_PRECONDITION` (seam-runtime `docs/specs/error-model.md`): a step arrived past a gap in the
  * transcript the server holds; `ErrorInfo.metadata["last_step_held"]` is the highest step it holds.
  * Re-send this participant's later steps, then retry. Not written until SB-F6. */
@@ -476,15 +499,105 @@ export const REFUSED_CHALLENGE_TEXTS: readonly string[] = Object.freeze([
 const U32_DECIMAL = /^(?:0|[1-9][0-9]{0,9})$/;
 const U32_MAX = 0xffff_ffff;
 
-/** What a Gate refusal asks the client to do. Both re-issue the commit; the label is for logging. */
+/** What a Gate act-by refusal asks the client to do. Both re-issue the commit; the label is for logging.
+ *
+ * Superseded by {@link GateRetryClass} ({@link gateRetryClass}), the runtime's own wire classification of
+ * every Gate code, in which both act-by codes are `reask`. Kept, unchanged, for existing callers. */
 export type GateRetry = "RESEAL" | "NEW_ATTEMPT";
 
+/** How a client recovers from a Gate refusal: the runtime's `GateRetryClass`, carried as
+ * `ErrorInfo.metadata["retry_class"]` on every Gate refusal. The value is the wire word.
+ * - `comply`: commit the answer's instruction under the same unit before `respond_by_ms` (`GATE_DISAGREES`).
+ * - `escalate`: follow the flow's escalation path (`GATE_ESCALATE`).
+ * - `retry_later`: retry later with backoff (`GATE_UNAVAILABLE`, `GATE_INVALID_RESPONSE`).
+ * - `fix_input`: fix the request; never resend it unchanged (`GATE_REJECTED`, `INVALID_CASE`).
+ * - `reask`: ask again (a new `askId`) under the same decision id, then commit (the two act-by codes).
+ * - `fallback`: ask again; the runtime applies the domain's fallback if still stale. Never applied
+ *   client-side (`GATE_STALE_ANSWER`).
+ * - `wait`: wait for the domain's resume (`PAUSED`).
+ * - `upgrade`: the runtime lacks the feature: upgrade it, or stop sending the field
+ *   (`GATE_LIFECYCLE_NOT_BUILT`). */
+export type GateRetryClass =
+  | "comply"
+  | "escalate"
+  | "retry_later"
+  | "fix_input"
+  | "reask"
+  | "fallback"
+  | "wait"
+  | "upgrade";
+
+/** Every {@link GateRetryClass}, in the runtime's declaration order. */
+export const GATE_RETRY_CLASSES: readonly GateRetryClass[] = Object.freeze([
+  "comply",
+  "escalate",
+  "retry_later",
+  "fix_input",
+  "reask",
+  "fallback",
+  "wait",
+  "upgrade",
+] as const);
+
+/** The frozen code → class table (`GateRefusalCode::retry_class`). A known code's class never comes from
+ * the wire: the contract fixes it, so a trailer cannot re-class it. */
+const GATE_RETRY_CLASS: ReadonlyMap<string, GateRetryClass> = new Map<string, GateRetryClass>([
+  [GATE_DISAGREES_REASON, "comply"],
+  [GATE_ESCALATE_REASON, "escalate"],
+  [GATE_UNAVAILABLE_REASON, "retry_later"],
+  [GATE_INVALID_RESPONSE_REASON, "retry_later"],
+  [GATE_REJECTED_REASON, "fix_input"],
+  [GATE_STALE_ANSWER_REASON, "fallback"],
+  [GATE_PAUSED_REASON, "wait"],
+  [GATE_INVALID_CASE_REASON, "fix_input"],
+  [GATE_ANSWER_EXPIRED_REASON, "reask"],
+  [GATE_ANSWER_LOST_REASON, "reask"],
+  [GATE_LIFECYCLE_NOT_BUILT_REASON, "upgrade"],
+]);
+
 /** The Gate refusal code (`ErrorInfo.reason`, Seam domain) `e` carries, or `undefined`. Keyed on the
- * reason, never the status: the same code under `ABORTED` or `FAILED_PRECONDITION` classifies the same. */
+ * reason, never the status: the same code under `ABORTED` or `FAILED_PRECONDITION` classifies the same.
+ * `PAUSED` and `INVALID_CASE` are recognised by exact match; an unknown `GATE_*` code is returned raw, so a
+ * newer runtime's code is still recognisably a Gate refusal. */
 export function gateRefusal(e: unknown): string | undefined {
   if (!(e instanceof SeamRpcError)) return undefined;
   const reason = e.reason;
-  return reason !== undefined && reason.startsWith("GATE_") ? reason : undefined;
+  if (reason === undefined) return undefined;
+  return reason.startsWith("GATE_") || UNPREFIXED_GATE_REASONS.has(reason) ? reason : undefined;
+}
+
+function gateMetadataValue(e: SeamRpcError, key: string): unknown {
+  const meta = e.errorMetadata ?? {};
+  return Object.prototype.hasOwnProperty.call(meta, key) ? meta[key] : undefined;
+}
+
+/** How to recover from the Gate refusal `e` carries, or `undefined` when it carries none. A known code
+ * answers from the frozen table; an unknown `GATE_*` code answers with the wire `retry_class` when that is
+ * a known class, else `undefined` (handle it generically). */
+export function gateRetryClass(e: unknown): GateRetryClass | undefined {
+  const code = gateRefusal(e);
+  if (code === undefined) return undefined;
+  const known = GATE_RETRY_CLASS.get(code);
+  if (known !== undefined) return known;
+  const raw = gateMetadataValue(e as SeamRpcError, "retry_class");
+  return typeof raw === "string" && (GATE_RETRY_CLASSES as readonly string[]).includes(raw)
+    ? (raw as GateRetryClass)
+    : undefined;
+}
+
+/** The offending request field a Gate refusal names (`ErrorInfo.metadata["field"]`), or `undefined`. Set
+ * by `INVALID_CASE` and `GATE_LIFECYCLE_NOT_BUILT` when the refusing site knows it; never set for the
+ * `PrepareDecision` verb's own refusal. `undefined` for anything that is not a Gate refusal. */
+export function gateRefusalField(e: unknown): string | undefined {
+  if (gateRefusal(e) === undefined) return undefined;
+  const raw = gateMetadataValue(e as SeamRpcError, "field");
+  return typeof raw === "string" && raw !== "" ? raw : undefined;
+}
+
+/** True when `e` is `GATE_LIFECYCLE_NOT_BUILT`: the runtime does not implement the decision-lifecycle field
+ * or verb the call used. Upgrade the runtime, or stop sending it. */
+export function isLifecycleNotBuilt(e: unknown): boolean {
+  return gateRefusal(e) === GATE_LIFECYCLE_NOT_BUILT_REASON;
 }
 
 /** True only for `GATE_UNAVAILABLE`, under any status. `GATE_ANSWER_EXPIRED` and `GATE_ANSWER_LOST` are
