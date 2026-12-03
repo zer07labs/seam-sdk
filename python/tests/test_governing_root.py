@@ -57,6 +57,22 @@ def test_root_carries_the_admission_freshness_sections():
     assert 0 < root["not_after_ms"] - root["generated_at"] <= 24 * 60 * 60 * 1000
 
 
+def test_root_names_its_own_signer_as_its_one_doc_key():
+    # H1 (seam-runtime #2337 / #2335, 0.178.0): a root without cp_keys, or whose signer is not a live
+    # `doc` key there, is refused, and the runtime then answers "namespace is not governed". The shape
+    # is the runtime's (seam_config_root::cp_keys): kid = hex(sha256(pub)[:8]), no not_after.
+    root = g.default_root()
+    assert root["cp_keys"] == [
+        {
+            "kid": "f8dda84490292405",
+            "alg": "ed25519",
+            "use": "doc",
+            "public_key_hex": "e72c28fe718e3a30afc47438da779d508d2dad5a265fafeb4f377e1d57fb098c",
+        }
+    ]
+    assert root["cp_keys"][0]["public_key_hex"] == g._pub(g.ROOT_SEED)
+
+
 def test_policy_digest_matches_the_runtime_init_policy():
     # seam-ops init's permissive policy (seam-runtime crates/seamd/src/bin/seam-ops.rs `init_policy_entry`)
     # is the same body; JCS over the definition sorts keys, so the digest is order-independent.
