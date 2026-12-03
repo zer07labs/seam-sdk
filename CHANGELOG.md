@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.176.0 — 2026-12-03
+
 ## 0.175.0 — 2026-12-03
 
 ### Gate body v2 and the tag-0x02 block: a reader in all six ports (decision lifecycle L1-R)
