@@ -1,3 +1,25 @@
+# PROGRESS — plans/l1-sdk-req.md (decision-lifecycle-2026-12, L1-sdk-req)
+
+Branch `dl-sdk-req` off main `0ba2cc1` (v0.180.0), worktree `/Users/Shared/zer07labs/seam-sdk-dl-req`. One PR. Stubs: `make generate` (BSR) done.
+
+## Repo map (l1-sdk-req)
+- `python/seam_sdk/client.py:703-772` `_credentialed_call`; `:783-829` `run_decision` (presentation, no call-sig); `:1064-1111` `submit_commit` (credentialed, retry=True).
+- `python/seam_sdk/aio.py` async twins; `python/tests/test_client_parity.py:28,64` verb + param-name parity.
+- `python/seam_sdk/errors.py:669-760` Gate refusal constants, `GateRetry`, `gate_refusal` (prefix rule), `is_gate_outage`, `gate_retry`; `:242-270` `SeamRpcError.reason`/`error_metadata` (Seam domain only). Import-light: no new SeamError subclass.
+- `python/seam_sdk/ids.py:58-80` constants/regex; `:150-163` `_v7_refusal`; `:275-324` `_parse_v2`/`parse_decision_id`.
+- `python/seam_sdk/__init__.py:252` `__all__`.
+- `conformance/v7/decision_ref_vectors.json` `decision_id_cap` (parts_max 85, id_max 128, 4 cases).
+- TS: `ts/src/client.ts` `credentialedCall` ~:1460, `runDecision` ~:1557, `submitCommit` ~:1871; `ts/src/errors.ts:434-500`; `ts/src/ids.ts`; `ts/src/index.ts`.
+- Go `go/ids/ids.go`, `go/refusal/refusal.go:23-95`; Java `java/src/main/java/com/zer07labs/seam/{SeamIds,Refusals}.java`; Kotlin `kotlin/src/main/kotlin/com/zer07labs/seam/{SeamIds,Refusals}.kt`.
+- Contract gate: `scripts/check-contract.sh` (stubs vs manifest only; already lists PrepareDecision + fields).
+- Runtime sources (read via `git show origin/main:`): `seam.proto:563-669,1360-1406,1840-1844,1925-2032`; `seam-traits/src/lib.rs:720-1000`; `seam-types/src/ids.rs:300-420`; `docs/specs/decision-lifecycle-api.v1.md`, `docs/specs/error-model.md:549-593`.
+- Docs: `COMPATIBILITY.md:171` adapters row; `CHANGELOG.md:17` Unreleased; `DECISIONS.md:3641-3655` "not wired"; `README.md`.
+
+## Checkpoints (l1-sdk-req)
+- 2026-12-03 plan written.
+
+---
+
 # PROGRESS — plans/security-q1.md (security-hardening W0, Q1)
 
 Branch `security-q1-tls-seed-keyperms` off main `44e1373`. One PR. Plan: `plans/security-q1.md`.
