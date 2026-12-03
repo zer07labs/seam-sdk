@@ -64,6 +64,15 @@ SESSION_ID_TOKEN_MIN_LEN = 22
 DEFAULT_FLOW_ID = "_default"
 #: The runtime's control-chain flow (env ``""``); never a decision's flow.
 CONTROL_FLOW_ID = "_control"
+#: The longest a whole v2 decision id may be (seam-types ``DECISION_ID_V2_MAX``): decision-api's 128-byte
+#: ``attempt_id`` carries it verbatim (gate-response v2 §2, L0.5c Q3).
+DECISION_ID_V2_MAX = 128
+#: The most bytes the tenant, flow id and placement may take together (seam-types
+#: ``DECISION_ID_V2_PARTS_MAX``): the rest of a v2 id is fixed at 43 bytes (``dec:``, three ``:`` and the
+#: 36-byte UUIDv7), so 85 keeps every id within :data:`DECISION_ID_V2_MAX`. Refused, never truncated.
+DECISION_ID_V2_PARTS_MAX = DECISION_ID_V2_MAX - 43
+#: The refusal word of an over-cap v2 id (``conformance/v7/decision_ref_vectors.json`` ``decision_id_cap``).
+DECISION_ID_TOO_LONG = "decision_id_too_long"
 
 _TOKEN = re.compile(r"[A-Za-z0-9_-]+")
 _ID_GRAMMAR = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -296,6 +305,12 @@ def _parse_v2(parts: list[str]) -> DecisionIdV2:
         raise InvalidDecisionIdError(
             "flow id is reserved for the runtime (only _default, only on l)"
         )
+    # Last, in the runtime's order (``DecisionIdV2::new``). Every part is ASCII by now, so len() is bytes.
+    if len(tenant) + len(flow_id) + len(placement) > DECISION_ID_V2_PARTS_MAX:
+        raise InvalidDecisionIdError(
+            f"{DECISION_ID_TOO_LONG}: tenant, flow id and placement are over "
+            f"{DECISION_ID_V2_PARTS_MAX} bytes together (the id would pass {DECISION_ID_V2_MAX})"
+        )
     return DecisionIdV2(tenant, flow_id, env, version, session_id)
 
 
@@ -304,6 +319,10 @@ def parse_decision_id(decision_id: str) -> Union[DecisionId, DecisionIdV2]:
 
     Five ``:``-separated parts is a v2 id (:class:`DecisionIdV2`); three is a v1 id (:class:`DecisionId`).
     Both carry ``tenant`` and ``session_id``. Anything else is refused rather than guessed at.
+
+    A v2 id whose tenant, flow id and placement together pass :data:`DECISION_ID_V2_PARTS_MAX` bytes is
+    refused with a reason starting :data:`DECISION_ID_TOO_LONG` (the runtime never mints one). A v1 id has
+    no such cap.
     """
     if not isinstance(decision_id, str) or not decision_id.startswith(
         DECISION_ID_PREFIX

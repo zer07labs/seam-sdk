@@ -72,7 +72,8 @@ because seam-sdk exports none of it:
 ## Phases
 
 ### P1 — Python primitives: decision-id cap + the 11-code Gate refusal table
-- **Status:** TODO
+- **Risk:** complex
+- **Status:** DONE (1 verify round; boundary tests live in `test_decision_id_cap_vectors.py`, not `test_ids.py`; the COMPATIBILITY adapters pin row moved here from P5 because the citation test reads the sibling checkout)
 - **Delivers:**
   - `DECISION_ID_V2_MAX = 128` and `DECISION_ID_V2_PARTS_MAX = 85` in `ids.py`, exported. `parse_decision_id`
     refuses a v2 id whose tenant+flow+placement exceed 85 bytes with `InvalidDecisionIdError("decision_id_too_long: …")`.
@@ -120,6 +121,7 @@ because seam-sdk exports none of it:
 - **Docs:** CHANGELOG Unreleased (in P5).
 
 ### P2 — Python request half: `prepare_decision` + Gate parameters on `run_decision` / `submit_commit` (sync + aio)
+- **Risk:** complex
 - **Status:** TODO
 - **Delivers:**
   - A new module `python/seam_sdk/_lifecycle.py` with frozen dataclasses, exported:
@@ -227,6 +229,7 @@ because seam-sdk exports none of it:
 - **Docs:** README client section (P5), CHANGELOG (P5).
 
 ### P3 — TypeScript: the same verb, parameters and primitives
+- **Risk:** complex
 - **Status:** TODO
 - **Delivers:**
   - `SeamClient.prepareDecision(...)`, and the new optional fields on `runDecision`/`submitCommit` options (`gateCase`,
@@ -254,6 +257,7 @@ because seam-sdk exports none of it:
   gap.
 
 ### P4 — Go / Java / Kotlin / Rust-verifier primitives (no session client)
+- **Risk:** simple
 - **Status:** TODO
 - **Delivers:**
   - In each language: the decision-id v2 cap constants plus the refusal in the v2 parse.
@@ -281,6 +285,7 @@ because seam-sdk exports none of it:
       `parts_max == 85` and `id_max == 128` from the file.
 
 ### P5 — Docs, compatibility row, decisions
+- **Risk:** simple
 - **Status:** TODO
 - **Delivers:**
   - `COMPATIBILITY.md` §2 row: `seam-sdk>=0.179.0,<0.180`, verified at seam-adapters v0.46.0 (`core/pyproject.toml:192`).

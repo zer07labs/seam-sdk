@@ -12,11 +12,14 @@ Branch `dl-sdk-req` off main `0ba2cc1` (v0.180.0), worktree `/Users/Shared/zer07
 - TS: `ts/src/client.ts` `credentialedCall` ~:1460, `runDecision` ~:1557, `submitCommit` ~:1871; `ts/src/errors.ts:434-500`; `ts/src/ids.ts`; `ts/src/index.ts`.
 - Go `go/ids/ids.go`, `go/refusal/refusal.go:23-95`; Java `java/src/main/java/com/zer07labs/seam/{SeamIds,Refusals}.java`; Kotlin `kotlin/src/main/kotlin/com/zer07labs/seam/{SeamIds,Refusals}.kt`.
 - Contract gate: `scripts/check-contract.sh` (stubs vs manifest only; already lists PrepareDecision + fields).
-- Runtime sources (read via `git show origin/main:`): `seam.proto:563-669,1360-1406,1840-1844,1925-2032`; `seam-traits/src/lib.rs:720-1000`; `seam-types/src/ids.rs:300-420`; `docs/specs/decision-lifecycle-api.v1.md`, `docs/specs/error-model.md:549-593`.
+- Runtime sources (read via `git show origin/main:` in seam-runtime, never its working tree): seam.proto (Decision lifecycle section, RunDecisionRequest, CommitRequest, PrepareDecision); seam-traits lib.rs `GateRefusalCode`/`GateRetryClass`/`GateMetaKey`; seam-types ids.rs `DecisionIdV2::new`; docs/specs decision-lifecycle-api.v1.md, error-model.md "Gate refusals".
 - Docs: `COMPATIBILITY.md:171` adapters row; `CHANGELOG.md:17` Unreleased; `DECISIONS.md:3641-3655` "not wired"; `README.md`.
 
 ## Checkpoints (l1-sdk-req)
-- 2026-12-03 plan written.
+- 2026-12-03 plan written (2 review rounds).
+- PR strategy: one PR (brief: one PR; phases share one release and one consumer, L1-adapters-req).
+- Risk: P1-P3 complex (public SDK surface), P4+P5 simple (batched gate).
+- 2026-12-03 P1 DONE: PASS round 1 (Opus; complex, solo). The v2 cap is in `ids.py`. `errors.py` has the 11-code table, `GateRetryClass`, `gate_retry_class`, `gate_refusal_field` and `is_lifecycle_not_built`, all exported. The COMPATIBILITY adapters row is now `>=0.179.0,<0.180` (moved from P5). Files: ids.py, errors.py, __init__.py, test_refusals.py, test_decision_id_cap_vectors.py, test_compatibility_citations_resolve.py, COMPATIBILITY.md. Next: P2.
 
 ---
 

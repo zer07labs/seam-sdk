@@ -1563,3 +1563,11 @@ Reconciled 2026-08-16 — see `DECISIONS.md` for the full record.
 - **Alternatives:** a fail-closed `changes` job gating go, java, kotlin, verify and verify-msrv, with `ci-ok` accepting their skips.
 - **Blast radius if wrong:** about $1 a month. Adding the filter later is one PR.
 - **Status:** CONFIRMED (2026-11-08), see DECISIONS.md "BP-8 reconcile"
+
+## L1-sdk-req: a known Gate code's retry class comes from the frozen table, not the wire
+- **Plan:** plans/l1-sdk-req.md
+- **Assumed:** the runtime's code → retry_class table is frozen (error-model.md "Gate refusals": "codes are added, never renamed or re-classed").
+- **Chose:** `gate_retry_class` answers a known code from the client table. An unknown `GATE_*` code takes the wire `retry_class` only if it is in the 8-word vocabulary, otherwise `None`. A trailer therefore cannot re-class a known code.
+- **Alternatives:** always reading the wire value. Rejected: that adds a second source of truth for a frozen contract, and a mismatched value would be honoured.
+- **Blast radius if wrong:** if the runtime ever re-classed a code, the client would keep the old class until it is updated. Reversible in a release.
+- **Status:** UNCONFIRMED
