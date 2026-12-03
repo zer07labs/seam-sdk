@@ -1,7 +1,8 @@
-<!-- Pinned copy of seam-runtime/docs/specs/mgmt-dpop.md @ 2dd36d2a on runtime main (refreshed 2026-11-25).
-     Movement since b0b8f140: source anchors only (server.rs split into server/auth.rs, #2002; the reference minter is
-     mint_operator_token with OperatorClaimsIn.cnf_jkt, #1988). The grammar and Golden vectors are unchanged.
-     Prior pin, kept for history:
+<!-- Pinned copy of seam-runtime/docs/specs/mgmt-dpop.md @ 94d906e on runtime main (refreshed 2026-12-03).
+     Movement since 2dd36d2a: the gRPC htu authority is the operator audience the token verified under, now
+     per cell (`seam-runtime:<cell>`, legacy `seam-runtime` accepted until the strict flip; seam-runtime#2337,
+     0.178.0). Every SDK signer already takes the audience as an argument; the grammar and Golden vectors are unchanged.
+     Prior pin: 2dd36d2a (refreshed 2026-11-25; source anchors only since b0b8f140).
      Pinned copy of seam-runtime/docs/specs/mgmt-dpop.md @ b0b8f140 (vendored 2026-10-27 for seam-sdk#290).
      The normative grammar for the operator DPoP signer every SDK ships (`OperatorDpopKey`, the proof
      primitive, the gRPC interceptor and the HTTP header helper). Its Golden vector table is the source of
@@ -109,8 +110,11 @@ request URI's (or else the `Host` header).
 grpc://seam-runtime/seam.api.v1.SeamAdmin/EnrollTenant
 ```
 
-The authority is the runtime's operator audience (`SEAM_RUNTIME_AUD`, default `seam-runtime`), not the address
-the client dialled, which varies by network.
+The authority is the operator audience the token verified under, not the address the client dialled, which
+varies by network. A cell sets `SEAM_RUNTIME_AUD=seam-runtime:<cell>` (`seam-runtime:prd`,
+`seam-runtime:partner`); until the strict flip it also accepts tokens for the legacy `seam-runtime` (#960). So a
+per-cell token's proof names `grpc://seam-runtime:prd/…`, and a legacy token's proof keeps
+`grpc://seam-runtime/…`. A proof naming the other one is refused `htu_mismatch`.
 
 ### `seam_bd`
 

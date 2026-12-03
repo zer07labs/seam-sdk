@@ -46,6 +46,11 @@ INDEX_SEED = bytes([0xD2] * 32)
 #: operator keys, and so answers MGMT_PLANE_LOCKED and "namespace is not governed".
 CONFIG_STALENESS_MS = 900_000
 
+#: H1 (seam-runtime #2337 / #2335, 0.178.0): a root must carry ``cp_keys`` and its signer must be listed there as a
+#: live ``doc`` key, or the runtime refuses the root, installs no governance, and answers "namespace is not
+#: governed". Mirrors the runtime harness (``integration/src/config_docs.rs`` ``root_cp_keys``): ROOT_SEED's public
+#: half as the one current ``doc`` key, ``kid = hex(sha256(pub)[:8])``, no ``not_after``.
+
 DEMO_TENANT = "design-partner"
 DEMO_NAMESPACE = "design-partner/fraud"
 DEMO_POLICY = "pol-2026-06"
@@ -163,6 +168,19 @@ def manifest_entry(agent: str) -> dict:
     }
 
 
+def root_cp_keys() -> list[dict]:
+    """The root's ``cp_keys`` section: its own signer (ROOT_SEED) as the one live ``doc`` key."""
+    pk = bytes.fromhex(_pub(ROOT_SEED))
+    return [
+        {
+            "kid": hashlib.sha256(pk).digest()[:8].hex(),
+            "alg": "ed25519",
+            "use": "doc",
+            "public_key_hex": pk.hex(),
+        }
+    ]
+
+
 def default_root(**sections: Any) -> dict:
     """The demo root; keyword arguments add or replace root sections (e.g. ``retention_schedule``)."""
     return {
@@ -179,6 +197,7 @@ def default_root(**sections: Any) -> dict:
         ],
         "config_staleness": {"s_ms": CONFIG_STALENESS_MS},
         "index_keys": [{"alg": "ed25519", "public_key_hex": _pub(INDEX_SEED)}],
+        "cp_keys": root_cp_keys(),
         **sections,
     }
 
