@@ -440,7 +440,16 @@ pub enum DecisionIdV2Error {
     Placement,
     /// The session part.
     Uuid(SessionUuidError),
+    /// Tenant, flow id and placement together pass [`DECISION_ID_V2_PARTS_MAX`] bytes, so the id would
+    /// pass [`DECISION_ID_V2_MAX`]. Checked last, in the runtime's order.
+    TooLong,
 }
+
+/// The longest a whole v2 decision id may be (seam-types `DECISION_ID_V2_MAX`).
+pub const DECISION_ID_V2_MAX: usize = 128;
+/// Tenant + flow id + placement together: the rest of a v2 id is a fixed 43 bytes (`dec:`, three `:`
+/// and the 36-byte UUIDv7), so 85 keeps every id within [`DECISION_ID_V2_MAX`]. Refused, never truncated.
+pub const DECISION_ID_V2_PARTS_MAX: usize = DECISION_ID_V2_MAX - 43;
 
 impl DecisionIdV2Error {
     /// The vectors' word.
@@ -452,6 +461,7 @@ impl DecisionIdV2Error {
             Self::ReservedFlowId => "reserved_flow_id",
             Self::Placement => "placement",
             Self::Uuid(_) => "uuid",
+            Self::TooLong => "decision_id_too_long",
         }
     }
 }
@@ -473,7 +483,7 @@ pub struct DecisionIdV2 {
 }
 
 impl DecisionIdV2 {
-    /// Parse, in the runtime's order: shape, tenant, placement, session, flow id, reserved flow id.
+    /// Parse, in the runtime's order: shape, tenant, placement, session, flow id, reserved flow id, length.
     pub fn parse(s: &str) -> Result<Self, DecisionIdV2Error> {
         let mut p = s.split(':');
         let (Some("dec"), Some(tenant), Some(flow), Some(placement), Some(uuid), None) =
@@ -484,6 +494,7 @@ impl DecisionIdV2 {
         if !valid_tenant_id(tenant) {
             return Err(DecisionIdV2Error::Tenant);
         }
+        let placement_text = placement;
         let placement = Placement::parse(placement).ok_or(DecisionIdV2Error::Placement)?;
         let session = SessionUuidV7::parse(uuid).map_err(DecisionIdV2Error::Uuid)?;
         if !valid_flow_id(flow) {
@@ -491,6 +502,9 @@ impl DecisionIdV2 {
         }
         if is_reserved_flow_id(flow) && !(flow == DEFAULT_FLOW_ID && placement == Placement::Live) {
             return Err(DecisionIdV2Error::ReservedFlowId);
+        }
+        if tenant.len() + flow.len() + placement_text.len() > DECISION_ID_V2_PARTS_MAX {
+            return Err(DecisionIdV2Error::TooLong);
         }
         Ok(Self {
             tenant: tenant.to_owned(),

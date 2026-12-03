@@ -32,11 +32,12 @@ class RefusalsTest {
     }
 
     @Test
-    fun theGateReasonsAreTheRuntimesSevenInOrder() {
+    fun theGateReasonsAreTheRuntimesElevenInOrder() {
         assertEquals(
             listOf(
                 "GATE_DISAGREES", "GATE_ESCALATE", "GATE_UNAVAILABLE", "GATE_INVALID_RESPONSE",
-                "GATE_REJECTED", "GATE_ANSWER_EXPIRED", "GATE_ANSWER_LOST",
+                "GATE_REJECTED", "GATE_STALE_ANSWER", "PAUSED", "INVALID_CASE", "GATE_ANSWER_EXPIRED",
+                "GATE_ANSWER_LOST", "GATE_LIFECYCLE_NOT_BUILT",
             ),
             Refusals.GATE_REFUSAL_REASONS,
         )
@@ -53,6 +54,10 @@ class RefusalsTest {
                 Triple("GATE_REJECTED", Status.Code.FAILED_PRECONDITION, null),
                 Triple("GATE_ANSWER_EXPIRED", Status.Code.FAILED_PRECONDITION, Refusals.GateRetry.RESEAL),
                 Triple("GATE_ANSWER_LOST", Status.Code.ABORTED, Refusals.GateRetry.NEW_ATTEMPT),
+                Triple("GATE_STALE_ANSWER", Status.Code.FAILED_PRECONDITION, null),
+                Triple("PAUSED", Status.Code.FAILED_PRECONDITION, null),
+                Triple("INVALID_CASE", Status.Code.INVALID_ARGUMENT, null),
+                Triple("GATE_LIFECYCLE_NOT_BUILT", Status.Code.INVALID_ARGUMENT, null),
             )
         for ((reason, status, retry) in table) {
             for (s in listOf(status, Status.Code.FAILED_PRECONDITION, Status.Code.ABORTED, Status.Code.UNAVAILABLE, Status.Code.INTERNAL)) {
@@ -123,5 +128,76 @@ class RefusalsTest {
         val wrong = Status.PERMISSION_DENIED.withDescription(Refusals.REFUSED_CHALLENGE_TEXTS[0]).asRuntimeException()
         assertFalse(Refusals.isRefusedChallenge(wrong))
         assertNull(Refusals.refusedChallengeHint(wrong))
+    }
+
+    /** Every (reason, class, outage) row of the eleven-code table. */
+    @Test
+    fun theGateRefusalTable() {
+        val table =
+            listOf(
+                Triple("GATE_DISAGREES", Refusals.GateRetryClass.COMPLY, false),
+                Triple("GATE_ESCALATE", Refusals.GateRetryClass.ESCALATE, false),
+                Triple("GATE_UNAVAILABLE", Refusals.GateRetryClass.RETRY_LATER, true),
+                Triple("GATE_INVALID_RESPONSE", Refusals.GateRetryClass.RETRY_LATER, false),
+                Triple("GATE_REJECTED", Refusals.GateRetryClass.FIX_INPUT, false),
+                Triple("GATE_STALE_ANSWER", Refusals.GateRetryClass.FALLBACK, false),
+                Triple("PAUSED", Refusals.GateRetryClass.WAIT, false),
+                Triple("INVALID_CASE", Refusals.GateRetryClass.FIX_INPUT, false),
+                Triple("GATE_ANSWER_EXPIRED", Refusals.GateRetryClass.REASK, false),
+                Triple("GATE_ANSWER_LOST", Refusals.GateRetryClass.REASK, false),
+                Triple("GATE_LIFECYCLE_NOT_BUILT", Refusals.GateRetryClass.UPGRADE, false),
+            )
+        assertEquals(Refusals.GATE_REFUSAL_REASONS, table.map { it.first })
+        for ((reason, cls, outage) in table) {
+            // A disagreeing wire retry_class never overrides the table for a known code, and a dropped row
+            // would fall back to that wire word and fail here.
+            val wire = if (cls == Refusals.GateRetryClass.COMPLY) "wait" else "comply"
+            val e = refused(Status.Code.FAILED_PRECONDITION, reason, md = mapOf("retry_class" to wire))
+            assertEquals(cls, Refusals.gateRetryClass(e), reason)
+            assertEquals(outage, Refusals.isGateOutage(e), reason)
+            assertEquals(reason == "GATE_LIFECYCLE_NOT_BUILT", Refusals.isLifecycleNotBuilt(e), reason)
+        }
+        assertEquals(8, Refusals.GateRetryClass.entries.size)
+        assertEquals("retry_later", Refusals.GateRetryClass.RETRY_LATER.wire)
+    }
+
+    @Test
+    fun unprefixedCodesMatchExactlyAndUnknownCodesReadTheWireClass() {
+        for (r in listOf("PAUSED", "INVALID_CASE")) {
+            assertEquals(r, Refusals.gateRefusal(refused(Status.Code.FAILED_PRECONDITION, r)))
+        }
+        for (r in listOf("paused", "PAUSED_X", "INVALID_CASES", "XPAUSED", "")) {
+            assertNull(Refusals.gateRefusal(refused(Status.Code.FAILED_PRECONDITION, r)), r)
+        }
+        assertNull(Refusals.gateRefusal(refused(Status.Code.FAILED_PRECONDITION, "PAUSED", domain = "example.com")))
+        assertEquals(
+            Refusals.GateRetryClass.WAIT,
+            Refusals.gateRetryClass(refused(Status.Code.FAILED_PRECONDITION, "GATE_NEW", md = mapOf("retry_class" to "wait"))),
+        )
+        for (md in listOf(emptyMap(), mapOf("retry_class" to "sometime"), mapOf("retry_class" to ""))) {
+            assertNull(Refusals.gateRetryClass(refused(Status.Code.FAILED_PRECONDITION, "GATE_NEW", md = md)))
+        }
+        assertNull(Refusals.gateRetryClass(RuntimeException("GATE_UNAVAILABLE")))
+        assertNull(Refusals.gateRetryClass(null))
+    }
+
+    @Test
+    fun gateRefusalFieldNamesTheField() {
+        val nb = refused(Status.Code.INVALID_ARGUMENT, "GATE_LIFECYCLE_NOT_BUILT", md = mapOf("field" to "gate_case"))
+        assertEquals("gate_case", Refusals.gateRefusalField(nb))
+        assertTrue(Refusals.isLifecycleNotBuilt(nb))
+        val verb = refused(Status.Code.INVALID_ARGUMENT, "GATE_LIFECYCLE_NOT_BUILT")
+        assertNull(Refusals.gateRefusalField(verb))
+        assertTrue(Refusals.isLifecycleNotBuilt(verb))
+        assertNull(
+            Refusals.gateRefusalField(
+                refused(Status.Code.INVALID_ARGUMENT, "GATE_LIFECYCLE_NOT_BUILT", md = mapOf("field" to "")),
+            ),
+        )
+        assertNull(Refusals.gateRefusalField(refused(Status.Code.INVALID_ARGUMENT, "STEP_GAP", md = mapOf("field" to "x"))))
+        assertFalse(
+            Refusals.isLifecycleNotBuilt(refused(Status.Code.INVALID_ARGUMENT, "GATE_LIFECYCLE_NOT_BUILT", domain = "example.com")),
+        )
+        assertFalse(Refusals.isLifecycleNotBuilt(null))
     }
 }

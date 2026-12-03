@@ -20,9 +20,10 @@ func refused(t *testing.T, c codes.Code, msg, reason, domain string, md map[stri
 
 const domain = "seam.zer07labs.com"
 
-func TestGateReasonsAreTheRuntimesSevenInOrder(t *testing.T) {
+func TestGateReasonsAreTheRuntimesElevenInOrder(t *testing.T) {
 	want := []string{"GATE_DISAGREES", "GATE_ESCALATE", "GATE_UNAVAILABLE", "GATE_INVALID_RESPONSE",
-		"GATE_REJECTED", "GATE_ANSWER_EXPIRED", "GATE_ANSWER_LOST"}
+		"GATE_REJECTED", "GATE_STALE_ANSWER", "PAUSED", "INVALID_CASE", "GATE_ANSWER_EXPIRED",
+		"GATE_ANSWER_LOST", "GATE_LIFECYCLE_NOT_BUILT"}
 	got := GateRefusalReasons()
 	if len(got) != len(want) {
 		t.Fatalf("got %v", got)
@@ -47,6 +48,10 @@ func TestEachGateCodeClassifiesByReasonUnderAnyStatus(t *testing.T) {
 		{"GATE_REJECTED", codes.FailedPrecondition, NoRetry},
 		{"GATE_ANSWER_EXPIRED", codes.FailedPrecondition, Reseal},
 		{"GATE_ANSWER_LOST", codes.Aborted, NewAttempt},
+		{"GATE_STALE_ANSWER", codes.FailedPrecondition, NoRetry},
+		{"PAUSED", codes.FailedPrecondition, NoRetry},
+		{"INVALID_CASE", codes.InvalidArgument, NoRetry},
+		{"GATE_LIFECYCLE_NOT_BUILT", codes.InvalidArgument, NoRetry},
 	}
 	for _, row := range table {
 		for _, s := range []codes.Code{row.status, codes.FailedPrecondition, codes.Aborted, codes.Unavailable, codes.Internal} {
@@ -146,5 +151,101 @@ func TestRefusedChallengeIsTheUnauthenticatedClassAndTextIsAHint(t *testing.T) {
 	wrong := status.Error(codes.PermissionDenied, RefusedChallengeTexts()[0])
 	if IsRefusedChallenge(wrong) || RefusedChallengeHint(wrong) != "" {
 		t.Error("the text under another status is no refused challenge")
+	}
+}
+
+// TestGateRefusalTable asserts every (reason, class, outage) row of the eleven-code table.
+func TestGateRefusalTable(t *testing.T) {
+	table := []struct {
+		reason string
+		class  RetryClass
+		outage bool
+	}{
+		{"GATE_DISAGREES", Comply, false},
+		{"GATE_ESCALATE", Escalate, false},
+		{"GATE_UNAVAILABLE", RetryLater, true},
+		{"GATE_INVALID_RESPONSE", RetryLater, false},
+		{"GATE_REJECTED", FixInput, false},
+		{"GATE_STALE_ANSWER", Fallback, false},
+		{"PAUSED", Wait, false},
+		{"INVALID_CASE", FixInput, false},
+		{"GATE_ANSWER_EXPIRED", Reask, false},
+		{"GATE_ANSWER_LOST", Reask, false},
+		{"GATE_LIFECYCLE_NOT_BUILT", Upgrade, false},
+	}
+	if len(table) != len(GateRefusalReasons()) {
+		t.Fatal("the table must cover every code")
+	}
+	for i, row := range table {
+		if GateRefusalReasons()[i] != row.reason {
+			t.Fatalf("row %d: %s against %s", i, row.reason, GateRefusalReasons()[i])
+		}
+		// A wire retry_class that disagrees never overrides the table for a known code, and a dropped row
+		// would fall back to that wire word and fail here.
+		wire := Comply
+		if row.class == Comply {
+			wire = Wait
+		}
+		err := refused(t, codes.FailedPrecondition, "", row.reason, domain, map[string]string{"retry_class": string(wire)})
+		if c, ok := GateRetryClass(err); !ok || c != row.class {
+			t.Errorf("%s: class %q, %v", row.reason, c, ok)
+		}
+		if IsGateOutage(err) != row.outage {
+			t.Errorf("%s: outage", row.reason)
+		}
+		if IsLifecycleNotBuilt(err) != (row.reason == GateLifecycleNotBuiltReason) {
+			t.Errorf("%s: IsLifecycleNotBuilt", row.reason)
+		}
+	}
+	if len(RetryClasses()) != 8 {
+		t.Fatal("eight classes")
+	}
+}
+
+func TestUnprefixedCodesMatchExactlyAndUnknownCodesReadTheWireClass(t *testing.T) {
+	for _, r := range []string{"PAUSED", "INVALID_CASE"} {
+		if code, ok := GateRefusal(refused(t, codes.FailedPrecondition, "", r, domain, nil)); !ok || code != r {
+			t.Errorf("%s not recognised", r)
+		}
+	}
+	for _, r := range []string{"paused", "PAUSED_X", "INVALID_CASES", "XPAUSED", ""} {
+		if _, ok := GateRefusal(refused(t, codes.FailedPrecondition, "", r, domain, nil)); ok {
+			t.Errorf("%q recognised", r)
+		}
+	}
+	if _, ok := GateRefusal(refused(t, codes.FailedPrecondition, "", "PAUSED", "example.com", nil)); ok {
+		t.Error("a foreign domain's PAUSED is not a Gate refusal")
+	}
+	known := refused(t, codes.FailedPrecondition, "", "GATE_NEW", domain, map[string]string{"retry_class": "wait"})
+	if c, ok := GateRetryClass(known); !ok || c != Wait {
+		t.Errorf("unknown code with a known wire class: %q %v", c, ok)
+	}
+	for _, md := range []map[string]string{nil, {"retry_class": "sometime"}, {"retry_class": ""}} {
+		if c, ok := GateRetryClass(refused(t, codes.FailedPrecondition, "", "GATE_NEW", domain, md)); ok {
+			t.Errorf("unknown wire class %v answered %q", md, c)
+		}
+	}
+	if _, ok := GateRetryClass(errors.New("GATE_UNAVAILABLE")); ok {
+		t.Error("a non-RPC error has no class")
+	}
+}
+
+func TestGateRefusalFieldNamesTheField(t *testing.T) {
+	nb := refused(t, codes.InvalidArgument, "", "GATE_LIFECYCLE_NOT_BUILT", domain, map[string]string{"field": "gate_case"})
+	if f, ok := GateRefusalField(nb); !ok || f != "gate_case" || !IsLifecycleNotBuilt(nb) {
+		t.Errorf("field %q %v", f, ok)
+	}
+	verb := refused(t, codes.InvalidArgument, "", "GATE_LIFECYCLE_NOT_BUILT", domain, nil)
+	if _, ok := GateRefusalField(verb); ok || !IsLifecycleNotBuilt(verb) {
+		t.Error("the PrepareDecision verb's refusal names no field")
+	}
+	if _, ok := GateRefusalField(refused(t, codes.InvalidArgument, "", "GATE_LIFECYCLE_NOT_BUILT", domain, map[string]string{"field": ""})); ok {
+		t.Error("an empty field is no field")
+	}
+	if _, ok := GateRefusalField(refused(t, codes.InvalidArgument, "", "STEP_GAP", domain, map[string]string{"field": "x"})); ok {
+		t.Error("a non-Gate refusal names no Gate field")
+	}
+	if IsLifecycleNotBuilt(refused(t, codes.InvalidArgument, "", "GATE_LIFECYCLE_NOT_BUILT", "example.com", nil)) {
+		t.Error("a foreign domain is not NOT_BUILT")
 	}
 }

@@ -40,6 +40,14 @@ const (
 	// ControlFlowID is the runtime's control-chain flow (env ""); never a decision's flow.
 	ControlFlowID = "_control"
 
+	// DecisionIDV2Max is the longest a whole v2 decision id may be (seam-types DECISION_ID_V2_MAX).
+	DecisionIDV2Max = 128
+	// DecisionIDV2PartsMax caps tenant + flow id + placement together: the rest of a v2 id is a fixed 43
+	// bytes, so 85 keeps every id within DecisionIDV2Max. Refused, never truncated.
+	DecisionIDV2PartsMax = DecisionIDV2Max - 43
+	// DecisionIDTooLong is the refusal word of an over-long v2 id, the first word of its Reason.
+	DecisionIDTooLong = "decision_id_too_long"
+
 	sessionIDMaxBytes    = 128
 	sessionIDTokenMinLen = 22
 	maxUnixMs            = int64(1)<<48 - 1
@@ -270,6 +278,14 @@ func parseV2(parts []string) (DecisionID, error) {
 	if IsReservedFlowID(flowID) && (flowID != DefaultFlowID || d.Env != "live") {
 		return DecisionID{}, &InvalidDecisionIDError{
 			Reason: "flow id is reserved for the runtime (only _default, only on l)",
+		}
+	}
+	// Checked last, in the runtime's order (seam-types ids.rs).
+	if len(tenant)+len(flowID)+len(placement) > DecisionIDV2PartsMax {
+		return DecisionID{}, &InvalidDecisionIDError{
+			Reason: DecisionIDTooLong + ": tenant, flow id and placement are over " +
+				strconv.Itoa(DecisionIDV2PartsMax) + " bytes together (the id would pass " +
+				strconv.Itoa(DecisionIDV2Max) + ")",
 		}
 	}
 	return d, nil

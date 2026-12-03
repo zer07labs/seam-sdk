@@ -38,6 +38,16 @@ public final class SeamIds {
   /** The runtime's control-chain flow (env {@code ""}); never a decision's flow. */
   public static final String CONTROL_FLOW_ID = "_control";
 
+  /** The longest a whole v2 decision id may be (seam-types {@code DECISION_ID_V2_MAX}). */
+  public static final int DECISION_ID_V2_MAX = 128;
+  /**
+   * Tenant + flow id + placement together: the rest of a v2 id is a fixed 43 bytes, so 85 keeps every id
+   * within {@link #DECISION_ID_V2_MAX}. Refused, never truncated.
+   */
+  public static final int DECISION_ID_V2_PARTS_MAX = DECISION_ID_V2_MAX - 43;
+  /** The refusal word of an over-long v2 id, the first word of its reason. */
+  public static final String DECISION_ID_TOO_LONG = "decision_id_too_long";
+
   private static final int SESSION_ID_MAX_BYTES = 128;
   private static final int SESSION_ID_TOKEN_MIN_LEN = 22;
   private static final long MAX_UNIX_MS = (1L << 48) - 1;
@@ -306,6 +316,16 @@ public final class SeamIds {
     if (isReservedFlowId(flowId) && !(flowId.equals(DEFAULT_FLOW_ID) && env.equals("live"))) {
       throw new InvalidDecisionIdException(
           "flow id is reserved for the runtime (only _default, only on l)");
+    }
+    // Checked last, in the runtime's order (seam-types ids.rs). Every part is ASCII by its grammar.
+    if (tenant.length() + flowId.length() + placement.length() > DECISION_ID_V2_PARTS_MAX) {
+      throw new InvalidDecisionIdException(
+          DECISION_ID_TOO_LONG
+              + ": tenant, flow id and placement are over "
+              + DECISION_ID_V2_PARTS_MAX
+              + " bytes together (the id would pass "
+              + DECISION_ID_V2_MAX
+              + ")");
     }
     return new DecisionId(2, tenant, flowId, env, version, Objects.requireNonNull(sessionId));
   }

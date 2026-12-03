@@ -27,7 +27,28 @@ object Refusals {
     /** ABORTED: the Gate answer was lost, nothing sealed. Re-ask as a new attempt; never the outage path. */
     const val GATE_ANSWER_LOST_REASON = "GATE_ANSWER_LOST"
 
-    /** The Gate codes at runtime 0.162.0 (`GateRefusalCode::ALL`), in its declaration order. */
+    /** L0.5c: a prepared answer is past its freshness; take the flow's fallback. */
+    const val GATE_STALE_ANSWER_REASON = "GATE_STALE_ANSWER"
+
+    /** L0.5c, FAILED_PRECONDITION: the domain is paused or withdrawn. Unprefixed on the wire. */
+    const val GATE_PAUSED_REASON = "PAUSED"
+
+    /**
+     * L0.5c, INVALID_ARGUMENT: the case fails the domain's schema, or differs from the case its unit or
+     * `prepare_id` is bound to. Unprefixed on the wire.
+     */
+    const val GATE_INVALID_CASE_REASON = "INVALID_CASE"
+
+    /**
+     * L0.5c, INVALID_ARGUMENT: the request used a decision-lifecycle field or verb this runtime does not
+     * implement. Refused, never ignored; `metadata["field"]` names the field.
+     */
+    const val GATE_LIFECYCLE_NOT_BUILT_REASON = "GATE_LIFECYCLE_NOT_BUILT"
+
+    /**
+     * The eleven Gate codes (`GateRefusalCode::ALL`, L0.5c), in the runtime's declaration order. Three were
+     * inserted after GATE_REJECTED, so positions moved: key on the value.
+     */
     @JvmField
     val GATE_REFUSAL_REASONS: List<String> =
         listOf(
@@ -36,8 +57,57 @@ object Refusals {
             GATE_UNAVAILABLE_REASON,
             GATE_INVALID_RESPONSE_REASON,
             GATE_REJECTED_REASON,
+            GATE_STALE_ANSWER_REASON,
+            GATE_PAUSED_REASON,
+            GATE_INVALID_CASE_REASON,
             GATE_ANSWER_EXPIRED_REASON,
             GATE_ANSWER_LOST_REASON,
+            GATE_LIFECYCLE_NOT_BUILT_REASON,
+        )
+
+    /**
+     * How a client recovers from a Gate refusal: the runtime's `GateRetryClass`, carried as
+     * `ErrorInfo.metadata["retry_class"]`. [wire] is the wire word.
+     */
+    enum class GateRetryClass(val wire: String) {
+        /** Commit the answer's instruction under the same unit (GATE_DISAGREES). */
+        COMPLY("comply"),
+
+        /** Follow the flow's escalation path (GATE_ESCALATE). */
+        ESCALATE("escalate"),
+
+        /** Retry later with backoff (GATE_UNAVAILABLE, GATE_INVALID_RESPONSE). */
+        RETRY_LATER("retry_later"),
+
+        /** Fix the request; never resend it unchanged (GATE_REJECTED, INVALID_CASE). */
+        FIX_INPUT("fix_input"),
+
+        /** Ask again under the same decision id, then commit (the two act-by codes). */
+        REASK("reask"),
+
+        /** Take the flow's fallback (GATE_STALE_ANSWER). */
+        FALLBACK("fallback"),
+
+        /** Wait for the domain's resume (PAUSED). */
+        WAIT("wait"),
+
+        /** The runtime lacks the feature: upgrade it, or stop sending the field (GATE_LIFECYCLE_NOT_BUILT). */
+        UPGRADE("upgrade"),
+    }
+
+    private val GATE_RETRY_CLASS: Map<String, GateRetryClass> =
+        mapOf(
+            GATE_DISAGREES_REASON to GateRetryClass.COMPLY,
+            GATE_ESCALATE_REASON to GateRetryClass.ESCALATE,
+            GATE_UNAVAILABLE_REASON to GateRetryClass.RETRY_LATER,
+            GATE_INVALID_RESPONSE_REASON to GateRetryClass.RETRY_LATER,
+            GATE_REJECTED_REASON to GateRetryClass.FIX_INPUT,
+            GATE_STALE_ANSWER_REASON to GateRetryClass.FALLBACK,
+            GATE_PAUSED_REASON to GateRetryClass.WAIT,
+            GATE_INVALID_CASE_REASON to GateRetryClass.FIX_INPUT,
+            GATE_ANSWER_EXPIRED_REASON to GateRetryClass.REASK,
+            GATE_ANSWER_LOST_REASON to GateRetryClass.REASK,
+            GATE_LIFECYCLE_NOT_BUILT_REASON to GateRetryClass.UPGRADE,
         )
 
     /**
@@ -54,7 +124,10 @@ object Refusals {
     val REFUSED_CHALLENGE_TEXTS: List<String> =
         listOf("unknown or already-used admission challenge", "admission challenge expired")
 
-    /** What a Gate refusal asks the client to do. Both re-issue the commit. */
+    /**
+     * What a Gate act-by refusal asks the client to do. Both re-issue the commit. Superseded by
+     * [GateRetryClass], which covers all eleven codes; kept unchanged for existing callers.
+     */
     enum class GateRetry {
         /** GATE_ANSWER_EXPIRED: get a fresh answer and seal again. */
         RESEAL,
@@ -66,14 +139,45 @@ object Refusals {
     private val U32_DECIMAL = Regex("0|[1-9][0-9]{0,9}")
 
     /**
-     * The Gate code [t] carries, or `null`. An unknown `GATE_` reason is returned raw: it is still a Gate
-     * refusal, never the outage class.
+     * The Gate code [t] carries, or `null`. PAUSED and INVALID_CASE are recognised by exact match. An
+     * unknown `GATE_` reason is returned raw: it is still a Gate refusal, never the outage class.
      */
     @JvmStatic
     fun gateRefusal(t: Throwable?): String? {
         if (t == null) return null
-        return TenantRouting.errorInfo(t)?.reason?.takeIf { it.startsWith("GATE_") }
+        return TenantRouting.errorInfo(t)?.reason?.takeIf {
+            it.startsWith("GATE_") || it == GATE_PAUSED_REASON || it == GATE_INVALID_CASE_REASON
+        }
     }
+
+    /**
+     * How to recover from the Gate refusal [t] carries, or `null`. A known code answers from the frozen table;
+     * an unknown `GATE_` code answers with the wire `retry_class` when that is a known class, else `null`.
+     */
+    @JvmStatic
+    fun gateRetryClass(t: Throwable?): GateRetryClass? {
+        val code = gateRefusal(t) ?: return null
+        GATE_RETRY_CLASS[code]?.let { return it }
+        val raw = TenantRouting.errorInfo(t!!)?.metadataMap?.get("retry_class") ?: return null
+        return GateRetryClass.entries.firstOrNull { it.wire == raw }
+    }
+
+    /**
+     * The offending request field a Gate refusal names (`ErrorInfo.metadata["field"]`), or `null`. Never set
+     * for the PrepareDecision verb's own refusal; `null` for anything not a Gate refusal.
+     */
+    @JvmStatic
+    fun gateRefusalField(t: Throwable?): String? {
+        if (gateRefusal(t) == null) return null
+        return TenantRouting.errorInfo(t!!)?.metadataMap?.get("field")?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * True when [t] is GATE_LIFECYCLE_NOT_BUILT: the runtime does not implement the decision-lifecycle field
+     * or verb the call used. Upgrade the runtime, or stop sending it.
+     */
+    @JvmStatic
+    fun isLifecycleNotBuilt(t: Throwable?): Boolean = gateRefusal(t) == GATE_LIFECYCLE_NOT_BUILT_REASON
 
     /** True only for GATE_UNAVAILABLE, under any status. EXPIRED and LOST are never the outage class. */
     @JvmStatic

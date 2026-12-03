@@ -32,6 +32,18 @@ object SeamIds {
     /** The runtime's control-chain flow (env `""`); never a decision's flow. */
     const val CONTROL_FLOW_ID = "_control"
 
+    /** The longest a whole v2 decision id may be (seam-types `DECISION_ID_V2_MAX`). */
+    const val DECISION_ID_V2_MAX = 128
+
+    /**
+     * Tenant + flow id + placement together: the rest of a v2 id is a fixed 43 bytes, so 85 keeps every id
+     * within [DECISION_ID_V2_MAX]. Refused, never truncated.
+     */
+    const val DECISION_ID_V2_PARTS_MAX = DECISION_ID_V2_MAX - 43
+
+    /** The refusal word of an over-long v2 id, the first word of its reason. */
+    const val DECISION_ID_TOO_LONG = "decision_id_too_long"
+
     private const val SESSION_ID_MAX_BYTES = 128
     private const val SESSION_ID_TOKEN_MIN_LEN = 22
     private const val MAX_UNIX_MS = (1L shl 48) - 1
@@ -272,6 +284,13 @@ object SeamIds {
         if (isReservedFlowId(flowId) && !(flowId == DEFAULT_FLOW_ID && env == "live")) {
             throw InvalidDecisionIdException(
                 "flow id is reserved for the runtime (only _default, only on l)"
+            )
+        }
+        // Checked last, in the runtime's order (seam-types ids.rs). Every part is ASCII by its grammar.
+        if (tenant.length + flowId.length + placement.length > DECISION_ID_V2_PARTS_MAX) {
+            throw InvalidDecisionIdException(
+                "$DECISION_ID_TOO_LONG: tenant, flow id and placement are over $DECISION_ID_V2_PARTS_MAX " +
+                    "bytes together (the id would pass $DECISION_ID_V2_MAX)"
             )
         }
         return DecisionId(2, tenant, flowId, env, version, sessionId)
