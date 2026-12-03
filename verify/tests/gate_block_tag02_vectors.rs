@@ -93,7 +93,7 @@ fn every_section_is_accounted_for() {
     lists.sort();
     assert_eq!(lists, ["blocks", "mutations", "tag_rule"]);
     assert_eq!(v["gate_digest_domain"], "seam-gate-digest:v2");
-    assert_eq!(rows(&v, "blocks").len(), 24);
+    assert_eq!(rows(&v, "blocks").len(), 26);
     assert_eq!(rows(&v, "mutations").len(), 10);
 }
 

@@ -201,7 +201,7 @@ func TestGateV2EverySectionIsAccountedFor(t *testing.T) {
 	if v.BlockTag != GateBlockTagDecisionAPIV2 {
 		t.Fatalf("block_tag %d", v.BlockTag)
 	}
-	if len(v.Blocks) != 24 || len(v.Mutations) != 10 {
+	if len(v.Blocks) != 26 || len(v.Mutations) != 10 {
 		t.Fatalf("blocks %d mutations %d", len(v.Blocks), len(v.Mutations))
 	}
 	if f.MaxBlockPayloadLen != GateBlockMaxLen {

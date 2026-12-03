@@ -104,7 +104,7 @@ class GateBlockTag02Test {
     assertEquals(Set.of("given_up_at_ms", "sealed", "refused"), map(v.get("q1")).keySet());
     assertEquals(GateBlockV2.GATE_DIGEST_DOMAIN_V2, v.get("gate_digest_domain"));
     assertEquals(2L, num(v.get("block_tag")));
-    assertEquals(24, CommitmentDigestV6Test.rows(v, "blocks").size());
+    assertEquals(26, CommitmentDigestV6Test.rows(v, "blocks").size());
     assertEquals(10, CommitmentDigestV6Test.rows(v, "mutations").size());
     assertEquals(GateBlockV2.GATE_BLOCK_MAX_LEN, num(framing().get("max_block_payload_len")));
   }

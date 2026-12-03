@@ -57,7 +57,7 @@ class GateBlockTag02Test {
         assertEquals(setOf("given_up_at_ms", "sealed", "refused"), map(v["q1"]).keys)
         assertEquals(GateBlockV2.GATE_DIGEST_DOMAIN_V2, v["gate_digest_domain"])
         assertEquals(2L, num(v["block_tag"]))
-        assertEquals(24, vectorRows(v, "blocks").size)
+        assertEquals(26, vectorRows(v, "blocks").size)
         assertEquals(10, vectorRows(v, "mutations").size)
         assertEquals(GateBlockV2.GATE_BLOCK_MAX_LEN.toLong(), num(framing["max_block_payload_len"]))
     }
