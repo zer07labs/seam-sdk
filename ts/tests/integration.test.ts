@@ -20,7 +20,11 @@ import {
   InvalidArgumentError,
   PermissionDeniedError,
   UnauthenticatedError,
+  gateRefusalField,
+  gateRetryClass,
+  isLifecycleNotBuilt,
 } from "../src/errors.js";
+import { GateCase } from "../src/lifecycle.js";
 import {
   WIRE_FEATURE_AUTHORIZE_RECORDS,
   WIRE_FEATURE_ENROLL_KIND,
@@ -245,6 +249,35 @@ test("#1687: an unsigned vote is refused; a signed one-shot seals a record that 
     const voters = (proof.commitment?.explanation ?? []).filter((e) => e.voterVerification !== undefined);
     assert.equal(voters.length, 2);
     assert.equal(await signed.verifyDecision(dec.decisionId, await signed.issuerAid()), true);
+  });
+});
+
+test("L1-sdk-req: the Gate request half is refused GATE_LIFECYCLE_NOT_BUILT by a runtime before L1", { skip: SKIP }, async () => {
+  // Dark: a runtime from 0.165.0 until L1 refuses each lifecycle field, and the verb. This checks the real
+  // error metadata against the helpers. Once a runtime serves L1, this test is replaced, not relaxed.
+  await withServer(8092, async (addr) => {
+    const client = demoVoting(SeamClient.connect(`http://${addr}`));
+    const gateCase = new GateCase("payments.refund", { amount: 120, vip: true });
+    const notBuilt = (field: string | undefined) => (e: unknown) => {
+      assert.ok(e instanceof InvalidArgumentError, String(e));
+      assert.equal(isLifecycleNotBuilt(e), true, String(e));
+      assert.equal(gateRetryClass(e), "upgrade");
+      assert.equal(gateRefusalField(e), field);
+      return true;
+    };
+    await assert.rejects(
+      client.prepareDecision(mintSid("ts-l1-prepare"), gateCase, { credential: demoAgent() }),
+      notBuilt(undefined),
+    );
+    await assert.rejects(
+      client.runDecision(demoAgent(), mintSid("ts-l1-run"), ["fraud-v3"], [["fraud-v3", "APPROVE"]], undefined, undefined, {
+        gateCase,
+      }),
+      notBuilt("gate_case"),
+    );
+    const sid = mintSid("ts-l1-commit");
+    await client.openSession(demoAgent(), { sessionId: sid, participants: ["lead"] });
+    await assert.rejects(client.submitCommit(sid, "c1", "approve", undefined, { gateCase }), notBuilt("gate_case"));
   });
 });
 

@@ -16,10 +16,15 @@ from seam_sdk import (
     GATE_REFUSAL_REASONS,
     REFUSED_CHALLENGE_TEXTS,
     AbortedError,
+    GATE_LIFECYCLE_NOT_BUILT_REASON,
     GateRetry,
+    GateRetryClass,
     UnauthenticatedError,
     gate_refusal,
+    gate_refusal_field,
     gate_retry,
+    gate_retry_class,
+    is_lifecycle_not_built,
     is_gate_outage,
     is_refused_challenge,
     is_retryable,
@@ -59,30 +64,59 @@ def _err(code, reason=None, details="refused", domain=None, **metadata) -> SeamR
     return map_rpc_error(_Raw(code, ((KEY, status(code.value[0], info)),), details))
 
 
-#: (reason, the runtime's status, gate_retry, is_gate_outage).
+#: (reason, the runtime's status, gate_retry, is_gate_outage, retry_class) — seam-runtime
+#: ``docs/specs/error-model.md`` "Gate refusals" (L0.5c, frozen) and ``GateRefusalCode::{ALL, retry_class,
+#: wire_class}``, in declaration order.
 GATE_TABLE = [
-    ("GATE_DISAGREES", U.FAILED_PRECONDITION, None, False),
-    ("GATE_ESCALATE", U.FAILED_PRECONDITION, None, False),
-    ("GATE_UNAVAILABLE", U.UNAVAILABLE, None, True),
-    ("GATE_INVALID_RESPONSE", U.FAILED_PRECONDITION, None, False),
-    ("GATE_REJECTED", U.FAILED_PRECONDITION, None, False),
-    ("GATE_ANSWER_EXPIRED", U.FAILED_PRECONDITION, GateRetry.RESEAL, False),
-    ("GATE_ANSWER_LOST", U.ABORTED, GateRetry.NEW_ATTEMPT, False),
+    ("GATE_DISAGREES", U.FAILED_PRECONDITION, None, False, "comply"),
+    ("GATE_ESCALATE", U.FAILED_PRECONDITION, None, False, "escalate"),
+    ("GATE_UNAVAILABLE", U.UNAVAILABLE, None, True, "retry_later"),
+    ("GATE_INVALID_RESPONSE", U.FAILED_PRECONDITION, None, False, "retry_later"),
+    ("GATE_REJECTED", U.FAILED_PRECONDITION, None, False, "fix_input"),
+    ("GATE_STALE_ANSWER", U.FAILED_PRECONDITION, None, False, "fallback"),
+    ("PAUSED", U.FAILED_PRECONDITION, None, False, "wait"),
+    ("INVALID_CASE", U.INVALID_ARGUMENT, None, False, "fix_input"),
+    ("GATE_ANSWER_EXPIRED", U.FAILED_PRECONDITION, GateRetry.RESEAL, False, "reask"),
+    ("GATE_ANSWER_LOST", U.ABORTED, GateRetry.NEW_ATTEMPT, False, "reask"),
+    ("GATE_LIFECYCLE_NOT_BUILT", U.INVALID_ARGUMENT, None, False, "upgrade"),
 ]
 
 
 def test_the_table_is_every_runtime_gate_code_in_order():
+    assert len(GATE_TABLE) == 11
     assert tuple(r for r, *_ in GATE_TABLE) == GATE_REFUSAL_REASONS
 
 
+def test_the_retry_class_vocabulary_is_the_runtimes_eight():
+    assert [c.value for c in GateRetryClass] == [
+        "comply",
+        "escalate",
+        "retry_later",
+        "fix_input",
+        "reask",
+        "fallback",
+        "wait",
+        "upgrade",
+    ]
+
+
 @pytest.mark.parametrize(
-    ("reason", "code", "retry", "outage"), GATE_TABLE, ids=[r for r, *_ in GATE_TABLE]
+    ("reason", "code", "retry", "outage", "cls"),
+    GATE_TABLE,
+    ids=[r for r, *_ in GATE_TABLE],
 )
-def test_each_gate_code_classifies_from_its_reason(reason, code, retry, outage):
+def test_each_gate_code_classifies_from_its_reason(reason, code, retry, outage, cls):
     err = _err(code, reason)
     assert gate_refusal(err) == reason
     assert gate_retry(err) is retry
     assert is_gate_outage(err) is outage
+    assert gate_retry_class(err) is GateRetryClass(cls)
+    assert is_lifecycle_not_built(err) is (reason == GATE_LIFECYCLE_NOT_BUILT_REASON)
+    # A known code's class is the frozen table's: a trailer cannot re-class it.
+    other_cls = "wait" if cls != "wait" else "comply"
+    assert gate_retry_class(
+        _err(code, reason, retry_class=other_cls)
+    ) is GateRetryClass(cls)
     assert not is_retryable(err), "a Gate refusal is never the blind transport retry"
     # The reason decides, not the status: the same code under every other status classifies the same.
     for other in (U.FAILED_PRECONDITION, U.ABORTED, U.UNAVAILABLE, U.INTERNAL):
@@ -104,8 +138,69 @@ def test_an_unknown_gate_code_is_a_gate_refusal_but_neither_outage_nor_retry():
     err = _err(U.FAILED_PRECONDITION, "GATE_FUTURE_CODE")
     assert gate_refusal(err) == "GATE_FUTURE_CODE"
     assert gate_retry(err) is None
+    assert gate_retry_class(err) is None
     assert not is_gate_outage(err)
     assert not is_retryable(err)
+    assert not is_lifecycle_not_built(err)
+
+
+@pytest.mark.parametrize(
+    ("wire", "want"),
+    [
+        ("upgrade", GateRetryClass.UPGRADE),
+        ("wait", GateRetryClass.WAIT),
+        ("bogus", None),
+        ("", None),
+    ],
+)
+def test_an_unknown_gate_code_takes_a_known_wire_retry_class_only(wire, want):
+    err = _err(U.FAILED_PRECONDITION, "GATE_FUTURE_CODE", retry_class=wire)
+    assert gate_retry_class(err) is want
+
+
+@pytest.mark.parametrize(
+    "reason", ["NOT_PAUSED", "PAUSED_X", "paused", "INVALID_CASES", "CASE"]
+)
+def test_only_the_two_exact_unprefixed_codes_are_gate_refusals(reason):
+    err = _err(U.FAILED_PRECONDITION, reason, retry_class="wait", field="gate_case")
+    assert gate_refusal(err) is None
+    assert gate_retry_class(err) is None
+    assert gate_refusal_field(err) is None
+
+
+def test_the_field_names_the_offending_request_field():
+    err = _err(
+        U.INVALID_ARGUMENT,
+        GATE_LIFECYCLE_NOT_BUILT_REASON,
+        retry_class="upgrade",
+        field="gate_case",
+    )
+    assert is_lifecycle_not_built(err)
+    assert gate_refusal_field(err) == "gate_case"
+    case = _err(
+        U.INVALID_ARGUMENT, "INVALID_CASE", retry_class="fix_input", field="unit"
+    )
+    assert gate_refusal_field(case) == "unit"
+
+
+def test_the_prepare_verb_refusal_has_no_field():
+    err = _err(
+        U.INVALID_ARGUMENT, GATE_LIFECYCLE_NOT_BUILT_REASON, retry_class="upgrade"
+    )
+    assert is_lifecycle_not_built(err)
+    assert gate_refusal_field(err) is None
+    assert (
+        gate_refusal_field(_err(U.INVALID_ARGUMENT, "INVALID_CASE", field="")) is None
+    )
+
+
+def test_a_lifecycle_reason_in_a_foreign_domain_is_not_seams():
+    err = _err(U.INVALID_ARGUMENT, "PAUSED", domain="example.com", field="gate_case")
+    assert gate_refusal(err) is None
+    assert gate_refusal_field(err) is None
+    assert not is_lifecycle_not_built(
+        _err(U.INVALID_ARGUMENT, GATE_LIFECYCLE_NOT_BUILT_REASON, domain="x")
+    )
 
 
 def test_aborted_maps_to_aborted_error_and_without_a_reason_is_no_gate_refusal():
@@ -128,6 +223,9 @@ def test_non_rpc_errors_classify_as_nothing():
     for exc in (ValueError("GATE_ANSWER_LOST"), RuntimeError()):
         assert gate_refusal(exc) is None
         assert gate_retry(exc) is None
+        assert gate_retry_class(exc) is None
+        assert gate_refusal_field(exc) is None
+        assert not is_lifecycle_not_built(exc)
         assert not is_gate_outage(exc)
         assert step_gap(exc) is None
         assert not is_refused_challenge(exc)

@@ -1289,7 +1289,8 @@ QUOTED = [
         # seam-agent-core 0.43.0 (seam-adapters#317, 2ed6b98, call_sig v4, runtime R5). Then
         # 0.145.0,<0.146 -> 0.162.0,<0.163 on 2026-11-30 by seam-agent-core 0.44.0
         # (seam-adapters#320, 9f54479, Stage B T1).
-        "seam-sdk>=0.162.0,<0.163",
+        # 0.162.0,<0.163 -> 0.179.0,<0.180 on 2026-12-03 by seam-adapters v0.46.0 (7e091d4)
+        "seam-sdk>=0.179.0,<0.180",
     ),
     (
         "COMPATIBILITY.md",

@@ -3,6 +3,7 @@ package com.zer07labs.seam;
 import com.google.rpc.ErrorInfo;
 import io.grpc.Status;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.regex.Pattern;
@@ -30,8 +31,28 @@ public final class Refusals {
     public static final String GATE_ANSWER_EXPIRED_REASON = "GATE_ANSWER_EXPIRED";
     /** ABORTED: the Gate answer was lost, nothing sealed. Re-ask as a new attempt; never the outage path. */
     public static final String GATE_ANSWER_LOST_REASON = "GATE_ANSWER_LOST";
+    /**
+     * L0.5c: the answer is older than the gate_policy floor, or its projection differs from the cached policy, after the runtime's one retry.
+     * Retry class {@code fallback}: ask again; the runtime applies the domain's fallback. Never applied client-side.
+     */
+    public static final String GATE_STALE_ANSWER_REASON = "GATE_STALE_ANSWER";
+    /** L0.5c, FAILED_PRECONDITION: the domain is paused or withdrawn. Unprefixed on the wire. */
+    public static final String GATE_PAUSED_REASON = "PAUSED";
+    /**
+     * L0.5c, INVALID_ARGUMENT: the case fails the domain's schema, or differs from the case its unit or
+     * {@code prepare_id} is bound to. Unprefixed on the wire.
+     */
+    public static final String GATE_INVALID_CASE_REASON = "INVALID_CASE";
+    /**
+     * L0.5c, INVALID_ARGUMENT: the request used a decision-lifecycle field or verb this runtime does not
+     * implement. Refused, never ignored; {@code metadata["field"]} names the field.
+     */
+    public static final String GATE_LIFECYCLE_NOT_BUILT_REASON = "GATE_LIFECYCLE_NOT_BUILT";
 
-    /** The Gate codes at runtime 0.162.0 ({@code GateRefusalCode::ALL}), in its declaration order. */
+    /**
+     * The eleven Gate codes ({@code GateRefusalCode::ALL}, L0.5c), in the runtime's declaration order. Three
+     * were inserted after GATE_REJECTED, so positions moved: key on the value.
+     */
     public static final List<String> GATE_REFUSAL_REASONS =
             List.of(
                     GATE_DISAGREES_REASON,
@@ -39,8 +60,65 @@ public final class Refusals {
                     GATE_UNAVAILABLE_REASON,
                     GATE_INVALID_RESPONSE_REASON,
                     GATE_REJECTED_REASON,
+                    GATE_STALE_ANSWER_REASON,
+                    GATE_PAUSED_REASON,
+                    GATE_INVALID_CASE_REASON,
                     GATE_ANSWER_EXPIRED_REASON,
-                    GATE_ANSWER_LOST_REASON);
+                    GATE_ANSWER_LOST_REASON,
+                    GATE_LIFECYCLE_NOT_BUILT_REASON);
+
+    /**
+     * How a client recovers from a Gate refusal: the runtime's {@code GateRetryClass}, carried as {@code
+     * ErrorInfo.metadata["retry_class"]}. {@link #wire()} is the wire word.
+     */
+    public enum GateRetryClass {
+        /** Commit the answer's instruction under the same unit (GATE_DISAGREES). */
+        COMPLY("comply"),
+        /** Follow the flow's escalation path (GATE_ESCALATE). */
+        ESCALATE("escalate"),
+        /** Retry later with backoff (GATE_UNAVAILABLE, GATE_INVALID_RESPONSE). */
+        RETRY_LATER("retry_later"),
+        /** Fix the request; never resend it unchanged (GATE_REJECTED, INVALID_CASE). */
+        FIX_INPUT("fix_input"),
+        /** Ask again under the same decision id, then commit (the two act-by codes). */
+        REASK("reask"),
+        /** Ask again; the runtime applies the domain's fallback if still stale. Never applied client-side (GATE_STALE_ANSWER). */
+        FALLBACK("fallback"),
+        /** Wait for the domain's resume (PAUSED). */
+        WAIT("wait"),
+        /** The runtime lacks the feature: upgrade it, or stop sending the field (GATE_LIFECYCLE_NOT_BUILT). */
+        UPGRADE("upgrade");
+
+        private final String wire;
+
+        GateRetryClass(String wire) {
+            this.wire = wire;
+        }
+
+        /** The wire word. */
+        public String wire() {
+            return wire;
+        }
+
+        static Optional<GateRetryClass> fromWire(String w) {
+            for (GateRetryClass c : values()) if (c.wire.equals(w)) return Optional.of(c);
+            return Optional.empty();
+        }
+    }
+
+    private static final Map<String, GateRetryClass> GATE_RETRY_CLASS =
+            Map.ofEntries(
+                    Map.entry(GATE_DISAGREES_REASON, GateRetryClass.COMPLY),
+                    Map.entry(GATE_ESCALATE_REASON, GateRetryClass.ESCALATE),
+                    Map.entry(GATE_UNAVAILABLE_REASON, GateRetryClass.RETRY_LATER),
+                    Map.entry(GATE_INVALID_RESPONSE_REASON, GateRetryClass.RETRY_LATER),
+                    Map.entry(GATE_REJECTED_REASON, GateRetryClass.FIX_INPUT),
+                    Map.entry(GATE_STALE_ANSWER_REASON, GateRetryClass.FALLBACK),
+                    Map.entry(GATE_PAUSED_REASON, GateRetryClass.WAIT),
+                    Map.entry(GATE_INVALID_CASE_REASON, GateRetryClass.FIX_INPUT),
+                    Map.entry(GATE_ANSWER_EXPIRED_REASON, GateRetryClass.REASK),
+                    Map.entry(GATE_ANSWER_LOST_REASON, GateRetryClass.REASK),
+                    Map.entry(GATE_LIFECYCLE_NOT_BUILT_REASON, GateRetryClass.UPGRADE));
 
     /**
      * A FAILED_PRECONDITION refusal: a step arrived past a gap in the transcript the server holds;
@@ -55,7 +133,10 @@ public final class Refusals {
     public static final List<String> REFUSED_CHALLENGE_TEXTS =
             List.of("unknown or already-used admission challenge", "admission challenge expired");
 
-    /** What a Gate refusal asks the client to do. Both re-issue the commit. */
+    /**
+     * What a Gate act-by refusal asks the client to do. Both re-issue the commit. Superseded by {@link
+     * GateRetryClass}, which covers all eleven codes; kept unchanged for existing callers.
+     */
     public enum GateRetry {
         /** GATE_ANSWER_EXPIRED: get a fresh answer and seal again. */
         RESEAL,
@@ -66,12 +147,50 @@ public final class Refusals {
     private static final Pattern U32_DECIMAL = Pattern.compile("0|[1-9][0-9]{0,9}");
 
     /**
-     * The Gate code {@code t} carries, or empty. An unknown {@code GATE_} reason is returned raw: it is still
-     * a Gate refusal, never the outage class.
+     * The Gate code {@code t} carries, or empty. PAUSED and INVALID_CASE are recognised by exact match. An
+     * unknown {@code GATE_} reason is returned raw: it is still a Gate refusal, never the outage class.
      */
     public static Optional<String> gateRefusal(Throwable t) {
         if (t == null) return Optional.empty();
-        return TenantRouting.errorInfo(t).map(ErrorInfo::getReason).filter(r -> r.startsWith("GATE_"));
+        return TenantRouting.errorInfo(t)
+                .map(ErrorInfo::getReason)
+                .filter(
+                        r ->
+                                r.startsWith("GATE_")
+                                        || r.equals(GATE_PAUSED_REASON)
+                                        || r.equals(GATE_INVALID_CASE_REASON));
+    }
+
+    /**
+     * How to recover from the Gate refusal {@code t} carries, or empty. A known code answers from the frozen
+     * table; an unknown {@code GATE_} code answers with the wire {@code retry_class} when that is a known
+     * class, else empty (handle it generically).
+     */
+    public static Optional<GateRetryClass> gateRetryClass(Throwable t) {
+        Optional<String> code = gateRefusal(t);
+        if (code.isEmpty()) return Optional.empty();
+        GateRetryClass known = GATE_RETRY_CLASS.get(code.get());
+        if (known != null) return Optional.of(known);
+        String raw = TenantRouting.errorInfo(t).get().getMetadataMap().get("retry_class");
+        return raw == null ? Optional.empty() : GateRetryClass.fromWire(raw);
+    }
+
+    /**
+     * The offending request field a Gate refusal names ({@code ErrorInfo.metadata["field"]}), or empty.
+     * Never set for the PrepareDecision verb's own refusal; empty for anything not a Gate refusal.
+     */
+    public static Optional<String> gateRefusalField(Throwable t) {
+        if (gateRefusal(t).isEmpty()) return Optional.empty();
+        String f = TenantRouting.errorInfo(t).get().getMetadataMap().get("field");
+        return f == null || f.isEmpty() ? Optional.empty() : Optional.of(f);
+    }
+
+    /**
+     * True when {@code t} is GATE_LIFECYCLE_NOT_BUILT: the runtime does not implement the decision-lifecycle
+     * field or verb the call used. Upgrade the runtime, or stop sending it.
+     */
+    public static boolean isLifecycleNotBuilt(Throwable t) {
+        return gateRefusal(t).filter(GATE_LIFECYCLE_NOT_BUILT_REASON::equals).isPresent();
     }
 
     /** True only for GATE_UNAVAILABLE, under any status. EXPIRED and LOST are never the outage class. */

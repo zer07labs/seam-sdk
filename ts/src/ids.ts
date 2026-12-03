@@ -33,6 +33,15 @@ export const SESSION_ID_TOKEN_MIN_LEN = 22;
 export const DEFAULT_FLOW_ID = "_default";
 /** The runtime's control-chain flow (env `""`); never a decision's flow. */
 export const CONTROL_FLOW_ID = "_control";
+/** The longest a whole v2 decision id may be (seam-types `DECISION_ID_V2_MAX`): decision-api's 128-byte
+ * `attempt_id` carries it verbatim (gate-response v2 §2, L0.5c Q3). */
+export const DECISION_ID_V2_MAX = 128;
+/** The most bytes the tenant, flow id and placement may take together (seam-types
+ * `DECISION_ID_V2_PARTS_MAX`): the rest of a v2 id is fixed at 43 bytes (`dec:`, three `:` and the 36-byte
+ * UUIDv7), so 85 keeps every id within {@link DECISION_ID_V2_MAX}. Refused, never truncated. */
+export const DECISION_ID_V2_PARTS_MAX = DECISION_ID_V2_MAX - 43;
+/** The refusal word of an over-cap v2 id (`conformance/v7/decision_ref_vectors.json` `decision_id_cap`). */
+export const DECISION_ID_TOO_LONG = "decision_id_too_long";
 
 const TOKEN = /^[A-Za-z0-9_-]+$/;
 const ID_GRAMMAR = /^[A-Za-z0-9_-]{1,128}$/;
@@ -236,12 +245,21 @@ function parseV2(parts: string[]): DecisionIdV2 {
   if (isReservedFlowId(flowId) && !(flowId === DEFAULT_FLOW_ID && env === "live")) {
     throw new InvalidDecisionIdError("flow id is reserved for the runtime (only _default, only on l)");
   }
+  // Last, in the runtime's order (`DecisionIdV2::new`). Every part is ASCII by now, so length is bytes.
+  if (tenant.length + flowId.length + placement.length > DECISION_ID_V2_PARTS_MAX) {
+    throw new InvalidDecisionIdError(
+      `${DECISION_ID_TOO_LONG}: tenant, flow id and placement are over ${DECISION_ID_V2_PARTS_MAX} bytes ` +
+        `together (the id would pass ${DECISION_ID_V2_MAX})`,
+    );
+  }
   return { form: 2, tenant, flowId, env, version, sessionId };
 }
 
 /** Parse a decision id of either form, refusing anything else with {@link InvalidDecisionIdError}.
  * Five `:`-separated parts is v2 ({@link DecisionIdV2}, `form: 2`); three is v1 ({@link DecisionId}).
- * Both carry `tenant` and `sessionId`. */
+ * Both carry `tenant` and `sessionId`. A v2 id whose tenant, flow id and placement together pass
+ * {@link DECISION_ID_V2_PARTS_MAX} bytes is refused with a reason starting {@link DECISION_ID_TOO_LONG}
+ * (the runtime never mints one); a v1 id has no such cap. */
 export function parseDecisionId(decisionId: string): DecisionId | DecisionIdV2 {
   if (typeof decisionId !== "string" || !decisionId.startsWith(DECISION_ID_PREFIX)) {
     throw new InvalidDecisionIdError("must start with 'dec:'");

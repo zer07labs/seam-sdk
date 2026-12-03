@@ -1,4 +1,4 @@
-// Package refusal classifies the Stage B refusals of runtime 0.162.0: the Gate refusal codes, STEP_GAP,
+// Package refusal classifies the Stage B refusals of runtime 0.162.0 (Gate codes as of L0.5c, 0.165.0): the Gate refusal codes, STEP_GAP,
 // and the refused admission challenge.
 //
 // Every classifier keys on the Seam-domain ErrorInfo.reason (routing.SeamErrorInfo), never on the gRPC
@@ -29,14 +29,74 @@ const (
 	GateRejectedReason        = "GATE_REJECTED"
 	GateAnswerExpiredReason   = "GATE_ANSWER_EXPIRED" // the answer's act-by passed: get a fresh answer and re-seal
 	GateAnswerLostReason      = "GATE_ANSWER_LOST"    // ABORTED, nothing sealed: re-ask as a new attempt
+	// GateStaleAnswerReason (L0.5c): the answer is older than the gate_policy floor, or its projection differs from the cached policy, after the runtime's one retry.
+	// Retry class fallback: ask again; the runtime applies the domain's fallback. Never applied client-side.
+	GateStaleAnswerReason = "GATE_STALE_ANSWER"
+	// GatePausedReason (L0.5c, FAILED_PRECONDITION): the domain is paused or withdrawn. Unprefixed on the wire.
+	GatePausedReason = "PAUSED"
+	// GateInvalidCaseReason (L0.5c, INVALID_ARGUMENT): the case fails the domain's schema, or differs from the
+	// case its unit or prepare_id is bound to. Unprefixed on the wire.
+	GateInvalidCaseReason = "INVALID_CASE"
+	// GateLifecycleNotBuiltReason (L0.5c, INVALID_ARGUMENT): the request used a decision-lifecycle field or
+	// verb this runtime does not implement. Refused, never ignored; metadata "field" names the field.
+	GateLifecycleNotBuiltReason = "GATE_LIFECYCLE_NOT_BUILT"
 )
 
-// GateRefusalReasons returns the seven Gate codes in the runtime's declaration order (a fresh slice).
+// GateRefusalReasons returns the eleven Gate codes in the runtime's declaration order
+// (GateRefusalCode::ALL, L0.5c) as a fresh slice. Three codes were inserted after GATE_REJECTED, so
+// positions moved: key on the value.
 func GateRefusalReasons() []string {
 	return []string{
 		GateDisagreesReason, GateEscalateReason, GateUnavailableReason, GateInvalidResponseReason,
-		GateRejectedReason, GateAnswerExpiredReason, GateAnswerLostReason,
+		GateRejectedReason, GateStaleAnswerReason, GatePausedReason, GateInvalidCaseReason,
+		GateAnswerExpiredReason, GateAnswerLostReason, GateLifecycleNotBuiltReason,
 	}
+}
+
+// RetryClass is how a client recovers from a Gate refusal: the runtime's GateRetryClass, carried as
+// ErrorInfo.metadata["retry_class"]. The value is the wire word.
+type RetryClass string
+
+const (
+	// RetryClassComply: commit the answer's instruction under the same unit (GATE_DISAGREES).
+	RetryClassComply RetryClass = "comply"
+	// RetryClassEscalate: follow the flow's escalation path (GATE_ESCALATE).
+	RetryClassEscalate RetryClass = "escalate"
+	// RetryClassRetryLater: retry later with backoff (GATE_UNAVAILABLE, GATE_INVALID_RESPONSE).
+	RetryClassRetryLater RetryClass = "retry_later"
+	// RetryClassFixInput: fix the request; never resend it unchanged (GATE_REJECTED, INVALID_CASE).
+	RetryClassFixInput RetryClass = "fix_input"
+	// RetryClassReask: ask again under the same decision id, then commit (the two act-by codes).
+	RetryClassReask RetryClass = "reask"
+	// RetryClassFallback: ask again; the runtime applies the domain's fallback if still stale. Never applied
+	// client-side (GATE_STALE_ANSWER).
+	RetryClassFallback RetryClass = "fallback"
+	// RetryClassWait: wait for the domain's resume (PAUSED).
+	RetryClassWait RetryClass = "wait"
+	// RetryClassUpgrade: the runtime lacks the feature; upgrade it or stop sending the field (GATE_LIFECYCLE_NOT_BUILT).
+	RetryClassUpgrade RetryClass = "upgrade"
+)
+
+// RetryClasses returns the eight classes (a fresh slice).
+func RetryClasses() []RetryClass {
+	return []RetryClass{
+		RetryClassComply, RetryClassEscalate, RetryClassRetryLater, RetryClassFixInput,
+		RetryClassReask, RetryClassFallback, RetryClassWait, RetryClassUpgrade,
+	}
+}
+
+var gateRetryClass = map[string]RetryClass{
+	GateDisagreesReason:         RetryClassComply,
+	GateEscalateReason:          RetryClassEscalate,
+	GateUnavailableReason:       RetryClassRetryLater,
+	GateInvalidResponseReason:   RetryClassRetryLater,
+	GateRejectedReason:          RetryClassFixInput,
+	GateStaleAnswerReason:       RetryClassFallback,
+	GatePausedReason:            RetryClassWait,
+	GateInvalidCaseReason:       RetryClassFixInput,
+	GateAnswerExpiredReason:     RetryClassReask,
+	GateAnswerLostReason:        RetryClassReask,
+	GateLifecycleNotBuiltReason: RetryClassUpgrade,
 }
 
 // StepGapReason is a FAILED_PRECONDITION refusal: a step arrived past a gap in the transcript the server
@@ -49,7 +109,8 @@ func RefusedChallengeTexts() []string {
 	return []string{"unknown or already-used admission challenge", "admission challenge expired"}
 }
 
-// Retry is what a Gate refusal asks the client to do. Both re-issue the commit.
+// Retry is what a Gate act-by refusal asks the client to do. Both re-issue the commit. Superseded by
+// RetryClass (GateRetryClass), which covers all eleven codes; kept unchanged for existing callers.
 type Retry int
 
 const (
@@ -74,14 +135,56 @@ func (r Retry) String() string {
 
 var u32Decimal = regexp.MustCompile(`^(?:0|[1-9][0-9]{0,9})$`)
 
-// GateRefusal returns the Gate code err carries, and false when it carries none. An unknown GATE_ reason is
-// returned raw: it is still a Gate refusal, never the outage class.
+// GateRefusal returns the Gate code err carries, and false when it carries none. PAUSED and INVALID_CASE
+// are recognised by exact match. An unknown GATE_ reason is returned raw: it is still a Gate refusal,
+// never the outage class.
 func GateRefusal(err error) (string, bool) {
 	info := routing.SeamErrorInfo(err)
-	if info == nil || !strings.HasPrefix(info.GetReason(), "GATE_") {
+	if info == nil {
 		return "", false
 	}
-	return info.GetReason(), true
+	reason := info.GetReason()
+	if strings.HasPrefix(reason, "GATE_") || reason == GatePausedReason || reason == GateInvalidCaseReason {
+		return reason, true
+	}
+	return "", false
+}
+
+// GateRetryClass returns how to recover from the Gate refusal err carries, and false when it carries none.
+// A known code answers from the frozen table; an unknown GATE_ code answers with the wire retry_class when
+// that is a known class, else false (handle it generically).
+func GateRetryClass(err error) (RetryClass, bool) {
+	code, ok := GateRefusal(err)
+	if !ok {
+		return "", false
+	}
+	if c, known := gateRetryClass[code]; known {
+		return c, true
+	}
+	raw := RetryClass(routing.SeamErrorInfo(err).GetMetadata()["retry_class"])
+	for _, c := range RetryClasses() {
+		if c == raw {
+			return c, true
+		}
+	}
+	return "", false
+}
+
+// GateRefusalField returns the offending request field a Gate refusal names (ErrorInfo.metadata["field"]),
+// and false when it names none or err is not a Gate refusal. Never set for the PrepareDecision verb.
+func GateRefusalField(err error) (string, bool) {
+	if _, ok := GateRefusal(err); !ok {
+		return "", false
+	}
+	f := routing.SeamErrorInfo(err).GetMetadata()["field"]
+	return f, f != ""
+}
+
+// IsLifecycleNotBuilt reports whether err is GATE_LIFECYCLE_NOT_BUILT: the runtime does not implement the
+// decision-lifecycle field or verb the call used. Upgrade the runtime, or stop sending it.
+func IsLifecycleNotBuilt(err error) bool {
+	code, ok := GateRefusal(err)
+	return ok && code == GateLifecycleNotBuiltReason
 }
 
 // IsGateOutage reports whether err is GATE_UNAVAILABLE, under any status. GATE_ANSWER_EXPIRED and

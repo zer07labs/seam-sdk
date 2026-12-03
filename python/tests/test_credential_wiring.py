@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.exceptions import InvalidSignature
 import pytest
 
-from seam_sdk import Agent, SeamClient
+from seam_sdk import Agent, GateCase, SeamClient
 from seam_sdk._authorize import TicketCache
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 from seam_sdk.aio import SeamClient as AioSeamClient
@@ -55,6 +55,8 @@ def _response_for(name: str):
         return pb.ContextRef(content_ref="sha256:" + "0" * 64)
     if name == "ResolveContext":
         return pb.ResolveContextResponse()
+    if name == "PrepareDecision":
+        return pb.PrepareDecisionResponse()
     return pb.SessionStep(state="Open")
 
 
@@ -145,6 +147,17 @@ CALLS = {
         "bodyless": False,
         "invoke": lambda c, cred: c.submit_ballot(
             "s1", "a", "r1", pb.BALLOT_CHOICE_APPROVE, credential=cred
+        ),
+    },
+    # L0.5c (dark): a credentialed, replay-guarded write, bodied like SubmitCommit (resource_id "", the
+    # whole request — ask_id included — is the body).
+    "PrepareDecision": {
+        "rpc": "/seam.api.v1.SeamCoordination/PrepareDecision",
+        "bodyless": False,
+        "invoke": lambda c, cred: c.prepare_decision(
+            sid("s1"),
+            GateCase("payments.refund", {"amount_band": "high"}),
+            credential=cred,
         ),
     },
     "ReportOutcome": {
@@ -631,6 +644,8 @@ def test_register_context_is_replay_guarded_and_resolve_context_is_not() -> None
     assert "/seam.api.v1.SeamCoordination/RegisterContext" not in _REPLAY_GUARDED
     assert "/seam.api.v1.SeamCoordination/SubmitVote" in _REPLAY_GUARDED
     assert "/seam.api.v1.SeamCoordination/ReportOutcome" not in _REPLAY_GUARDED
+    # L0.5c: the runtime guards PrepareDecision (grpc_credential.rs), so a burned proof's ticket is dropped.
+    assert "/seam.api.v1.SeamCoordination/PrepareDecision" in _REPLAY_GUARDED
     assert aio._REPLAY_GUARDED is _REPLAY_GUARDED
 
 

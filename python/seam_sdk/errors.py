@@ -678,9 +678,11 @@ class AbortedError(SeamRpcError):
     """
 
 
-#: Every Gate refusal code the runtime defines at 0.162.0 (``seam_traits::GateRefusalCode::ALL``), in its
-#: declaration order. The wire carries it as ``ErrorInfo.reason`` in the Seam domain. An unknown
-#: ``GATE_*`` reason is still a Gate refusal (:func:`gate_refusal` returns it raw), never the outage class.
+#: The Gate refusal codes (``seam_traits::GateRefusalCode``; seam-runtime ``docs/specs/error-model.md``
+#: "Gate refusals", frozen by L0.5c: codes are added, never renamed or re-classed). The wire carries each
+#: as ``ErrorInfo.reason`` in the Seam domain. ``PAUSED`` and ``INVALID_CASE`` are unprefixed; every other
+#: code starts ``GATE_``, and an unknown ``GATE_*`` reason is still a Gate refusal (:func:`gate_refusal`
+#: returns it raw), never the outage class.
 GATE_DISAGREES_REASON = "GATE_DISAGREES"
 GATE_ESCALATE_REASON = "GATE_ESCALATE"
 #: The one Gate **outage class** (gRPC ``UNAVAILABLE``, HTTP 503): the only Gate code a ``FAIL_OPEN``
@@ -694,15 +696,36 @@ GATE_ANSWER_EXPIRED_REASON = "GATE_ANSWER_EXPIRED"
 #: ``ABORTED`` (HTTP 409): the Gate answer was lost; nothing sealed. Re-ask as a new attempt
 #: (:attr:`GateRetry.NEW_ATTEMPT`). Never the outage class.
 GATE_ANSWER_LOST_REASON = "GATE_ANSWER_LOST"
+#: ``FAILED_PRECONDITION`` (HTTP 409, L0.5c): the answer is older than the ``gate_policy`` floor, or its
+#: projection differs from the cached policy, after the runtime's one retry. ``retry_class`` ``fallback``.
+GATE_STALE_ANSWER_REASON = "GATE_STALE_ANSWER"
+#: ``FAILED_PRECONDITION`` (HTTP 409, L0.5c): the domain is paused or its automation withdrawn. Nothing is
+#: sealed. ``retry_class`` ``wait``. Unprefixed on the wire.
+GATE_PAUSED_REASON = "PAUSED"
+#: ``INVALID_ARGUMENT`` (HTTP 400, L0.5c): the typed case fails the domain's case schema, or differs from
+#: the case its unit or ``prepare_id`` is bound to. ``retry_class`` ``fix_input``. Unprefixed on the wire.
+GATE_INVALID_CASE_REASON = "INVALID_CASE"
+#: ``INVALID_ARGUMENT`` (HTTP 400, L0.5c): the request sets a decision-lifecycle field (or calls
+#: ``PrepareDecision``) that this runtime does not implement. Refused, never ignored. ``retry_class``
+#: ``upgrade``; ``field`` names the first offending field (absent for the ``PrepareDecision`` verb).
+GATE_LIFECYCLE_NOT_BUILT_REASON = "GATE_LIFECYCLE_NOT_BUILT"
+#: Every Gate refusal code, in the runtime's declaration order (``GateRefusalCode::ALL``, eleven). Three
+#: codes were inserted for L0.5c, so positions after ``GATE_REJECTED`` moved: key on the value.
 GATE_REFUSAL_REASONS = (
     GATE_DISAGREES_REASON,
     GATE_ESCALATE_REASON,
     GATE_UNAVAILABLE_REASON,
     GATE_INVALID_RESPONSE_REASON,
     GATE_REJECTED_REASON,
+    GATE_STALE_ANSWER_REASON,
+    GATE_PAUSED_REASON,
+    GATE_INVALID_CASE_REASON,
     GATE_ANSWER_EXPIRED_REASON,
     GATE_ANSWER_LOST_REASON,
+    GATE_LIFECYCLE_NOT_BUILT_REASON,
 )
+#: The two Gate codes without the ``GATE_`` prefix. Recognised by exact match only.
+_UNPREFIXED_GATE_REASONS = frozenset((GATE_PAUSED_REASON, GATE_INVALID_CASE_REASON))
 #: ``FAILED_PRECONDITION`` (seam-runtime ``docs/specs/error-model.md``): a step arrived past a gap in the
 #: transcript the server holds. ``ErrorInfo.metadata["last_step_held"]`` is the highest step it holds;
 #: re-send this participant's later steps, then retry. Not written until SB-F6.
@@ -718,7 +741,11 @@ REFUSED_CHALLENGE_TEXTS = (
 
 
 class GateRetry(enum.Enum):
-    """What a Gate refusal asks the client to do. Both re-issue the commit; the label is for logging."""
+    """What a Gate act-by refusal asks the client to do. Both re-issue the commit; the label is for logging.
+
+    Superseded by :class:`GateRetryClass` (:func:`gate_retry_class`), the runtime's own wire classification
+    of every Gate code, in which both act-by codes are ``reask``. Kept, unchanged, for existing callers.
+    """
 
     #: ``GATE_ANSWER_EXPIRED``: a fresh Gate answer, then seal again.
     RESEAL = "RESEAL"
@@ -726,17 +753,105 @@ class GateRetry(enum.Enum):
     NEW_ATTEMPT = "NEW_ATTEMPT"
 
 
+class GateRetryClass(str, enum.Enum):
+    """How a client recovers from a Gate refusal: the runtime's ``GateRetryClass``, carried as
+    ``ErrorInfo.metadata["retry_class"]`` on every Gate refusal. The value is the wire word."""
+
+    #: Commit the answer's instruction under the same unit before ``respond_by_ms`` (``GATE_DISAGREES``).
+    COMPLY = "comply"
+    #: Follow the flow's escalation path (``GATE_ESCALATE``).
+    ESCALATE = "escalate"
+    #: Retry later with backoff (``GATE_UNAVAILABLE``, ``GATE_INVALID_RESPONSE``).
+    RETRY_LATER = "retry_later"
+    #: Fix the request; never resend it unchanged (``GATE_REJECTED``, ``INVALID_CASE``).
+    FIX_INPUT = "fix_input"
+    #: Ask again (a new ``ask_id``) under the same decision id, then commit (the two act-by codes).
+    REASK = "reask"
+    #: Ask again; the runtime applies the domain's fallback if still stale. Never applied client-side
+    #: (``GATE_STALE_ANSWER``).
+    FALLBACK = "fallback"
+    #: Wait for the domain's resume (``PAUSED``).
+    WAIT = "wait"
+    #: The runtime lacks the feature: upgrade it, or stop sending the field (``GATE_LIFECYCLE_NOT_BUILT``).
+    UPGRADE = "upgrade"
+
+    def __str__(self) -> str:
+        # The wire word on every Python version: a (str, Enum) prints its member name on 3.11+.
+        return self.value
+
+
+#: The frozen code → class table (``GateRefusalCode::retry_class``). A known code's class never comes
+#: from the wire: the contract fixes it, so a trailer cannot re-class it.
+_GATE_RETRY_CLASS = {
+    GATE_DISAGREES_REASON: GateRetryClass.COMPLY,
+    GATE_ESCALATE_REASON: GateRetryClass.ESCALATE,
+    GATE_UNAVAILABLE_REASON: GateRetryClass.RETRY_LATER,
+    GATE_INVALID_RESPONSE_REASON: GateRetryClass.RETRY_LATER,
+    GATE_REJECTED_REASON: GateRetryClass.FIX_INPUT,
+    GATE_STALE_ANSWER_REASON: GateRetryClass.FALLBACK,
+    GATE_PAUSED_REASON: GateRetryClass.WAIT,
+    GATE_INVALID_CASE_REASON: GateRetryClass.FIX_INPUT,
+    GATE_ANSWER_EXPIRED_REASON: GateRetryClass.REASK,
+    GATE_ANSWER_LOST_REASON: GateRetryClass.REASK,
+    GATE_LIFECYCLE_NOT_BUILT_REASON: GateRetryClass.UPGRADE,
+}
+_GATE_RETRY_CLASS_BY_WIRE = {c.value: c for c in GateRetryClass}
+
+
 def gate_refusal(exc: BaseException) -> Optional[str]:
     """The Gate refusal code (``ErrorInfo.reason``, Seam domain) ``exc`` carries, or ``None``.
 
     Keyed on the reason, never on the status: the same code under ``ABORTED`` or ``FAILED_PRECONDITION``
-    classifies the same. An unknown ``GATE_*`` code is returned raw, so a newer runtime's code is still
-    recognisably a Gate refusal.
+    classifies the same. ``PAUSED`` and ``INVALID_CASE`` are recognised by exact match; an unknown
+    ``GATE_*`` code is returned raw, so a newer runtime's code is still recognisably a Gate refusal.
     """
     if not isinstance(exc, SeamRpcError):
         return None
     reason = exc.reason
-    return reason if reason is not None and reason.startswith("GATE_") else None
+    if reason is None:
+        return None
+    if reason.startswith("GATE_") or reason in _UNPREFIXED_GATE_REASONS:
+        return reason
+    return None
+
+
+def _gate_metadata(exc: BaseException) -> dict:
+    """The Seam-domain ``ErrorInfo.metadata`` of ``exc``, or an empty dict."""
+    return (exc.error_metadata if isinstance(exc, SeamRpcError) else None) or {}
+
+
+def gate_retry_class(exc: BaseException) -> Optional[GateRetryClass]:
+    """How to recover from the Gate refusal ``exc`` carries, or ``None`` when it carries none.
+
+    A known code answers from the frozen table. An unknown ``GATE_*`` code answers with the wire
+    ``retry_class`` when that is a known class, else ``None`` (handle it generically).
+    """
+    code = gate_refusal(exc)
+    if code is None:
+        return None
+    known = _GATE_RETRY_CLASS.get(code)
+    if known is not None:
+        return known
+    raw = _gate_metadata(exc).get("retry_class")
+    return _GATE_RETRY_CLASS_BY_WIRE.get(raw) if isinstance(raw, str) else None
+
+
+def gate_refusal_field(exc: BaseException) -> Optional[str]:
+    """The offending request field a Gate refusal names (``ErrorInfo.metadata["field"]``), or ``None``.
+
+    Set by ``INVALID_CASE`` and ``GATE_LIFECYCLE_NOT_BUILT`` when the refusing site knows it; never set
+    for the ``PrepareDecision`` verb's own refusal. ``None`` for anything that is not a Gate refusal.
+    """
+    if gate_refusal(exc) is None:
+        return None
+    raw = _gate_metadata(exc).get("field")
+    return raw if isinstance(raw, str) and raw else None
+
+
+def is_lifecycle_not_built(exc: BaseException) -> bool:
+    """True when ``exc`` is ``GATE_LIFECYCLE_NOT_BUILT``: the runtime does not implement the
+    decision-lifecycle field or verb the call used. Upgrade the runtime, or stop sending it."""
+    return gate_refusal(exc) == GATE_LIFECYCLE_NOT_BUILT_REASON
 
 
 def is_gate_outage(exc: BaseException) -> bool:

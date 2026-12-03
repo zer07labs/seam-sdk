@@ -798,3 +798,47 @@ def test_an_unsigned_vote_is_refused_and_a_signed_one_seals_a_verifiable_record(
     assert len(voters) == 2, view["explanation"]
     assert all(e["voter_verification"]["method"] == "pop" for e in voters), voters
     assert signed.verify_decision(dec.decision_id, signed.issuer_aid()) is True
+
+
+def test_the_gate_request_half_is_refused_not_built_by_a_runtime_before_l1(server):
+    """L1-sdk-req, dark: a runtime from 0.165.0 until L1 refuses each decision-lifecycle field, and the
+    PrepareDecision verb, with INVALID_ARGUMENT ``GATE_LIFECYCLE_NOT_BUILT``. This checks the real error
+    metadata against the SDK's helpers: ``retry_class`` ``upgrade``, ``field`` naming the first set field,
+    and no field on the verb's own refusal. Once a runtime serves L1, this test is replaced, not relaxed."""
+    from seam_sdk import (
+        GateCase,
+        GateRetryClass,
+        gate_refusal,
+        gate_refusal_field,
+        gate_retry_class,
+        is_lifecycle_not_built,
+    )
+
+    agent = Agent(bytes([42] * 32))
+    client = DemoVotingClient.connect(server)
+    case = GateCase("payments.refund", {"amount": 120, "vip": True})
+
+    with pytest.raises(InvalidArgumentError) as verb:
+        client.prepare_decision(_sid("py-l1-prepare"), case, credential=agent)
+    assert is_lifecycle_not_built(verb.value), verb.value
+    assert gate_retry_class(verb.value) is GateRetryClass.UPGRADE
+    assert gate_refusal_field(verb.value) is None
+
+    with pytest.raises(InvalidArgumentError) as run:
+        client.run_decision(
+            agent,
+            _sid("py-l1-run"),
+            ["fraud-v3"],
+            [("fraud-v3", "APPROVE")],
+            gate_case=case,
+        )
+    assert gate_refusal(run.value) == "GATE_LIFECYCLE_NOT_BUILT", run.value
+    assert gate_retry_class(run.value) is GateRetryClass.UPGRADE
+    assert gate_refusal_field(run.value) == "gate_case"
+
+    sid = _sid("py-l1-commit")
+    client.open_session(agent, sid, ["lead"])
+    with pytest.raises(InvalidArgumentError) as commit:
+        client.submit_commit(sid, "c1", "approve", credential=agent, gate_case=case)
+    assert is_lifecycle_not_built(commit.value), commit.value
+    assert gate_refusal_field(commit.value) == "gate_case"

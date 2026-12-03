@@ -1,3 +1,34 @@
+# PROGRESS — plans/l1-sdk-req.md (decision-lifecycle-2026-12, L1-sdk-req)
+
+Branch `dl-sdk-req` off main `0ba2cc1` (v0.180.0), worktree `/Users/Shared/zer07labs/seam-sdk-dl-req`. One PR. Stubs: `make generate` (BSR) done.
+
+## Repo map (l1-sdk-req)
+- `python/seam_sdk/client.py:703-772` `_credentialed_call`; `:783-829` `run_decision` (presentation, no call-sig); `:1064-1111` `submit_commit` (credentialed, retry=True).
+- `python/seam_sdk/aio.py` async twins; `python/tests/test_client_parity.py:28,64` verb + param-name parity.
+- `python/seam_sdk/errors.py:669-760` Gate refusal constants, `GateRetry`, `gate_refusal` (prefix rule), `is_gate_outage`, `gate_retry`; `:242-270` `SeamRpcError.reason`/`error_metadata` (Seam domain only). Import-light: no new SeamError subclass.
+- `python/seam_sdk/ids.py:58-80` constants/regex; `:150-163` `_v7_refusal`; `:275-324` `_parse_v2`/`parse_decision_id`.
+- `python/seam_sdk/__init__.py:252` `__all__`.
+- `conformance/v7/decision_ref_vectors.json` `decision_id_cap` (parts_max 85, id_max 128, 4 cases).
+- TS: `ts/src/client.ts` `credentialedCall` ~:1460, `runDecision` ~:1557, `submitCommit` ~:1871; `ts/src/errors.ts:434-500`; `ts/src/ids.ts`; `ts/src/index.ts`.
+- Go `go/ids/ids.go`, `go/refusal/refusal.go:23-95`; Java `java/src/main/java/com/zer07labs/seam/{SeamIds,Refusals}.java`; Kotlin `kotlin/src/main/kotlin/com/zer07labs/seam/{SeamIds,Refusals}.kt`.
+- Contract gate: `scripts/check-contract.sh` (stubs vs manifest only; already lists PrepareDecision + fields).
+- Runtime sources (read via `git show origin/main:` in seam-runtime, never its working tree): seam.proto (Decision lifecycle section, RunDecisionRequest, CommitRequest, PrepareDecision); seam-traits lib.rs `GateRefusalCode`/`GateRetryClass`/`GateMetaKey`; seam-types ids.rs `DecisionIdV2::new`; docs/specs decision-lifecycle-api.v1.md, error-model.md "Gate refusals".
+- Docs: `COMPATIBILITY.md:171` adapters row; `CHANGELOG.md:17` Unreleased; `DECISIONS.md:3641-3655` "not wired"; `README.md`.
+
+## Checkpoints (l1-sdk-req)
+- 2026-12-03 plan written (2 review rounds).
+- PR strategy: one PR (brief: one PR; phases share one release and one consumer, L1-adapters-req).
+- Risk: P1-P3 complex (public SDK surface), P4+P5 simple (batched gate).
+- 2026-12-03 P1 DONE: PASS round 1 (Opus; complex, solo). The v2 cap is in `ids.py`. `errors.py` has the 11-code table, `GateRetryClass`, `gate_retry_class`, `gate_refusal_field` and `is_lifecycle_not_built`, all exported. The COMPATIBILITY adapters row is now `>=0.179.0,<0.180` (moved from P5). Files: ids.py, errors.py, __init__.py, test_refusals.py, test_decision_id_cap_vectors.py, test_compatibility_citations_resolve.py, COMPATIBILITY.md. Next: P2.
+- 2026-12-03 P2 DONE: PASS round 3 (Opus; complex, solo). Round 1 GAPS: the nonce order was untested, ValueError/RecursionError escaped on case bytes, NOT_BUILT on run_decision was untested, GateCase eq held the caller's mutable dict, and drift was unflagged. Round 2 GAPS: the mappingproxy broke deepcopy/pickle/asdict. `_lifecycle.py` is new; `prepare_decision` and the five Gate params are in client.py and aio.py; PrepareDecision is in `_REPLAY_GUARDED`; GateCase, GateUnit, GateAnswer, InvalidGateRequestError, CASE_NUMBER_MAX and BUSINESS_EVENT_ID_MAX_BYTES are exported. Tests: test_lifecycle_request.py, plus PrepareDecision in the CALLS/refresh/unrecorded tables. Next: P3 (TS).
+- 2026-12-03 P3 DONE: PASS round 3 (Opus; complex, solo). Round 1 GAPS: Node `Buffer.slice` aliased the case/answer bytes; `caseJson` was a mutable array on a frozen object; symbol/non-enumerable keys were dropped silently; JS-only shapes were untested; null options were not treated as absent. Round 2 GAPS: the escaped-duplicate test resolved its escape in the JS literal. Files: ts/src/{lifecycle,client,errors,ids,index}.ts, ts/tests/{lifecycle_request,decision_id_cap,refusals,unit_plumbing}.test.ts, COMPATIBILITY.md and PROGRESS.md citations re-anchored. Next: P4+P5 (simple, batched).
+- 2026-12-03 P4 DONE: PASS round 2 (Opus; simple, batched with P5). Round 1 GAPS: a dropped PAUSED row passed, because the table test's wire word was `wait`; "v1 is uncapped" was untested; a Kotlin comment was stale. Files: go/{ids,refusal}, java and kotlin SeamIds/Refusals plus tests, verify/src/stage_b.rs, verify/tests/stage_b_vectors.rs, verify/DECISIONS.md D-051, seam-verify 0.16.0.
+- 2026-12-03 P5 DONE: PASS round 2 (Opus; simple, batched with P4). Round 1 GAPS: the CHANGELOG named a non-existent `AsyncSeamClient`; the §2 placement was unrecorded; a DECISIONS quote had no referent; the +47 citation shift rewrote past PROGRESS narrative. Round 2 left one off-by-one citation (3617→3618), fixed and checked by hand. /reconcile: both L1-sdk-req ASSUMPTIONS entries CONFIRMED by Opus, none is a one-way door. Files: CHANGELOG, COMPATIBILITY, README, DECISIONS, DEFERRED, ASSUMPTIONS, PROGRESS. Next: finalization.
+- 2026-12-03 Finalization: Fable public-API review CHANGE-BEFORE-SHIP (4 items, all applied: Python `GateRetryClass.__str__` = wire word; `GateUnit`/`GateAnswer` keyword-only; Go constants `RetryClass*`; Rust `DecisionIdV2Error` `#[non_exhaustive]`). Final Opus verify round 1 GAPS: (A) these checkpoints sat outside this block; (B) no test that a signed commit's call signature covers the Gate fields; (C) no live NOT_BUILT test. Fixed: moved here; `test_the_commit_signature_covers_the_gate_fields_on_both_attempts`, `test_a_prepared_answer_flows_from_prepare_decision_into_the_commit`; live `test_the_gate_request_half_is_refused_not_built_by_a_runtime_before_l1` (Python) + TS twin in `integration.test.ts`, run by the CI integration lane against seamd:main.
+- 2026-12-03 Ship gate: Opus GAPS round 1 (Go/Java/Kotlin told callers to take the fallback themselves; fixed df11322), PASS round 2. pushed dl-sdk-req df11322. PR #518 opened: https://github.com/zer07labs/seam-sdk/pull/518
+
+---
+
 # PROGRESS — plans/security-q1.md (security-hardening W0, Q1)
 
 Branch `security-q1-tls-seed-keyperms` off main `44e1373`. One PR. Plan: `plans/security-q1.md`.
@@ -208,12 +239,12 @@ sibling reads: the protos via `buf`, `../seam-runtime/docs/**`, `../seam-runtime
 | Path | Purpose / relevance |
 |---|---|
 | `python/seam_sdk/_collective.py:99` | `collective_outcome_of(resp: Union["pb.DecisionResponse", "pb.SessionStep"])` — fail-closed decode. **Phase 3 DONE**: widened to the union. `:1-30` documents why raw field access is unsafe (optional presence + `UNSPECIFIED` == 0 ⇒ a naive negative test allows on every unknown value). |
-| `ts/src/client.ts:470` | `collectiveOutcomeOf(resp: DecisionResponse | SessionStep)` — the TS twin. **Phase 3 DONE.** It needed a real union: protobuf-es brands messages, so passing a `SessionStep` is a *compile error* today (reproduced: `TS2345`, `$typeName` mismatch). `:169-174` `UnknownCollectiveVerdictError(rawValue, decisionId: string)` — **required** `string`, so `:229`'s `resp.decisionId` became `resp.decisionId ?? ""`; a verifier mutation removing that coalesce reddens a test, so it is load-bearing, not decoration. |
+| `ts/src/client.ts:499` | `collectiveOutcomeOf(resp: DecisionResponse | SessionStep)` — the TS twin. **Phase 3 DONE.** It needed a real union: protobuf-es brands messages, so passing a `SessionStep` is a *compile error* today (reproduced: `TS2345`, `$typeName` mismatch). `:169-174` `UnknownCollectiveVerdictError(rawValue, decisionId: string)` — **required** `string`, so `:229`'s `resp.decisionId` became `resp.decisionId ?? ""`; a verifier mutation removing that coalesce reddens a test, so it is load-bearing, not decoration. |
 | `ts/gen/seam/api/v1/seam_pb.ts` | Branded `SessionStep = Message<"seam.api.v1.SessionStep"> & {…}` — the reason Phase 3's TS half is a hard block, not a typing nicety. Also carries `collectiveOutcome?` on the same branded type. Cited by symbol, not by line: this is a generated, gitignored file, and a line number into it is correct only until the next `make generate`. |
 | `python/seam_sdk/_gen/seam/api/v1/seam_pb2.pyi` | `SessionStep.collective_outcome` in the Python stubs — generated, never surfaced. Cited by symbol for the same reason as the row above; it carried `:289,297` until round 3, in direct violation of that rule and of `test_no_document_line_anchors_into_a_generated_file`, which it evaded **only** because a comma-list matches `CITATION` not at all. The rule was stated one row up and broken the next. |
-| `python/seam_sdk/client.py:998`, `ts/src/client.ts:1871` | `submit_commit` / `submitCommit` return a `SessionStep` — the caller Phase 3 exists for. |
+| `python/seam_sdk/client.py:998`, `ts/src/client.ts:1941` | `submit_commit` / `submitCommit` return a `SessionStep` — the caller Phase 3 exists for. |
 | `python/tests/test_collective_outcome.py`, `ts/tests/collective_outcome.test.ts` | `DecisionResponse` cases only. **Phase 3** adds the `SessionStep` cases (absent ⇒ none; `UNSPECIFIED` ⇒ raise; unknown ⇒ raise; non-commit step ⇒ none). Drive red first. |
-| `python/seam_sdk/client.py:898` + `python/seam_sdk/client.py:953` · `python/seam_sdk/aio.py:580` + `python/seam_sdk/aio.py:635` · `ts/src/client.ts:1755` + `ts/src/client.ts:1816` | `submit_evaluation` / `submit_objection` — **already delivered** by `c49d005`. Do not re-plan. Written as six separate citations rather than three comma-lists, because a comma-list matches `CITATION` **not at all**: `` `…:723,759` `` was wrong twice in a row — once before this phase and once *inside the commit whose message claims it shifted every citation below `:239`* — and nothing ever said so. |
+| `python/seam_sdk/client.py:898` + `python/seam_sdk/client.py:953` · `python/seam_sdk/aio.py:580` + `python/seam_sdk/aio.py:635` · `ts/src/client.ts:1793` + `ts/src/client.ts:1854` | `submit_evaluation` / `submit_objection` — **already delivered** by `c49d005`. Do not re-plan. Written as six separate citations rather than three comma-lists, because a comma-list matches `CITATION` **not at all**: `` `…:723,759` `` was wrong twice in a row — once before this phase and once *inside the commit whose message claims it shifted every citation below `:239`* — and nothing ever said so. |
 | `python/seam_sdk/client.py:934-935` · `python/seam_sdk/aio.py:618-619` · `ts/src/client.ts:1740` | `confidence` presence mapping — `None` ⇒ field-absent, never `0.0`. Correct in both languages; pinned by `python/tests/test_evaluation_confidence.py:55,64,87,100` and `ts/tests/evaluation.test.ts:59,70,85,93`. |
 > **Read every row below as *as at plan time*, 2026-08-31, unless the row says otherwise.** Some
 > were updated mid-run and some were not, which is worse than either — an unstamped map invites a
@@ -4123,7 +4154,7 @@ from the list API the canary queries. Ordering is free and load-bearing: the loo
 first healthy candidate. The constant's comment also lost a false rationale — it justified the age
 spread as a hedge against a **retention** sweep, and no retention sweep has ever run here. The real
 yank predicate is "named in an advisory as unconditionally broken": 27 runs deleted only 0.7.7 and
-0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:2903`).
+0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:2950`).
 
 **Two claims of my own were overturned, and are corrected in place rather than dropped.** I had
 recorded that the `yank.yml` runs could not settle whether the `version:` qualifier is actually

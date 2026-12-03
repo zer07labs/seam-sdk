@@ -44,6 +44,7 @@ from .client import (
 )
 from .crypto import CallSigDecision, build_presentation, verify_tct
 from .ids import validate_session_id
+from ._lifecycle import AnswerLike, GateCase, GateUnit, gate_fields, prepare_request
 from .errors import (
     FailedPreconditionError,
     IssuerMismatchError,
@@ -494,23 +495,38 @@ class SeamClient:
         *,
         features: Optional[Mapping[str, str]] = None,
         on_behalf_of: Sequence[str] = (),
+        gate_case: Optional[GateCase] = None,
+        unit: Optional[GateUnit] = None,
+        prepare_id: Optional[str] = None,
+        prepared_answer: Optional[AnswerLike] = None,
+        decision_id: Optional[str] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.DecisionResponse:
         """Admit (the PoP handshake) → run a coordinated decision → seal, in one call.
         See :meth:`seam_sdk.SeamClient.run_decision` for ``votes`` (per-vote ``reason``),
-        ``features`` and ``on_behalf_of``."""
+        ``features``, ``on_behalf_of`` and the decision-lifecycle parameters (``gate_case``, ``unit``,
+        ``prepare_id``, ``prepared_answer``, ``decision_id``; dark, absent by default)."""
         validate_session_id(
             session_id
         )  # before the challenge: a refused id spends no nonce
+        votes_pb = _vote_messages(votes)
+        gate = gate_fields(
+            gate_case=gate_case,
+            unit=unit,
+            prepare_id=prepare_id,
+            prepared_answer=prepared_answer,
+            decision_id=decision_id,
+        )
         req = pb.RunDecisionRequest(
             session_id=session_id,
             participants=list(participants),
-            votes=_vote_messages(votes),
+            votes=votes_pb,
             presentation=await self._presentation(agent, timeout),
             on_behalf_of=list(on_behalf_of),
         )
         if features:
             req.features.update(features)
+        gate.apply(req)
         return await self._coord.RunDecision(req, timeout=timeout)
 
     async def open_session(
@@ -729,6 +745,50 @@ class SeamClient:
             retry=True,  # D-SUBMIT-RETRY (#275): see _SUBMIT_RETRY_NOTE
         )
 
+    async def prepare_decision(
+        self,
+        session_id: str,
+        gate_case: GateCase,
+        *,
+        unit: Optional[GateUnit] = None,
+        decision_id: Optional[str] = None,
+        ask_id: Optional[str] = None,
+        credential: Optional[Agent] = None,
+        timeout: float = DEFAULT_TIMEOUT_S,
+    ) -> pb.PrepareDecisionResponse:
+        """Ask decision-api, through the runtime, before committing (``PrepareDecision``, L0.5c; dark).
+
+        Returns the answer to act on, the ``prepare_id`` and ``decision_id`` the commit presents
+        (:meth:`run_decision` / :meth:`submit_commit` ``prepare_id=`` + ``decision_id=``), and the act-by
+        ``execute_by_ms``: the commit must be admitted by then, or it is refused ``GATE_ANSWER_EXPIRED`` and
+        the caller prepares again.
+
+        ``unit`` (:class:`seam_sdk.GateUnit`) names the unit; absent, the decision is its own unit.
+        ``decision_id`` (a v2 id) re-asks for a decision already prepared: after ``GATE_ANSWER_EXPIRED`` or
+        ``GATE_ANSWER_LOST``, keep the decision id and send a new ``ask_id`` (or none). ``ask_id`` is a
+        lowercase UUIDv7 naming this ask. With none, one is minted, so the call's own re-signed resend after
+        a refused ticket repeats the same ask instead of making a second one.
+
+        A credentialed, replay-guarded write verb, signed like :meth:`submit_commit` (``body_digest`` over
+        the whole request). Without a signer it is sent unsigned, as every credentialed verb is (the
+        peer-certificate route). All arguments are checked before any RPC. A runtime that does not implement
+        the lifecycle refuses the verb outright with ``INVALID_ARGUMENT`` ``GATE_LIFECYCLE_NOT_BUILT`` and no
+        ``field`` (:func:`seam_sdk.is_lifecycle_not_built`).
+        """
+        validate_session_id(session_id)
+        req = prepare_request(
+            session_id, gate_case, unit=unit, decision_id=decision_id, ask_id=ask_id
+        )
+        return await self._credentialed_call(
+            credential,
+            "/seam.api.v1.SeamCoordination/PrepareDecision",
+            "",
+            req,
+            lambda md: self._coord.PrepareDecision(req, timeout=timeout, metadata=md),
+            timeout=timeout,
+            retry=True,  # the resend re-signs the identical body: the same ask_id, the same ask
+        )
+
     @_submit_retry_doc
     async def submit_commit(
         self,
@@ -738,6 +798,11 @@ class SeamClient:
         *,
         supersedes: Optional[str] = None,
         usage: Optional[StepUsage] = None,
+        gate_case: Optional[GateCase] = None,
+        unit: Optional[GateUnit] = None,
+        prepare_id: Optional[str] = None,
+        prepared_answer: Optional[AnswerLike] = None,
+        decision_id: Optional[str] = None,
         credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.SessionStep:
@@ -753,7 +818,19 @@ class SeamClient:
         ``Resolved``, or carries no MACP commitment is refused with one uniform ``INVALID_ENVELOPE``
         (seam-runtime ``docs/specs/seam-commitment-digest.v3.md`` §supersedes). Omit it rather than
         passing ``""``: absence and an empty value are different digests under v3.
+
+        **Decision lifecycle (L0.5c, dark).** ``gate_case``, ``unit``, ``prepare_id``, ``prepared_answer`` and
+        ``decision_id`` set the matching ``CommitRequest`` fields, under the same rules as
+        :meth:`run_decision`: absent by default, so the bytes are unchanged, and checked before any RPC.
+        ``decision_id`` travels with ``prepare_id`` and never without it.
         """
+        gate = gate_fields(
+            gate_case=gate_case,
+            unit=unit,
+            prepare_id=prepare_id,
+            prepared_answer=prepared_answer,
+            decision_id=decision_id,
+        )
         req = pb.CommitRequest(
             session_id=session_id,
             commitment_id=commitment_id,
@@ -763,6 +840,7 @@ class SeamClient:
             req.supersedes = supersedes
         if usage is not None:
             req.usage.CopyFrom(usage.to_pb())
+        gate.apply(req)
         return await self._credentialed_call(
             credential,
             "/seam.api.v1.SeamCoordination/SubmitCommit",

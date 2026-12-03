@@ -530,3 +530,18 @@ prefix) and the compact answer-binding walk (`decision-lifecycle-rules.v1.md` §
   SDK ports.
 * **Independence is untouched.** No new dependency.
 * **Version 0.15.0.** A v7 record whose Gate body carries a Q1 byte is refused by 0.14.0 and decodes under 0.15.0.
+
+## D-051 — The decision id v2 length cap (seam-runtime#2236, L0.5c)
+
+**Decision.** `DecisionIdV2::parse` refuses an id whose tenant, flow id and placement together pass
+`DECISION_ID_V2_PARTS_MAX` (85) bytes, as the runtime's `seam-types` parse does since 0.165.0. The whole id then
+stays within `DECISION_ID_V2_MAX` (128), decision-api's limit. The check runs last, after the reserved-flow check, in
+the runtime's order. The refusal is the new variant `DecisionIdV2Error::TooLong`, whose `code()` and `Display`
+carry `decision_id_too_long`. The hub's `conformance/v7/decision_ref_vectors.json` `decision_id_cap` vectors are
+replayed in `tests/stage_b_vectors.rs`.
+
+* **An API change.** `DecisionIdV2Error` was not `#[non_exhaustive]`, so an exhaustive `match` downstream stops
+  compiling. At 0.x a minor version may break, so this ships as **0.16.0**. The enum becomes `#[non_exhaustive]`
+  in the same release, as `verify.rs`'s refusal enums are, so the next refusal is additive rather than another
+  break. A downstream `match` needs a wildcard arm from 0.16.0 on.
+* **Independence is untouched.** No new dependency.

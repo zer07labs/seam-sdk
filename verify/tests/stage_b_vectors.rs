@@ -14,8 +14,9 @@ use seam_verify::record_v7::RecordV7;
 use seam_verify::stage_b::{
     entry_digest, entry_preimage, id_day, is_reserved_flow_id, open_window_ok, valid_flow_id,
     verify_record_entry_v7, ChainEnv, ChainKey, ControlKind, ControlV1, DecisionIdV2,
-    EntryEnvelope, EntryError, EntryKind, PayloadError, RecordHeaderV1, RecordV1, SessionUuidV7,
-    DAY_MS, OPEN_WINDOW_MS, RESERVED_FLOW_IDS,
+    DecisionIdV2Error, EntryEnvelope, EntryError, EntryKind, PayloadError, RecordHeaderV1,
+    RecordV1, SessionUuidV7, DAY_MS, DECISION_ID_V2_MAX, DECISION_ID_V2_PARTS_MAX, OPEN_WINDOW_MS,
+    RESERVED_FLOW_IDS,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -167,6 +168,50 @@ fn decision_id_v2_vectors() {
         let e = DecisionIdV2::parse(input).expect_err(input);
         assert_eq!(e.code(), s(r, "error"), "{}: {input}", s(r, "name"));
     }
+}
+
+/// The hub's `decision_id_cap` vectors (`conformance/v7/decision_ref_vectors.json`).
+#[test]
+fn decision_id_cap_vectors() {
+    let v = load("decision_ref_vectors.json");
+    let cap = &v["decision_id_cap"];
+    assert_eq!((DECISION_ID_V2_PARTS_MAX, DECISION_ID_V2_MAX), (85, 128));
+    assert_eq!(
+        cap["parts_max"].as_u64(),
+        Some(DECISION_ID_V2_PARTS_MAX as u64)
+    );
+    assert_eq!(cap["id_max"].as_u64(), Some(DECISION_ID_V2_MAX as u64));
+    let cases = rows(cap, "cases");
+    assert_eq!(cases.len(), 4);
+    for c in cases {
+        let (name, id) = (s(c, "name"), s(c, "decision_id"));
+        assert_eq!(Some(id.len() as u64), c["id_len"].as_u64(), "{name}");
+        match s(c, "expect") {
+            "accept" => {
+                let d = DecisionIdV2::parse(id).unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert_eq!((d.tenant(), d.flow_id()), (s(c, "tenant"), s(c, "flow_id")));
+            }
+            "decision_id_too_long" => {
+                let e = DecisionIdV2::parse(id).expect_err(name);
+                assert_eq!(e, DecisionIdV2Error::TooLong, "{name}");
+                assert!(e.to_string().contains("decision_id_too_long"), "{name}");
+            }
+            other => panic!("{name}: unknown expect {other}"),
+        }
+    }
+}
+
+/// The cap is checked last: an over-long id that is also wrong elsewhere gets the earlier refusal.
+#[test]
+fn decision_id_cap_is_checked_last() {
+    let long = "f".repeat(80);
+    let bad = DecisionIdV2::parse(&format!("dec:{}:{long}:l:not-a-uuid", "a".repeat(10)));
+    assert!(matches!(bad, Err(DecisionIdV2Error::Uuid(_))), "{bad:?}");
+    let reserved = DecisionIdV2::parse(&format!(
+        "dec:{}:_x{long}:l:0193a5b2-7c4e-7d10-8f00-000000000001",
+        "a".repeat(10)
+    ));
+    assert_eq!(reserved, Err(DecisionIdV2Error::ReservedFlowId));
 }
 
 #[test]

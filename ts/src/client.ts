@@ -12,6 +12,13 @@ import { requesterMessage } from "./requester.js";
 import { decisionOf } from "./_decision.js";
 import { validateSessionId } from "./ids.js";
 import {
+  type GateCase,
+  type GateRequestOptions,
+  type GateUnit,
+  gateFields,
+  prepareRequestInit,
+} from "./lifecycle.js";
+import {
   AllocationAvailability,
   ApprovalRequestRequestSchema,
   AuthorizeVerdict,
@@ -20,6 +27,7 @@ import {
   CollectiveVerdict,
   CommitRequestSchema,
   EvaluationRequestSchema,
+  PrepareDecisionRequestSchema,
   IssueChallengeRequestSchema,
   ObjectionRequestSchema,
   OpenSessionRequestSchema,
@@ -99,6 +107,9 @@ const REPLAY_GUARDED: ReadonlySet<string> = new Set(
     "SubmitBallot",
     "CancelSession",
     "ExpireSession",
+    // L0.5c (dark): the runtime guards PrepareDecision (`grpc_credential.rs`), so a burned proof's ticket
+    // is dropped like any other guarded write's.
+    "PrepareDecision",
   ]
     .map((verb) => `/seam.api.v1.SeamCoordination/${verb}`)
     // A FULL path, not a verb name: RegisterContext lives in the SeamContext service, not
@@ -177,9 +188,24 @@ export interface SeamClientOptions {
   allowInsecure?: boolean;
 }
 
+/** {@link UnaryCallOptions} plus the decision-lifecycle options (L0.5c, dark) for {@link SeamClient.runDecision}. */
+export interface RunDecisionOptions extends UnaryCallOptions, GateRequestOptions {}
+
+/** Options for {@link SeamClient.prepareDecision} (L0.5c, dark). */
+export interface PrepareDecisionOptions extends CredentialedCallOptions {
+  /** The unit the decision belongs to. Absent, the decision is its own unit. */
+  unit?: GateUnit;
+  /** Re-ask for a decision already prepared (a v2 decision id): after `GATE_ANSWER_EXPIRED` or
+   * `GATE_ANSWER_LOST`, keep the decision id and send a new `askId` (or none). */
+  decisionId?: string;
+  /** A lowercase UUIDv7 naming this ask. Absent, one is minted, so the call's own re-signed resend after a
+   * refused ticket repeats the same ask instead of making a second one. */
+  askId?: string;
+}
+
 /** {@link CredentialedCallOptions} plus `submitCommit`'s write-side override hint (#141) —
  * deliberately not folded into the base options either, for the same reason `credential` isn't. */
-export interface SubmitCommitOptions extends CredentialedCallOptions {
+export interface SubmitCommitOptions extends CredentialedCallOptions, GateRequestOptions {
   /** The prior decision this one replaces, **by its decision id** — the id the runtime returned for it,
    * v1 `dec:{tenant}:{session}` (build it with `decisionIdForSession`) or, from SB-F3, v2
    * `dec:{tenant}:{flow_id}:{l|s<version>}:{uuidv7}` (runtime-minted; pass it through unchanged). The runtime resolves it within this session's tenant, hashes the
@@ -1553,6 +1579,14 @@ export class SeamClient {
    * `rules["x-com.zer07labs.seam"].capture_dissent`, refusing the whole decision otherwise; neither rule is
    * mirrored here.
    * A malformed entry rejects with a `TypeError` before any RPC, the handshake included.
+   *
+   * **Decision lifecycle (L0.5c, dark).** `opts.gateCase`, `unit`, `prepareId`, `preparedAnswer` and
+   * `decisionId` set the matching `RunDecisionRequest` fields ({@link GateRequestOptions}). Each is absent by
+   * default, and an absent one leaves its field unset, so the request bytes are unchanged. `decisionId` (a v2
+   * id) travels with `prepareId` (the one {@link prepareDecision} returned) and never without it. All are
+   * checked before the handshake ({@link InvalidGateRequestError}). A runtime that does not implement the
+   * lifecycle refuses each with `INVALID_ARGUMENT` `GATE_LIFECYCLE_NOT_BUILT` ({@link isLifecycleNotBuilt},
+   * {@link gateRefusalField}).
    */
   async runDecision(
     agent: Agent,
@@ -1561,15 +1595,19 @@ export class SeamClient {
     votes: readonly RunDecisionVote[],
     features?: Record<string, string>,
     onBehalfOf?: string[],
-    opts?: UnaryCallOptions,
+    opts?: RunDecisionOptions,
   ) {
     // Stage B (D2): a non-UUIDv7 session id is refused before the handshake spends a challenge.
     validateSessionId(sessionId);
+    const voteMsgs = voteMessages(votes);
+    // Before the handshake too: a refused Gate argument spends no challenge.
+    const gate = gateFields(opts);
     return this.coord.runDecision(
       {
         sessionId,
         participants,
-        votes: voteMessages(votes),
+        votes: voteMsgs,
+        ...gate,
         presentation: await this.presentation(agent, opts),
         features: features ?? {},
         // Phase 0b: end-user data subjects. The engine never reads them; the kernel folds each into
@@ -1849,6 +1887,38 @@ export class SeamClient {
   }
 
   /**
+   * Ask decision-api, through the runtime, before committing (`PrepareDecision`, L0.5c; dark).
+   *
+   * Resolves to the answer to act on, the `prepareId` and `decisionId` the commit presents
+   * ({@link runDecision} / {@link submitCommit} `prepareId` + `decisionId`), and the act-by `executeByMs`: the
+   * commit must be admitted by then, or it is refused `GATE_ANSWER_EXPIRED` and the caller prepares again.
+   *
+   * A credentialed, replay-guarded write verb, signed like {@link submitCommit} (`body_digest` over the whole
+   * request). Without a signer it is sent unsigned, as every credentialed verb is (the peer-certificate
+   * route). Every argument is checked before any RPC ({@link InvalidGateRequestError},
+   * {@link InvalidSessionIdError}). A runtime that does not implement the lifecycle refuses the verb outright
+   * with `INVALID_ARGUMENT` `GATE_LIFECYCLE_NOT_BUILT` and no `field` ({@link isLifecycleNotBuilt}).
+   */
+  async prepareDecision(sessionId: string, gateCase: GateCase, opts?: PrepareDecisionOptions) {
+    validateSessionId(sessionId);
+    const init = prepareRequestInit(sessionId, gateCase, {
+      unit: opts?.unit,
+      decisionId: opts?.decisionId,
+      askId: opts?.askId,
+    });
+    // Refresh-once over the SAME `init`: the resend re-signs the identical body, the same askId, the same ask.
+    return this.credentialedCall(
+      opts?.credential,
+      "/seam.api.v1.SeamCoordination/PrepareDecision",
+      "",
+      opts,
+      (headers) => this.coord.prepareDecision(init, { ...call(opts), headers }),
+      { schema: PrepareDecisionRequestSchema, init },
+      true,
+    );
+  }
+
+  /**
    * Submit a MACP commit, sealing `commitmentId`'s decision.
    *
    * **Refresh-once (#275).** With a credential (`credential` or a bound agent), a rejected ticket is
@@ -1883,6 +1953,8 @@ export class SeamClient {
       // Omitting the key is absence on the wire — see the EXPLICIT PRESENCE note on
       // `submitEvaluation`'s `confidence`/`rationaleRef` above for why this isn't `?? ""`.
       ...(opts?.supersedes !== undefined ? { supersedes: opts.supersedes } : {}),
+      // L0.5c (dark): only the Gate options given, each checked before any RPC; none given, none sent.
+      ...gateFields(opts),
     };
     // Refresh-once over the SAME `init` (#275, D-SUBMIT-RETRY); see this verb's doc.
     return this.credentialedCall(

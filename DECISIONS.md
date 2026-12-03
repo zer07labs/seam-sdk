@@ -1221,7 +1221,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:2869-2891` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:2916-2938` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -2051,7 +2051,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:2903` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:2950` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -3690,3 +3690,37 @@ All of these are reversible in a later release.
 - **seam-sdk#511 (verifier HISTORY_RESET / chain_locator) is not folded in.** It is off this path.
 - **`seam-verify` goes to 0.15.0.** Its decoder now accepts the Q1 bytes, so a record that 0.14.0 refused
   decodes. That is a reader-visible change, so the crate takes a version (verify `DECISIONS.md` D-050).
+
+## 2026-12-03 — The Gate request half, wired dark (L1-sdk-req, `plans/l1-sdk-req.md`)
+
+This supersedes the 2026-12-01 entry "L0.5c contract surface recorded, not wired" for `PrepareDecision` and the
+five Gate request fields. The `ReportOutcomeRequest` label fields and the response half are unchanged by it.
+Settled by Opus. Every item is reversible in a later release, unless it says otherwise.
+
+- **D-REQ-8: wired now, ahead of L1-D.** The wave plan sequences L1-adapters-req on this release, so the
+  parameters must exist before the runtime serves them. They are dark: absent parameters keep the bytes
+  identical, and every runtime before L1 refuses a set field with `GATE_LIFECYCLE_NOT_BUILT`. Until L1 the
+  tests run against fake stubs, pinned to the runtime's proto and `decision-lifecycle-rules.v1.md` §2 check 3,
+  and one live test per language (`test_integration.py`, `integration.test.ts`) asserts the refusal against
+  `seamd:main`. That test is deliberately not guarded on a version or wire feature: L1 has not named its feature
+  yet, and the integration lane is lockstep with runtime main by design, so the lane going red when L1 lands is
+  the signal to replace the test with the served behaviour, not a flake to skip.
+- **D-REQ-1: `ask_id` is minted client-side when absent** (a UUIDv7), once per call, and reused on a
+  credential-refresh resend, so the replay guard's body digest is stable.
+- **D-REQ-2: the client checks only wire-pinned shapes**: the case grammar, the unit `oneof`, UUIDv7, the v2
+  id and its cap, and the `prepare_id`/`decision_id` pairing. It does not mirror the domain's case schema,
+  act-by or policy rules, which are the server's.
+- **D-REQ-3: no `expected_flow` on `prepare_decision`.** No SDK verb exposes `FlowAssertion` yet. Adding it
+  to every verb at once is an additive later change.
+- **D-REQ-4: the frozen table wins for a known code.** For an unknown `GATE_*` code, `gate_retry_class`
+  takes the wire `retry_class` only if it is one of the eight words.
+- **D-REQ-5: the response half (`gate_outcome`) is out of scope.** seam-adapters already decodes it.
+- **D-REQ-6: `decision_id` and `unit_ref` take a v2 id only.** The runtime's lifecycle unit names a v2 id.
+- **D-REQ-7: with no signer, `prepare_decision` sends unsigned**, as `submit_commit` does (the peer-cert
+  route). It is not refused client-side, because prd peer-cert callers carry no credential.
+- **The cap is a narrowing, shipped as a fix.** `parse_decision_id` refusing an over-long v2 id matches
+  what the runtime has refused since 0.165.0, so no id that a runtime accepts is lost. `seam-verify` takes
+  0.16.0 for the new error variant (verify `DECISIONS.md` D-051).
+- **Go, Java and Kotlin get the primitives only.** None of them has a session client, so there is nowhere to
+  wire the verb. That is unchanged from the 2026-11-30 Stage B T1 entry (`DECISIONS.md:3618`) for those ports.
+

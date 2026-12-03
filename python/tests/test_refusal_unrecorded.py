@@ -47,7 +47,7 @@ from test_credential_refresh import (
 from test_credential_wiring import CRED_SEED
 from test_error_details import KEY, error_info, retry_info, status
 
-GUARDED = SUBMITS + EXCLUDED + ("RegisterContext",)
+GUARDED = SUBMITS + EXCLUDED + ("RegisterContext", "PrepareDecision")
 
 
 def _refusal(
