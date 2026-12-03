@@ -875,3 +875,29 @@ The `STEP_GAP` and Gate arms each get `arm_budget` rounds (default 1; the two Ga
 the challenge arm is once-only, so a persistent refusal raises the runtime's typed error. An error from a
 resend itself propagates (a `STEP_GAP` there raises the original refusal). Callers that treat an unclassified error as an outage must classify
 `AbortedError` (`GATE_ANSWER_LOST`) first; it was `InternalError` before 0.162.0.
+
+### Decision lifecycle, the Gate request half (dark until the L1 runtime)
+
+`prepare_decision` (TS `prepareDecision`) asks the Gate ahead of the commit. `run_decision` and
+`submit_commit` take the matching keyword parameters. **A runtime before L1 refuses every one of them**
+with `GATE_LIFECYCLE_NOT_BUILT`, so do not send them yet. Leaving them out changes nothing on the wire.
+
+```python
+from seam_sdk import GateCase, GateUnit, SeamRpcError, gate_retry_class, is_lifecycle_not_built
+
+case = GateCase("payments.refund", {"amount_minor": 1250, "currency": "EUR", "first_party": True})
+try:
+    prepared = client.prepare_decision(session_id, case, unit=GateUnit.business_event("evt-42"),
+                                       decision_id=decision_id, credential=agent)
+except SeamRpcError as e:
+    if is_lifecycle_not_built(e):
+        ...  # the runtime does not serve the lifecycle yet: use the Gate path you use today
+    else:
+        cls = gate_retry_class(e)  # GateRetryClass.WAIT, FIX_INPUT, …: how to recover
+```
+
+The case is a flat JSON object: keys `[A-Za-z0-9_]{1,64}`, and each value a non-empty string, a bool or a
+number within ±(2^53−1). Pass `bytes` to send an encoding of your own exactly. `decision_id` and a
+`GateUnit.first_decision` reference must be v2 ids within `DECISION_ID_V2_PARTS_MAX`; `prepare_id` and
+`decision_id` go together. A broken rule raises `InvalidGateRequestError` before any RPC.
+

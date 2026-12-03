@@ -4149,7 +4149,7 @@ from the list API the canary queries. Ordering is free and load-bearing: the loo
 first healthy candidate. The constant's comment also lost a false rationale — it justified the age
 spread as a hedge against a **retention** sweep, and no retention sweep has ever run here. The real
 yank predicate is "named in an advisory as unconditionally broken": 27 runs deleted only 0.7.7 and
-0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:2903`).
+0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:2950`).
 
 **Two claims of my own were overturned, and are corrected in place rather than dropped.** I had
 recorded that the `yank.yml` runs could not settle whether the `version:` qualifier is actually
@@ -5603,3 +5603,5 @@ Checkpoints:
 - P5 DONE 2026-11-30T11:51:44Z: CHANGELOG Unreleased, COMPATIBILITY 0.162.0 section, docstrings, citation re-anchoring; all local gates green (pytest 3597, TS 817, go, java, kotlin, cargo test/clippy/fmt, contract exit 0, vendored spec current).
 - Final verify FAIL x1 (Gate act-by row claimed live; split to F3), fixed with README ids section and COMPATIBILITY §4 id/locator rows.
 - 2026-12-03 P3 DONE: PASS round 3 (Opus; complex, solo). Round 1 GAPS: Node `Buffer.slice` aliased the case/answer bytes; `caseJson` was a mutable array on a frozen object; symbol/non-enumerable keys were dropped silently; JS-only shapes were untested; null options were not treated as absent. Round 2 GAPS: the escaped-duplicate test resolved its escape in the JS literal. Files: ts/src/{lifecycle,client,errors,ids,index}.ts, ts/tests/{lifecycle_request,decision_id_cap,refusals,unit_plumbing}.test.ts, COMPATIBILITY.md and PROGRESS.md citations re-anchored. Next: P4+P5 (simple, batched).
+- 2026-12-03 P4 DONE: PASS round 2 (Opus; simple, batched with P5). Round 1 GAPS: a dropped PAUSED row passed, because the table test's wire word was `wait`; "v1 is uncapped" was untested; a Kotlin comment was stale. Files: go/{ids,refusal}, java and kotlin SeamIds/Refusals plus tests, verify/src/stage_b.rs, verify/tests/stage_b_vectors.rs, verify/DECISIONS.md D-051, seam-verify 0.16.0.
+- 2026-12-03 P5 DONE: PASS round 2 (Opus; simple, batched with P4). Round 1 GAPS: the CHANGELOG named a non-existent `AsyncSeamClient`; the §2 placement was unrecorded; a DECISIONS quote had no referent; the +47 citation shift rewrote past PROGRESS narrative. Round 2 left one off-by-one citation (3617→3618), fixed and checked by hand. /reconcile: both L1-sdk-req ASSUMPTIONS entries CONFIRMED by Opus, none is a one-way door. Files: CHANGELOG, COMPATIBILITY, README, DECISIONS, DEFERRED, ASSUMPTIONS, PROGRESS. Next: finalization.

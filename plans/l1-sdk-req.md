@@ -281,7 +281,14 @@ because seam-sdk exports none of it:
 
 ### P4 — Go / Java / Kotlin / Rust-verifier primitives (no session client)
 - **Risk:** simple
-- **Status:** TODO
+- **Status:** DONE (Opus, simple, batched with P5). Divergences:
+  - `verify/CHANGELOG` does not exist. The change is recorded in `verify/DECISIONS.md` D-051 and the root CHANGELOG,
+    as D-050 did for 0.15.0. `seam-verify` goes to 0.16.0 (`Cargo.toml`, `Cargo.lock`).
+  - The cap tests are new files: `go/ids/decision_id_cap_test.go`, `DecisionIdCapTest.{java,kt}`, plus two tests in
+    `verify/tests/stage_b_vectors.rs`. Rust has no v1 parse (`DecisionIdV2` only), so "v1 is uncapped" is tested in
+    Go/Java/Kotlin only.
+  - Go spells the class type `RetryClass` (with `RetryClasses()`), because `GateRetryClass` is the classifier
+    function's name.
 - **Delivers:**
   - In each language: the decision-id v2 cap constants plus the refusal in the v2 parse.
   - The 11-code table, with a `GateRetryClass` mapping, a `field` accessor, `IsLifecycleNotBuilt`, and `PAUSED` and
@@ -309,7 +316,12 @@ because seam-sdk exports none of it:
 
 ### P5 — Docs, compatibility row, decisions
 - **Risk:** simple
-- **Status:** TODO
+- **Status:** DONE (Opus, simple, batched with P4). Divergences:
+  - The lifecycle row went into the §2 "Runtime ↔ SDK" table, where every comparable feature row lives; §1 holds
+    prose sections only.
+  - The CHANGELOG insert shifted every later line by 47, so the `CHANGELOG.md:N` citations in COMPATIBILITY,
+    DECISIONS, PROGRESS and ASSUMPTIONS were moved by +47. Past narrative lines in PROGRESS that record an earlier
+    re-pointing were left as written.
 - **Delivers:**
   - `COMPATIBILITY.md` §2 row: `seam-sdk>=0.179.0,<0.180`, verified at seam-adapters v0.46.0 (`core/pyproject.toml:192`).
   - `COMPATIBILITY.md` gets a §1 lifecycle row: "Gate request half (`prepare_decision`, `gate_case`/`unit`/

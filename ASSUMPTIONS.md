@@ -1012,11 +1012,11 @@ Reconciled 2026-08-16 — see `DECISIONS.md` for the full record.
   What is still inferred rather than observed is only "and nobody has deleted them since". Against
   that: `yank.yml` has 27 runs and the only versions ever deleted are 0.7.7 and 0.7.13–0.7.19 — the
   exact scope of issue #43, closed sixteen minutes after the final run, and corroborated
-  independently by `CHANGELOG.md:1186-1187` in the repo's own words.
+  independently by `CHANGELOG.md:1233-1234` in the repo's own words.
 - **Correction to this entry's stated rationale (2026-09-06):** the code comment justified the age
   spread as a hedge against a *retention* sweep aging all entries out at once. No retention sweep
   has ever run here, and the real yank predicate is "named in an advisory as unconditionally
-  broken", not "old" — `CHANGELOG.md:1233` records that 0.7.39–0.7.43 was deliberately **not**
+  broken", not "old" — `CHANGELOG.md:1280` records that 0.7.39–0.7.43 was deliberately **not**
   deleted despite being older than every roster entry. A wrong reason in that comment is how the
   next editor re-points the roster badly, dropping a safe old version in favour of one sitting
   inside an advisory band; the comment now states the real predicate. None of the four roster
@@ -1570,4 +1570,24 @@ Reconciled 2026-08-16 — see `DECISIONS.md` for the full record.
 - **Chose:** `gate_retry_class` answers a known code from the client table. An unknown `GATE_*` code takes the wire `retry_class` only if it is in the 8-word vocabulary, otherwise `None`. A trailer therefore cannot re-class a known code.
 - **Alternatives:** always reading the wire value. Rejected: that adds a second source of truth for a frozen contract, and a mismatched value would be honoured.
 - **Blast radius if wrong:** if the runtime ever re-classed a code, the client would keep the old class until it is updated. Reversible in a release.
-- **Status:** UNCONFIRMED
+- **Status:** CONFIRMED (2026-12-03, /reconcile, Opus). error-model.md's "codes are added, never renamed or re-classed" makes the table frozen, so the client's copy cannot drift from it. Reversible in a release. Recorded in DECISIONS.md 2026-12-03 (D-REQ-4).
+
+## L1-sdk-req: the request-half shape calls D-REQ-1, 2, 3, 5, 6, 7, 8
+- **Plan:** plans/l1-sdk-req.md
+- **Assumed:**
+  - `ask_id` is minted when absent (D-REQ-1).
+  - Only wire-pinned shapes are checked client-side (D-REQ-2).
+  - There is no `expected_flow` (D-REQ-3).
+  - The response half is out of scope (D-REQ-5).
+  - `decision_id` and `unit_ref` are v2-only (D-REQ-6).
+  - There is no client-side no-signer refusal (D-REQ-7).
+  - The request half is wired dark ahead of L1-D (D-REQ-8).
+- **Chose:** as listed. The reasoning is in DECISIONS.md 2026-12-03.
+- **Alternatives:**
+  - Wait for L1-D before wiring. Rejected: L1-adapters-req is sequenced on this release.
+  - Mirror the server's case schema. Rejected: that would be a second source of truth.
+  - Accept v1 ids. Rejected: the runtime's lifecycle unit names a v2 id.
+- **Blast radius if wrong:** all of it is additive and dark. A refusal or a parameter can be loosened or added in a
+  later release. The two narrowings (v2-only ids and the cap) match what the runtime refuses.
+- **Status:** CONFIRMED (2026-12-03, /reconcile, Opus). Every item is reversible, and none is a one-way door.
+

@@ -16,6 +16,53 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Decision lifecycle, the Gate request half (L1-sdk-req): wired, dark
+
+Nothing switches on. Every runtime up to L1 refuses each new field and the new verb with
+`INVALID_ARGUMENT` `GATE_LIFECYCLE_NOT_BUILT`, and a call that leaves the new parameters out is
+byte-identical to before. Python carries the session client; TypeScript mirrors it; Go, Java and
+Kotlin take the primitives only (the cap and the refusal table), and they have no session client.
+
+- **New verb `PrepareDecision`.** Python `prepare_decision(session_id, gate_case, *, unit=None,
+  decision_id=None, ask_id=None, credential=None, timeout=…)` on `SeamClient` and `seam_sdk.aio.SeamClient`.
+  TypeScript `prepareDecision(sessionId, gateCase, { unit?, decisionId?, askId?, … })`. It is a credentialed,
+  replay-guarded write: the body digest covers the whole request, and `ask_id` is minted (UUIDv7) when
+  absent and reused on a refresh resend.
+- **Five Gate request parameters on `run_decision` and `submit_commit`** (keyword-only in Python; in
+  TypeScript `RunDecisionOptions` and `SubmitCommitOptions`): `gate_case` / `gateCase`, `unit`, `prepare_id` /
+  `prepareId`, `prepared_answer` / `preparedAnswer`, `decision_id` / `decisionId`. Each is checked before any
+  RPC (and before a challenge is spent): `prepare_id` and `decision_id` go together, `prepared_answer`
+  needs `prepare_id`, `prepare_id` is a UUIDv7, and `decision_id` is a v2 id within the cap.
+- **New request types:** `GateCase(domain, case)` (a flat JSON object, or its bytes, sent as given),
+  `GateUnit.business_event(id)` / `GateUnit.first_decision(v2_id)` (TS `businessEvent` / `firstDecision`),
+  and `GateAnswer(full_json=… | compact=…)` (TS `{ fullJson } | { compact }`; `from_pb` / `fromMessage`). A
+  request that breaks a wire-pinned rule raises `InvalidGateRequestError` (a `ValueError` in Python). Limits:
+  `CASE_NUMBER_MAX` (2^53−1) and `BUSINESS_EVENT_ID_MAX_BYTES` (256). In TypeScript the root
+  `GateCase`/`GateUnit`/`GateAnswer` are the hand-written classes; the generated messages stay `pb.*`.
+- **The decision id v2 cap, in every port and in `seam-verify`:** `DECISION_ID_V2_MAX` (128),
+  `DECISION_ID_V2_PARTS_MAX` (85) and the refusal word `DECISION_ID_TOO_LONG` (`decision_id_too_long`; Go
+  `DecisionIDV2Max` / `DecisionIDV2PartsMax` / `DecisionIDTooLong`). **This is a narrowing.**
+  `parse_decision_id` now refuses a v2 id whose tenant, flow id and placement pass 85 bytes together, as
+  the runtime has since 0.165.0. The cap is checked last; v1 ids are not capped.
+- **`seam-verify` 0.16.0:** `DecisionIdV2::parse` refuses such an id with the new variant
+  `DecisionIdV2Error::TooLong` (also exported: `DECISION_ID_V2_MAX`, `DECISION_ID_V2_PARTS_MAX`). The enum is
+  not `#[non_exhaustive]`, so an exhaustive `match` downstream must add the arm (verify `DECISIONS.md` D-051).
+- **The Gate refusal table grows from seven codes to eleven** (L0.5c): `GATE_STALE_ANSWER_REASON`,
+  `GATE_PAUSED_REASON` (`"PAUSED"`), `GATE_INVALID_CASE_REASON` (`"INVALID_CASE"`) and
+  `GATE_LIFECYCLE_NOT_BUILT_REASON`, in every port. Three were inserted after `GATE_REJECTED`, so **the
+  positions of `GATE_ANSWER_EXPIRED` and `GATE_ANSWER_LOST` in `GATE_REFUSAL_REASONS` moved**: key on the value.
+- **`gate_refusal` / `gateRefusal` now also recognises `PAUSED` and `INVALID_CASE`** (exact match; they are
+  unprefixed on the wire). A caller that treated "no Gate refusal" as the fallthrough for those two now sees
+  them as Gate refusals.
+- **New classifiers:** `GateRetryClass` (the eight wire words `comply`, `escalate`, `retry_later`,
+  `fix_input`, `reask`, `fallback`, `wait`, `upgrade`; TS `GATE_RETRY_CLASSES`; Go `RetryClass` /
+  `RetryClasses()`), `gate_retry_class` / `gateRetryClass` / `GateRetryClass(err)`, `gate_refusal_field` /
+  `gateRefusalField` / `GateRefusalField` (the `field` metadata, set for a refused field and never for the
+  verb), and `is_lifecycle_not_built` / `isLifecycleNotBuilt` / `IsLifecycleNotBuilt`. A known code answers
+  from the frozen table; an unknown `GATE_*` code answers with the wire `retry_class` only if it is a known word.
+- **`GateRetry` (`RESEAL` / `NEW_ATTEMPT`) is superseded** by `GateRetryClass`, which covers all eleven codes.
+  It is kept, unchanged, for existing callers.
+
 ## 0.180.0 — 2026-12-03
 
 ## 0.179.0 — 2026-12-03
