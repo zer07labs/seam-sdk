@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.179.0 — 2026-12-03
+
 ### Runtime 0.178.0 (seam-runtime#2337, security hardening SH-PR3): nothing changes in a client
 
 - **Operator DPoP, per-cell audience.** The runtime's gRPC management `htu` authority is now the operator
