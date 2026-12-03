@@ -57,7 +57,7 @@ def test_every_section_is_accounted_for():
     assert set(TAG02["q1"]) == {"given_up_at_ms", "sealed", "refused"}
     assert TAG02["gate_digest_domain"] == "seam-gate-digest:v2"
     assert TAG02["block_tag"] == 2
-    assert len(TAG02["blocks"]) == 24 and len(TAG02["mutations"]) == 10
+    assert len(TAG02["blocks"]) == 26 and len(TAG02["mutations"]) == 10
     assert FRAMING["max_block_payload_len"] == GATE_BLOCK_MAX_LEN
 
 

@@ -3,8 +3,8 @@
  "generator": "scripts/decision_ref_vectors.py --write (independent, stdlib only)",
  "golden": {
   "file": "fixtures/decision_api_gate_response_v2_golden.json",
-  "source_commit": "cb276ad",
-  "sha256": "a5d08aceb3966be7074c01c6f45037dce42553fb04cf0f36ece451d99f1ad0f8"
+  "source_commit": "0c858f6",
+  "sha256": "ebe16e7702074cb9eed79a01897b6436fa7085ce9adbac46959cd86e77fdf9c5"
  },
  "labels": {
   "digest": "SHA-256(\"seam-decision-ref:test-vector\")"
@@ -269,6 +269,20 @@
    "case": "score_unavailable_with_release",
    "leaf_sha256": "sha256:140dbf00379c6b0c975a1e6f84a21550e71b8df3a113d34c65048667f22c6b47",
    "ref": "decision-api:sha256:140dbf00379c6b0c975a1e6f84a21550e71b8df3a113d34c65048667f22c6b47",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "seal_path_business_event_ok",
+   "leaf_sha256": "sha256:d5d04577769c7ea881f1944830e8f4786c4e1ab4ea34c50186a46c37ba77be20",
+   "ref": "decision-api:sha256:d5d04577769c7ea881f1944830e8f4786c4e1ab4ea34c50186a46c37ba77be20",
+   "golden_typed_ref": true,
+   "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
+  },
+  {
+   "case": "seal_path_decision_id_ok",
+   "leaf_sha256": "sha256:2aa49e4a7d4576e407fe795e8262e9f5070d2ea7f0d7f5620c64461f7e41cfd5",
+   "ref": "decision-api:sha256:2aa49e4a7d4576e407fe795e8262e9f5070d2ea7f0d7f5620c64461f7e41cfd5",
    "golden_typed_ref": true,
    "resolves_to": "the sealed Gate answer of a record whose 0x05 body carries this answer"
   },

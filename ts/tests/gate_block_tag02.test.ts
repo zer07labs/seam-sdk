@@ -69,7 +69,7 @@ test("every section is accounted for", () => {
   assert.equal(TAG02.gate_digest_domain, GATE_DIGEST_DOMAIN_V2);
   assert.equal(FRAMING.gate_digest_domain, GATE_DIGEST_DOMAIN_V2);
   assert.equal(TAG02.block_tag, GATE_BLOCK_TAG_DECISION_API_V2);
-  assert.equal(TAG02.blocks.length, 24);
+  assert.equal(TAG02.blocks.length, 26);
   assert.equal(TAG02.mutations.length, 10);
   assert.equal(FRAMING.max_block_payload_len, GATE_BLOCK_MAX_LEN);
   for (const s of [TAG02.q1.sealed, TAG02.q1.refused, TAG02.tag_rule, FRAMING.cases, FRAMING.refusals])
