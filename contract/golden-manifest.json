@@ -119,7 +119,7 @@
     },
     {
       "name": "gate_block_tag02_vectors",
-      "sha256": "6dd4b9f248a45dbcce7f61efe842b9bb1ce22b4d2513660a4569ea000f8ac548",
+      "sha256": "839ae0345c0bcbecc35deed390e9bf6c940aff58aabc321a3795a49c79811904",
       "copies": {
         "seam-connectors": [
           "contract/golden/gate-block-tag02/gate_block_tag02_vectors.json"
@@ -135,7 +135,7 @@
     },
     {
       "name": "decision_ref_vectors",
-      "sha256": "3730e292559d3a3dbb7fe084eebe9e7acbf1ffceb9bf4485004994c9e8cc9366",
+      "sha256": "16252d69307f0ea483e212ccfae2edcf4d0fe1c55309270caf133ef12b564939",
       "copies": {
         "decision-api": [
           "contract/golden/decision-ref/decision_ref_vectors.json"
