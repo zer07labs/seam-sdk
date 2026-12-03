@@ -16,6 +16,19 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Runtime 0.178.0 (seam-runtime#2337, security hardening SH-PR3): nothing changes in a client
+
+- **Operator DPoP, per-cell audience.** The runtime's gRPC management `htu` authority is now the operator
+  audience the token verified under: `seam-runtime:<cell>` for a per-cell token, `seam-runtime` for a legacy
+  one. Every signer already takes that audience as an argument (Python `mgmt_dpop_grpc_htu(method, aud=…)`,
+  default `seam-runtime`), so a caller holding a per-cell token passes its `aud`; nothing else moves.
+  `docs/specs/mgmt-dpop.md` is re-pinned verbatim at runtime `94d906e`; the grammar and Golden vectors are
+  unchanged.
+- **Test fixture only.** A 0.178.0 runtime refuses a governing root without `cp_keys` (H1, #2335).
+  `python/tests/governing_root.py` now lists the root's own signer as its one live `doc` key, as the
+  runtime's own integration harness does. Production roots come from the control plane, which already
+  emits the section.
+
 ## 0.177.0 — 2026-12-03
 
 ## 0.176.0 — 2026-12-03
