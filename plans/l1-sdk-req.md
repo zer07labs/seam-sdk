@@ -122,7 +122,17 @@ because seam-sdk exports none of it:
 
 ### P2 — Python request half: `prepare_decision` + Gate parameters on `run_decision` / `submit_commit` (sync + aio)
 - **Risk:** complex
-- **Status:** TODO
+- **Status:** DONE (3 verify rounds, Opus). Divergences from the approach below:
+  - A non-str Mapping key raises `InvalidGateRequestError` (a `ValueError`), not `TypeError`: it is a case-grammar
+    refusal like every other key rule, so one class covers the grammar.
+  - `submit_commit` does not newly call `validate_session_id`. On main it never did, and adding it would change an
+    existing verb's behaviour for callers who pass no Gate argument, which "dark only" rules out. `prepare_decision`
+    validates the session id, and `run_decision` already did.
+  - Exported beyond the plan's list: `InvalidGateRequestError`, `CASE_NUMBER_MAX` and `BUSINESS_EVENT_ID_MAX_BYTES`.
+  - `GateCase` keeps a private copy of the case (a plain dict, or bytes; not a read-only view, which would break
+    `deepcopy`, `pickle` and `asdict`) and compares and hashes on `(domain, case_json)`. `GateAnswer` keeps its form
+    as `bytes`.
+  - Case bytes past the interpreter's int-digit or recursion limit are refused as `InvalidGateRequestError`.
 - **Delivers:**
   - A new module `python/seam_sdk/_lifecycle.py` with frozen dataclasses, exported:
     - `GateCase(domain: str, case: Mapping | bytes)` with `to_pb()`.

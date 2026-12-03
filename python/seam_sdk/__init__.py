@@ -136,6 +136,14 @@ from ._locator import (
     locator_of,
     step_position,
 )
+from ._lifecycle import (
+    BUSINESS_EVENT_ID_MAX_BYTES,
+    CASE_NUMBER_MAX,
+    GateAnswer,
+    GateCase,
+    GateUnit,
+    InvalidGateRequestError,
+)
 from .ids import (
     CONTROL_FLOW_ID,
     DECISION_ID_TOO_LONG,
@@ -486,6 +494,13 @@ __all__ = [
     "gate_retry_class",
     "gate_refusal_field",
     "is_lifecycle_not_built",
+    # L0.5c decision lifecycle, the request half (dark until a runtime implements it)
+    "GateCase",
+    "GateUnit",
+    "GateAnswer",
+    "InvalidGateRequestError",
+    "CASE_NUMBER_MAX",
+    "BUSINESS_EVENT_ID_MAX_BYTES",
     "is_gate_outage",
     "is_refused_challenge",
     "refused_challenge_hint",

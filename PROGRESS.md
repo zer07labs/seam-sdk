@@ -20,6 +20,7 @@ Branch `dl-sdk-req` off main `0ba2cc1` (v0.180.0), worktree `/Users/Shared/zer07
 - PR strategy: one PR (brief: one PR; phases share one release and one consumer, L1-adapters-req).
 - Risk: P1-P3 complex (public SDK surface), P4+P5 simple (batched gate).
 - 2026-12-03 P1 DONE: PASS round 1 (Opus; complex, solo). The v2 cap is in `ids.py`. `errors.py` has the 11-code table, `GateRetryClass`, `gate_retry_class`, `gate_refusal_field` and `is_lifecycle_not_built`, all exported. The COMPATIBILITY adapters row is now `>=0.179.0,<0.180` (moved from P5). Files: ids.py, errors.py, __init__.py, test_refusals.py, test_decision_id_cap_vectors.py, test_compatibility_citations_resolve.py, COMPATIBILITY.md. Next: P2.
+- 2026-12-03 P2 DONE: PASS round 3 (Opus; complex, solo). Round 1 GAPS: the nonce order was untested, ValueError/RecursionError escaped on case bytes, NOT_BUILT on run_decision was untested, GateCase eq held the caller's mutable dict, and drift was unflagged. Round 2 GAPS: the mappingproxy broke deepcopy/pickle/asdict. `_lifecycle.py` is new; `prepare_decision` and the five Gate params are in client.py and aio.py; PrepareDecision is in `_REPLAY_GUARDED`; GateCase, GateUnit, GateAnswer, InvalidGateRequestError, CASE_NUMBER_MAX and BUSINESS_EVENT_ID_MAX_BYTES are exported. Tests: test_lifecycle_request.py, plus PrepareDecision in the CALLS/refresh/unrecorded tables. Next: P3 (TS).
 
 ---
 

@@ -81,14 +81,18 @@ SUBMITS = (
 EXCLUDED = ("OpenSession", "CancelSession", "ExpireSession")
 # B1 Phase 2 (runtime 0.72.0): the context verbs refresh once and resend once, like the reads.
 CONTEXT = ("RegisterContext", "ResolveContext")
-RETRYING = READS_AND_OUTCOME + SUBMITS + CONTEXT
+# L0.5c (dark): PrepareDecision refreshes once and resends once, re-signing the identical body (the same
+# ask_id, so the resend is the same ask).
+LIFECYCLE = ("PrepareDecision",)
+RETRYING = READS_AND_OUTCOME + SUBMITS + CONTEXT + LIFECYCLE
 assert set(RETRYING) | set(EXCLUDED) == set(CALLS) and not set(RETRYING) & set(EXCLUDED)
-assert (len(READS_AND_OUTCOME), len(SUBMITS), len(EXCLUDED), len(CONTEXT)) == (
-    7,
-    7,
-    3,
-    2,
-)
+assert (
+    len(READS_AND_OUTCOME),
+    len(SUBMITS),
+    len(EXCLUDED),
+    len(CONTEXT),
+    len(LIFECYCLE),
+) == (7, 7, 3, 2, 1)
 
 OLD = b"old-ticket"
 ADMISSION = ("IssueChallenge", "Admit")
