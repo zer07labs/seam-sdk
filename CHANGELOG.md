@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.181.0 — 2026-12-03
+
 ### Decision lifecycle, the Gate request half (L1-sdk-req): wired, dark
 
 Nothing switches on. Every runtime up to L1 refuses each new field and the new verb with
