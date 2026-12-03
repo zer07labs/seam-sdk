@@ -27,7 +27,10 @@ object Refusals {
     /** ABORTED: the Gate answer was lost, nothing sealed. Re-ask as a new attempt; never the outage path. */
     const val GATE_ANSWER_LOST_REASON = "GATE_ANSWER_LOST"
 
-    /** L0.5c: a prepared answer is past its freshness; take the flow's fallback. */
+    /**
+     * L0.5c: the answer is older than the gate_policy floor, or its projection differs from the cached policy, after the runtime's one retry.
+     * Retry class `fallback`: ask again; the runtime applies the domain's fallback. Never applied client-side.
+     */
     const val GATE_STALE_ANSWER_REASON = "GATE_STALE_ANSWER"
 
     /** L0.5c, FAILED_PRECONDITION: the domain is paused or withdrawn. Unprefixed on the wire. */
@@ -85,7 +88,7 @@ object Refusals {
         /** Ask again under the same decision id, then commit (the two act-by codes). */
         REASK("reask"),
 
-        /** Take the flow's fallback (GATE_STALE_ANSWER). */
+        /** Ask again; the runtime applies the domain's fallback if still stale. Never applied client-side (GATE_STALE_ANSWER). */
         FALLBACK("fallback"),
 
         /** Wait for the domain's resume (PAUSED). */

@@ -29,7 +29,8 @@ const (
 	GateRejectedReason        = "GATE_REJECTED"
 	GateAnswerExpiredReason   = "GATE_ANSWER_EXPIRED" // the answer's act-by passed: get a fresh answer and re-seal
 	GateAnswerLostReason      = "GATE_ANSWER_LOST"    // ABORTED, nothing sealed: re-ask as a new attempt
-	// GateStaleAnswerReason (L0.5c): a prepared answer is past its freshness; take the flow's fallback.
+	// GateStaleAnswerReason (L0.5c): the answer is older than the gate_policy floor, or its projection differs from the cached policy, after the runtime's one retry.
+	// Retry class fallback: ask again; the runtime applies the domain's fallback. Never applied client-side.
 	GateStaleAnswerReason = "GATE_STALE_ANSWER"
 	// GatePausedReason (L0.5c, FAILED_PRECONDITION): the domain is paused or withdrawn. Unprefixed on the wire.
 	GatePausedReason = "PAUSED"
@@ -67,7 +68,8 @@ const (
 	RetryClassFixInput RetryClass = "fix_input"
 	// RetryClassReask: ask again under the same decision id, then commit (the two act-by codes).
 	RetryClassReask RetryClass = "reask"
-	// RetryClassFallback: take the flow's fallback (GATE_STALE_ANSWER).
+	// RetryClassFallback: ask again; the runtime applies the domain's fallback if still stale. Never applied
+	// client-side (GATE_STALE_ANSWER).
 	RetryClassFallback RetryClass = "fallback"
 	// RetryClassWait: wait for the domain's resume (PAUSED).
 	RetryClassWait RetryClass = "wait"

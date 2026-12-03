@@ -31,7 +31,10 @@ public final class Refusals {
     public static final String GATE_ANSWER_EXPIRED_REASON = "GATE_ANSWER_EXPIRED";
     /** ABORTED: the Gate answer was lost, nothing sealed. Re-ask as a new attempt; never the outage path. */
     public static final String GATE_ANSWER_LOST_REASON = "GATE_ANSWER_LOST";
-    /** L0.5c: a prepared answer is past its freshness; take the flow's fallback. */
+    /**
+     * L0.5c: the answer is older than the gate_policy floor, or its projection differs from the cached policy, after the runtime's one retry.
+     * Retry class {@code fallback}: ask again; the runtime applies the domain's fallback. Never applied client-side.
+     */
     public static final String GATE_STALE_ANSWER_REASON = "GATE_STALE_ANSWER";
     /** L0.5c, FAILED_PRECONDITION: the domain is paused or withdrawn. Unprefixed on the wire. */
     public static final String GATE_PAUSED_REASON = "PAUSED";
@@ -79,7 +82,7 @@ public final class Refusals {
         FIX_INPUT("fix_input"),
         /** Ask again under the same decision id, then commit (the two act-by codes). */
         REASK("reask"),
-        /** Take the flow's fallback (GATE_STALE_ANSWER). */
+        /** Ask again; the runtime applies the domain's fallback if still stale. Never applied client-side (GATE_STALE_ANSWER). */
         FALLBACK("fallback"),
         /** Wait for the domain's resume (PAUSED). */
         WAIT("wait"),
