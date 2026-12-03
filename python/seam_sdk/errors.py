@@ -358,6 +358,18 @@ REFUSAL_UNRECORDED_REASON = "REFUSAL_UNRECORDED"
 #: **not** :func:`is_retryable` on its own: on a write the refusal's side effects are the call's, not
 #: the SDK's, to judge.
 KEY_ACCESS_DENIED_REASON = "KEY_ACCESS_DENIED"
+#: ``FAILED_PRECONDITION`` (HTTP 409), no ``RetryInfo``: the control plane drained the agent version
+#: this open or one-shot decision was admitted under, and the drain floor passed the snapshot
+#: generation it was admitted at (seam-runtime DC2 S5). Returned only by ``OpenSession`` (at
+#: registration) and ``RunDecision`` (at its one-shot seal); nothing is registered or sealed.
+#: :attr:`SeamRpcError.error_metadata` carries ``admitted_generation`` and ``floor_generation``
+#: (decimal strings). **Not retryable as the same call** (never :func:`is_retryable`): the remedy is
+#: to REOPEN, which re-admits against the current snapshot, and the runtime resolves the pin
+#: server-side — no request names a version. :meth:`seam_sdk.SeamClient.run_decision` and
+#: :meth:`~seam_sdk.SeamClient.open_session` reopen ONCE by themselves (D-VERSION-DRAINED); a second
+#: refusal propagates typed. Any other verb that surfaces it means the session is gone: open a new one.
+#: A runtime that never sends it leaves every call unchanged.
+VERSION_DRAINED_REASON = "VERSION_DRAINED"
 
 _STATUS_DETAILS_KEY = "grpc-status-details-bin"
 _ERROR_INFO_TYPE = "type.googleapis.com/google.rpc.ErrorInfo"
@@ -599,6 +611,17 @@ def is_tenant_moving(exc: BaseException) -> bool:
     )
 
 
+def is_version_drained(exc: BaseException) -> bool:
+    """True when ``exc`` is the runtime's ``VERSION_DRAINED`` refusal: a
+    :class:`FailedPreconditionError` whose :attr:`~SeamRpcError.reason` is
+    :data:`VERSION_DRAINED_REASON`. Never :func:`is_retryable`: re-sending the same call is not the
+    remedy, reopening is (see :data:`VERSION_DRAINED_REASON`)."""
+    return (
+        isinstance(exc, FailedPreconditionError)
+        and exc.reason == VERSION_DRAINED_REASON
+    )
+
+
 def is_refusal_unrecorded(exc: BaseException) -> bool:
     """True when ``exc`` is the runtime's ``REFUSAL_UNRECORDED`` refusal: a
     :class:`FailedPreconditionError` whose :attr:`~SeamRpcError.reason` is
@@ -614,7 +637,8 @@ def is_retryable(exc: BaseException) -> bool:
     exactly :func:`is_session_unavailable`, :func:`is_tenant_moving`, :func:`is_refusal_unrecorded` or
     :func:`is_authorize_record_unavailable` (a read; bounded, and possibly permanent). Deliberately narrow: the runtime's other retryable
     refusals each need a different recovery first (``CHALLENGE_REFUSED`` a fresh challenge, a fact
-    conflict a re-read chain head), so a blind re-invoke is not their remedy. Classification only:
+    conflict a re-read chain head), so a blind re-invoke is not their remedy. ``VERSION_DRAINED`` is
+    excluded on purpose (:func:`is_version_drained`): its remedy is a reopen. Classification only:
     the SDK still never retries on its own; :func:`seam_sdk.with_session_retry` is the opt-in loop."""
     return (
         is_session_unavailable(exc)

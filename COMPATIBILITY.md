@@ -44,7 +44,7 @@ the SDK against the runtime release that **dispatches** it. It cannot see the im
 runs.
 
 This has already happened. The pinned-key admission proof's timestamp changed from big-endian to
-ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:1758`). The release gate held that SDK until runtime 0.33.2,
+ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:1779`). The release gate held that SDK until runtime 0.33.2,
 the first runtime whose verifier accepts both forms, dispatched `wire_framing_version: 3`. A deployment that
 kept a runtime image built before 0.33.2, while moving to an SDK at or above it, rejects **every**
 admission with `pinned_key signature invalid`. seam-adapters' partner quickstart failed exactly this way
@@ -112,10 +112,10 @@ field.
 ### `GetAuthorizeRecord` needs runtime 0.153.0 (seam-runtime R5b, #2174)
 
 `SeamAuthorization/GetAuthorizeRecord` reads back the decision an `Authorize` call recorded. The Python
-client's `get_authorize_record` (`python/seam_sdk/client.py:565`, async twin in `aio.py`) and TypeScript's
-`getAuthorizeRecord` (`ts/src/client.ts:1525`) call it. Go, Java and Kotlin call the generated stub
+client's `get_authorize_record` (`python/seam_sdk/client.py:589`, async twin in `aio.py`) and TypeScript's
+`getAuthorizeRecord` (`ts/src/client.ts:1547`) call it. Go, Java and Kotlin call the generated stub
 directly and classify its errors with `IsAuthorizeRecordNotFound` / `IsAuthorizeRecordUnavailable`
-(`go/routing/routing.go:155`) and the matching `TenantRouting` methods.
+(`go/routing/routing.go:175`) and the matching `TenantRouting` methods.
 
 **The minimum runtime for this call is 0.153.0.** No compatibility shim is kept (owner rule, 2026-11-28).
 An older runtime has no such method and answers `UNIMPLEMENTED`, which surfaces as the plain
@@ -124,12 +124,12 @@ wire features (`WIRE_FEATURE_AUTHORIZE_RECORDS`) to learn whether a replica serv
 build advert, so listing it does not mean your tenant has records turned on. A tenant without them gets
 the not-found on every id.
 
-- **Every miss is one error.** `AuthorizeRecordNotFoundError` (`python/seam_sdk/errors.py:622`) covers an
+- **Every miss is one error.** `AuthorizeRecordNotFoundError` (`python/seam_sdk/errors.py:646`) covers an
   unknown id, another tenant's id, an id out of your namespace scope, an expired or erased record, a
   crypto-shredded tenant's record, and a tenant whose records are off. The SDK selects it on the status code. The runtime's message is fixed and
   never echoes the id, and the SDK never reads it.
 - **An unavailable record is retryable, but bounded, and may be permanent.**
-  `AuthorizeRecordUnavailableError` (`python/seam_sdk/errors.py:633`, `ts/src/errors.ts:414`) is what the
+  `AuthorizeRecordUnavailableError` (`python/seam_sdk/errors.py:657`, `ts/src/errors.ts:431`) is what the
   runtime answers when the tenant's key custody refuses the open (reason `KEY_ACCESS_DENIED`, no
   `RetryInfo`). `is_retryable` / `isRetryable` count it, so `with_session_retry` / `withSessionRetry`
   re-invoke it within their attempt and time caps, and then raise. A revoked key can come back, but
@@ -294,7 +294,7 @@ gRPC: the runtime ignores a stale `now_millis` tag and uses its own clock.
 and opt-in load-shed retry hooks. The runtime's next release must be 0.83.0 or later because
 0.82.1 is reserved here. `NOT_GOVERNED_REASON` requires seamd >= 0.82.0; status remains
 INVALID_ARGUMENT and the wire message is unchanged. Recognition checks reason first, then the
-COORDINATION cause metadata (`python/seam_sdk/errors.py:528`, `ts/src/errors.ts:336`).
+COORDINATION cause metadata (`python/seam_sdk/errors.py:541`, `ts/src/errors.ts:347`).
 
 **Runtime 0.86.0 adopts MACP semantics rev 5 (MACP 0.14.1) for new sessions** (seam-runtime#1703).
 The sealed `SessionStart` bytes of new sessions differ; records sealed earlier still verify. No API,
@@ -421,6 +421,7 @@ block but not that the action is the winner. The live view on every step of a se
 | AITP 0.17.0: commitment TCT `ver` is `aitp/0.3` only (`seam-verify`, D-040) | seam-runtime 0.49.0 (seam-runtime#1373; release train seam-runtime#1375) | **none** — `seam-verify` refuses an earlier runtime's `aitp/0.2` TCTs | runtime `main` @ `b5e779d` (seam-runtime#1373; signed bytes identical to `a853f89`) |
 | `SESSION_UNAVAILABLE` classification + opt-in `with_session_retry` (D79) | seam-runtime 0.53.0 (seam-runtime#1407, k8s P6: N replicas over a shared session store) | **compatible** — an earlier runtime, and any single-replica runtime, never returns the reason, so the helper never retries and the client never drops a ticket for it | runtime `main` @ `7d22b50b` (seam-runtime#1407) |
 | `TENANT_MOVING` classification, retryable; a replay-guarded write's burned ticket dropped (seam-sdk#297) | seam-runtime 0.59.0 (seam-runtime#1513, k8s P16 tenant moves) | **compatible** — an earlier runtime never returns the reason, so nothing is retried and no ticket is dropped for it | runtime `main` @ `4cff3de4` (seam-runtime#1513) |
+| `VERSION_DRAINED` classification, never retryable; one automatic reopen of `RunDecision` / `OpenSession` (D-VERSION-DRAINED) | seam-runtime DC2 S5 (the successor of seam-runtime#2093; expected ~0.184.0), drain floor on pinned versions | **compatible** — an earlier runtime never returns the reason, so nothing is reopened | not pinned: held until the runtime change merges and its version is on the BSR |
 | Bound (DPoP) operator tokens: Python `dpop_key=`, TS `dpopKey`, Go `mgmtdpop`, Java/Kotlin `MgmtDpop` (seam-sdk#290) | seam-runtime 0.54.0 (seam-runtime#1428, the management plane accepts a DPoP-bound token). The required posture, which refuses an unbound token on a non-loopback listener with no client CA, is 0.55.0 (seam-runtime#1463) | **compatible, opt-in.** Without a key nothing changes: an unbound token is still sent as Bearer. A runtime below 0.54.0 refuses the `DPoP` scheme, so mint unbound tokens for it | runtime `main` @ `7aa16cae` (seam-runtime#1428) and `47f89f3b` (seam-runtime#1463); spec vendored as `docs/specs/mgmt-dpop.md`, bytes pinned by `conformance/mgmt_dpop_vector.json` |
 | Record explain: `policy_enforcement_of`/`policyEnforcementOf` on `DecisionRecordView`, and `seal_attestation_of`/`sealAttestationOf` (seam-sdk#273) | seam-runtime 0.61.0 (seam-runtime#1535, #1361 train A); `RECORDED` attestations from 0.62.0 (train B, no wire change) | **compatible**: on an earlier runtime both decoders return `None`/`undefined` | runtime `main` @ `7d538c54` (seam-runtime#1535) |
 | Experiment allocation on a record: `allocation_of`/`allocationOf` on `DecisionRecordView` (`allocation`, tag 13; Branchpoint BP-8, J3 train 2's AllocationView half) | seam-runtime 0.76.0 (seam-runtime#1652) | **compatible**: on an earlier runtime the decoder returns `None`/`undefined`. On 0.76.0 every live record reads `NOT_RECORDED`, because no runtime writes the allocation trailer yet; that needs no SDK change. Go/Java/Kotlin: generated fields only | runtime `main` @ `3645c10f2` (seam-runtime#1652, seamd-v0.76.0) |
@@ -443,7 +444,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:2916-2938`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:2937-2959`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was
@@ -524,7 +525,7 @@ transport and no verb methods — they implement AID derivation, the pinned-key 
 verification, the commitment digest, the `Authorize` call_sig and enrolment proof (`pop`, raw and REST
 form) framings, identity custody (`Agent` generation + the schema-v1 bootstrap file, #201) and the
 `seam-request-call-v1` request credential, plus the `x-seam-tenant` routing interceptor and the
-`WRONG_CELL` / `TENANT_MOVING` readers (D123, P16), plus the per-call `x-seam-clearance` helper on the
+`WRONG_CELL` / `TENANT_MOVING` / `VERSION_DRAINED` readers (D123, P16, DC2 S5), plus the per-call `x-seam-clearance` helper on the
 decision reads (#384), and nothing else. If you need to *call* Seam, that is Python or TypeScript. The routing
 helpers are why the Go module and the Java and Kotlin builds now depend on gRPC: grpc-go 1.83.1 and
 grpc-java 1.66.0, both as floors that a caller's newer gRPC replaces.
@@ -542,6 +543,7 @@ grpc-java 1.66.0, both as floors that a caller's newer gRPC replaces.
 | Send `x-seam-clearance` on the decision reads, opt-in, exactly `Public` / `Internal` / `Confidential` / `Financial` / `Pii` / `Phi` (#384) | `clearance=` on `get_decision` / `replay_decision` / `get_commitment_proof` / `verify_decision` (sync + aio); `CLEARANCES`, `CLEARANCE_*` | `{ clearance }` (`DecisionReadOptions`) on `getDecision` / `replayDecision` / `getCommitmentProof` / `verifyDecision`; `CLEARANCES`, `CLEARANCE_*` | `clearance.NewContext(ctx, clearance.Financial)`, `clearance.Parse` | `Clearance.FINANCIAL.interceptor()`, `Clearance.parse` | `Clearance.FINANCIAL.interceptor()`, `Clearance.parse` |
 | Read ErrorInfo metadata; `WRONG_CELL` (D123, runtime 0.58.0), never retryable | `error_metadata`, `WRONG_CELL_REASON`, `is_wrong_cell` | `errorMetadata`, `WRONG_CELL_REASON`, `isWrongCell` | `routing.SeamErrorInfo`, `routing.WrongCellReason`, `routing.IsWrongCell` | `TenantRouting.errorInfo`, `WRONG_CELL_REASON`, `isWrongCell` | `TenantRouting.errorInfo`, `WRONG_CELL_REASON`, `isWrongCell` |
 | `TENANT_MOVING` (k8s P16, runtime 0.59.0), retryable after `RetryInfo`; `move_id` / `target_cell` in the metadata | `TENANT_MOVING_REASON`, `is_tenant_moving`; `is_retryable` and `with_session_retry` include it | `TENANT_MOVING_REASON`, `isTenantMoving`; `isRetryable` and `withSessionRetry` include it | `routing.TenantMovingReason`, `routing.IsTenantMoving` | `TENANT_MOVING_REASON`, `isTenantMoving` | `TENANT_MOVING_REASON`, `isTenantMoving` |
+| `VERSION_DRAINED` (DC2 S5, held for the successor of seam-runtime#2093), never retryable; `admitted_generation` / `floor_generation` in the metadata; reopened once by `RunDecision` / `OpenSession` | `VERSION_DRAINED_REASON`, `is_version_drained`; `run_decision` and `open_session` reopen once | `VERSION_DRAINED_REASON`, `isVersionDrained`; `runDecision` and `openSession` reopen once | `routing.VersionDrainedReason`, `routing.IsVersionDrained` | `VERSION_DRAINED_REASON`, `isVersionDrained` | `VERSION_DRAINED_REASON`, `isVersionDrained` |
 | `SUBJECT_ERASED` (#1774, runtime 0.96.0): `PERMISSION_DENIED`, a bound subject is erased; never retryable, fixed message | `SUBJECT_ERASED_REASON`, `is_subject_erased`; not in `is_retryable` | `SUBJECT_ERASED_REASON`, `isSubjectErased`; not in `isRetryable` | `crypto.SubjectErasedReason` | `RequestCredentials.SUBJECT_ERASED_REASON` | `RequestCredentials.SUBJECT_ERASED_REASON` |
 | Session ids (Stage B, runtime 0.162.0; **BREAKING**): mint UUIDv7; the validator accepts canonical lowercase UUIDv7 only | `new_session_id`, `validate_session_id`, `is_valid_session_id`, `session_id_unix_ms` | `newSessionId`, `validateSessionId`, `isValidSessionId`, `sessionIdUnixMs` | `ids.NewSessionID`, `ids.ValidateSessionID`, `ids.IsValidSessionID`, `ids.SessionIDUnixMs` | `SeamIds.newSessionId`, `validateSessionId`, `isValidSessionId`, `sessionIdUnixMs` | `SeamIds.newSessionId`, `validateSessionId`, `isValidSessionId`, `sessionIdUnixMs` |
 | Decision id v1 + v2 and reserved `_` flow ids (Stage B, runtime 0.162.0), vectors in `conformance/sdk_id_vectors.json` | `parse_decision_id` → `DecisionId` / `DecisionIdV2`, `validate_flow_id`, `is_reserved_flow_id` | `parseDecisionId`, `validateFlowId`, `isReservedFlowId` | `ids.ParseDecisionID`, `ids.ValidateFlowID`, `ids.IsReservedFlowID` | `SeamIds.parseDecisionId`, `validateFlowId`, `isReservedFlowId` | `SeamIds.parseDecisionId`, `validateFlowId`, `isReservedFlowId` |
@@ -910,8 +912,8 @@ so it cannot reach the taxonomy. Use `canonicalize_tool_input()`
 
 ### `canonical=` hands you the derivation, and the responsibility with it
 
-`authorize(canonical=…)` (`python/seam_sdk/client.py:481`, `python/seam_sdk/aio.py:244`; `opts.canonical`
-in TypeScript, `ts/src/client.ts:1262`) is additive and keyword-only. The SDK does **not** verify the
+`authorize(canonical=…)` (`python/seam_sdk/client.py:505`, `python/seam_sdk/aio.py:257`; `opts.canonical`
+in TypeScript, `ts/src/client.ts:1284`) is additive and keyword-only. The SDK does **not** verify the
 bytes — re-deriving to check would reinstate the second derivation the parameter exists to remove.
 So two things become possible that were not:
 
@@ -1110,7 +1112,7 @@ covered `{}` — so it did not mean what you thought. Convert at the boundary:
 `date.toISOString()`, `Object.fromEntries(map)`, `[...set]`. The error names the type and the
 conversion.
 
-**This reaches you through `authorize()`, not only through the helper.** `ts/src/client.ts:1082` calls
+**This reaches you through `authorize()`, not only through the helper.** `ts/src/client.ts:1104` calls
 `jcsCanonicalize(toolInput ?? {})` directly, so `authorize({ toolInput: { deadline: new Date() } })`
 now throws where it previously signed a digest over `{"deadline":{}}`. That is the case worth
 checking in your own code, because it is the one where the aliased digest was being *signed*.
