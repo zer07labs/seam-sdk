@@ -161,17 +161,17 @@ func TestGateRefusalTable(t *testing.T) {
 		class  RetryClass
 		outage bool
 	}{
-		{"GATE_DISAGREES", Comply, false},
-		{"GATE_ESCALATE", Escalate, false},
-		{"GATE_UNAVAILABLE", RetryLater, true},
-		{"GATE_INVALID_RESPONSE", RetryLater, false},
-		{"GATE_REJECTED", FixInput, false},
-		{"GATE_STALE_ANSWER", Fallback, false},
-		{"PAUSED", Wait, false},
-		{"INVALID_CASE", FixInput, false},
-		{"GATE_ANSWER_EXPIRED", Reask, false},
-		{"GATE_ANSWER_LOST", Reask, false},
-		{"GATE_LIFECYCLE_NOT_BUILT", Upgrade, false},
+		{"GATE_DISAGREES", RetryClassComply, false},
+		{"GATE_ESCALATE", RetryClassEscalate, false},
+		{"GATE_UNAVAILABLE", RetryClassRetryLater, true},
+		{"GATE_INVALID_RESPONSE", RetryClassRetryLater, false},
+		{"GATE_REJECTED", RetryClassFixInput, false},
+		{"GATE_STALE_ANSWER", RetryClassFallback, false},
+		{"PAUSED", RetryClassWait, false},
+		{"INVALID_CASE", RetryClassFixInput, false},
+		{"GATE_ANSWER_EXPIRED", RetryClassReask, false},
+		{"GATE_ANSWER_LOST", RetryClassReask, false},
+		{"GATE_LIFECYCLE_NOT_BUILT", RetryClassUpgrade, false},
 	}
 	if len(table) != len(GateRefusalReasons()) {
 		t.Fatal("the table must cover every code")
@@ -182,9 +182,9 @@ func TestGateRefusalTable(t *testing.T) {
 		}
 		// A wire retry_class that disagrees never overrides the table for a known code, and a dropped row
 		// would fall back to that wire word and fail here.
-		wire := Comply
-		if row.class == Comply {
-			wire = Wait
+		wire := RetryClassComply
+		if row.class == RetryClassComply {
+			wire = RetryClassWait
 		}
 		err := refused(t, codes.FailedPrecondition, "", row.reason, domain, map[string]string{"retry_class": string(wire)})
 		if c, ok := GateRetryClass(err); !ok || c != row.class {
@@ -217,7 +217,7 @@ func TestUnprefixedCodesMatchExactlyAndUnknownCodesReadTheWireClass(t *testing.T
 		t.Error("a foreign domain's PAUSED is not a Gate refusal")
 	}
 	known := refused(t, codes.FailedPrecondition, "", "GATE_NEW", domain, map[string]string{"retry_class": "wait"})
-	if c, ok := GateRetryClass(known); !ok || c != Wait {
+	if c, ok := GateRetryClass(known); !ok || c != RetryClassWait {
 		t.Errorf("unknown code with a known wire class: %q %v", c, ok)
 	}
 	for _, md := range []map[string]string{nil, {"retry_class": "sometime"}, {"retry_class": ""}} {

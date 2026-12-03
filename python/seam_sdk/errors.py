@@ -775,6 +775,10 @@ class GateRetryClass(str, enum.Enum):
     #: The runtime lacks the feature: upgrade it, or stop sending the field (``GATE_LIFECYCLE_NOT_BUILT``).
     UPGRADE = "upgrade"
 
+    def __str__(self) -> str:
+        # The wire word on every Python version: a (str, Enum) prints its member name on 3.11+.
+        return self.value
+
 
 #: The frozen code → class table (``GateRefusalCode::retry_class``). A known code's class never comes
 #: from the wire: the contract fixes it, so a trailer cannot re-class it.

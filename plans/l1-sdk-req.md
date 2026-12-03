@@ -288,7 +288,8 @@ because seam-sdk exports none of it:
     `verify/tests/stage_b_vectors.rs`. Rust has no v1 parse (`DecisionIdV2` only), so "v1 is uncapped" is tested in
     Go/Java/Kotlin only.
   - Go spells the class type `RetryClass` (with `RetryClasses()`), because `GateRetryClass` is the classifier
-    function's name.
+    function's name. Its constants are `RetryClassComply` … `RetryClassUpgrade` (finalization, Fable review: bare
+    `Comply`/`Wait` in package `refusal` read as verbs at the call site).
 - **Delivers:**
   - In each language: the decision-id v2 cap constants plus the refusal in the v2 parse.
   - The 11-code table, with a `GateRetryClass` mapping, a `field` accessor, `IsLifecycleNotBuilt`, and `PAUSED` and

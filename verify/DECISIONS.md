@@ -540,6 +540,8 @@ the runtime's order. The refusal is the new variant `DecisionIdV2Error::TooLong`
 carry `decision_id_too_long`. The hub's `conformance/v7/decision_ref_vectors.json` `decision_id_cap` vectors are
 replayed in `tests/stage_b_vectors.rs`.
 
-* **An API change.** `DecisionIdV2Error` is not `#[non_exhaustive]`, so an exhaustive `match` downstream stops
-  compiling. At 0.x a minor version may break, so this ships as **0.16.0**.
+* **An API change.** `DecisionIdV2Error` was not `#[non_exhaustive]`, so an exhaustive `match` downstream stops
+  compiling. At 0.x a minor version may break, so this ships as **0.16.0**. The enum becomes `#[non_exhaustive]`
+  in the same release, as `verify.rs`'s refusal enums are, so the next refusal is additive rather than another
+  break. A downstream `match` needs a wildcard arm from 0.16.0 on.
 * **Independence is untouched.** No new dependency.

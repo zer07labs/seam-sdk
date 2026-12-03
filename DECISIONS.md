@@ -3700,7 +3700,11 @@ Settled by Opus. Every item is reversible in a later release, unless it says oth
 - **D-REQ-8: wired now, ahead of L1-D.** The wave plan sequences L1-adapters-req on this release, so the
   parameters must exist before the runtime serves them. They are dark: absent parameters keep the bytes
   identical, and every runtime before L1 refuses a set field with `GATE_LIFECYCLE_NOT_BUILT`. Until L1 the
-  tests run against fake stubs, pinned to the runtime's proto and `decision-lifecycle-rules.v1.md` §2 check 3.
+  tests run against fake stubs, pinned to the runtime's proto and `decision-lifecycle-rules.v1.md` §2 check 3,
+  and one live test per language (`test_integration.py`, `integration.test.ts`) asserts the refusal against
+  `seamd:main`. That test is deliberately not guarded on a version or wire feature: L1 has not named its feature
+  yet, and the integration lane is lockstep with runtime main by design, so the lane going red when L1 lands is
+  the signal to replace the test with the served behaviour, not a flake to skip.
 - **D-REQ-1: `ask_id` is minted client-side when absent** (a UUIDv7), once per call, and reused on a
   credential-refresh resend, so the replay guard's body digest is stable.
 - **D-REQ-2: the client checks only wire-pinned shapes**: the case grammar, the unit `oneof`, UUIDv7, the v2

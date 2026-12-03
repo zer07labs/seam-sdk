@@ -35,7 +35,7 @@ Kotlin take the primitives only (the cap and the refusal table), and they have n
   needs `prepare_id`, `prepare_id` is a UUIDv7, and `decision_id` is a v2 id within the cap.
 - **New request types:** `GateCase(domain, case)` (a flat JSON object, or its bytes, sent as given),
   `GateUnit.business_event(id)` / `GateUnit.first_decision(v2_id)` (TS `businessEvent` / `firstDecision`),
-  and `GateAnswer(full_json=… | compact=…)` (TS `{ fullJson } | { compact }`; `from_pb` / `fromMessage`). A
+  and `GateAnswer(full_json=… | compact=…)`, both keyword-only (TS `{ fullJson } | { compact }`; `from_pb` / `fromMessage`). A
   request that breaks a wire-pinned rule raises `InvalidGateRequestError` (a `ValueError` in Python). Limits:
   `CASE_NUMBER_MAX` (2^53−1) and `BUSINESS_EVENT_ID_MAX_BYTES` (256). In TypeScript the root
   `GateCase`/`GateUnit`/`GateAnswer` are the hand-written classes; the generated messages stay `pb.*`.
@@ -45,8 +45,8 @@ Kotlin take the primitives only (the cap and the refusal table), and they have n
   `parse_decision_id` now refuses a v2 id whose tenant, flow id and placement pass 85 bytes together, as
   the runtime has since 0.165.0. The cap is checked last; v1 ids are not capped.
 - **`seam-verify` 0.16.0:** `DecisionIdV2::parse` refuses such an id with the new variant
-  `DecisionIdV2Error::TooLong` (also exported: `DECISION_ID_V2_MAX`, `DECISION_ID_V2_PARTS_MAX`). The enum is
-  not `#[non_exhaustive]`, so an exhaustive `match` downstream must add the arm (verify `DECISIONS.md` D-051).
+  `DecisionIdV2Error::TooLong` (also exported: `DECISION_ID_V2_MAX`, `DECISION_ID_V2_PARTS_MAX`). The enum is now
+  `#[non_exhaustive]`, so a downstream `match` needs a wildcard arm (verify `DECISIONS.md` D-051).
 - **The Gate refusal table grows from seven codes to eleven** (L0.5c): `GATE_STALE_ANSWER_REASON`,
   `GATE_PAUSED_REASON` (`"PAUSED"`), `GATE_INVALID_CASE_REASON` (`"INVALID_CASE"`) and
   `GATE_LIFECYCLE_NOT_BUILT_REASON`, in every port. Three were inserted after `GATE_REJECTED`, so **the
@@ -55,7 +55,8 @@ Kotlin take the primitives only (the cap and the refusal table), and they have n
   unprefixed on the wire). A caller that treated "no Gate refusal" as the fallthrough for those two now sees
   them as Gate refusals.
 - **New classifiers:** `GateRetryClass` (the eight wire words `comply`, `escalate`, `retry_later`,
-  `fix_input`, `reask`, `fallback`, `wait`, `upgrade`; TS `GATE_RETRY_CLASSES`; Go `RetryClass` /
+  `fix_input`, `reask`, `fallback`, `wait`, `upgrade`; Python `str()` is the wire word; TS
+  `GATE_RETRY_CLASSES`; Go type `RetryClass`, constants `RetryClassComply` … `RetryClassUpgrade`, and
   `RetryClasses()`), `gate_retry_class` / `gateRetryClass` / `GateRetryClass(err)`, `gate_refusal_field` /
   `gateRefusalField` / `GateRefusalField` (the `field` metadata, set for a refused field and never for the
   verb), and `is_lifecycle_not_built` / `isLifecycleNotBuilt` / `IsLifecycleNotBuilt`. A known code answers

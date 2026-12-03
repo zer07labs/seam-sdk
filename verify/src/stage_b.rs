@@ -425,8 +425,9 @@ impl ChainKey {
 // ---------------------------------------------------------------------------------------------------
 // Decision id v2
 
-/// A refused decision id v2.
+/// A refused decision id v2. Non-exhaustive since 0.16.0: a later refusal is a new variant, not a break.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DecisionIdV2Error {
     /// Not `dec:{tenant}:{flow_id}:{placement}:{uuidv7}`.
     Shape,

@@ -57,41 +57,44 @@ func GateRefusalReasons() []string {
 type RetryClass string
 
 const (
-	// Comply: commit the answer's instruction under the same unit (GATE_DISAGREES).
-	Comply RetryClass = "comply"
-	// Escalate: follow the flow's escalation path (GATE_ESCALATE).
-	Escalate RetryClass = "escalate"
-	// RetryLater: retry later with backoff (GATE_UNAVAILABLE, GATE_INVALID_RESPONSE).
-	RetryLater RetryClass = "retry_later"
-	// FixInput: fix the request; never resend it unchanged (GATE_REJECTED, INVALID_CASE).
-	FixInput RetryClass = "fix_input"
-	// Reask: ask again under the same decision id, then commit (the two act-by codes).
-	Reask RetryClass = "reask"
-	// Fallback: take the flow's fallback (GATE_STALE_ANSWER).
-	Fallback RetryClass = "fallback"
-	// Wait: wait for the domain's resume (PAUSED).
-	Wait RetryClass = "wait"
-	// Upgrade: the runtime lacks the feature; upgrade it or stop sending the field (GATE_LIFECYCLE_NOT_BUILT).
-	Upgrade RetryClass = "upgrade"
+	// RetryClassComply: commit the answer's instruction under the same unit (GATE_DISAGREES).
+	RetryClassComply RetryClass = "comply"
+	// RetryClassEscalate: follow the flow's escalation path (GATE_ESCALATE).
+	RetryClassEscalate RetryClass = "escalate"
+	// RetryClassRetryLater: retry later with backoff (GATE_UNAVAILABLE, GATE_INVALID_RESPONSE).
+	RetryClassRetryLater RetryClass = "retry_later"
+	// RetryClassFixInput: fix the request; never resend it unchanged (GATE_REJECTED, INVALID_CASE).
+	RetryClassFixInput RetryClass = "fix_input"
+	// RetryClassReask: ask again under the same decision id, then commit (the two act-by codes).
+	RetryClassReask RetryClass = "reask"
+	// RetryClassFallback: take the flow's fallback (GATE_STALE_ANSWER).
+	RetryClassFallback RetryClass = "fallback"
+	// RetryClassWait: wait for the domain's resume (PAUSED).
+	RetryClassWait RetryClass = "wait"
+	// RetryClassUpgrade: the runtime lacks the feature; upgrade it or stop sending the field (GATE_LIFECYCLE_NOT_BUILT).
+	RetryClassUpgrade RetryClass = "upgrade"
 )
 
 // RetryClasses returns the eight classes (a fresh slice).
 func RetryClasses() []RetryClass {
-	return []RetryClass{Comply, Escalate, RetryLater, FixInput, Reask, Fallback, Wait, Upgrade}
+	return []RetryClass{
+		RetryClassComply, RetryClassEscalate, RetryClassRetryLater, RetryClassFixInput,
+		RetryClassReask, RetryClassFallback, RetryClassWait, RetryClassUpgrade,
+	}
 }
 
 var gateRetryClass = map[string]RetryClass{
-	GateDisagreesReason:         Comply,
-	GateEscalateReason:          Escalate,
-	GateUnavailableReason:       RetryLater,
-	GateInvalidResponseReason:   RetryLater,
-	GateRejectedReason:          FixInput,
-	GateStaleAnswerReason:       Fallback,
-	GatePausedReason:            Wait,
-	GateInvalidCaseReason:       FixInput,
-	GateAnswerExpiredReason:     Reask,
-	GateAnswerLostReason:        Reask,
-	GateLifecycleNotBuiltReason: Upgrade,
+	GateDisagreesReason:         RetryClassComply,
+	GateEscalateReason:          RetryClassEscalate,
+	GateUnavailableReason:       RetryClassRetryLater,
+	GateInvalidResponseReason:   RetryClassRetryLater,
+	GateRejectedReason:          RetryClassFixInput,
+	GateStaleAnswerReason:       RetryClassFallback,
+	GatePausedReason:            RetryClassWait,
+	GateInvalidCaseReason:       RetryClassFixInput,
+	GateAnswerExpiredReason:     RetryClassReask,
+	GateAnswerLostReason:        RetryClassReask,
+	GateLifecycleNotBuiltReason: RetryClassUpgrade,
 }
 
 // StepGapReason is a FAILED_PRECONDITION refusal: a step arrived past a gap in the transcript the server

@@ -602,3 +602,78 @@ def test_a_bad_answer_is_refused(build):
 def test_an_answer_round_trips_through_its_message():
     for a in (GateAnswer(compact=COMPACT), GateAnswer(full_json=b'{"x":1}')):
         assert GateAnswer.from_pb(a.to_pb()) == a
+
+
+# ── (h) the seams: the call signature, a prepared answer carried into the commit, the public shape ──
+
+
+def test_the_commit_signature_covers_the_gate_fields_on_both_attempts(h):
+    """The Gate fields are set before the request is signed, so the call signature's body digest covers
+    them, and the resend after a refused ticket re-signs the identical bytes."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from seam_sdk.crypto import request_sig_payload, tool_input_digest
+
+    wire = _Wire()
+    wire.reject["SubmitCommit"] = 1
+    _commit(
+        h,
+        _client(h, wire),
+        gate_case=CASE,
+        unit=GateUnit.business_event("evt-1"),
+        prepare_id=PREP,
+        prepared_answer=GateAnswer(compact=COMPACT),
+        decision_id=DID,
+    )
+    sent = wire.of("SubmitCommit")
+    assert len(sent) == 2
+    pub = Ed25519PrivateKey.from_private_bytes(Agent(CRED_SEED).seed).public_key()
+    for _, req, md in sent:
+        assert (req.prepare_id, req.decision_id, req.prepared_answer.compact) == (
+            PREP,
+            DID,
+            COMPACT,
+        )
+        md = dict(md)
+        pub.verify(
+            md["x-seam-call-sig-bin"],
+            request_sig_payload(
+                md["x-seam-ticket-bin"],
+                "/seam.api.v1.SeamCoordination/SubmitCommit",
+                "",
+                tool_input_digest(req.SerializeToString()),
+            ),
+        )
+    assert sent[0][1].SerializeToString() == sent[1][1].SerializeToString()
+
+
+def test_a_prepared_answer_flows_from_prepare_decision_into_the_commit(h):
+    wire = _Wire()
+    wire.serve["PrepareDecision"] = pb.PrepareDecisionResponse(
+        decision_id=DID, prepare_id=PREP, answer=pb.GateAnswer(compact=COMPACT)
+    )
+    c = _client(h, wire)
+    prepared = _prepare(h, c, decision_id=DID)
+    _commit(
+        h,
+        c,
+        gate_case=CASE,
+        prepare_id=prepared.prepare_id,
+        decision_id=prepared.decision_id,
+        prepared_answer=GateAnswer.from_pb(prepared.answer),
+    )
+    ((_, req, _),) = wire.of("SubmitCommit")
+    assert (req.prepare_id, req.decision_id) == (PREP, DID)
+    assert req.prepared_answer == prepared.answer
+    assert req.gate_case == CASE.to_pb()
+
+
+def test_the_unit_and_answer_take_keywords_only_and_the_retry_class_prints_its_wire_word():
+    with pytest.raises(TypeError):
+        GateAnswer(COMPACT)  # positional would silently pick full_json
+    with pytest.raises(TypeError):
+        GateUnit("evt-1")
+    from seam_sdk import GateRetryClass
+
+    for c in GateRetryClass:
+        assert str(c) == c.value and f"{c}" == c.value and format(c) == c.value

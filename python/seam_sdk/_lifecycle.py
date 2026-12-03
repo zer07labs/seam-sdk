@@ -210,7 +210,7 @@ def _uuid7(value: Any, what: str) -> str:
     return value
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class GateUnit:
     """The unit a decision belongs to (``seam.api.v1.GateUnit``): exactly one of ``business_event_id`` (the
     caller's business event, 1-256 UTF-8 bytes) or ``unit_ref`` (the v2 decision id of the unit's first
@@ -256,7 +256,7 @@ class GateUnit:
         return pb.GateUnit(unit_ref=self.unit_ref)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class GateAnswer:
     """decision-api's signed answer as its exact bytes (``seam.api.v1.GateAnswer``): exactly one of the full
     JSON form or the compact form (starting ``0xD2 0x02``). Presented on a commit when the runtime may no
