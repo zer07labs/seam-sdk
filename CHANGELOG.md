@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.187.0 — 2026-12-04
+
 ## 0.186.0 — 2026-12-04
 
 ### Added (paired with seam-runtime 0.185.0: DC2 S5, seam-runtime#2382)
