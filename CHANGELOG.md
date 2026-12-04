@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.186.0 — 2026-12-04
+
 ### Added (paired with seam-runtime 0.185.0: DC2 S5, seam-runtime#2382)
 - **`VERSION_DRAINED`: classified, never retried as the same call, and reopened once by the two verbs that
   get it. Unarmed until the runtime sends it.** When the control plane drains a pinned agent version and
