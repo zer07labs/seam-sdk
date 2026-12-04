@@ -36,6 +36,8 @@ than trusting a summary here.
   - It reads `ErrorInfo` only and needs no new proto field. A runtime that never sends the reason (every
     release before 0.185.0) changes nothing: no call is reopened.
 
+## 0.185.0 — 2026-12-04
+
 ## 0.184.0 — 2026-12-04
 
 ## 0.183.0 — 2026-12-04
