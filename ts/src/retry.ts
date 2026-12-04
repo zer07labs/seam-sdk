@@ -14,7 +14,9 @@
 // (`REFUSAL_UNRECORDED`, also `isRetryable`; `RetryInfo` 1s on most paths, drawn per refusal
 // from [0.5s, 1.5s) on Authorize and Admit (seam-runtime FAILOPEN-2); Authorize D3) is retried the
 // same way: the runtime could not write the refusal's audit entry and applied nothing, so the retry is
-// evaluated afresh. It is never a lease refusal and never an allow. When the next
+// evaluated afresh. It is never a lease refusal and never an allow. It never retries `VERSION_DRAINED`
+// (not `isRetryable`): a reopen is its remedy, and `runDecision` / `openSession` already reopen once by
+// themselves. When the next
 // delay would overrun the budget, the last error is thrown as-is. Wrap unary calls only.
 //
 // Stage B arms (runtime 0.162.0), opt-in through `stageBRetryClassifier`; without it nothing changes:

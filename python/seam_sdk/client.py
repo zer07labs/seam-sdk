@@ -46,6 +46,7 @@ from .errors import (  # noqa: F401  (SeamError re-exported)
     _MappedStub,
     _authorize_record_error,
     is_retryable,
+    is_version_drained,
 )
 from ._outcome import ObservedAt, check_outcome_fields
 from ._requester import requester_pb
@@ -174,6 +175,27 @@ def _now_ms() -> int:
     return int(time.time() * 1000)
 
 
+def _reopen_once_on_drain(attempt: Callable[[], _T]) -> _T:
+    """Run ``attempt()``; on ``VERSION_DRAINED`` run it exactly once more (D-VERSION-DRAINED).
+
+    Only the two verbs that ADMIT a pin use it — :meth:`SeamClient.run_decision` and
+    :meth:`SeamClient.open_session`. Neither request names a version: the runtime resolves the Active
+    pin from its installed tenant snapshot at admission (seam-kernel ``admit_composition``), so a
+    reopen is the same call re-admitted against the current snapshot. ``attempt`` must therefore build
+    its request afresh — a new challenge and presentation — never resend the refused bytes. Same
+    ``session_id``: the refusal registered and sealed nothing, and on ``RunDecision`` the id is the
+    idempotency key (a resubmit of a sealed decision returns the stored record, seam-runtime #882).
+    No wait: the refusal carries no ``RetryInfo``. A second refusal, and every other error,
+    propagates typed — this is not a loop. Inert on a runtime that never sends ``VERSION_DRAINED``:
+    every other outcome of the first attempt is returned or raised exactly as before."""
+    try:
+        return attempt()
+    except FailedPreconditionError as e:
+        if not is_version_drained(e):
+            raise
+    return attempt()
+
+
 # ``timeout`` is PER-RPC, not an overall budget for the call. Decided, not accidental — and it has a
 # consequence callers must size around, so it is stated here rather than discovered.
 #
@@ -188,7 +210,9 @@ def _now_ms() -> int:
 #     have the same SIX-call bound when they carry a credential (``credential=`` or a bound agent):
 #     they refresh a rejected ticket once and resend once, exactly as ``authorize`` does (#275).
 #     So do the seven ``submit_*`` steps (D-SUBMIT-RETRY): the resend re-signs the same request.
-#   * ``run_decision`` and ``open_session`` each begin with the challenge→Admit handshake.
+#   * ``run_decision`` and ``open_session`` each begin with the challenge→Admit handshake, and on a
+#     ``VERSION_DRAINED`` refusal reopen ONCE (D-VERSION-DRAINED): a fresh challenge and the call
+#     again, so their worst case doubles.
 #
 # So a caller that needs a hard overall bound must impose its own outer clock; the adapters'
 # ``Gate`` does exactly that with ``asyncio.wait_for`` around every call, and its ``timeout_s``
@@ -826,6 +850,11 @@ class SeamClient:
         ``prepare_id`` (the one :meth:`prepare_decision` returned) and never without it. All are checked before
         the challenge. A runtime that does not implement the lifecycle refuses each with ``INVALID_ARGUMENT``
         ``GATE_LIFECYCLE_NOT_BUILT`` (:func:`seam_sdk.is_lifecycle_not_built`, :func:`seam_sdk.gate_refusal_field`).
+
+        A ``VERSION_DRAINED`` refusal (the version this decision was admitted under was drained before it
+        sealed; nothing sealed) is answered by ONE automatic reopen — a fresh challenge and the same
+        request, which the runtime admits on the current version. A second one propagates typed
+        (:func:`seam_sdk.is_version_drained`). See :data:`seam_sdk.VERSION_DRAINED_REASON`.
         """
         validate_session_id(
             session_id
@@ -838,17 +867,21 @@ class SeamClient:
             prepared_answer=prepared_answer,
             decision_id=decision_id,
         )
-        req = pb.RunDecisionRequest(
-            session_id=session_id,
-            participants=list(participants),
-            votes=votes_pb,
-            presentation=self._presentation(agent, timeout),
-            on_behalf_of=list(on_behalf_of),
-        )
-        if features:
-            req.features.update(features)
-        gate.apply(req)
-        return self._coord.RunDecision(req, timeout=timeout)
+
+        def attempt() -> pb.DecisionResponse:
+            req = pb.RunDecisionRequest(
+                session_id=session_id,
+                participants=list(participants),
+                votes=votes_pb,
+                presentation=self._presentation(agent, timeout),
+                on_behalf_of=list(on_behalf_of),
+            )
+            if features:
+                req.features.update(features)
+            gate.apply(req)
+            return self._coord.RunDecision(req, timeout=timeout)
+
+        return _reopen_once_on_drain(attempt)
 
     # ── Incremental session lifecycle (enterprise 6.2 budget surface) ───────────────────────────
     # open → propose/vote → commit, with resume/cancel/expire/status. Budgets are first-class:
@@ -880,30 +913,38 @@ class SeamClient:
         runtime 0.95.0); it is optional, sent with kind ``REQUESTER_KIND_HUMAN``, and an id the runtime
         would refuse raises ``ValueError`` before any RPC, without echoing it. ``session_id`` must be a
         UUIDv7 (:func:`seam_sdk.new_session_id`); any other form raises
-        :class:`~seam_sdk.InvalidSessionIdError` before any RPC, so it spends no admission challenge."""
+        :class:`~seam_sdk.InvalidSessionIdError` before any RPC, so it spends no admission challenge.
+
+        A ``VERSION_DRAINED`` refusal (nothing was registered) is answered by ONE automatic reopen on the
+        current version, exactly as :meth:`run_decision` does; the reopen signs fresh bytes (its
+        presentation is new), so the cached ticket is kept. A second one propagates typed."""
         validate_session_id(
             session_id
         )  # before the challenge: a refused id spends no nonce
         requester_msg = requester_pb(requester)
-        req = pb.OpenSessionRequest(
-            session_id=session_id,
-            participants=list(participants),
-            mode=mode,
-            presentation=self._presentation(agent, timeout),
-            on_behalf_of=list(on_behalf_of),
-        )
-        if limits is not None:
-            req.limits.CopyFrom(limits.to_pb())
-        if requester_msg is not None:
-            req.requester.CopyFrom(requester_msg)
-        return self._signed_once(
-            credential,
-            "/seam.api.v1.SeamCoordination/OpenSession",
-            "",
-            req,
-            lambda md: self._coord.OpenSession(req, timeout=timeout, metadata=md),
-            timeout=timeout,
-        )
+
+        def attempt() -> pb.SessionStep:
+            req = pb.OpenSessionRequest(
+                session_id=session_id,
+                participants=list(participants),
+                mode=mode,
+                presentation=self._presentation(agent, timeout),
+                on_behalf_of=list(on_behalf_of),
+            )
+            if limits is not None:
+                req.limits.CopyFrom(limits.to_pb())
+            if requester_msg is not None:
+                req.requester.CopyFrom(requester_msg)
+            return self._signed_once(
+                credential,
+                "/seam.api.v1.SeamCoordination/OpenSession",
+                "",
+                req,
+                lambda md: self._coord.OpenSession(req, timeout=timeout, metadata=md),
+                timeout=timeout,
+            )
+
+        return _reopen_once_on_drain(attempt)
 
     @_submit_retry_doc
     def submit_proposal(

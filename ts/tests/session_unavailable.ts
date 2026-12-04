@@ -2,7 +2,13 @@
 // delivers them: `details` already parsed. Shared by `session_retry.test.ts` and `unit_plumbing.test.ts`.
 
 import { Code, ConnectError } from "@connectrpc/connect";
-import { REFUSAL_UNRECORDED_REASON, SESSION_UNAVAILABLE_REASON, TENANT_MOVING_REASON, toSeamError } from "../src/errors.js";
+import {
+  REFUSAL_UNRECORDED_REASON,
+  SESSION_UNAVAILABLE_REASON,
+  TENANT_MOVING_REASON,
+  VERSION_DRAINED_REASON,
+  toSeamError,
+} from "../src/errors.js";
 
 const te = new TextEncoder();
 
@@ -44,3 +50,6 @@ export const tenantMoving = (retrySeconds = 5) => refusal(Code.FailedPreconditio
 /** The runtime's `REFUSAL_UNRECORDED` refusal (Authorize D3): `FAILED_PRECONDITION` + `RetryInfo` (1s). */
 export const refusalUnrecorded = (retrySeconds = 1) =>
   refusal(Code.FailedPrecondition, REFUSAL_UNRECORDED_REASON, retrySeconds);
+
+/** The runtime's `VERSION_DRAINED` refusal (DC2 S5): `FAILED_PRECONDITION`, no `RetryInfo`. */
+export const versionDrained = () => refusal(Code.FailedPrecondition, VERSION_DRAINED_REASON);
