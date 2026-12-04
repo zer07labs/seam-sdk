@@ -1221,7 +1221,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:2939-2961` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:2945-2967` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -2051,7 +2051,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:2973` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:2979` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -3724,7 +3724,7 @@ Settled by Opus. Every item is reversible in a later release, unless it says oth
 - **Go, Java and Kotlin get the primitives only.** None of them has a session client, so there is nowhere to
   wire the verb. That is unchanged from the 2026-11-30 Stage B T1 entry (`DECISIONS.md:3618`) for those ports.
 
-## 2026-12-03 — `VERSION_DRAINED` (seam-runtime DC2 S5, held): one automatic reopen of `RunDecision` / `OpenSession`
+## 2026-12-03 — `VERSION_DRAINED` (seam-runtime DC2 S5, 0.185.0): one automatic reopen of `RunDecision` / `OpenSession`
 
 Ported from the 2026-11-26 draft (seam-sdk#451, built on 0.124.0) onto 0.181.0. Unchanged in substance; the
 reopen now wraps the request build that main gained since (the `validate_session_id` check and the Gate
@@ -3775,7 +3775,7 @@ lifecycle fields stay outside it, checked once, before the first challenge).
     `GATE_LIFECYCLE_NOT_BUILT` on every runtime today, so this is moot until L1 lands.
 
   If any breaks, the reopen fails typed, and it never double-seals.
-- **Unarmed.** Nothing changes on a runtime that never sends the reason. It arms when the runtime release
-  carrying DC2 S5 (the successor of seam-runtime#2093; expected ~0.184.0) ships.
-- **Status:** DECIDED (Opus, reversible; leader-confirmed wire), held until that runtime change merges and its
-  version is on the BSR.
+- **Unarmed.** Nothing changes on a runtime that never sends the reason. It arms with seam-runtime 0.185.0
+  (DC2 S5, seam-runtime#2382, 508f2babc), whose proto change is comment-only.
+- **Status:** DECIDED (Opus, reversible; leader-confirmed wire). Re-checked 2026-12-04 against 508f2babc: the
+  wire matches, and its tests reopen under the SAME session id (`live_fence.rs` drain-floor tests).

@@ -16,7 +16,7 @@ than trusting a summary here.
 
 ## Unreleased
 
-### Added (held: lands with seam-runtime DC2 S5, the successor of seam-runtime#2093)
+### Added (paired with seam-runtime 0.185.0: DC2 S5, seam-runtime#2382)
 - **`VERSION_DRAINED`: classified, never retried as the same call, and reopened once by the two verbs that
   get it. Unarmed until the runtime sends it.** When the control plane drains a pinned agent version and
   the drain floor passes the snapshot generation an open or a one-shot decision was admitted under, the
@@ -34,7 +34,13 @@ than trusting a summary here.
   - Go `routing.VersionDrainedReason` / `routing.IsVersionDrained`, Java/Kotlin
     `TenantRouting.VERSION_DRAINED_REASON` / `isVersionDrained`. These have no client: the caller reopens.
   - It reads `ErrorInfo` only and needs no new proto field. A runtime that never sends the reason (every
-    release up to the one carrying DC2 S5) changes nothing: no call is reopened.
+    release before 0.185.0) changes nothing: no call is reopened.
+
+## 0.184.0 — 2026-12-04
+
+## 0.183.0 — 2026-12-04
+
+## 0.182.0 — 2026-12-03
 
 ## 0.181.0 — 2026-12-03
 
