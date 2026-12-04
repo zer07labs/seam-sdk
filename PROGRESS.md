@@ -27,8 +27,9 @@ Branch `dl-sdk-req` off main `0ba2cc1` (v0.180.0), worktree `/Users/Shared/zer07
 - 2026-12-03 Finalization: Fable public-API review CHANGE-BEFORE-SHIP (4 items, all applied: Python `GateRetryClass.__str__` = wire word; `GateUnit`/`GateAnswer` keyword-only; Go constants `RetryClass*`; Rust `DecisionIdV2Error` `#[non_exhaustive]`). Final Opus verify round 1 GAPS: (A) these checkpoints sat outside this block; (B) no test that a signed commit's call signature covers the Gate fields; (C) no live NOT_BUILT test. Fixed: moved here; `test_the_commit_signature_covers_the_gate_fields_on_both_attempts`, `test_a_prepared_answer_flows_from_prepare_decision_into_the_commit`; live `test_the_gate_request_half_is_refused_not_built_by_a_runtime_before_l1` (Python) + TS twin in `integration.test.ts`, run by the CI integration lane against seamd:main.
 - 2026-12-03 Ship gate: Opus GAPS round 1 (Go/Java/Kotlin told callers to take the fallback themselves; fixed df11322), PASS round 2. pushed dl-sdk-req df11322. PR #518 opened: https://github.com/zer07labs/seam-sdk/pull/518
 
-## Checkpoint — VERSION_DRAINED port (seam-sdk#451 rebased, held)
+## Checkpoint — VERSION_DRAINED port (seam-sdk#451 rebased; paired with runtime 0.185.0)
 - 2026-12-03 Re-implemented 9c9bf63 (`dc2/version-drained`, built on 0.124.0) on main 0.181.0 as branch `dc2/version-drained-v2`, worktree `/Users/Shared/zer07labs/seam-sdk-dc2-drained-v2`. Same wire, same behaviour; the reopen wraps only the request build (session-id and Gate-field checks stay before the first challenge). Held: do not merge until the successor of seam-runtime#2093 (DC2 S5) merges and its version is on the BSR. DECISIONS D-VERSION-DRAINED (2026-12-03).
+- 2026-12-04 Armed: seam-runtime#2382 (DC2 S5) merged as 508f2babc, released 0.185.0, module on the BSR (proto comment-only). Wire and same-id reopen re-checked against 508f2babc (`grpc.rs`, `live_fence.rs` drain-floor tests). Merged main (0.184.0) in; "held" wording now names 0.185.0. Gates green: Python 4085, TS 931, Go, Java, Kotlin, contract exit 0. Ship gate: Opus, code PASS (gaps were push/PR-body/this checkpoint).
 
 ---
 
