@@ -16,6 +16,24 @@ than trusting a summary here.
 
 ## Unreleased
 
+### `seam-verify` 0.17.0 — reads a seam-event.v1 stream without `seq`/`tenant_seq` (Stage B T2, PR 1)
+
+seam-event.v1 retires envelope `seq` (tag 3) and `tenant_seq` (tag 25) at T2. Events carry their Stage B
+position, `chain_locator` (tag 34: tenant, flow, env, version, stripe, `flow_seq`). This release reads
+both today's stream and the post-T2 shape. Only `seam-verify` changes: the Python and TypeScript clients
+already read `chain_locator`, and no client reads the retiring fields.
+
+- **Tag 34 decoded on both transports, and part of the event's identity** (like tag 29). Two copies of one
+  `event_id` that differ only in `flow_seq` are refused as a forgery, not collapsed into one.
+- **Three new refusals, per the spec:** a locator that names no Stage B chain (`MALFORMED LOCATOR`),
+  one on a `LEARNING_*` event, or one naming another tenant. A JSON locator must carry all six members.
+- **Evidence bundles:** the decision link is found in its window by reference. With `seq` absent, the
+  old `seq` match picked the window's first link and misjudged `batch_boundary`.
+- **Refusal messages** add `(flow_seq F on tenant/flow/env/vV/sS)` after `seq 0` when the event carries
+  a locator. Every other message is unchanged.
+- `Event` gains a public field, `chain_locator`. Code that builds an `Event` literal needs it, which is
+  why this is a minor version (verify `DECISIONS.md` D-052).
+
 ## 0.197.0 — 2026-12-05
 
 ## 0.196.0 — 2026-12-05

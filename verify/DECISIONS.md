@@ -545,3 +545,32 @@ replayed in `tests/stage_b_vectors.rs`.
   in the same release, as `verify.rs`'s refusal enums are, so the next refusal is additive rather than another
   break. A downstream `match` needs a wildcard arm from 0.16.0 on.
 * **Independence is untouched.** No new dependency.
+
+## D-052 — Reading seam-event.v1 without `seq`/`tenant_seq`: tag 34 is identity, nothing reorders (Stage B T2)
+
+**Decision.** At T2, seam-event.v1 retires envelope `seq` (tag 3) and `tenant_seq` (tag 25) and carries
+the Stage B position in `chain_locator` (tag 34). This crate (0.17.0):
+
+* decodes tag 34 on both transports;
+* re-encodes it in the dedup identity (`with_identity`);
+* refuses a locator that is malformed (`stage_b::ChainKey::new` over its chain part, an unknown `env`
+  included), sits on `LEARNING_DECISION`/`LEARNING_OUTCOME`, or names a tenant other than the event's
+  (`verify::check_locator`, run by the walk beside `check_kind_payload`).
+
+It also finds a bundle's decision link in its window by reference rather than by `seq`, and names the
+locator in a refusal message when `seq` is 0.
+
+* **Identity, not attribution.** Tag 34 names a chain and a position on it, as tag 29 does. Two copies at
+  different positions are two claims on one `event_id`, and dedup refuses them. Tag 28 stays outside the
+  identity because a redrive may restamp it, and nothing restamps a position.
+* **No seq-free reordering.** An earlier draft re-sorted each window by tag-29 chain position, so that a
+  seq-free window would order itself. The leader's ruling (W52-632) ends the reason for it:
+  * T2 deletes tag 29 along with tags 3/25;
+  * the P9 cut-over wipes all data, so no window ever has tag 29 but no `seq`.
+
+  Ordering a post-T2 stream is the Stage B chain-link walk's job, which lands with the hard removals in the
+  next release. Until then `chain` and `bundle` still sort by `seq` (all 0 post-T2, a stable no-op), and a
+  post-T2 window must arrive in chain order.
+* **An API change.** `wire::Event` gains a public field, so an `Event` struct literal downstream stops
+  compiling. At 0.x a minor version may break: **0.17.0**.
+* **Independence is untouched.** No new dependency.

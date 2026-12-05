@@ -140,7 +140,7 @@ One PR (PR 1). Rust only, scoped `cargo test`/`clippy`/`fmt` in `verify/`.
 - **Tests:** one unit test on the message.
 
 ### P4 — Docs, version, changelog, decision
-- **Status:** TODO
+- **Status:** DONE — also shifted 4 `CHANGELOG.md:N` citations (+18) in COMPATIBILITY.md/DECISIONS.md, and rewrote the PROGRESS repo map to cite function names (the bare line citations failed the citation gate).
 - **Delivers:**
   - `seam-verify` 0.16.0 → 0.17.0 (`verify/Cargo.toml`, `Cargo.lock`), since the new refusals are a
     behaviour change.
