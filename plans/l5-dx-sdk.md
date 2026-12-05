@@ -1,3 +1,5 @@
+Status: DONE (P1–P5)
+
 # L5-dx-sdk: the Gate request half's convenience values in Go, Java and Kotlin
 
 Board: `decision-lifecycle-2026-12`, wave `L5-dx-sdk` (brief `l5-challengers-learning.md` unit 7, without
@@ -34,8 +36,8 @@ APIs". Dark: no stub, wire, client or contract change; nothing calls the new cod
   client's); the bytes form is sent exactly as given. Both kept as private copies.
 - D5 Names follow each port's existing style: Go package `lifecycle` (`NewGateCase`, `GateCaseFromJSON`,
   `BusinessEvent`, `FirstDecision`, `NewFullAnswer`, `NewCompactAnswer`, `CheckGateFields`, `CheckPrepare`,
-  `*InvalidGateRequestError`); Java `GateRequest` holder with nested `GateCase`, `GateUnit`, `GateAnswer`, `Fields`,
-  `Prepare` and `InvalidGateRequestException extends IllegalArgumentException`; Kotlin the same in `GateRequest.kt`.
+  `*InvalidGateRequestError`); Java `GateRequest` holder with nested `GateCase`, `GateUnit`, `GateAnswer`, static `checkFields` /
+  `checkPrepare` and `InvalidGateRequestException extends IllegalArgumentException`; Kotlin the same in `GateRequest.kt`.
   `CheckPrepare` mints an `ask_id` (UUIDv7) when none is given, as `prepare_request` does.
 
 ## Phases
@@ -56,8 +58,7 @@ unit, answer, field pairing, prepare ids. Loaders: `python/tests/test_gate_reque
 + `GateRequestTest.kt`. Gate: `./gradlew test --no-daemon`.
 
 ### P5 — docs and finalization
-`go/README.md`, Java/Kotlin README sections, root `README.md` ports table if it lists per-port surfaces,
-`COMPATIBILITY.md` if it has a per-port feature table, `CHANGELOG.md` Unreleased, `DECISIONS.md` entry (D1–D5),
+`go/README.md` and the root `README.md` (Java and Kotlin have no README of their own), `CHANGELOG.md` Unreleased, `DECISIONS.md` entry (D1–D5),
 `PROGRESS.md`. Gate: every CLAUDE.md local command (python lint/test, ts typecheck/build/test, go, java, kotlin,
 `STREAM=1 EVENTS=1 ./scripts/check-contract.sh` exit 0).
 
