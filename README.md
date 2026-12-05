@@ -901,3 +901,13 @@ number within ±(2^53−1). Pass `bytes` to send an encoding of your own exactly
 `GateUnit.first_decision` reference must be v2 ids within `DECISION_ID_V2_PARTS_MAX`; `prepare_id` and
 `decision_id` go together. A broken rule raises `InvalidGateRequestError` before any RPC.
 
+**Go, Java and Kotlin** have no session client, so they carry the same checks as values for a caller that
+builds its own `seam.api.v1` request from its own generated stubs (L5-dx-sdk): Go package `lifecycle`
+(`GateCaseFromJSON` / `NewGateCase`, `BusinessEvent` / `FirstDecision`, `NewFullAnswer` /
+`NewCompactAnswer`, `CheckGateFields`, `CheckPrepare`, `*InvalidGateRequestError`) and Java / Kotlin
+`GateRequest` (`GateCase.fromJson` / `of`, `GateUnit.businessEvent` / `firstDecision`,
+`GateAnswer.ofFullJson` / `ofCompact`, `checkFields`, `checkPrepare`, `InvalidGateRequestException`). Set the
+checked values field for field on your request (`GateCase{Domain, CaseJson}` and so on); `CheckPrepare`
+returns the `ask_id` to send, minting one when none is given. All five languages replay
+`conformance/gate_request_vectors.json`. In Go an empty string is absent, as in proto3.
+

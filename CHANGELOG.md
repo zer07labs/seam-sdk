@@ -16,6 +16,15 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — the Gate request half's checked values in Go, Java and Kotlin (L5-dx-sdk)
+
+- Go `lifecycle`, Java and Kotlin `GateRequest`: `GateCase`, `GateUnit`, `GateAnswer`, the
+  `prepare_id` / `decision_id` pairing check and the `PrepareDecision` id check (with `ask_id` minting),
+  refusing exactly what the Python and TS clients refuse before any RPC. These ports have no session
+  client, so the values are for a caller building its own `seam.api.v1` request; nothing is sent by them.
+- `conformance/gate_request_vectors.json`: one accept/refuse oracle replayed by all five languages.
+- Dark and additive: no stub, wire or client change.
+
 ## 0.195.0 — 2026-12-05
 
 ## 0.194.0 — 2026-12-05

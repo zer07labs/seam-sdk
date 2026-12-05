@@ -1221,7 +1221,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:2967-2989` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:2976-2998` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -2051,7 +2051,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:3001` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:3010` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -3779,3 +3779,22 @@ lifecycle fields stay outside it, checked once, before the first challenge).
   (DC2 S5, seam-runtime#2382, 508f2babc), whose proto change is comment-only.
 - **Status:** DECIDED (Opus, reversible; leader-confirmed wire). Re-checked 2026-12-04 against 508f2babc: the
   wire matches, and its tests reopen under the SAME session id (`live_fence.rs` drain-floor tests).
+
+## 2026-12-05 — The Gate request half's checked values in Go, Java and Kotlin (L5-dx-sdk, `plans/l5-dx-sdk.md`)
+
+### D-L5DX — values, not a client; one oracle for five languages
+
+- **Context:** INTEGRATION-PLAN r10.1 §4 kept the Gate convenience API to Python (and TS, which mirrors it)
+  "for the pilot … convenience APIs on pull"; L5 lifts that. Go, Java and Kotlin still have no session client
+  and no generated stubs (`DECISIONS.md:3618`, `:3724`), so there is no `run_decision` to add parameters to.
+- **Decision:** port the checked value layer: `GateCase`, `GateUnit`, `GateAnswer`, the RunDecision / Commit
+  pairing check and the PrepareDecision id check (minting `ask_id`), refusing exactly what Python refuses,
+  for a caller building its own request. The retry-classifier arm stays out: no client loop to classify for.
+- **One oracle:** `conformance/gate_request_vectors.json`, accept/refuse only, replayed by all five languages
+  (Python and TS included), so a port cannot drift from the reference silently.
+- **One case reader:** each of the three ports carries the same strict flat-object scanner (no standard reader
+  there refuses both a repeated key and a lone-surrogate escape). Integer literals are compared exactly with
+  2^53-1; other literals are read as an IEEE double that must be finite.
+- **Port idioms:** Go reads `""` as absent (proto3 has no other absence for a string), so an empty `ask_id` is
+  minted rather than refused there; Java and Kotlin use null for absent, as Python uses `None`.
+- **Status:** DECIDED (Opus, reversible: additive, dark, nothing on the wire).

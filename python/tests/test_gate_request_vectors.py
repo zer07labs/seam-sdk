@@ -19,9 +19,9 @@ from seam_sdk._lifecycle import (
 )
 
 V = json.loads(
-    (pathlib.Path(__file__).parents[2] / "conformance" / "gate_request_vectors.json").read_text(
-        encoding="utf-8"
-    )
+    (
+        pathlib.Path(__file__).parents[2] / "conformance" / "gate_request_vectors.json"
+    ).read_text(encoding="utf-8")
 )
 SESSION = "01890a5d-ac96-774b-bcce-b302099a8057"
 
@@ -100,12 +100,20 @@ def test_prepare(p: dict) -> None:
     case = GateCase("payments", b"{}")
     got = _outcome(
         lambda: prepare_request(
-            SESSION, case, unit=None, decision_id=p.get("decision_id"), ask_id=p.get("ask_id")
+            SESSION,
+            case,
+            unit=None,
+            decision_id=p.get("decision_id"),
+            ask_id=p.get("ask_id"),
         )
     )
     assert got is p["ok"]
     if p["ok"]:
         req = prepare_request(
-            SESSION, case, unit=None, decision_id=p.get("decision_id"), ask_id=p.get("ask_id")
+            SESSION,
+            case,
+            unit=None,
+            decision_id=p.get("decision_id"),
+            ask_id=p.get("ask_id"),
         )
         assert req.ask_id == p.get("ask_id", req.ask_id) and req.ask_id

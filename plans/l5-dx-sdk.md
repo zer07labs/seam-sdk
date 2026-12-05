@@ -23,11 +23,11 @@ APIs". Dark: no stub, wire, client or contract change; nothing calls the new cod
 - D1 One shared vector file, `conformance/gate_request_vectors.json`, is the oracle for all five ports: Python and TS
   replay it too (tests only), so a port cannot drift from the reference silently. Outcomes are accept/refuse, not
   reason text (each port words its own reason).
-- D2 Go has no strict JSON reader that sees duplicate keys or lone-surrogate escapes (`encoding/json` replaces
-  `\ud800` with U+FFFD and keeps the last duplicate), so Go carries a small flat-object scanner: the case grammar is
-  one flat object of scalars, and anything nested is refused anyway. Java and Kotlin use gson's `JsonReader` in
-  `Strictness.STRICT` (refuses NaN/Infinity, unescaped control characters) with their own duplicate and surrogate
-  checks and a `REPORT` UTF-8 decoder.
+- D2 No standard JSON reader in these three ports refuses both a repeated key and a lone-surrogate escape
+  (Go's `encoding/json` keeps the last duplicate and turns `\ud800` into U+FFFD; gson's lenient and strict
+  modes differ in ways the vectors would have to chase), so each carries the same small flat-object scanner:
+  the case grammar is one flat object of scalars, and anything nested is refused anyway. Java and Kotlin decode
+  UTF-8 with a `REPORT` decoder first (refuses CESU-encoded surrogates too). One algorithm, three languages.
 - D3 Number rule as Python: an integer literal (no fraction, no exponent) is compared exactly with 2^53-1; any other
   literal is parsed as an IEEE double (overflow → refused) and must be finite with magnitude ≤ 2^53-1.
 - D4 The map form serializes compact JSON in the port's own map order (the digest is the server's JCS, never the
