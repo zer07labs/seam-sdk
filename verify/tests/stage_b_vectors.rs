@@ -13,7 +13,7 @@
 use seam_verify::record_v7::RecordV7;
 use seam_verify::stage_b::{
     entry_digest, entry_preimage, id_day, is_reserved_flow_id, open_window_ok, valid_flow_id,
-    verify_record_entry_v7, ChainEnv, ChainKey, ControlKind, ControlV1, DecisionIdV2,
+    verify_record_entry_v7, ChainEnv, ChainKey, ControlEntry, ControlKind, ControlV1, DecisionIdV2,
     DecisionIdV2Error, EntryEnvelope, EntryError, EntryKind, PayloadError, RecordHeaderV1,
     RecordV1, SessionUuidV7, DAY_MS, DECISION_ID_V2_MAX, DECISION_ID_V2_PARTS_MAX, OPEN_WINDOW_MS,
     RESERVED_FLOW_IDS,
@@ -263,16 +263,57 @@ fn entry_control_vectors() {
         let name = s(c, "name");
         let e = check_envelope(c, EntryKind::Control);
         let p = &c["payload"];
-        let ctl = ControlV1::decode(&e.payload).unwrap_or_else(|x| panic!("{name}: {x}"));
-        assert_eq!(ctl.kind.name(), s(p, "control_kind"), "{name}");
+        let ctl = ControlEntry::decode(&e.payload).unwrap_or_else(|x| panic!("{name}: {x}"));
+        assert_eq!(ctl.kind_name(), s(p, "control_kind"), "{name}");
         assert_eq!(
             Some(u64::from(unhex(s(c, "payload_hex"))[1])),
             p["control_kind_byte"].as_u64()
         );
-        assert_eq!(ctl.request_id, s(p, "request_id"), "{name}");
-        assert_eq!(hex(&ctl.body), s(p, "body_hex"), "{name}");
-        let form = if ctl.kind.sealed() { "sealed" } else { "plain" };
+        // `payload_version` is stated on the v2 cases; a v1 case leaves it out.
+        assert_eq!(
+            u64::from(ctl.version()),
+            p["payload_version"].as_u64().unwrap_or(1),
+            "{name}"
+        );
+        assert_eq!(ctl.request_id(), s(p, "request_id"), "{name}");
+        assert_eq!(hex(ctl.body()), s(p, "body_hex"), "{name}");
+        let form = if ctl.sealed() { "sealed" } else { "plain" };
         assert_eq!(form, s(p, "body_form"), "{name}");
+        // v1 keeps refusing every v2 payload by its version byte (the seal-key certificate path).
+        if ctl.version() == 2 {
+            assert_eq!(
+                ControlV1::decode(&e.payload).err().map(|x| x.code()),
+                Some("payload_version"),
+                "{name}"
+            );
+        }
+        let b = &p["body"];
+        match &ctl {
+            ControlEntry::V1(_) => {}
+            ControlEntry::Audit { body, .. } => {
+                assert_eq!(body.action, s(b, "action"), "{name}");
+                assert_eq!(body.entry_id, s(b, "entry_id"), "{name}");
+                assert_eq!(body.subject, s(b, "subject"), "{name}");
+                assert_eq!(body.reason, s(b, "reason"), "{name}");
+                assert_eq!(
+                    Some(body.occurred_at_ms),
+                    b["occurred_at_ms"].as_u64(),
+                    "{name}"
+                );
+                assert_eq!(body.actor.as_deref(), b["actor"].as_str(), "{name}");
+                assert_eq!(Some(u64::from(body.count)), b["count"].as_u64(), "{name}");
+                assert_eq!(hex(&body.ids_digest), s(b, "ids_digest_hex"), "{name}");
+                assert_eq!(
+                    hex(&body.domain_digest),
+                    s(b, "domain_digest_hex"),
+                    "{name}"
+                );
+            }
+            ControlEntry::Certificate { body, .. } => {
+                assert_eq!(body.request_id, s(b, "request_id"), "{name}");
+                assert_eq!(hex(&body.certificate), s(b, "certificate_hex"), "{name}");
+            }
+        }
     }
     for r in rows(&v, "refusals") {
         let name = s(r, "name");
@@ -287,7 +328,7 @@ fn entry_control_vectors() {
         let env = EntryEnvelope::decode(&unhex(s(r, "envelope_hex")))
             .unwrap_or_else(|x| panic!("{name}: envelope {x}"));
         assert_eq!(env.payload, payload, "{name}");
-        let e = ControlV1::decode(&payload).expect_err(name);
+        let e = ControlEntry::decode(&payload).expect_err(name);
         assert_eq!(e.code(), s(r, "refused"), "{name}");
     }
 }

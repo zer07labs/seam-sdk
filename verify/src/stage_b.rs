@@ -15,6 +15,8 @@
 //! * [`RecordHeaderV1`], [`RecordV1`], [`ControlV1`], [`PayloadError`]:
 //!   `crates/seam-types/src/entry_payload.rs` (codes :99-128, `RecordHeaderV1` :308, `RecordV1` :478,
 //!   `ControlV1` :766).
+//! * [`ControlV2`], [`ControlEntry`] (SB-P6.5, control payload v2): `entry_payload.rs` on the runtime's
+//!   `lanes/lane-1-sb-p6.5`; [`AuditBodyV1`], [`CertificateBodyV1`]: `crates/seam-types/src/control_body.rs`.
 //! * [`verify_record_entry_v7`]: `crates/seam-trust-aitp/src/lib.rs` :2847.
 //!
 //! Framing here is the entry framing: a u32 **little-endian** length, then the bytes.
@@ -43,6 +45,13 @@ pub const ENTRY_VERSION_V1: u8 = 1;
 pub const ENTRY_DOMAIN_V1: &str = "seam-entry:v1";
 /// The entry payload version byte.
 pub const PAYLOAD_VERSION_V1: u8 = 1;
+/// The control payload version that carries only the shapes v1 cannot (SB-P6.5): kind 8 `audit` and the
+/// kind-1 certificate. Every v1 shape stays v1-only, so no control entry has two encodings.
+pub const PAYLOAD_VERSION_V2: u8 = 2;
+/// The request-id prefix of an erasure certificate entry (control v2, kind 1, form 0): `cert:<request id>`.
+pub const CERTIFICATE_REQUEST_PREFIX: &str = "cert:";
+/// The length of an audit body's `ids_digest` when present, and of its `domain_digest` (SHA-256).
+pub const AUDIT_DIGEST_LEN: usize = 32;
 /// The erasure tag scheme.
 pub const ERASURE_TAG_SCHEME: &str = "hmac-sha256";
 
@@ -765,6 +774,11 @@ pub enum PayloadError {
     EmptyBody,
     /// The Record header's decision id does not name the chain.
     WrongChain,
+    /// A control v2 body field outside its rules (empty, a zero count, a wrong digest length, an actor
+    /// presence byte that disagrees with its text).
+    ControlBodyField,
+    /// A certificate entry's request id is not `cert:` and the request id its body names.
+    CertificateRequestId,
 }
 
 impl PayloadError {
@@ -785,6 +799,8 @@ impl PayloadError {
             Self::TagPresence => "tag_presence",
             Self::EmptyBody => "empty_body",
             Self::WrongChain => "wrong_chain",
+            Self::ControlBodyField => "control_body_field",
+            Self::CertificateRequestId => "certificate_request_id",
         }
     }
 }
@@ -806,6 +822,14 @@ impl<'a> Reader<'a> {
         match b.first() {
             None => Err(PayloadError::Malformed),
             Some(&PAYLOAD_VERSION_V1) => Ok(Self { b, pos: 1 }),
+            Some(_) => Err(PayloadError::Version),
+        }
+    }
+    /// Starts after a version byte that must be one of `versions`; only the control decoder takes two.
+    fn versioned_in(b: &'a [u8], versions: &[u8]) -> Result<(u8, Self), PayloadError> {
+        match b.first() {
+            None => Err(PayloadError::Malformed),
+            Some(v) if versions.contains(v) => Ok((*v, Self { b, pos: 1 })),
             Some(_) => Err(PayloadError::Version),
         }
     }
@@ -1073,6 +1097,271 @@ impl ControlV1 {
             request_id: request_id.to_owned(),
             body,
         })
+    }
+}
+
+/// The kind of a control payload v2. Its bytes share the v1 kind space: `Certificate` is kind 1 (the
+/// erasure family) in form 0, `Audit` is kind 8. Every other byte under v2 is refused (`control_kind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ControlKindV2 {
+    /// 1: the signed erasure certificate of a completed kind-1 request. Plain body.
+    Certificate,
+    /// 8: a denial or management audit record. Plain body.
+    Audit,
+}
+
+impl ControlKindV2 {
+    /// From the payload byte; every byte but 1 and 8 is `None`.
+    pub fn from_byte(b: u8) -> Option<Self> {
+        match b {
+            1 => Some(Self::Certificate),
+            8 => Some(Self::Audit),
+            _ => None,
+        }
+    }
+
+    /// The vectors' word.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Certificate => "certificate",
+            Self::Audit => "audit",
+        }
+    }
+}
+
+/// The control payload v2 (SB-P6.5): `02 ‖ kind ‖ P(request_id) ‖ 00 ‖ P(body)`, the v1 framing. Only
+/// [`ControlKindV2`] kinds, in the plain form, with a non-empty body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControlV2 {
+    /// The kind.
+    pub kind: ControlKindV2,
+    /// The request id (non-empty; a certificate's is `cert:` and a non-empty request id).
+    pub request_id: String,
+    /// The plain body (non-empty).
+    pub body: Vec<u8>,
+}
+
+impl ControlV2 {
+    /// Decode strictly, in the runtime's order. A v1-only kind (2-7) under v2 is `control_kind`; kind 1 in
+    /// the sealed form (the request, which is v1-only) is `control_form`.
+    pub fn decode(bytes: &[u8]) -> Result<Self, PayloadError> {
+        let (_, mut r) = Reader::versioned_in(bytes, &[PAYLOAD_VERSION_V2])?;
+        let kind = ControlKindV2::from_byte(r.u8()?).ok_or(PayloadError::ControlKind)?;
+        let request_id = r.text()?;
+        if r.u8()? != 0 {
+            return Err(PayloadError::ControlForm);
+        }
+        let body = r.frame()?.to_vec();
+        r.end()?;
+        if request_id.is_empty() {
+            return Err(PayloadError::EmptyRequestId);
+        }
+        if kind == ControlKindV2::Certificate {
+            match request_id.strip_prefix(CERTIFICATE_REQUEST_PREFIX) {
+                Some(rest) if !rest.is_empty() => {}
+                _ => return Err(PayloadError::CertificateRequestId),
+            }
+        }
+        if body.is_empty() {
+            return Err(PayloadError::EmptyBlob);
+        }
+        Ok(Self {
+            kind,
+            request_id: request_id.to_owned(),
+            body,
+        })
+    }
+}
+
+/// The body of a control v2 certificate: `01 ‖ P(request_id) ‖ P(certificate)`. The certificate is the
+/// encoded `ErasureCertificate` protobuf, opaque here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CertificateBodyV1 {
+    /// The request id of the kind-1 request this certifies (non-empty).
+    pub request_id: String,
+    /// The encoded certificate (non-empty).
+    pub certificate: Vec<u8>,
+}
+
+impl CertificateBodyV1 {
+    /// Decode strictly.
+    pub fn decode(bytes: &[u8]) -> Result<Self, PayloadError> {
+        let mut r = Reader::versioned(bytes)?;
+        let request_id = r.text()?.to_owned();
+        let certificate = r.frame()?.to_vec();
+        r.end()?;
+        if request_id.is_empty() || certificate.is_empty() {
+            return Err(PayloadError::ControlBodyField);
+        }
+        Ok(Self {
+            request_id,
+            certificate,
+        })
+    }
+}
+
+/// The body of a control v2 audit record: `01 ‖ P(action) ‖ P(entry_id) ‖ P(subject) ‖ P(reason) ‖
+/// be64 occurred_at_ms ‖ P(actor) ‖ u8 actor_present ‖ be32 count ‖ P(ids_digest) ‖ P(domain_digest)`.
+///
+/// `count` is 1 for a single record, with an empty `ids_digest`; a coalesced record (`count > 1`) carries
+/// the 32-byte digest of the coalesced ids (the writer's hash: only its length is checked).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditBodyV1 {
+    /// The audit action (non-empty).
+    pub action: String,
+    /// The audit entry id (non-empty).
+    pub entry_id: String,
+    /// The subject (may be empty).
+    pub subject: String,
+    /// The reason (may be empty).
+    pub reason: String,
+    /// When it happened (ms since the epoch).
+    pub occurred_at_ms: u64,
+    /// Who acted, if anyone. `Some("")` and `None` are distinct.
+    pub actor: Option<String>,
+    /// How many records this one stands for (at least 1).
+    pub count: u32,
+    /// Empty when `count` is 1; else 32 bytes.
+    pub ids_digest: Vec<u8>,
+    /// The record's domain digest (32 bytes).
+    pub domain_digest: Vec<u8>,
+}
+
+impl AuditBodyV1 {
+    /// Decode strictly.
+    pub fn decode(bytes: &[u8]) -> Result<Self, PayloadError> {
+        let mut r = Reader::versioned(bytes)?;
+        let action = r.text()?.to_owned();
+        let entry_id = r.text()?.to_owned();
+        let subject = r.text()?.to_owned();
+        let reason = r.text()?.to_owned();
+        let occurred_at_ms = r.be64()?;
+        let actor_text = r.text()?.to_owned();
+        let actor = match r.u8()? {
+            0 if actor_text.is_empty() => None,
+            1 => Some(actor_text),
+            _ => return Err(PayloadError::ControlBodyField),
+        };
+        let count = r.be32()?;
+        let ids_digest = r.frame()?.to_vec();
+        let domain_digest = r.frame()?.to_vec();
+        r.end()?;
+        let ids_ok = match count {
+            0 => false,
+            1 => ids_digest.is_empty(),
+            _ => ids_digest.len() == AUDIT_DIGEST_LEN,
+        };
+        if action.is_empty()
+            || entry_id.is_empty()
+            || !ids_ok
+            || domain_digest.len() != AUDIT_DIGEST_LEN
+        {
+            return Err(PayloadError::ControlBodyField);
+        }
+        Ok(Self {
+            action,
+            entry_id,
+            subject,
+            reason,
+            occurred_at_ms,
+            actor,
+            count,
+            ids_digest,
+            domain_digest,
+        })
+    }
+}
+
+/// A decoded control entry of either payload version, its v2 body decoded too. The seal-key certificate
+/// path keeps [`ControlV1::decode`], which refuses v2 by its version byte.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ControlEntry {
+    /// A v1 control payload (kinds 1-7 in their v1 shapes).
+    V1(ControlV1),
+    /// A v2 kind-8 audit record.
+    Audit {
+        /// The entry's request id.
+        request_id: String,
+        /// The plain body bytes.
+        raw: Vec<u8>,
+        /// The decoded body.
+        body: AuditBodyV1,
+    },
+    /// A v2 kind-1 erasure certificate; the entry's request id is `cert:` and `body.request_id`.
+    Certificate {
+        /// The plain body bytes.
+        raw: Vec<u8>,
+        /// The decoded body.
+        body: CertificateBodyV1,
+    },
+}
+
+impl ControlEntry {
+    /// Decode strictly, dispatching on the version byte. A certificate whose body names another request
+    /// than its entry's `cert:` request id is `certificate_request_id`.
+    pub fn decode(bytes: &[u8]) -> Result<Self, PayloadError> {
+        let (version, _) = Reader::versioned_in(bytes, &[PAYLOAD_VERSION_V1, PAYLOAD_VERSION_V2])?;
+        if version == PAYLOAD_VERSION_V1 {
+            return ControlV1::decode(bytes).map(Self::V1);
+        }
+        let c = ControlV2::decode(bytes)?;
+        match c.kind {
+            ControlKindV2::Audit => Ok(Self::Audit {
+                body: AuditBodyV1::decode(&c.body)?,
+                request_id: c.request_id,
+                raw: c.body,
+            }),
+            ControlKindV2::Certificate => {
+                let body = CertificateBodyV1::decode(&c.body)?;
+                if c.request_id.strip_prefix(CERTIFICATE_REQUEST_PREFIX)
+                    != Some(body.request_id.as_str())
+                {
+                    return Err(PayloadError::CertificateRequestId);
+                }
+                Ok(Self::Certificate { raw: c.body, body })
+            }
+        }
+    }
+
+    /// The payload version.
+    pub fn version(&self) -> u8 {
+        match self {
+            Self::V1(_) => PAYLOAD_VERSION_V1,
+            _ => PAYLOAD_VERSION_V2,
+        }
+    }
+
+    /// The vectors' word for the kind.
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            Self::V1(c) => c.kind.name(),
+            Self::Audit { .. } => ControlKindV2::Audit.name(),
+            Self::Certificate { .. } => ControlKindV2::Certificate.name(),
+        }
+    }
+
+    /// The entry's request id.
+    pub fn request_id(&self) -> String {
+        match self {
+            Self::V1(c) => c.request_id.clone(),
+            Self::Audit { request_id, .. } => request_id.clone(),
+            Self::Certificate { body, .. } => {
+                format!("{CERTIFICATE_REQUEST_PREFIX}{}", body.request_id)
+            }
+        }
+    }
+
+    /// The body bytes as framed in the payload.
+    pub fn body(&self) -> &[u8] {
+        match self {
+            Self::V1(c) => &c.body,
+            Self::Audit { raw, .. } | Self::Certificate { raw, .. } => raw,
+        }
+    }
+
+    /// True when the body is sealed (only v1 erasure and hold).
+    pub fn sealed(&self) -> bool {
+        matches!(self, Self::V1(c) if c.kind.sealed())
     }
 }
 

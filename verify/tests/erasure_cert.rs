@@ -149,3 +149,43 @@ fn erasure_cert_rejects_allow_uncovered() {
     }
     let _ = std::fs::remove_file(&path);
 }
+
+/// SB-P6.5: a certificate carrying any v3 field (tags 12-14) is refused as unsupported, never checked
+/// against the v1 payload. Each field on its own is enough, and the genuine v1 signature does not rescue it.
+#[test]
+fn an_erasure_certificate_v3_is_refused_as_unsupported() {
+    for (name, field, value) in [
+        (
+            "v3-locator",
+            "request_locator",
+            serde_json::json!({"tenant": "acme", "flow_id": "_control", "flow_seq": 3}),
+        ),
+        (
+            "v3-pinned",
+            "pinned_items",
+            serde_json::json!([{"decision_id": "d2", "flow_id": "f", "env": "live", "version": 0}]),
+        ),
+        (
+            "v3-digest",
+            "request_entry_digest",
+            serde_json::json!("CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk="),
+        ),
+    ] {
+        let mut v = vector();
+        v["cert"][field] = value;
+        let (code, out) = run(name, &v, &issuer());
+        assert_eq!(
+            code, FAILED,
+            "{name}: a v3 certificate MUST be refused:\n{out}"
+        );
+        assert!(out.contains("v3"), "{name}: {out}");
+        assert!(!out.contains("VERIFIED\n"), "{name}: {out}");
+    }
+    // Explicitly empty v3 fields are not v3: the v1 certificate still verifies.
+    let mut v = vector();
+    v["cert"]["request_locator"] = serde_json::Value::Null;
+    v["cert"]["pinned_items"] = serde_json::json!([]);
+    v["cert"]["request_entry_digest"] = serde_json::json!("");
+    let (code, out) = run("v3-empty", &v, &issuer());
+    assert_eq!(code, VERIFIED, "{out}");
+}

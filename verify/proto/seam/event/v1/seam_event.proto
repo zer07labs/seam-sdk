@@ -525,6 +525,13 @@ message ErasureCertificate {
   repeated ChainHead heads = 9;
   repeated ErasureItem erased_items = 10;
   repeated ErasureItem held_items = 11;
+  // SB-P6.5 — v3 (domain "seam.erasure-certificate.v3"). A v3 certificate carries 12 and 14, signs 8, 10,
+  // 11 and 13 (each list as a SHA-256 set digest, recomputed by the verifier), and leaves 2, 3, 5 and 9
+  // empty. Any of 12-14 set means v3. `request_locator` names the kind-1 erasure request entry on the
+  // tenant's `_control` chain; `request_entry_digest` is that entry's chained digest.
+  ChainLocator request_locator = 12;
+  repeated ErasureItem pinned_items = 13;
+  bytes request_entry_digest = 14;
 }
 
 // A counterparty's signed chain-head attestation (A14 network mode). Mirrors

@@ -35,7 +35,7 @@
     },
     {
       "name": "entry_control_vectors",
-      "sha256": "2a6758deed4f606e9c1ee033669f5ecfa455cc7a586fab32cdbec2899847f7b7",
+      "sha256": "978cb29ac479aeb067b4daec989db5d4580e5aa2cc0076c0b98ce2e06fe9edda",
       "copies": {
         "seam-runtime": [
           "crates/seam-types/tests/fixtures/sbf1/entry_control_vectors.json"

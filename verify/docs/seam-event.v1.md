@@ -1,4 +1,8 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 1e22f2e on runtime main (refreshed 2026-12-02).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ fda06e4 on runtime main (refreshed 2026-12-05).
+     Doc-only on the verifier's surface: the Stage B publisher section (SB-P5b, the Raft cell's wire) and its
+     partition-key rule became normative. No tag, digest or vector change for this crate.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 1e22f2e on runtime main (refreshed 2026-12-02).
      seam-runtime#2297 (SB-F3 PR A, 0.171.0) merged: the advisory, unchained HISTORY_RESET kind (HistoryReset, tag 35),
      the transport partition key, and chain_locator's writer (the port-sealed DECISION_SEALED row only). The SDKs carry
      the new fields as generated-message passthrough (contract/event-field-manifest.txt). seam-verify does NOT yet
@@ -1383,8 +1387,8 @@ its tenant and flow chains restart at genesis. The global `seq` and the outbox p
 `plans/write-path-stage-b.md` §2.9). The one implementation is `seam_store::transport_partition_key`, which the relay
 and any later publisher reuse. It needs no new wire field. A key **only chooses a partition**. It adds no
 ordering guarantee beyond "one key, one partition, in produce order", and it changes nothing on the seal path or in
-`(chain, flow_seq)`. **Open for F5:** the Stage B plan names no post-F7 source for the advisory kinds; F5 settles it
-before this rule is normative for the Stage B publisher.
+`(chain, flow_seq)`. **Normative for the Stage B publisher too** (SB-P5b, leader W52-662): its advisory kinds come
+from the outbox (source A), keyed by this same rule; see [Stage B publisher](#stage-b-publisher-sb-p5b--the-raft-cells-wire).
 
 | Kind | Key |
 |---|---|
@@ -1526,6 +1530,43 @@ Normative. The same message is `seam.api.v1.SessionStep.locator` (the seal ack).
   the tenant chain position. It stays until T2 decides its fate.
 - **JSON.** Key `chain_locator`, omitted when absent (a writer never emits `null`). A present locator always
   writes all six members, and a reader refuses an object missing any of them.
+
+### Stage B publisher (SB-P5b) — the Raft cell's wire
+
+Normative for a Raft cell. No tag changes; this pins what the publisher puts on the wire from the committed log.
+
+- **Source.** The publisher reads the Raft cell's committed log (it is not a trim consumer). Below the trim floor
+  it reads Postgres in `(chain, flow_seq)` order. Advisory kinds come from the outbox in id order, byte for byte
+  (source A); an outbox row of a `CHAINED` kind is never published from the outbox. A transport outage never
+  stops a seal: the publisher lags and catches up.
+- **`DECISION_SEALED` field set.** Everything the seal path stamps from the record and its seal envelope
+  (payload, `cost_micros`, `governing_config`, `certificate`, `flow_ref` with a BIGINT `rev`), plus
+  `chain_locator` (tag 34, always) and `stream_id` (tag 27). **Absent:** `seq` (3), `prev_checksum` (12),
+  `digest` (19), `checksum` (20), `tenant_seq` (25), `chain` (29), `chain_manifest` (30) and the Merkle batch
+  link (31–33). Authenticity comes from the per-cell attestation tick, not per-event links.
+- **`event_id`** is `{stream_id}/{decision_id}#{flow_seq}`: fixed by the log position, so a re-publish carries
+  the same id, and a new stream (a wipe) gives new ids. Delivery is at-least-once, and a redelivery need not
+  be adjacent to the original (a producer retry can land A, B, A'): consumers dedup on `event_id` against
+  every id they have seen, not only the previous one. For a `chain_locator` event, a per-`(stream_id, chain)`
+  high-watermark on `flow_seq` is an equivalent, bounded dedup: one chain is one key on one partition, the
+  publisher sends a chain in `flow_seq` order with no gap, and a resend restarts from the last acknowledged
+  position, so every redelivery has a `flow_seq` at or below the highest already seen.
+- **Key and partition.** The transport partition key ([Transport partition key](#transport-partition-key--sb-f3)),
+  placed with the Java client's partitioner: `murmur2(key bytes, seed 0x9747b28c) & 0x7fffffff` modulo the
+  partition count (`seam_event_kafka::partition_for`), so any Java or librdkafka `murmur2_random` producer agrees on
+  the partition. The partition count is fixed for a topic's life: the publisher checks it at the first produce,
+  every 60 s and on every failed produce, and on a change it halts and pages rather than moving keys.
+- **Advisory rows keep their outbox numbering.** An advisory event is the outbox row's bytes, so it keeps its
+  `seq` and `tenant_seq`. Those have gaps (the outbox's `CHAINED` rows are withheld), so a consumer of a Raft cell
+  must not gap-detect on them.
+- **Not delivered on a Raft cell until P6.5.** `AUDIT_ENTRY`, `ERASURE_CERTIFICATE`, `CHAIN_HEAD_ATTESTATION` and
+  `CHAIN_MANIFEST` are `CHAINED`, have no log mapping yet (TODO PUBLISH-CONTROL-MAP), and their outbox rows are
+  withheld and pruned: they are not on the wire from a Raft cell and cannot be backfilled from the outbox.
+- **Gate (fail-closed).** Before the wire, the publisher refuses, counts and pages: a `CHAINED` kind with no
+  `chain_locator`; a `HISTORY_RESET` (the publisher never emits one); a publisher `DECISION_SEALED` carrying an
+  absent-listed field; a tenantless or streamless event. A refused event is never skipped silently.
+- **Golden.** `crates/seam-store/tests/golden_publisher_events_pb.b64` (genesis, a live chain past genesis,
+  sandbox version 2).
 
 ### Chain key and genesis (`chain_bundle` v2 — normative) — Flows W1, train 1
 

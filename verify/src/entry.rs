@@ -329,6 +329,11 @@ pub(crate) fn recompute(e: &Event) -> Body {
             if e.classification != fixed_classification("ERASURE_CERTIFICATE") {
                 return Body::Rewritten("ERASURE_CERTIFICATE's classification");
             }
+            // SB-P6.5: a v3 certificate has its own entry digest, which this build does not carry. It is
+            // uncovered (never a pass), never recomputed under the v2 digest that leaves 12-14 out.
+            if c.is_v3() {
+                return Body::Uncovered;
+            }
             ("ERASURE_CERTIFICATE", erasure_cert_digest(c))
         }
         _ => return Body::Uncovered,
@@ -611,6 +616,24 @@ mod tests {
         assert_eq!(audit_domain(FACT_APPENDED), None);
         assert!(section.contains("Envelope `classification` is `Internal`"));
         assert!(section.contains("Envelope `classification` is `Pii`"));
+    }
+
+    /// SB-P6.5: a chained v3 certificate (tags 12-14) is uncovered, never recomputed under the v2 digest
+    /// — even when the link's digest is the v2 one over the v1 fields, which would otherwise pass.
+    #[test]
+    fn an_erasure_certificate_v3_is_uncovered_never_recomputed_under_v2() {
+        let e = row("tests/goldens/entry_domains.jsonl", 14);
+        assert_eq!(recompute(&e), Body::Recomputed);
+        for set in [
+            |p: &mut crate::wire::CertV3Presence| p.request_locator = true,
+            |p: &mut crate::wire::CertV3Presence| p.pinned_items = 1,
+            |p: &mut crate::wire::CertV3Presence| p.request_entry_digest = true,
+        ] {
+            let mut v3 = e.clone();
+            set(&mut v3.cert.as_mut().unwrap().v3);
+            assert!(v3.cert.as_ref().unwrap().is_v3());
+            assert_eq!(recompute(&v3), Body::Uncovered);
+        }
     }
 
     /// The certificate's lists are ordered and counted: reordering `erased`, or moving an id across to
