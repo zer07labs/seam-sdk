@@ -179,10 +179,9 @@ One PR (PR 1). Rust only, scoped `cargo test`/`clippy`/`fmt` in `verify/`.
 
 ## Open questions
 - (default taken, UNCONFIRMED) Tag 34 is dedup identity, like tag 29, not excluded like tag 28. Reversible.
-- (to the leader, not blocking PR 1) Do post-T2 chained events keep tag 29? Without it, a seq-free window has
-  no verified order key in this crate. PR 2 depends on the answer.
-- (default taken, UNCONFIRMED) A `seq` disagreeing with chain position is ordered by the chain, not refused.
-  The hash links remain the integrity check. Reversible.
+- ANSWERED (leader, W52-632): T2 deletes tag 29 too, and P9 wipes data. PR 2 drops the tag-29 path and
+  orders by the Stage B chain-link walk only (D-052).
+- WITHDRAWN: "a `seq` disagreeing with chain position is ordered by the chain". No reordering ships in PR 1.
 
 ## Plan review
 Round 1 (fresh Opus, against code): REVISE, 8 items.
