@@ -1,3 +1,24 @@
+# PROGRESS — plans/w12-stage-b-t2.md (Stage B train T2, PR 1 tolerance; PR 2 removals draft)
+
+Branch `t2/write-path-removals` off main `983e361` (v0.197.0), worktree `/Users/Shared/zer07labs/seam-sdk-t2`. Rust only for PR 1.
+
+## Repo map (w12-stage-b-t2)
+- `verify/src/wire.rs` — SeamEventPb (tag 3 `:21`, tag 25 `:104`), ChainRefPb/Json `:217-251`, SeamEventJson `:427+`, Event `:712-757`, parse arms `~:1090`/`~:1174`, `with_identity` `:1255-1352`.
+- `verify/src/verify.rs` — `check_kind_payload` `:286`, `require_streams` `:372`, `dedup` `:408`/`:430`, `walk` `:546-790` (tag-29 keyed `:598-674`, legacy tenant `:676-760`).
+- `verify/src/main.rs:281`, `verify/src/bundle.rs:606` — the two `sort_by_key(seq)` sites; `bundle.rs:736-739` sealed-link lookup by seq; `:812-827` sealed selection.
+- `verify/src/stage_b.rs:342-393` — Stage B `ChainKey::new` (locator validity), `ChainEnv::parse` `:235`.
+- `verify/tests/` — integration tests; `verify/tests/goldens/`, `verify/fixtures/evidence-bundle/` corpora.
+- PR 2 only: `python/seam_sdk/admin.py:845-940`, `ts/src/admin.ts:652-763` (StreamEvents/ReportEventsConsumed/RedriveEvents request shapes).
+
+## Checkpoints (w12-stage-b-t2)
+- 2026-12-05 plan written; Opus review round 1 REVISE (8 items) applied — see plan §Plan review. Phases P1-P4, one PR.
+- 2026-12-05 P1 DONE (inline gate: verify/ cargo test all green, clippy -D warnings, fmt). Files: verify/src/wire.rs (ChainLocatorPb/Json, tag 34, Event.chain_locator, identity), verify/src/verify.rs (check_locator + walk call + 6 tests). 1 assumption (tag 34 = identity). Next: P2 bundle ptr::eq.
+- 2026-12-05 Leader ruling (W52-632): T2 deletes tag 29 too; P9 wipes data. P2 slot-refill dropped (never runs on real data); P2 = bundle ptr::eq only; P3 suffix on tag 34 only.
+- PR strategy: one PR (P1-P4); all reversible reader-side changes in one versioned crate.
+- 2026-12-05 Report recipient is now `seam-runtime-27` (rt-leader-4), replacing seam-runtime-be. Rules unchanged.
+
+---
+
 # PROGRESS — plans/l1-sdk-req.md (decision-lifecycle-2026-12, L1-sdk-req)
 
 Branch `dl-sdk-req` off main `0ba2cc1` (v0.180.0), worktree `/Users/Shared/zer07labs/seam-sdk-dl-req`. One PR. Stubs: `make generate` (BSR) done.

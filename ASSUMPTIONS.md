@@ -1591,3 +1591,11 @@ Reconciled 2026-08-16 — see `DECISIONS.md` for the full record.
   later release. The two narrowings (v2-only ids and the cap) match what the runtime refuses.
 - **Status:** CONFIRMED (2026-12-03, /reconcile, Opus). Every item is reversible, and none is a one-way door.
 
+
+## Tag 34 (`chain_locator`) is part of the dedup identity
+- **Plan:** plans/w12-stage-b-t2.md (P1)
+- **Assumed:** two copies of one event at different Stage B positions are two claims, not one event relabelled — the same reasoning that puts tag 29 inside the identity, and the reverse of tag 28 (a re-stampable attribution).
+- **Chose:** `with_identity` re-encodes tag 34, so copies differing only in `flow_seq` hit dedup's impostor refusal. Once tags 3/25 retire, tag 34 is the only position the identity carries.
+- **Alternatives:** keep it out of identity like tag 28. Rejected: a forged second position on one `event_id` would then collapse silently into the first.
+- **Blast radius if wrong:** a runtime that re-stamps tag 34 on redelivery would see a valid retry refused as an impostor. The fix is a one-line change in `with_identity` plus a crate patch release.
+- **Status:** UNCONFIRMED

@@ -366,6 +366,53 @@ pub fn check_kind_payload(e: &Event) -> Result<(), String> {
     Ok(())
 }
 
+/// SB-F1 (spec `seam-event.v1.md` §Stage B position) — the three refusals a reader owes tag 34
+/// (`chain_locator`), checked on every event that carries one:
+///
+/// 1. **Malformed** — the chain part breaks [`crate::stage_b::ChainKey::new`], the complete rule set (an
+///    `env` other than `sandbox`/`live`/`""` is malformed too).
+/// 2. **On a learning kind** — the runtime writes no locator on `LEARNING_DECISION`/`LEARNING_OUTCOME`.
+/// 3. **Another tenant** — the locator's `tenant` is not the envelope's.
+///
+/// An absent locator is every event written before SB-F3 and every kind but a port-sealed
+/// `DECISION_SEALED`: nothing to check.
+pub fn check_locator(e: &Event) -> Result<(), String> {
+    let Some(loc) = &e.chain_locator else {
+        return Ok(());
+    };
+    if matches!(e.kind.as_str(), "LEARNING_DECISION" | "LEARNING_OUTCOME") {
+        return Err(format!(
+            "tenant '{}': seq {}: LOCATOR ON LEARNING KIND — a {} event carries chain_locator (tag 34), \
+             which the runtime writes only on a port-sealed DECISION_SEALED.",
+            e.tenant, e.seq, e.kind
+        ));
+    }
+    if loc.tenant != e.tenant {
+        return Err(format!(
+            "tenant '{}': seq {}: LOCATOR TENANT MISMATCH — chain_locator (tag 34) names tenant {:?}, not \
+             the event's.",
+            e.tenant, e.seq, loc.tenant
+        ));
+    }
+    let env = crate::stage_b::ChainEnv::parse(&loc.env).ok_or_else(|| {
+        format!(
+            "tenant '{}': seq {}: MALFORMED LOCATOR — chain_locator (tag 34) env {:?} is not \
+             \"sandbox\", \"live\" or \"\".",
+            e.tenant, e.seq, loc.env
+        )
+    })?;
+    crate::stage_b::ChainKey::new(&loc.tenant, &loc.flow_id, env, loc.version, loc.stripe).map_err(
+        |rule| {
+            format!(
+                "tenant '{}': seq {}: MALFORMED LOCATOR — chain_locator (tag 34) (flow {:?}, env {:?}, \
+                 version {}, stripe {}) names no Stage B chain ({rule}).",
+                e.tenant, e.seq, loc.flow_id, loc.env, loc.version, loc.stripe
+            )
+        },
+    )?;
+    Ok(())
+}
+
 /// S10-O1 (seam-runtime deep-cleanup) — refuse an event without a valid `stream_id` (tag 27) or whose
 /// `event_id` is not `{stream_id}/{local}`. A bare `event_id` is the pre-#1488 legacy shape, which no runtime
 /// writes any more (seam-event.v1 § stream_id "Required"); there is no history boundary to accept it under.
@@ -578,6 +625,7 @@ fn walk(
         // does — so a relabelled or stripped event reports the binding, never a downstream symptom of
         // it. Every entry point (`chain`, `chain_anchored`, and `bundle` through it) inherits it here.
         check_kind_payload(e)?;
+        check_locator(e)?;
         let (Some(digest), Some(checksum)) = (e.digest.as_ref(), e.checksum.as_ref()) else {
             if !e.is_advisory() {
                 // A chained kind with no chain fields: a stripped link or history this tool cannot
@@ -2877,5 +2925,152 @@ mod tests {
         assert!(!boundary_agrees(Some(2), Some(1), 6), "moved down");
         assert!(!boundary_agrees(Some(2), None, 6), "dropped");
         assert!(!boundary_agrees(None, Some(2), 6), "invented");
+    }
+
+    // ---- SB-F1: tag 34 (`chain_locator`) — identity and the three reader refusals ----------------------
+
+    fn loc(
+        tenant: &str,
+        flow_id: &str,
+        env: &str,
+        version: u32,
+        stripe: u32,
+        flow_seq: u64,
+    ) -> serde_json::Value {
+        serde_json::json!({"tenant": tenant, "flow_id": flow_id, "env": env, "version": version,
+                           "stripe": stripe, "flow_seq": flow_seq})
+    }
+
+    /// An `acme` event of `kind` carrying `locator`, with no `seq` and no `tenant_seq` (the post-T2 shape).
+    fn located(kind: &str, locator: serde_json::Value) -> Event {
+        let j = serde_json::json!({
+            "schema_version": "seam-event.v1", "event_id": "dev/x1", "stream_id": "dev",
+            "tenant": "acme", "kind": kind, "prev_checksum": "", "chain_locator": locator,
+        });
+        Event::parse(&j.to_string()).expect("a well-formed line")
+    }
+
+    #[test]
+    fn a_well_formed_locator_is_accepted() {
+        for l in [
+            loc("acme", "_default", "live", 0, 0, 0),
+            loc("acme", "payments", "live", 0, 3, 41),
+            loc("acme", "payments", "sandbox", 2, 0, 7),
+            loc("acme", "_control", "", 0, 0, 9),
+        ] {
+            let e = located("DECISION_SEALED", l.clone());
+            assert_eq!(check_locator(&e), Ok(()), "{l}");
+        }
+        let mut bare = located("DECISION_SEALED", loc("acme", "_default", "live", 0, 0, 0));
+        bare.chain_locator = None;
+        assert_eq!(
+            check_locator(&bare),
+            Ok(()),
+            "an absent locator is every pre-SB-F3 event"
+        );
+    }
+
+    #[test]
+    fn a_malformed_locator_is_refused() {
+        for (l, why) in [
+            (loc("acme", "payments", "staging", 0, 0, 0), "unknown env"),
+            (
+                loc("acme", "payments", "sandbox", 0, 0, 0),
+                "sandbox at version 0",
+            ),
+            (
+                loc("acme", "payments", "live", 1, 0, 0),
+                "live at a version",
+            ),
+            (
+                loc("acme", "_control", "live", 0, 0, 0),
+                "_control off env \"\"",
+            ),
+            (
+                loc("acme", "_default", "live", 0, 2, 0),
+                "a striped _default",
+            ),
+            (
+                loc("acme", "_reserved", "live", 0, 0, 0),
+                "a reserved flow id",
+            ),
+        ] {
+            let e = located("DECISION_SEALED", l);
+            let err = check_locator(&e).expect_err(why);
+            assert!(
+                err.contains("MALFORMED LOCATOR") && err.contains("tag 34"),
+                "{why}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_locator_on_a_learning_kind_is_refused() {
+        for kind in ["LEARNING_DECISION", "LEARNING_OUTCOME"] {
+            let e = located(kind, loc("acme", "_default", "live", 0, 0, 0));
+            let err = check_locator(&e).expect_err(kind);
+            assert!(err.contains("LOCATOR ON LEARNING KIND"), "{kind}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_locator_naming_another_tenant_is_refused() {
+        let e = located(
+            "DECISION_SEALED",
+            loc("globex", "_default", "live", 0, 0, 0),
+        );
+        let err = check_locator(&e).expect_err("another tenant");
+        assert!(err.contains("LOCATOR TENANT MISMATCH"), "{err}");
+    }
+
+    /// The walk runs the check for every entry point (`chain`, `chain_anchored`, `bundle`).
+    #[test]
+    fn the_walk_refuses_a_malformed_locator() {
+        let d = [1u8; 32];
+        let h = link(&GENESIS, &d);
+        let mut e = audit(1, &GENESIS, &d, &h, None);
+        assert!(
+            run(std::slice::from_ref(&e)).is_ok(),
+            "the clean link verifies"
+        );
+        e.chain_locator = Some(crate::wire::ChainLocatorPb {
+            tenant: "globex".into(),
+            flow_id: "_default".into(),
+            env: "live".into(),
+            ..Default::default()
+        });
+        let err = run(&[e]).err().expect("refused");
+        assert!(err.contains("LOCATOR TENANT MISMATCH"), "{err}");
+    }
+
+    /// Tag 34 is identity: two chained copies of one `event_id` that differ only in `flow_seq` are two
+    /// claims on one id, and `dedup` refuses them as an impostor rather than collapsing one away.
+    #[test]
+    fn copies_differing_only_in_flow_seq_are_an_impostor() {
+        let d = [1u8; 32];
+        let h = link(&GENESIS, &d);
+        let at = |flow_seq| {
+            let mut e = audit(1, &GENESIS, &d, &h, None);
+            e.chain_locator = Some(crate::wire::ChainLocatorPb {
+                tenant: "acme".into(),
+                flow_id: "_default".into(),
+                env: "live".into(),
+                flow_seq,
+                ..Default::default()
+            });
+            e.with_identity_for_tests()
+        };
+        assert_ne!(
+            at(4).bytes,
+            at(5).bytes,
+            "flow_seq reaches the identity bytes"
+        );
+        assert_eq!(at(4).bytes, at(4).bytes);
+        let err = dedup(vec![at(4), at(5)])
+            .err()
+            .expect("two claims on one id");
+        assert!(err.contains("TWICE with DIFFERENT content"), "{err}");
+        let (kept, dups) = dedup(vec![at(4), at(4)]).expect("a true retry collapses");
+        assert_eq!((kept.len(), dups), (1, 1));
     }
 }
