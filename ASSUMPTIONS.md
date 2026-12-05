@@ -1598,4 +1598,4 @@ Reconciled 2026-08-16 — see `DECISIONS.md` for the full record.
 - **Chose:** `with_identity` re-encodes tag 34, so copies differing only in `flow_seq` hit dedup's impostor refusal. Once tags 3/25 retire, tag 34 is the only position the identity carries.
 - **Alternatives:** keep it out of identity like tag 28. Rejected: a forged second position on one `event_id` would then collapse silently into the first.
 - **Blast radius if wrong:** a runtime that re-stamps tag 34 on redelivery would see a valid retry refused as an impostor. The fix is a one-line change in `with_identity` plus a crate patch release.
-- **Status:** UNCONFIRMED
+- **Status:** CONFIRMED (2026-12-05, Opus — see DECISIONS.md)

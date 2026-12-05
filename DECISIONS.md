@@ -3798,3 +3798,14 @@ lifecycle fields stay outside it, checked once, before the first challenge).
 - **Port idioms:** Go reads `""` as absent (proto3 has no other absence for a string), so an empty `ask_id` is
   minted rather than refused there; Java and Kotlin use null for absent, as Python uses `None`.
 - **Status:** DECIDED (Opus, reversible: additive, dark, nothing on the wire).
+
+## 2026-12-05 — Tag 34 (`chain_locator`) is part of seam-verify's dedup identity (plans/w12-stage-b-t2.md)
+
+- **Assumption:** `with_identity` (`verify/src/wire.rs`) re-encodes tag 34, so two copies of one `event_id`
+  that differ only in `flow_seq` are refused as an impostor, not collapsed as a duplicate.
+- **Analysis (fresh Opus):** `seam-event.v1` §Stage B position gives one writer, which stamps the entry's own
+  committed, gap-free position. The chain link binds that position, so it cannot be re-stamped as tag 28
+  can. A redrive wraps the original unchanged. The runtime's own seam-verify dedups on the full event
+  encoding, tag 34 included, so this crate matches it on tag 34.
+- **Reopen if:** SB-F7's locator-keyed redrive ever re-emits one `event_id` with a new `flow_seq`.
+- **Status:** CONFIRMED (Opus, 2026-12-05; reversible, a one-line change and a patch release).
