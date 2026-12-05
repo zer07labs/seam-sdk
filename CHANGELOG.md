@@ -16,6 +16,22 @@ than trusting a summary here.
 
 ## Unreleased
 
+### `seam-verify` 0.18.0 — control payload v2, and an erasure certificate v3 is refused (SB-P6.5)
+
+The runtime's SB-P6.5 adds control payload v2 on the `_control` chain and a v3 erasure certificate. Only
+`seam-verify` changes; the hub re-vendored `entry_control_vectors` (seam#355), which now carries v2 cases.
+
+- **Control payload v2 decoded** (`ControlV2`, `ControlEntry`): kind 8 `audit` (`AuditBodyV1`) and the kind-1
+  `certificate` (`CertificateBodyV1`, request id `cert:<request id>`), both plain. Two new refusal codes,
+  `control_body_field` and `certificate_request_id`. `ControlV1::decode` still refuses every v2 payload by its
+  version byte, so the seal-key certificate path is unchanged.
+- **An erasure certificate v3 is refused as unsupported.** Any of `request_locator` (12), `pinned_items` (13) or
+  `request_entry_digest` (14) set means v3. `erasure-cert` rejects it before any signature work, and a chained v3
+  certificate is counted uncovered (never a pass). Neither is ever checked against the v1 payload or the
+  `seam.audit.erasure-cert.v2` digest, which leave 12-14 out. This is the same ruling as seam-connectors.
+- `Cert` gains a public field, `v3`. Code that builds a `Cert` literal needs it, which is why this is a minor
+  version (verify `DECISIONS.md` D-052).
+
 ## 0.199.0 — 2026-12-05
 
 ## 0.198.0 — 2026-12-05

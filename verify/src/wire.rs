@@ -473,6 +473,15 @@ pub struct ErasureCertificatePb {
     pub issuer_aid: String,
     #[prost(bytes = "vec", tag = "7")]
     pub signature: Vec<u8>,
+    // SB-P6.5 — the v3 fields (tags 12-14). Read only to tell a v3 certificate apart: this verifier has
+    // no v3 preimage, so a v3 certificate is refused as unsupported, never checked against v1/v2.
+    // `ChainLocator` (12) and `ErasureItem` (13) are messages, read as their raw bytes.
+    #[prost(bytes = "vec", optional, tag = "12")]
+    pub request_locator: Option<Vec<u8>>,
+    #[prost(bytes = "vec", repeated, tag = "13")]
+    pub pinned_items: Vec<Vec<u8>>,
+    #[prost(bytes = "vec", tag = "14")]
+    pub request_entry_digest: Vec<u8>,
 }
 
 // ---- the JSON projection (what a webhook sink holds) ----------------------------------------------
@@ -766,6 +775,13 @@ pub struct ErasureCertificateJson {
     pub chain_head: String,
     pub issuer_aid: String,
     pub signature: String,
+    /// SB-P6.5 v3 tags 12-14: read for presence only (see [`ErasureCertificatePb`]).
+    #[serde(default)]
+    pub request_locator: Option<serde_json::Value>,
+    #[serde(default)]
+    pub pinned_items: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub request_entry_digest: Option<String>,
 }
 
 /// The one shape the verifier actually works on.
@@ -863,9 +879,45 @@ pub struct Cert {
     pub chain_head: Vec<u8>,
     pub issuer_aid: String,
     pub signature: Vec<u8>,
+    /// Which of the v3 fields (tags 12-14) the certificate carries. Any of them set means v3, which this
+    /// verifier does not support: [`Cert::is_v3`].
+    pub v3: CertV3Presence,
+}
+
+/// The presence of an erasure certificate's v3 fields (SB-P6.5, tags 12-14). Presence only: their content
+/// is never read, because a v3 certificate is refused before any preimage is computed. Carried into the
+/// dedup identity the same way over JSON and protobuf.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CertV3Presence {
+    /// Tag 12 `request_locator` is present.
+    pub request_locator: bool,
+    /// Tag 13 `pinned_items`: how many.
+    pub pinned_items: usize,
+    /// Tag 14 `request_entry_digest` is non-empty.
+    pub request_entry_digest: bool,
+}
+
+impl CertV3Presence {
+    fn of_json(j: &ErasureCertificateJson) -> Self {
+        Self {
+            request_locator: j.request_locator.as_ref().is_some_and(|v| !v.is_null()),
+            pinned_items: j.pinned_items.len(),
+            request_entry_digest: j
+                .request_entry_digest
+                .as_deref()
+                .is_some_and(|d| !d.is_empty()),
+        }
+    }
 }
 
 impl Cert {
+    /// True when any of the v3 fields (tags 12-14) is set. A v3 certificate is refused as unsupported
+    /// (seam-runtime SB-P6.5; the same ruling as seam-connectors, W52-687): it is never checked against
+    /// the v1 signature payload or the `seam.audit.erasure-cert.v2` chained digest, which leave 12-14 out.
+    pub fn is_v3(&self) -> bool {
+        self.v3 != CertV3Presence::default()
+    }
+
     /// Parse an erasure-certificate **document** in any of the shapes the reference emitter produces.
     ///
     /// A verifier that only accepts the form its author happened to test with is a verifier nobody can
@@ -898,8 +950,10 @@ impl Cert {
             serde_json::from_str(raw).map_err(|e| format!("not an erasure certificate: {e}"))?;
         use base64::Engine;
         let d = |s: &str| base64::engine::general_purpose::STANDARD.decode(s);
+        let v3 = CertV3Presence::of_json(&j);
         match (d(&j.chain_head), d(&j.signature)) {
             (Ok(chain_head), Ok(signature)) => Ok(Cert {
+                v3,
                 subject: j.subject,
                 erased: j.erased,
                 held: j.held,
@@ -1037,6 +1091,7 @@ impl Event {
             }
             let cert = j.erasure_certificate.map(|c| -> Result<Cert, String> {
                 Ok(Cert {
+                    v3: CertV3Presence::of_json(&c),
                     subject: c.subject,
                     erased: c.erased,
                     held: c.held,
@@ -1263,6 +1318,11 @@ impl Event {
             chain: pb.chain,
             chain_locator: pb.chain_locator,
             cert: pb.erasure_certificate.map(|c| Cert {
+                v3: CertV3Presence {
+                    request_locator: c.request_locator.is_some(),
+                    pinned_items: c.pinned_items.len(),
+                    request_entry_digest: !c.request_entry_digest.is_empty(),
+                },
                 subject: c.subject,
                 erased: c.erased,
                 held: c.held,
@@ -1401,6 +1461,15 @@ impl Event {
                 chain_head: c.chain_head.clone(),
                 issuer_aid: c.issuer_aid.clone(),
                 signature: c.signature.clone(),
+                // Presence is identity: each present v3 field re-encodes as an empty marker, whichever
+                // transport delivered it, so a v3 copy and a v1 copy never dedup into one.
+                request_locator: c.v3.request_locator.then(Vec::new),
+                pinned_items: vec![Vec::new(); c.v3.pinned_items],
+                request_entry_digest: if c.v3.request_entry_digest {
+                    vec![0]
+                } else {
+                    Vec::new()
+                },
             }),
             digest: self.digest.clone(),
             checksum: self.checksum.clone(),

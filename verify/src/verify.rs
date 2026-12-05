@@ -1122,6 +1122,17 @@ pub fn aid_to_key(aid: &str) -> Result<[u8; 32], String> {
 pub fn erasure_certificate(pinned_aid: &str, c: &Cert) -> Result<(), String> {
     use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 
+    // SB-P6.5: a v3 certificate (any of tags 12-14 set) signs a preimage this build does not have. It is
+    // refused as unsupported before any signature work, never checked against the v1 payload — that
+    // payload leaves 12-14 out, so a pass there would vouch for fields the signature check never saw.
+    if c.is_v3() {
+        return Err(
+            "this is an erasure certificate v3 (it carries request_locator, pinned_items or \
+             request_entry_digest), which this verifier does not support. It is refused, not checked \
+             against the v1 payload."
+                .to_string(),
+        );
+    }
     if pinned_aid != c.issuer_aid {
         return Err(format!(
             "the certificate names issuer '{}', but you pinned '{}'.\n  \
