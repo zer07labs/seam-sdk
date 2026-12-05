@@ -1221,7 +1221,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:2980-3002` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:2998-3020` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -2051,7 +2051,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:3014` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:3032` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -3798,3 +3798,14 @@ lifecycle fields stay outside it, checked once, before the first challenge).
 - **Port idioms:** Go reads `""` as absent (proto3 has no other absence for a string), so an empty `ask_id` is
   minted rather than refused there; Java and Kotlin use null for absent, as Python uses `None`.
 - **Status:** DECIDED (Opus, reversible: additive, dark, nothing on the wire).
+
+## 2026-12-05 — Tag 34 (`chain_locator`) is part of seam-verify's dedup identity (plans/w12-stage-b-t2.md)
+
+- **Assumption:** `with_identity` (`verify/src/wire.rs`) re-encodes tag 34, so two copies of one `event_id`
+  that differ only in `flow_seq` are refused as an impostor, not collapsed as a duplicate.
+- **Analysis (fresh Opus):** `seam-event.v1` §Stage B position gives one writer, which stamps the entry's own
+  committed, gap-free position. The chain link binds that position, so it cannot be re-stamped as tag 28
+  can. A redrive wraps the original unchanged. The runtime's own seam-verify dedups on the full event
+  encoding, tag 34 included, so this crate matches it on tag 34.
+- **Reopen if:** SB-F7's locator-keyed redrive ever re-emits one `event_id` with a new `flow_seq`.
+- **Status:** CONFIRMED (Opus, 2026-12-05; reversible, a one-line change and a patch release).

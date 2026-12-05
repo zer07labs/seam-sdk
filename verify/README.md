@@ -139,6 +139,16 @@ are a `"warnings"` array, present only when non-empty. Treat a `flow_ref` as a l
 as something this tool proved. (Checking `flow_ref.env` against the env a v6 Commitment seals needs the
 record's env, which the event stream does not carry: not checked yet.)
 
+#### Stage B position (`chain_locator`, tag 34) — 0.17.0
+
+A port-sealed `DECISION_SEALED` may carry `chain_locator` (`{tenant, flow_id, env, version, stripe,
+flow_seq}`): its Stage B chain and its gap-free position on it. The position replaces envelope `seq` and
+`tenant_seq`, which seam-event.v1 retires at T2. The locator is unsealed but **inside the event's
+identity**: two copies of one `event_id` that differ only in `flow_seq` are a hard failure, not a
+duplicate. It is refused when it names no Stage B chain (`MALFORMED LOCATOR`), sits on a `LEARNING_*`
+event, or names another tenant. In JSON, all six members are required when present. When an event carries
+no `seq`, a refusal names it as `seq 0 (flow_seq F on tenant/flow/env/vV/sS)`.
+
 #### Chain-keyed chains (`chain`, tag 29) — `chain_bundle` v2
 
 A chained event that carries `chain` (`{flow_id, env, seq, kind, version}`; present-but-empty is the cell

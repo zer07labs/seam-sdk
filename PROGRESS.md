@@ -1,3 +1,29 @@
+# PROGRESS — plans/w12-stage-b-t2.md (Stage B train T2, PR 1 tolerance; PR 2 removals draft)
+
+Branch `t2/write-path-removals` off main `983e361` (v0.197.0), worktree `/Users/Shared/zer07labs/seam-sdk-t2`. Rust only for PR 1.
+
+## Repo map (w12-stage-b-t2)
+(Function names, not line numbers: this PR moves the lines.)
+- verify/src/wire.rs — SeamEventPb (tags 3, 25, 34), ChainLocatorPb/Json, ChainRefPb/Json, SeamEventJson, Event + its two parse arms, with_identity, Event::at.
+- verify/src/verify.rs — check_kind_payload, check_locator, require_streams, dedup, walk (tag-29 keyed and legacy tenant arms).
+- verify/src/main.rs and verify/src/bundle.rs — the two sort_by_key(seq) sites (PR 2); bundle.rs batch_inclusion (sealed link by reference) and verify_bundle (sealed selection).
+- verify/src/stage_b.rs — ChainKey::new (locator validity), ChainEnv::parse.
+- verify/tests/ — integration tests; verify/tests/goldens/, verify/fixtures/evidence-bundle/ corpora.
+- PR 2 only: python/seam_sdk/admin.py and ts/src/admin.ts StreamEvents/ReportEventsConsumed/RedriveEvents request shapes.
+
+## Checkpoints (w12-stage-b-t2)
+- 2026-12-05 plan written; Opus review round 1 REVISE (8 items) applied — see plan §Plan review. Phases P1-P4, one PR.
+- 2026-12-05 Finalization: whole-PR Opus review PASS (2 minor gaps fixed in a778c8d); reconcile: tag-34 identity CONFIRMED (Opus). Shipping PR 1.
+- 2026-12-05 P4 DONE: seam-verify 0.17.0, CHANGELOG Unreleased, D-052, README tag-34 section. Python suite 4221 passed (after citation shift), ruff clean, verify/ cargo all green. Next: finalization (whole-PR Opus review) → reconcile → ship-it.
+- 2026-12-05 P3 DONE (inline gate green). Files: verify/src/wire.rs (Event::at + At Display), verify/src/verify.rs, verify/src/bundle.rs. Next: P4 version 0.17.0, CHANGELOG, D-052, full Python suite.
+- 2026-12-05 P2 DONE (inline gate green; test proven red on old code). Files: verify/src/bundle.rs. No new assumptions. Next: P3 diagnostics.
+- 2026-12-05 P1 DONE (inline gate: verify/ cargo test all green, clippy -D warnings, fmt). Files: verify/src/wire.rs (ChainLocatorPb/Json, tag 34, Event.chain_locator, identity), verify/src/verify.rs (check_locator + walk call + 6 tests). 1 assumption (tag 34 = identity). Next: P2 bundle ptr::eq.
+- 2026-12-05 Leader ruling (W52-632): T2 deletes tag 29 too; P9 wipes data. P2 slot-refill dropped (never runs on real data); P2 = bundle ptr::eq only; P3 suffix on tag 34 only.
+- PR strategy: one PR (P1-P4); all reversible reader-side changes in one versioned crate.
+- 2026-12-05 Report recipient is now `seam-runtime-27` (rt-leader-4), replacing seam-runtime-be. Rules unchanged.
+
+---
+
 # PROGRESS — plans/l1-sdk-req.md (decision-lifecycle-2026-12, L1-sdk-req)
 
 Branch `dl-sdk-req` off main `0ba2cc1` (v0.180.0), worktree `/Users/Shared/zer07labs/seam-sdk-dl-req`. One PR. Stubs: `make generate` (BSR) done.
@@ -4158,7 +4184,7 @@ from the list API the canary queries. Ordering is free and load-bearing: the loo
 first healthy candidate. The constant's comment also lost a false rationale — it justified the age
 spread as a hedge against a **retention** sweep, and no retention sweep has ever run here. The real
 yank predicate is "named in an advisory as unconditionally broken": 27 runs deleted only 0.7.7 and
-0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:3014`).
+0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:3032`).
 
 **Two claims of my own were overturned, and are corrected in place rather than dropped.** I had
 recorded that the `yank.yml` runs could not settle whether the `version:` qualifier is actually
@@ -4645,12 +4671,12 @@ green before any code changed.
   this — "rather than refusing outright" was wrong, fixed before merge). (2) the release's
   `retitle_changelog.sh` run shifted `CHANGELOG.md`'s "No yank" paragraph from line 1054 to 1056
   (a +2 insert right after `## Unreleased`), pushing `COMPATIBILITY.md:190` and
-  `DECISIONS.md:1222`'s `CHANGELOG.md:2534-2551` citations past the citation test's slack
-  tolerance; repointed both to `CHANGELOG.md:2536-2553`. Tested: `check_vendored_spec.py` OK via both
+  `DECISIONS.md:1222`'s `CHANGELOG.md:2552-2569` citations past the citation test's slack
+  tolerance; repointed both to `CHANGELOG.md:2554-2571`. Tested: `check_vendored_spec.py` OK via both
   `--from local` and `--from gh`; `test_compatibility_citations_resolve.py` 489 passed/0 failed
   standalone (was 4 failed). Verifier also flagged two pre-existing, gate-invisible citations
   elsewhere that the same +2 shift widened further — `DECISIONS.md:2035` cites
-  `CHANGELOG.md:2436` and `PROGRESS.md:3981` cites `CHANGELOG.md:2321`, both already ~130-250
+  `CHANGELOG.md:2454` and `PROGRESS.md:3981` cites `CHANGELOG.md:2339`, both already ~130-250
   lines stale before this release — out of scope for this release-unblock hotfix; filed as a
   follow-up issue rather than folded in here.
   **Rebased `feat/verify-anchor-tenant` onto this commit during `/sweep`'s ship pass.** Four
@@ -4660,7 +4686,7 @@ green before any code changed.
   `CHANGELOG.md`/`COMPATIBILITY.md`/`DECISIONS.md`: the feature branch's own new
   `## Unreleased` entry (16 lines) was kept above this hotfix's `## 0.33.3` header, which
   shifted "No yank" from this entry's `1056` to `1072` and recomputed the two citations above
-  (`CHANGELOG.md:2536-2553`) to `CHANGELOG.md:2552-2569` — verified against the exact
+  (`CHANGELOG.md:2554-2571`) to `CHANGELOG.md:2570-2587` — verified against the exact
   paragraph-boundary text at both the old and new line numbers before trusting the new range,
   not just the arithmetic. A dedicated ship-gate verifier independently re-derived this same
   shift from the diff and confirmed it exact.

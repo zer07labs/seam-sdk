@@ -135,6 +135,62 @@ pub struct SeamEventPb {
     pub leaf_count: u32,
     #[prost(bytes = "vec", repeated, tag = "33")]
     pub inclusion_path: Vec<Vec<u8>>,
+    /// tag 34 — the Stage B position (SB-F1, spec §Stage B position): the chain `(tenant, flow_id, env,
+    /// version, stripe)` and the entry's `flow_seq` in it. It replaces `seq` (tag 3) and `tenant_seq`
+    /// (tag 25), which retire at T2. UNSEALED on the event (bound by the Stage B chain link), and part of
+    /// the identity like tag 29: two copies at different positions are two claims, not one event
+    /// relabelled. Written only on a port-sealed `DECISION_SEALED`; checked by
+    /// [`crate::verify::check_locator`].
+    #[prost(message, optional, tag = "34")]
+    pub chain_locator: Option<ChainLocatorPb>,
+}
+
+/// `ChainLocator` (envelope tag 34, SB-F1): `{tenant = 1, flow_id = 2, env = 3, version = 4, stripe = 5,
+/// flow_seq = 6}`. Mirrors the runtime's `seam.event.v1.ChainLocator`; validity is
+/// [`crate::stage_b::ChainKey::new`] over the first five fields.
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct ChainLocatorPb {
+    #[prost(string, tag = "1")]
+    pub tenant: String,
+    #[prost(string, tag = "2")]
+    pub flow_id: String,
+    #[prost(string, tag = "3")]
+    pub env: String,
+    #[prost(uint32, tag = "4")]
+    pub version: u32,
+    #[prost(uint32, tag = "5")]
+    pub stripe: u32,
+    #[prost(uint64, tag = "6")]
+    pub flow_seq: u64,
+}
+
+/// The JSON projection of tag 34. All six members REQUIRED (spec §Stage B position: "a reader refuses an
+/// object missing any of them"); `flow_seq` 0, `version` 0 and `stripe` 0 are real values.
+#[derive(Deserialize)]
+pub struct ChainLocatorJson {
+    pub tenant: String,
+    pub flow_id: String,
+    pub env: String,
+    pub version: u32,
+    pub stripe: u32,
+    pub flow_seq: u64,
+}
+
+/// [`Event::at`]'s `Display`.
+pub struct At<'a>(&'a Event);
+
+impl std::fmt::Display for At<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "seq {}", self.0.seq)?;
+        match &self.0.chain_locator {
+            Some(l) if self.0.seq == 0 => write!(
+                f,
+                " (flow_seq {} on {}/{}/{}/v{}/s{})",
+                l.flow_seq, l.tenant, l.flow_id, l.env, l.version, l.stripe
+            ),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// `ChainManifest` (envelope tag 30), transcribed from `seam-event.v1.md` §CHAIN_MANIFEST. Fields 1-8,
@@ -470,6 +526,9 @@ pub struct SeamEventJson {
     /// Tag 29; omitted when absent.
     #[serde(default)]
     pub chain: Option<ChainRefJson>,
+    /// Tag 34 (SB-F1); omitted when absent.
+    #[serde(default)]
+    pub chain_locator: Option<ChainLocatorJson>,
     /// Tag 30; omitted when absent.
     #[serde(default)]
     pub chain_manifest: Option<ChainManifestJson>,
@@ -739,6 +798,8 @@ pub struct Event {
     pub flow_ref: Option<FlowRefPb>,
     /// Tag 29, the chain key's (kind, flow_id, env) and the entry's position — inside the identity.
     pub chain: Option<ChainRefPb>,
+    /// Tag 34, the Stage B chain and `flow_seq` (SB-F1) — inside the identity, like tag 29.
+    pub chain_locator: Option<ChainLocatorPb>,
     pub cert: Option<Cert>,
     /// The `CHAIN_HEAD_ATTESTATION` payload, when this event is one. `None` otherwise.
     pub attestation: Option<Attestation>,
@@ -1132,6 +1193,14 @@ impl Event {
                     kind: c.kind,
                     version: c.version,
                 }),
+                chain_locator: j.chain_locator.map(|l| ChainLocatorPb {
+                    tenant: l.tenant,
+                    flow_id: l.flow_id,
+                    env: l.env,
+                    version: l.version,
+                    stripe: l.stripe,
+                    flow_seq: l.flow_seq,
+                }),
                 cert: cert.transpose()?,
                 attestation: attestation.transpose()?,
                 manifest: manifest.transpose()?,
@@ -1192,6 +1261,7 @@ impl Event {
             stream_id: pb.stream_id,
             flow_ref: pb.flow_ref,
             chain: pb.chain,
+            chain_locator: pb.chain_locator,
             cert: pb.erasure_certificate.map(|c| Cert {
                 subject: c.subject,
                 erased: c.erased,
@@ -1311,6 +1381,8 @@ impl Event {
             // Tag 29 IS identity: it names the chain key, so a copy relabelled into another chain is
             // an impostor, not a duplicate.
             chain: self.chain.clone(),
+            // Tag 34 IS identity, for the same reason: it names a chain and a position on it.
+            chain_locator: self.chain_locator.clone(),
             // Presence is identity: each present unmodelled slot re-encodes as an EMPTY sub-message,
             // whichever transport delivered it, so one event has one identity over JSON and protobuf
             // alike. Left out, a copy carrying a foreign payload and a clean copy of the same event
@@ -1356,6 +1428,15 @@ impl Event {
     #[cfg(test)]
     pub(crate) fn with_identity_for_tests(self) -> Self {
         self.with_identity()
+    }
+
+    /// Where this event sits, for a refusal message: `seq N` (today's text), plus
+    /// ` (flow_seq F on tenant/flow/env/vV/sS)` when `seq` is 0 and the event carries its Stage B position
+    /// (tag 34). Once tag 3 retires (seam-event.v1 T2) `seq` reads 0 on every event, and the locator is what
+    /// still names the one a message is about. The suffix keys on tag 34, not on `seq == 0` alone: the
+    /// goldens start at `seq` 0.
+    pub fn at(&self) -> At<'_> {
+        At(self)
     }
 
     /// Is this event a link in the chain? **By field presence, per the spec — never by `kind`.**
@@ -2133,5 +2214,83 @@ mod tests {
                 "{key}: null is absent"
             );
         }
+    }
+
+    /// SB-F1 tag 34 on both transports, in the post-T2 shape (no tag 3, no tag 25): pb and JSON decode to
+    /// the same locator and the same identity, and the identity carries the locator.
+    #[test]
+    fn chain_locator_is_identity_on_both_transports_without_seq() {
+        let locator = ChainLocatorPb {
+            tenant: "acme".into(),
+            flow_id: "payments".into(),
+            env: "sandbox".into(),
+            version: 2,
+            stripe: 3,
+            flow_seq: 0,
+        };
+        let pb = SeamEventPb {
+            schema_version: "seam-event.v1".into(),
+            event_id: "dev/x1".into(),
+            stream_id: "dev".into(),
+            tenant: "acme".into(),
+            kind: "AUDIT_ENTRY".into(),
+            chain_locator: Some(locator.clone()),
+            ..Default::default()
+        };
+        let raw = pb.encode_to_vec();
+        let from_pb = Event::parse(&b64e(&raw)).expect("pb without tags 3/25 parses");
+        let json = r#"{"schema_version":"seam-event.v1","event_id":"dev/x1","stream_id":"dev",
+            "tenant":"acme","kind":"AUDIT_ENTRY","prev_checksum":"",
+            "chain_locator":{"tenant":"acme","flow_id":"payments","env":"sandbox","version":2,
+                             "stripe":3,"flow_seq":0}}"#
+            .replace('\n', "");
+        let from_json = Event::parse(&json).expect("JSON without seq/tenant_seq parses");
+        assert_eq!(from_pb.seq, 0);
+        assert_eq!(from_pb.tenant_seq, None, "absent tag 25 stays absent");
+        assert_eq!(from_pb.chain_locator.as_ref(), Some(&locator));
+        assert_eq!(
+            from_json.chain_locator.as_ref(),
+            Some(&locator),
+            "flow_seq 0 is a real position"
+        );
+        assert_eq!(
+            from_pb.bytes, from_json.bytes,
+            "one event, two transports, one identity"
+        );
+
+        let mut bare = from_pb.clone();
+        bare.chain_locator = None;
+        assert_ne!(
+            bare.with_identity_for_tests().bytes,
+            from_pb.bytes,
+            "tag 34 reaches the identity"
+        );
+    }
+
+    /// A present JSON locator writes all six members; a reader refuses one missing any of them.
+    #[test]
+    fn a_json_locator_missing_a_member_is_refused() {
+        let full = serde_json::json!({"tenant":"acme","flow_id":"_default","env":"live","version":0,
+                                      "stripe":0,"flow_seq":5});
+        for member in ["tenant", "flow_id", "env", "version", "stripe", "flow_seq"] {
+            let mut l = full.clone();
+            l.as_object_mut().unwrap().remove(member);
+            let line = serde_json::json!({"schema_version":"seam-event.v1","event_id":"dev/x1",
+                "stream_id":"dev","tenant":"acme","kind":"AUDIT_ENTRY","prev_checksum":"",
+                "chain_locator": l})
+            .to_string();
+            let err = Event::parse(&line)
+                .err()
+                .unwrap_or_else(|| panic!("missing {member} parsed"));
+            assert!(err.contains(member), "missing {member}: {err}");
+        }
+        let line = serde_json::json!({"schema_version":"seam-event.v1","event_id":"dev/x1",
+            "stream_id":"dev","tenant":"acme","kind":"AUDIT_ENTRY","prev_checksum":"",
+            "chain_locator": null})
+        .to_string();
+        assert!(Event::parse(&line)
+            .expect("null is absent")
+            .chain_locator
+            .is_none());
     }
 }
