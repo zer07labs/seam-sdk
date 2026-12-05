@@ -484,7 +484,14 @@ export function verifyDeferredAck(
     try {
       const text = typeof envelope === "string" ? envelope : new TextDecoder("utf-8", { fatal: true }).decode(envelope);
       envelope = JSON.parse(text);
-    } catch {
+      // JS numbers cannot tell `1` from `1.0` or `1e0` after the parse; the reference reads `signed_at_ms` as a
+      // u64 and refuses any other spelling, so the raw token must be plain digits (inside `ack_jcs`, a JSON string,
+      // the key's quotes are escaped and never match here).
+      for (const m of text.matchAll(/"signed_at_ms"\s*:\s*([^\s,}]*)/g)) {
+        if (!/^(0|[1-9][0-9]*)$/.test(m[1] ?? "")) throw sigBad("signature.signed_at_ms is not an integer");
+      }
+    } catch (e) {
+      if (e instanceof GateDeferredRefusedError) throw e;
       throw sigBad("the envelope is not JSON");
     }
   }

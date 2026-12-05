@@ -147,3 +147,15 @@ test("envelope text, bytes and a key record verify alike", () => {
   assert.deepEqual(verifyDeferredAck(e, { [KEY_ID]: PK }), want);
   assert.equal(refusedClass(() => verifyDeferredAck(e, {})), "signature");
 });
+
+test("signed_at_ms in envelope text must be spelled as plain digits, as the reference reads a u64", () => {
+  const good = CASES.requested_certified.envelope;
+  const text = JSON.stringify(good);
+  const at = String(good.signature.signed_at_ms);
+  verifyDeferredAck(text, KEYS);
+  for (const spelling of [`${at}.0`, `${Number(at) / 1000}e3`, `${at}E0`]) {
+    const bad = text.replace(`"signed_at_ms":${at}`, `"signed_at_ms":${spelling}`);
+    assert.notEqual(bad, text);
+    assert.equal(refusedClass(() => verifyDeferredAck(bad, KEYS)), "signature", spelling);
+  }
+});
