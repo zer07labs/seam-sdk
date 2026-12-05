@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.200.0 — 2026-12-05
+
 ### `seam-verify` 0.18.0 — control payload v2, and an erasure certificate v3 is refused (SB-P6.5)
 
 The runtime's SB-P6.5 adds control payload v2 on the `_control` chain and a v3 erasure certificate. Only
