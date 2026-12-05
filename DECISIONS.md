@@ -1221,7 +1221,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:2998-3020` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:3014-3036` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -2051,7 +2051,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:3032` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:3048` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -3809,3 +3809,22 @@ lifecycle fields stay outside it, checked once, before the first challenge).
   encoding, tag 34 included, so this crate matches it on tag 34.
 - **Reopen if:** SB-F7's locator-keyed redrive ever re-emits one `event_id` with a new `flow_seq`.
 - **Status:** CONFIRMED (Opus, 2026-12-05; reversible, a one-line change and a patch release).
+
+## 2026-12-05 — decision-api's deferred acknowledgement: a value layer, the vectors as oracle (`l5-deferred`)
+
+### D-L5DEF — read the draft format, change nothing on the wire
+
+- **Context:** decision-api added `decision-api-gate-deferred.v1` (its `docs/specs/decision-api-gate-deferred.v1.md`,
+  draft, not pinned, dark behind `deferred.enabled`). The runtime half that would seal the `requested` and
+  `decided` records is PLAN-LATER, the proto has no deferred mode, and no SDK code calls decision-api.
+- **Decision:** a value layer only, in Python and TS: the request's checked values, the acknowledgement's decode,
+  checks and strict Ed25519 verification, and the decided-answer link. No stub, wire or client change, and no new
+  dependency. The link reads the v2 answer's JSON form, because the compact walk (`GateAnswerFacts`) does not
+  carry the tenant, env, flow, `answered_at_ms`, `control_gen` or the draw that the link compares.
+- **Oracle:** `conformance/gate_deferred_v1_vectors.json`, a byte copy of decision-api's bundle (source and sha256
+  in COMPATIBILITY.md §2). Every case replays in both languages, and a case of an unknown shape fails the suite.
+- **Not ported:** Go, Java, Kotlin and `seam-verify`; they have no session client, and nothing seals a deferred
+  record yet.
+- **Reopen if:** the hub freezes the format (re-copy the pinned bundle; a changed format is a new bundle version),
+  or the runtime half lands and a client needs to send the ask.
+- **Status:** DECIDED (Opus, reversible: additive, dark, nothing on the wire).

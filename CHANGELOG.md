@@ -34,6 +34,22 @@ already read `chain_locator`, and no client reads the retiring fields.
 - `Event` gains a public field, `chain_locator`. Code that builds an `Event` literal needs it, which is
   why this is a minor version (verify `DECISIONS.md` D-052).
 
+### Added — decision-api's deferred acknowledgement, value layer (dark, draft format, not pinned)
+
+decision-api added a draft `decision-api-gate-deferred.v1` format: a signed `requested` acknowledgement for a
+deferred decision, and a rule that links a later plain v2 Gate answer to it. This release reads it. Nothing
+sends a deferred ask and nothing seals one: the runtime half is not built, and the hub has not frozen the format.
+
+- Python (`seam_sdk`) and TS: check a deferred request's values (`check_deferred_request` /
+  `checkDeferredRequest`), check an acknowledgement (`check_deferred_ack` / `checkDeferredAck`), verify its
+  envelope (`verify_deferred_ack` / `verifyDeferredAck`: exact keys, the leaf, a strict Ed25519 signature over
+  the 70-byte message, `ack_jcs` as the JCS of its own parse, the signing time), and link a decided v2 answer
+  (`check_decided_link` / `checkDecidedLink`). Refusals carry the spec's class (`signature` or `binding`), or
+  decision-api's status and code for a request.
+- `conformance/gate_deferred_v1_vectors.json`: a byte copy of decision-api's bundle, replayed in full in both
+  languages. Go, Java, Kotlin and `seam-verify` are not ported.
+- No new dependency (`cryptography` in Python, `@noble/*` in TS), and no stub, wire or client change.
+
 ## 0.197.0 — 2026-12-05
 
 ## 0.196.0 — 2026-12-05
