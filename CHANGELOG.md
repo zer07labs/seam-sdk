@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.199.0 — 2026-12-05
+
 ## 0.198.0 — 2026-12-05
 
 ### `seam-verify` 0.17.0 — reads a seam-event.v1 stream without `seq`/`tenant_seq` (Stage B T2, PR 1)
