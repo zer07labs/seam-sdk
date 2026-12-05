@@ -4158,7 +4158,7 @@ from the list API the canary queries. Ordering is free and load-bearing: the loo
 first healthy candidate. The constant's comment also lost a false rationale — it justified the age
 spread as a hedge against a **retention** sweep, and no retention sweep has ever run here. The real
 yank predicate is "named in an advisory as unconditionally broken": 27 runs deleted only 0.7.7 and
-0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:3001`).
+0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:3010`).
 
 **Two claims of my own were overturned, and are corrected in place rather than dropped.** I had
 recorded that the `yank.yml` runs could not settle whether the `version:` qualifier is actually
@@ -4645,12 +4645,12 @@ green before any code changed.
   this — "rather than refusing outright" was wrong, fixed before merge). (2) the release's
   `retitle_changelog.sh` run shifted `CHANGELOG.md`'s "No yank" paragraph from line 1054 to 1056
   (a +2 insert right after `## Unreleased`), pushing `COMPATIBILITY.md:190` and
-  `DECISIONS.md:1222`'s `CHANGELOG.md:2521-2538` citations past the citation test's slack
-  tolerance; repointed both to `CHANGELOG.md:2523-2540`. Tested: `check_vendored_spec.py` OK via both
+  `DECISIONS.md:1222`'s `CHANGELOG.md:2530-2547` citations past the citation test's slack
+  tolerance; repointed both to `CHANGELOG.md:2532-2549`. Tested: `check_vendored_spec.py` OK via both
   `--from local` and `--from gh`; `test_compatibility_citations_resolve.py` 489 passed/0 failed
   standalone (was 4 failed). Verifier also flagged two pre-existing, gate-invisible citations
   elsewhere that the same +2 shift widened further — `DECISIONS.md:2035` cites
-  `CHANGELOG.md:2423` and `PROGRESS.md:3981` cites `CHANGELOG.md:2308`, both already ~130-250
+  `CHANGELOG.md:2432` and `PROGRESS.md:3981` cites `CHANGELOG.md:2317`, both already ~130-250
   lines stale before this release — out of scope for this release-unblock hotfix; filed as a
   follow-up issue rather than folded in here.
   **Rebased `feat/verify-anchor-tenant` onto this commit during `/sweep`'s ship pass.** Four
@@ -4660,7 +4660,7 @@ green before any code changed.
   `CHANGELOG.md`/`COMPATIBILITY.md`/`DECISIONS.md`: the feature branch's own new
   `## Unreleased` entry (16 lines) was kept above this hotfix's `## 0.33.3` header, which
   shifted "No yank" from this entry's `1056` to `1072` and recomputed the two citations above
-  (`CHANGELOG.md:2523-2540`) to `CHANGELOG.md:2539-2556` — verified against the exact
+  (`CHANGELOG.md:2532-2549`) to `CHANGELOG.md:2548-2565` — verified against the exact
   paragraph-boundary text at both the old and new line numbers before trusting the new range,
   not just the arithmetic. A dedicated ship-gate verifier independently re-derived this same
   shift from the diff and confirmed it exact.
@@ -5611,3 +5611,9 @@ Checkpoints:
 - P4 DONE 2026-11-30T11:51:44Z: StepJournal + Stage B retry arms (Python sync/async, TS); Opus verify PASS round 1 (skip-logic test and budget wording added after).
 - P5 DONE 2026-11-30T11:51:44Z: CHANGELOG Unreleased, COMPATIBILITY 0.162.0 section, docstrings, citation re-anchoring; all local gates green (pytest 3597, TS 817, go, java, kotlin, cargo test/clippy/fmt, contract exit 0, vendored spec current).
 - Final verify FAIL x1 (Gate act-by row claimed live; split to F3), fixed with README ids section and COMPATIBILITY §4 id/locator rows.
+
+## L5-dx-sdk (2026-12-05, `plans/l5-dx-sdk.md`)
+- P1 DONE: `conformance/gate_request_vectors.json`; Python 134 + TS 6 replays green (today's behaviour).
+- P2 DONE: Go `lifecycle` (vectors + Go map types, copies, zero values).
+- P3 DONE: Java `GateRequest` (9 tests). P4 DONE: Kotlin `GateRequest` (9 tests).
+- P5 DONE: README (root + go), CHANGELOG Unreleased, DECISIONS D-L5DX.

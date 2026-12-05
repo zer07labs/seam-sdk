@@ -1,0 +1,697 @@
+{
+ "description": "seam-sdk Gate request-half vectors (L5-dx-sdk). Authored in this repo from the reference implementations python/seam_sdk/_lifecycle.py and ts/src/lifecycle.ts, themselves from seam-runtime seam.proto (GateCase, GateUnit, GateAnswer, PrepareDecisionRequest), docs/specs/decision-lifecycle-api.v1.md (the typed-case grammar) and decision-lifecycle-rules.v1.md section 2 check 3. Every SDK language replays this file. 'ok' is accept or refuse; each port words its own reason.",
+ "domain": {
+  "case_utf8": "{}",
+  "valid": [
+   "payments",
+   "a",
+   "A.b_c:d-9",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  ],
+  "invalid": [
+   "",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "pay ments",
+   "pay/ments",
+   "é",
+   "pay\nments"
+  ]
+ },
+ "case": {
+  "domain": "payments",
+  "note": "case_utf8: the bytes are this string's UTF-8; case_hex: the bytes; case_object: the map form, decoded by the port's own JSON reader.",
+  "cases": [
+   {
+    "case_utf8": "{}",
+    "ok": true,
+    "why": "empty object"
+   },
+   {
+    "case_utf8": "{\"a\":1}",
+    "ok": true,
+    "why": "one number"
+   },
+   {
+    "case_utf8": " \t\r\n{ \"amount\" : 9007199254740991 , \"x\":-9007199254740991 }\n",
+    "ok": true,
+    "why": "JSON whitespace and the integer bounds"
+   },
+   {
+    "case_utf8": "{\"f\":9007199254740991.0}",
+    "ok": true,
+    "why": "a double at the bound"
+   },
+   {
+    "case_utf8": "{\"b\":true,\"c\":false,\"s\":\"x\"}",
+    "ok": true,
+    "why": "booleans and a string"
+   },
+   {
+    "case_utf8": "{\"k\":\"\\u00e9\"}",
+    "ok": true,
+    "why": "an escaped BMP character"
+   },
+   {
+    "case_utf8": "{\"k\":\"é中\"}",
+    "ok": true,
+    "why": "raw multi-byte UTF-8"
+   },
+   {
+    "case_utf8": "{\"k\":\"\\ud83d\\ude00\"}",
+    "ok": true,
+    "why": "an escaped surrogate pair"
+   },
+   {
+    "case_utf8": "{\"k\":\"😀\"}",
+    "ok": true,
+    "why": "a raw astral character"
+   },
+   {
+    "case_utf8": "{\"k\":\"a\\\"b\\\\c\\/d\\b\\f\\n\\r\\t\"}",
+    "ok": true,
+    "why": "every short escape"
+   },
+   {
+    "case_utf8": "{\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\":1}",
+    "ok": true,
+    "why": "a 64-character key"
+   },
+   {
+    "case_utf8": "{\"A_z9\":\"v\"}",
+    "ok": true,
+    "why": "key grammar"
+   },
+   {
+    "case_utf8": "{\"n\":1e3,\"m\":1.5E+2,\"p\":2e-3,\"z\":-0,\"h\":0.5}",
+    "ok": true,
+    "why": "number forms"
+   },
+   {
+    "case_utf8": "{\"a\":1,\"\\u0062\":2}",
+    "ok": true,
+    "why": "an escaped key that decodes to a distinct name"
+   },
+   {
+    "case_utf8": "[]",
+    "ok": false,
+    "why": "an array"
+   },
+   {
+    "case_utf8": "\"x\"",
+    "ok": false,
+    "why": "a string"
+   },
+   {
+    "case_utf8": "1",
+    "ok": false,
+    "why": "a number"
+   },
+   {
+    "case_utf8": "null",
+    "ok": false,
+    "why": "null"
+   },
+   {
+    "case_utf8": "",
+    "ok": false,
+    "why": "empty bytes"
+   },
+   {
+    "case_utf8": "   ",
+    "ok": false,
+    "why": "whitespace only"
+   },
+   {
+    "case_utf8": "{",
+    "ok": false,
+    "why": "unterminated"
+   },
+   {
+    "case_utf8": "{\"a\":1",
+    "ok": false,
+    "why": "unterminated after a member"
+   },
+   {
+    "case_utf8": "{\"a\":1}x",
+    "ok": false,
+    "why": "trailing content"
+   },
+   {
+    "case_utf8": "{\"a\":1}{\"b\":2}",
+    "ok": false,
+    "why": "two objects"
+   },
+   {
+    "case_utf8": "{\"a\":1,}",
+    "ok": false,
+    "why": "trailing comma"
+   },
+   {
+    "case_utf8": "{,}",
+    "ok": false,
+    "why": "a bare comma"
+   },
+   {
+    "case_utf8": "{\"a\" 1}",
+    "ok": false,
+    "why": "missing colon"
+   },
+   {
+    "case_utf8": "{\"a\":1 \"b\":2}",
+    "ok": false,
+    "why": "missing comma"
+   },
+   {
+    "case_utf8": "{'a':1}",
+    "ok": false,
+    "why": "single quotes"
+   },
+   {
+    "case_utf8": "{a:1}",
+    "ok": false,
+    "why": "an unquoted key"
+   },
+   {
+    "case_utf8": "{\"a\":null}",
+    "ok": false,
+    "why": "a null value"
+   },
+   {
+    "case_utf8": "{\"a\":\"\"}",
+    "ok": false,
+    "why": "an empty string value"
+   },
+   {
+    "case_utf8": "{\"a\":{}}",
+    "ok": false,
+    "why": "a nested object"
+   },
+   {
+    "case_utf8": "{\"a\":[]}",
+    "ok": false,
+    "why": "a nested array"
+   },
+   {
+    "case_utf8": "{\"a\":[1]}",
+    "ok": false,
+    "why": "a nested array with a member"
+   },
+   {
+    "case_utf8": "{\"a\":9007199254740992}",
+    "ok": false,
+    "why": "an integer past 2^53-1"
+   },
+   {
+    "case_utf8": "{\"a\":-9007199254740992}",
+    "ok": false,
+    "why": "a negative integer past 2^53-1"
+   },
+   {
+    "case_utf8": "{\"a\":9007199254740993}",
+    "ok": false,
+    "why": "an integer a double would round"
+   },
+   {
+    "case_utf8": "{\"a\":9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}",
+    "ok": false,
+    "why": "a 400-digit integer"
+   },
+   {
+    "case_utf8": "{\"a\":9007199254740992.0}",
+    "ok": false,
+    "why": "a double past 2^53-1"
+   },
+   {
+    "case_utf8": "{\"a\":9007199254740991.5}",
+    "ok": false,
+    "why": "a double that rounds past the bound"
+   },
+   {
+    "case_utf8": "{\"a\":1e400}",
+    "ok": false,
+    "why": "an overflowing double"
+   },
+   {
+    "case_utf8": "{\"a\":-1e400}",
+    "ok": false,
+    "why": "a negative overflowing double"
+   },
+   {
+    "case_utf8": "{\"a\":NaN}",
+    "ok": false,
+    "why": "NaN"
+   },
+   {
+    "case_utf8": "{\"a\":Infinity}",
+    "ok": false,
+    "why": "Infinity"
+   },
+   {
+    "case_utf8": "{\"a\":-Infinity}",
+    "ok": false,
+    "why": "-Infinity"
+   },
+   {
+    "case_utf8": "{\"a\":01}",
+    "ok": false,
+    "why": "a leading zero"
+   },
+   {
+    "case_utf8": "{\"a\":1.}",
+    "ok": false,
+    "why": "a bare decimal point"
+   },
+   {
+    "case_utf8": "{\"a\":.5}",
+    "ok": false,
+    "why": "no integer part"
+   },
+   {
+    "case_utf8": "{\"a\":+1}",
+    "ok": false,
+    "why": "a plus sign"
+   },
+   {
+    "case_utf8": "{\"a\":-}",
+    "ok": false,
+    "why": "a bare minus"
+   },
+   {
+    "case_utf8": "{\"a\":1e}",
+    "ok": false,
+    "why": "an empty exponent"
+   },
+   {
+    "case_utf8": "{\"a\":0x10}",
+    "ok": false,
+    "why": "hex"
+   },
+   {
+    "case_utf8": "{\"a\":tru}",
+    "ok": false,
+    "why": "a truncated literal"
+   },
+   {
+    "case_utf8": "{\"a\":True}",
+    "ok": false,
+    "why": "a capitalised literal"
+   },
+   {
+    "case_utf8": "{\"a\":\"\\ud800\"}",
+    "ok": false,
+    "why": "a lone high surrogate"
+   },
+   {
+    "case_utf8": "{\"a\":\"\\udc00x\"}",
+    "ok": false,
+    "why": "a lone low surrogate"
+   },
+   {
+    "case_utf8": "{\"a\":\"\\ud800\\u0041\"}",
+    "ok": false,
+    "why": "a high surrogate followed by a non-surrogate"
+   },
+   {
+    "case_utf8": "{\"a\":\"\\ude00\\ud83d\"}",
+    "ok": false,
+    "why": "a reversed pair"
+   },
+   {
+    "case_utf8": "{\"a\":\"\\x\"}",
+    "ok": false,
+    "why": "an invalid escape"
+   },
+   {
+    "case_utf8": "{\"a\":\"\\u12\"}",
+    "ok": false,
+    "why": "a short unicode escape"
+   },
+   {
+    "case_utf8": "{\"a\":\"\\u12G4\"}",
+    "ok": false,
+    "why": "a non-hex unicode escape"
+   },
+   {
+    "case_utf8": "{\"a\":\"x\ty\"}",
+    "ok": false,
+    "why": "a raw control character in a string"
+   },
+   {
+    "case_utf8": "{\"a\":\"x",
+    "ok": false,
+    "why": "an unterminated string"
+   },
+   {
+    "case_utf8": "{\"a\":1,\"a\":2}",
+    "ok": false,
+    "why": "a repeated key"
+   },
+   {
+    "case_utf8": "{\"a\":1,\"\\u0061\":2}",
+    "ok": false,
+    "why": "a repeated key, one escaped"
+   },
+   {
+    "case_utf8": "{\"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\":1}",
+    "ok": false,
+    "why": "a 65-character key"
+   },
+   {
+    "case_utf8": "{\"\":1}",
+    "ok": false,
+    "why": "an empty key"
+   },
+   {
+    "case_utf8": "{\"a-b\":1}",
+    "ok": false,
+    "why": "a key outside the grammar"
+   },
+   {
+    "case_utf8": "{\"é\":1}",
+    "ok": false,
+    "why": "a non-ASCII key"
+   },
+   {
+    "case_utf8": "{\"\\ud800\":1}",
+    "ok": false,
+    "why": "a lone surrogate key"
+   },
+   {
+    "case_hex": "7b2261223a22ff227d",
+    "ok": false,
+    "why": "invalid UTF-8"
+   },
+   {
+    "case_hex": "7b2261223a22c3227d",
+    "ok": false,
+    "why": "truncated UTF-8"
+   },
+   {
+    "case_hex": "7b2261223a22eda080227d",
+    "ok": false,
+    "why": "an encoded surrogate (CESU) is not UTF-8"
+   },
+   {
+    "case_hex": "efbbbf7b2261223a317d",
+    "ok": false,
+    "why": "a byte-order mark"
+   },
+   {
+    "case_hex": "7b2261223a317d00",
+    "ok": false,
+    "why": "a trailing NUL"
+   },
+   {
+    "case_hex": "7b2261223a317d0c",
+    "ok": false,
+    "why": "a form feed is not JSON whitespace"
+   },
+   {
+    "case_object": {},
+    "ok": true,
+    "why": "an empty map"
+   },
+   {
+    "case_object": {
+     "a": 1,
+     "s": "x",
+     "b": true,
+     "f": 0.5
+    },
+    "ok": true,
+    "why": "scalars"
+   },
+   {
+    "case_object": {
+     "amount": 9007199254740991
+    },
+    "ok": true,
+    "why": "the bound"
+   },
+   {
+    "case_object": {
+     "a": null
+    },
+    "ok": false,
+    "why": "a null value"
+   },
+   {
+    "case_object": {
+     "a": ""
+    },
+    "ok": false,
+    "why": "an empty string"
+   },
+   {
+    "case_object": {
+     "a": {
+      "b": 1
+     }
+    },
+    "ok": false,
+    "why": "a nested object"
+   },
+   {
+    "case_object": {
+     "a": [
+      1
+     ]
+    },
+    "ok": false,
+    "why": "a nested array"
+   },
+   {
+    "case_object": {
+     "a": 9007199254740992
+    },
+    "ok": false,
+    "why": "past the bound"
+   },
+   {
+    "case_object": {
+     "bad-key": 1
+    },
+    "ok": false,
+    "why": "a key outside the grammar"
+   },
+   {
+    "case_object": {
+     "": 1
+    },
+    "ok": false,
+    "why": "an empty key"
+   }
+  ]
+ },
+ "unit": {
+  "business_event": [
+   {
+    "id": "evt-1",
+    "ok": true,
+    "why": "an event id"
+   },
+   {
+    "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "ok": true,
+    "why": "256 bytes"
+   },
+   {
+    "id": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "ok": true,
+    "why": "256 UTF-8 bytes in 128 characters"
+   },
+   {
+    "id": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééx",
+    "ok": false,
+    "why": "257 UTF-8 bytes"
+   },
+   {
+    "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "ok": false,
+    "why": "257 bytes"
+   },
+   {
+    "id": "",
+    "ok": false,
+    "why": "empty"
+   }
+  ],
+  "first_decision": [
+   {
+    "id": "dec:acme:payments:l:01890a5d-ac96-774b-bcce-b302099a8057",
+    "ok": true,
+    "why": "a v2 live id"
+   },
+   {
+    "id": "dec:acme:payments:s1:01890a5d-ac96-774b-bcce-b302099a8057",
+    "ok": true,
+    "why": "a v2 sandbox id"
+   },
+   {
+    "id": "dec:acme:01890a5d-ac96-774b-bcce-b302099a8057",
+    "ok": false,
+    "why": "a v1 id"
+   },
+   {
+    "id": "dec:acme:payments:x:01890a5d-ac96-774b-bcce-b302099a8057",
+    "ok": false,
+    "why": "a bad placement"
+   },
+   {
+    "id": "nonsense",
+    "ok": false,
+    "why": "not a decision id"
+   },
+   {
+    "id": "",
+    "ok": false,
+    "why": "empty"
+   }
+  ]
+ },
+ "answer": [
+  {
+   "form": "full_json",
+   "hex": "7b2276223a327d",
+   "ok": true,
+   "why": "full JSON form"
+  },
+  {
+   "form": "compact",
+   "hex": "d2020000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "ok": true,
+   "why": "compact form"
+  },
+  {
+   "form": "compact",
+   "hex": "d202",
+   "ok": true,
+   "why": "the magic alone (length is the runtime's)"
+  },
+  {
+   "form": "full_json",
+   "hex": "",
+   "ok": false,
+   "why": "empty full form"
+  },
+  {
+   "form": "compact",
+   "hex": "",
+   "ok": false,
+   "why": "empty compact form"
+  },
+  {
+   "form": "compact",
+   "hex": "d2030000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "ok": false,
+   "why": "wrong compact version"
+  },
+  {
+   "form": "compact",
+   "hex": "d2",
+   "ok": false,
+   "why": "one byte"
+  },
+  {
+   "form": "compact",
+   "hex": "7b7d",
+   "ok": false,
+   "why": "JSON in the compact slot"
+  }
+ ],
+ "fields": [
+  {
+   "ok": true,
+   "why": "nothing (today's bytes)"
+  },
+  {
+   "prepare_id": "01890a5d-ac96-774b-bcce-b302099a8057",
+   "decision_id": "dec:acme:payments:l:01890a5d-ac96-774b-bcce-b302099a8057",
+   "ok": true,
+   "why": "a prepared commit"
+  },
+  {
+   "prepare_id": "01890a5d-ac96-774b-bcce-b302099a8057",
+   "decision_id": "dec:acme:payments:l:01890a5d-ac96-774b-bcce-b302099a8057",
+   "answer": true,
+   "ok": true,
+   "why": "a prepared commit with its answer"
+  },
+  {
+   "prepare_id": "01890a5d-ac96-774b-bcce-b302099a8057",
+   "ok": false,
+   "why": "prepare_id without decision_id"
+  },
+  {
+   "decision_id": "dec:acme:payments:l:01890a5d-ac96-774b-bcce-b302099a8057",
+   "ok": false,
+   "why": "decision_id without prepare_id"
+  },
+  {
+   "answer": true,
+   "ok": false,
+   "why": "an answer without its prepare_id"
+  },
+  {
+   "prepare_id": "8f14e45f-ceea-467a-9575-6c2b2a1f8d3e",
+   "decision_id": "dec:acme:payments:l:01890a5d-ac96-774b-bcce-b302099a8057",
+   "ok": false,
+   "why": "a v4 prepare_id"
+  },
+  {
+   "prepare_id": "01890A5D-AC96-774B-BCCE-B302099A8057",
+   "decision_id": "dec:acme:payments:l:01890a5d-ac96-774b-bcce-b302099a8057",
+   "ok": false,
+   "why": "an uppercase prepare_id"
+  },
+  {
+   "prepare_id": "01890a5d-ac96-774b-bcce-b302099a8057",
+   "decision_id": "dec:acme:01890a5d-ac96-774b-bcce-b302099a8057",
+   "ok": false,
+   "why": "a v1 decision_id"
+  },
+  {
+   "prepare_id": "01890a5d-ac96-774b-bcce-b302099a8057",
+   "decision_id": "dec:acme",
+   "ok": false,
+   "why": "a malformed decision_id"
+  }
+ ],
+ "prepare": [
+  {
+   "ok": true,
+   "why": "no ids: an ask_id is minted"
+  },
+  {
+   "ask_id": "01890a5d-ac96-774b-bcce-b302099a8057",
+   "ok": true,
+   "why": "a given ask_id"
+  },
+  {
+   "decision_id": "dec:acme:payments:l:01890a5d-ac96-774b-bcce-b302099a8057",
+   "ok": true,
+   "why": "a re-ask under a v2 decision id"
+  },
+  {
+   "decision_id": "dec:acme:payments:l:01890a5d-ac96-774b-bcce-b302099a8057",
+   "ask_id": "01890a5d-ac96-774b-bcce-b302099a8057",
+   "ok": true,
+   "why": "both"
+  },
+  {
+   "ask_id": "8f14e45f-ceea-467a-9575-6c2b2a1f8d3e",
+   "ok": false,
+   "why": "a v4 ask_id"
+  },
+  {
+   "ask_id": "",
+   "ok": false,
+   "why": "an empty ask_id"
+  },
+  {
+   "decision_id": "dec:acme:01890a5d-ac96-774b-bcce-b302099a8057",
+   "ok": false,
+   "why": "a v1 decision_id"
+  }
+ ]
+}

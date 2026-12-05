@@ -63,6 +63,16 @@ Also, outside `vectors.json`:
   on a plane in `allow` subject-header posture; a `deny` or peer-cert plane strips it, so the read is
   at `Public`.
 
+- **`lifecycle`** (L5-dx-sdk) — the decision lifecycle's request half as checked values, pinned by
+  `conformance/gate_request_vectors.json`: `GateCaseFromJSON(domain, caseJSON)` keeps your bytes to send
+  exactly as given, `NewGateCase(domain, map)` serializes compact JSON (sorted keys); `BusinessEvent(id)` /
+  `FirstDecision(v2DecisionID)`; `NewFullAnswer` / `NewCompactAnswer`; `CheckGateFields(GateFields{…})`
+  (`prepare_id` and `decision_id` travel together, an answer needs its `prepare_id`) and
+  `CheckPrepare(decisionID, askID)`, which returns the `ask_id` to send (minted when `""`). A broken rule is
+  an `*InvalidGateRequestError` and nothing is sent; copy the values onto your generated
+  `GateCase{Domain: gc.Domain(), CaseJson: gc.CaseJSON()}`, `GateUnit`, `GateAnswer`. A runtime that does
+  not serve the lifecycle refuses each field with `GATE_LIFECYCLE_NOT_BUILT` (`refusal.IsLifecycleNotBuilt`).
+
 The vector file's `chain_head_attestation` and `record_digest_v2` sections — like the call-sig/JCS
 surface — are exercised by the full Python/TypeScript clients only, not by this shim.
 
