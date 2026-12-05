@@ -104,7 +104,7 @@ One PR (PR 1). Rust only, scoped `cargo test`/`clippy`/`fmt` in `verify/`.
   - `verify.rs`: one test per refusal, plus a valid `_default` Live locator accepted.
 
 ### P2 — Find the bundle's sealed link by reference, not by `seq`
-- **Status:** TODO
+- **Status:** DONE — unit test in `bundle.rs` calls `batch_inclusion` directly (an integration edit would break the signed window); proven red on the old `seq` lookup.
 - **Leader ruling (seam-runtime-27, 2026-12-05, W52-632).** T2 deletes tag 29 along with tags 3/25, and the
   P9 cut-over wipes all data, so no seq-free window ever carries tag 29. The tag-29 slot-refill drafted here
   would never run on real data, so it is **dropped**. Seq-free ordering belongs to PR 2's Stage B chain-link

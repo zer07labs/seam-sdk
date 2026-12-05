@@ -12,6 +12,7 @@ Branch `t2/write-path-removals` off main `983e361` (v0.197.0), worktree `/Users/
 
 ## Checkpoints (w12-stage-b-t2)
 - 2026-12-05 plan written; Opus review round 1 REVISE (8 items) applied — see plan §Plan review. Phases P1-P4, one PR.
+- 2026-12-05 P2 DONE (inline gate green; test proven red on old code). Files: verify/src/bundle.rs. No new assumptions. Next: P3 diagnostics.
 - 2026-12-05 P1 DONE (inline gate: verify/ cargo test all green, clippy -D warnings, fmt). Files: verify/src/wire.rs (ChainLocatorPb/Json, tag 34, Event.chain_locator, identity), verify/src/verify.rs (check_locator + walk call + 6 tests). 1 assumption (tag 34 = identity). Next: P2 bundle ptr::eq.
 - 2026-12-05 Leader ruling (W52-632): T2 deletes tag 29 too; P9 wipes data. P2 slot-refill dropped (never runs on real data); P2 = bundle ptr::eq only; P3 suffix on tag 34 only.
 - PR strategy: one PR (P1-P4); all reversible reader-side changes in one versioned crate.

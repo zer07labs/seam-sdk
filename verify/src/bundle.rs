@@ -733,9 +733,12 @@ fn batch_inclusion(m: &serde_json::Value, sealed: &Event, window: &[Event]) -> R
                 && key(e) == key(sealed)
         })
         .collect();
+    // By reference, not by `seq`: `sealed` is borrowed from this same window (`verify_bundle`), and once
+    // tag 3 retires (seam-event.v1 T2) every link reads `seq` 0, so a `seq` match would pick the window's
+    // first link and shift every position below.
     let at = same
         .iter()
-        .position(|e| e.seq == sealed.seq)
+        .position(|e| std::ptr::eq(*e, sealed))
         .ok_or_else(|| bad("the decision link is not in its chain's window"))?;
     for (i, e) in same.iter().enumerate() {
         let pos = (chain_index + i as u64)
@@ -1135,6 +1138,45 @@ mod tests {
             evidence_binding_digest("dec:s1a", "cme", &[0xab; 32], &[0xcd; 32], 1, "a"),
             evidence_binding_digest("dec:s1", "acme", &[0xab; 32], &[0xcd; 32], 1, "a"),
         );
+    }
+
+    /// T2 (seq retired): with tag 3 absent every link reads `seq` 0, and the sealed link must still be
+    /// found as itself. Two pre-S-3 links then the decision as the boundary's first batch member: found by
+    /// `seq`, the decision would be taken to be the window's first link and the boundary would misplace
+    /// every link.
+    #[test]
+    fn batch_inclusion_finds_the_sealed_link_without_seq() {
+        use base64::Engine as _;
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        let link = |n: u8, batched: bool| {
+            let mut j = serde_json::json!({
+                "schema_version": "seam-event.v1", "event_id": format!("dev/e{n}"), "stream_id": "dev",
+                "tenant": "acme", "kind": "AUDIT_ENTRY", "prev_checksum": b64(&[n; 32]),
+                "digest": b64(&[n + 10; 32]), "checksum": b64(&[n + 20; 32]),
+            });
+            if batched {
+                // A batch of one: the entry is the leaf folded at (0, 1) with no path.
+                let entry = crate::merkle::entry_digest::<Vec<u8>>(&[n + 10; 32], 0, 1, &[])
+                    .expect("folds");
+                j["checksum"] = b64(&verify::link(&[n; 32], &entry)).into();
+                j["leaf_index"] = 0.into();
+                j["leaf_count"] = 1.into();
+                j["inclusion_path"] = serde_json::json!([]);
+            }
+            Event::parse(&j.to_string()).expect("a well-formed line")
+        };
+        let window = vec![link(1, false), link(2, false), link(3, true)];
+        assert!(window.iter().all(|e| e.seq == 0), "the post-T2 shape");
+        let m = serde_json::json!({"inclusion": {
+            "record_digest": b64(&[13; 32]), "leaf_index": 0, "leaf_count": 1, "inclusion_path": [],
+            "chain_index": 2, "batch_boundary": 2,
+        }});
+        assert_eq!(batch_inclusion(&m, &window[2], &window), Ok(()));
+
+        // A copy of the decision that is not the window's own is not in the window.
+        let stray = link(3, true);
+        let err = batch_inclusion(&m, &stray, &window).expect_err("not the window's link");
+        assert!(err.contains("not in its chain's window"), "{err}");
     }
 
     fn ctx(b: serde_json::Value) -> serde_json::Value {
