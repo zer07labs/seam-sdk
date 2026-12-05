@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.198.0 — 2026-12-05
+
 ### `seam-verify` 0.17.0 — reads a seam-event.v1 stream without `seq`/`tenant_seq` (Stage B T2, PR 1)
 
 seam-event.v1 retires envelope `seq` (tag 3) and `tenant_seq` (tag 25) at T2. Events carry their Stage B
