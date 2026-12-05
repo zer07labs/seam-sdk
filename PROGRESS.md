@@ -14,6 +14,8 @@ Branch `t2/write-path-removals` off main `983e361` (v0.197.0), worktree `/Users/
 ## Checkpoints (w12-stage-b-t2)
 - 2026-12-05 plan written; Opus review round 1 REVISE (8 items) applied — see plan §Plan review. Phases P1-P4, one PR.
 - 2026-12-05 Finalization: whole-PR Opus review PASS (2 minor gaps fixed in a778c8d); reconcile: tag-34 identity CONFIRMED (Opus). Shipping PR 1.
+- 2026-12-05 PR #524 opened: https://github.com/zer07labs/seam-sdk/pull/524 — CI 22 pass / 1 skip; merged #524 (squash dfb6a93). No deploy (SDK releases follow the runtime). Reported to leader.
+- 2026-12-05 PR 2 (removals) planned in plans/w12-stage-b-t2-pr2.md, BLOCKED-ON runtime P8 (not merged, no PR open; tags 3/25 still live on runtime main 33f9a75bc). Draft PR holds the plan until the P8 proto is on the BSR.
 - 2026-12-05 P4 DONE: seam-verify 0.17.0, CHANGELOG Unreleased, D-052, README tag-34 section. Python suite 4221 passed (after citation shift), ruff clean, verify/ cargo all green. Next: finalization (whole-PR Opus review) → reconcile → ship-it.
 - 2026-12-05 P3 DONE (inline gate green). Files: verify/src/wire.rs (Event::at + At Display), verify/src/verify.rs, verify/src/bundle.rs. Next: P4 version 0.17.0, CHANGELOG, D-052, full Python suite.
 - 2026-12-05 P2 DONE (inline gate green; test proven red on old code). Files: verify/src/bundle.rs. No new assumptions. Next: P3 diagnostics.
