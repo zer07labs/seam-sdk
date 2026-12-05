@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.197.0 — 2026-12-05
+
 ## 0.196.0 — 2026-12-05
 
 ### Added — the Gate request half's checked values in Go, Java and Kotlin (L5-dx-sdk)
