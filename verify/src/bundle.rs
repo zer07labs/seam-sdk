@@ -747,9 +747,9 @@ fn batch_inclusion(m: &serde_json::Value, sealed: &Event, window: &[Event]) -> R
         let batched = boundary.is_some_and(|b| pos >= b);
         if (e.leaf_count == 0) == batched {
             return Err(bad(&format!(
-                "batch_boundary: the link at chain position {pos} (seq {}) is {} but the boundary \
+                "batch_boundary: the link at chain position {pos} ({}) is {} but the boundary \
                  {boundary:?} puts it {}",
-                e.seq,
+                e.at(),
                 if e.leaf_count == 0 {
                     "pre-S-3"
                 } else {

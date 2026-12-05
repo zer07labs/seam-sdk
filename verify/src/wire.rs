@@ -176,6 +176,23 @@ pub struct ChainLocatorJson {
     pub flow_seq: u64,
 }
 
+/// [`Event::at`]'s `Display`.
+pub struct At<'a>(&'a Event);
+
+impl std::fmt::Display for At<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "seq {}", self.0.seq)?;
+        match &self.0.chain_locator {
+            Some(l) if self.0.seq == 0 => write!(
+                f,
+                " (flow_seq {} on {}/{}/{}/v{}/s{})",
+                l.flow_seq, l.tenant, l.flow_id, l.env, l.version, l.stripe
+            ),
+            _ => Ok(()),
+        }
+    }
+}
+
 /// `ChainManifest` (envelope tag 30), transcribed from `seam-event.v1.md` §CHAIN_MANIFEST. Fields 1-8,
 /// 10 and 11 are signed under domain v2, fields 1-8 only under domain v1 (before D-163,
 /// [`crate::manifest::is_v1`]); see [`crate::manifest::signed_preimage`]. 9 is the signature.
@@ -1411,6 +1428,15 @@ impl Event {
     #[cfg(test)]
     pub(crate) fn with_identity_for_tests(self) -> Self {
         self.with_identity()
+    }
+
+    /// Where this event sits, for a refusal message: `seq N` (today's text), plus
+    /// ` (flow_seq F on tenant/flow/env/vV/sS)` when `seq` is 0 and the event carries its Stage B position
+    /// (tag 34). Once tag 3 retires (seam-event.v1 T2) `seq` reads 0 on every event, and the locator is what
+    /// still names the one a message is about. The suffix keys on tag 34, not on `seq == 0` alone: the
+    /// goldens start at `seq` 0.
+    pub fn at(&self) -> At<'_> {
+        At(self)
     }
 
     /// Is this event a link in the chain? **By field presence, per the spec — never by `kind`.**

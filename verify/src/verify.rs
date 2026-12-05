@@ -154,16 +154,16 @@ fn link_rule(
     let entry = if e.leaf_count == 0 {
         if e.leaf_index != 0 || !e.inclusion_path.is_empty() {
             return Err(format!(
-                "seq {}: BAD INCLUSION PROOF — a pre-S-3 link (leaf_count 0) {whom} carries proof fields \
+                "{}: BAD INCLUSION PROOF — a pre-S-3 link (leaf_count 0) {whom} carries proof fields \
                  (tag 31 or 33).",
-                e.seq
+                e.at()
             ));
         }
         if let Some(b) = chain.first_batch {
             return Err(format!(
-                "seq {}: PRE_S3_ABOVE_BOUNDARY — a pre-S-3 (unbatched) link at chain position {pos} {whom}, \
+                "{}: PRE_S3_ABOVE_BOUNDARY — a pre-S-3 (unbatched) link at chain position {pos} {whom}, \
                  at or above the chain's S-3 history boundary {b}.",
-                e.seq
+                e.at()
             ));
         }
         None
@@ -172,9 +172,9 @@ fn link_rule(
             crate::merkle::entry_digest(digest, e.leaf_index, e.leaf_count, &e.inclusion_path)
                 .ok_or_else(|| {
                     format!(
-                        "seq {}: BAD INCLUSION PROOF — leaf {} of {} with a {}-hash path does not fold to \
+                        "{}: BAD INCLUSION PROOF — leaf {} of {} with a {}-hash path does not fold to \
                          a root {whom}.",
-                        e.seq,
+                        e.at(),
                         e.leaf_index,
                         e.leaf_count,
                         e.inclusion_path.len()
@@ -185,8 +185,8 @@ fn link_rule(
     if let Some(b) = chain.open.as_mut() {
         let Some(entry) = entry else {
             return Err(format!(
-                "seq {}: BATCH MEMBER MISMATCH — a pre-S-3 link inside an open batch {whom}.",
-                e.seq
+                "{}: BATCH MEMBER MISMATCH — a pre-S-3 link inside an open batch {whom}.",
+                e.at()
             ));
         };
         if e.prev_checksum != b.prev
@@ -196,9 +196,13 @@ fn link_rule(
             || e.leaf_index != b.next
         {
             return Err(format!(
-                "seq {}: BATCH MEMBER MISMATCH — member {} of {} does not prove the open batch {whom} \
+                "{}: BATCH MEMBER MISMATCH — member {} of {} does not prove the open batch {whom} \
                  (expected member {} of {}, the same prev, checksum and root).",
-                e.seq, e.leaf_index, e.leaf_count, b.next, b.count
+                e.at(),
+                e.leaf_index,
+                e.leaf_count,
+                b.next,
+                b.count
             ));
         }
         b.next += 1;
@@ -211,10 +215,10 @@ fn link_rule(
     let expect = link(&e.prev_checksum, linked);
     if checksum != expect.as_slice() {
         return Err(format!(
-            "seq {}: FORGED LINK — checksum != H(prev_checksum ‖ {}) {whom}.\n  \
+            "{}: FORGED LINK — checksum != H(prev_checksum ‖ {}) {whom}.\n  \
              expected {}\n  got      {}\n  \
              This event's own digest does not produce the head it claims. Its body was rewritten.",
-            e.seq,
+            e.at(),
             if entry.is_some() {
                 "entry digest"
             } else {
@@ -229,8 +233,10 @@ fn link_rule(
     };
     if e.leaf_index != 0 {
         return Err(format!(
-            "seq {}: BATCH MEMBER MISSING — a batch starts at member {} of {}, not 0, {whom}.",
-            e.seq, e.leaf_index, e.leaf_count
+            "{}: BATCH MEMBER MISSING — a batch starts at member {} of {}, not 0, {whom}.",
+            e.at(),
+            e.leaf_index,
+            e.leaf_count
         ));
     }
     chain.first_batch.get_or_insert(pos);
@@ -337,10 +343,10 @@ pub fn check_kind_payload(e: &Event) -> Result<(), String> {
         .find(|(_, present, owner)| *present && *owner != e.kind)
     {
         return Err(format!(
-            "tenant '{}': seq {}: KIND/PAYLOAD MISMATCH — a {} event carries {field}, which only a {owner} \
+            "tenant '{}': {}: KIND/PAYLOAD MISMATCH — a {} event carries {field}, which only a {owner} \
              carries. A payload was grafted onto another kind (e.g. a sealed decision dressed as an \
              advisory row), or the producer is non-conforming.",
-            e.tenant, e.seq, e.kind
+            e.tenant, e.at(), e.kind
         ));
     }
     // Rule 2: "and a known kind carries it". After rule 1 the only payload that can still be present is
@@ -348,8 +354,10 @@ pub fn check_kind_payload(e: &Event) -> Result<(), String> {
     if let Some((_, present, owner)) = fields.iter().find(|(_, _, owner)| *owner == e.kind) {
         if !present {
             return Err(format!(
-                "tenant '{}': seq {}: KIND/PAYLOAD MISMATCH — a {} event carries no {owner} payload.",
-                e.tenant, e.seq, e.kind
+                "tenant '{}': {}: KIND/PAYLOAD MISMATCH — a {} event carries no {owner} payload.",
+                e.tenant,
+                e.at(),
+                e.kind
             ));
         }
     }
@@ -358,9 +366,9 @@ pub fn check_kind_payload(e: &Event) -> Result<(), String> {
     // fully chained one.
     if e.is_advisory() && (e.digest.is_some() || e.checksum.is_some()) {
         return Err(format!(
-            "tenant '{}': seq {}: ADVISORY EVENT WITH CHAIN FIELDS — a {} event is never a chain link, but \
+            "tenant '{}': {}: ADVISORY EVENT WITH CHAIN FIELDS — a {} event is never a chain link, but \
              it carries digest/checksum. An advisory row cannot be promoted into the chain.",
-            e.tenant, e.seq, e.kind
+            e.tenant, e.at(), e.kind
         ));
     }
     Ok(())
@@ -382,34 +390,35 @@ pub fn check_locator(e: &Event) -> Result<(), String> {
     };
     if matches!(e.kind.as_str(), "LEARNING_DECISION" | "LEARNING_OUTCOME") {
         return Err(format!(
-            "tenant '{}': seq {}: LOCATOR ON LEARNING KIND — a {} event carries chain_locator (tag 34), \
+            "tenant '{}': {}: LOCATOR ON LEARNING KIND — a {} event carries chain_locator (tag 34), \
              which the runtime writes only on a port-sealed DECISION_SEALED.",
-            e.tenant, e.seq, e.kind
+            e.tenant, e.at(), e.kind
         ));
     }
     if loc.tenant != e.tenant {
         return Err(format!(
-            "tenant '{}': seq {}: LOCATOR TENANT MISMATCH — chain_locator (tag 34) names tenant {:?}, not \
+            "tenant '{}': {}: LOCATOR TENANT MISMATCH — chain_locator (tag 34) names tenant {:?}, not \
              the event's.",
-            e.tenant, e.seq, loc.tenant
+            e.tenant, e.at(), loc.tenant
         ));
     }
     let env = crate::stage_b::ChainEnv::parse(&loc.env).ok_or_else(|| {
         format!(
-            "tenant '{}': seq {}: MALFORMED LOCATOR — chain_locator (tag 34) env {:?} is not \
+            "tenant '{}': {}: MALFORMED LOCATOR — chain_locator (tag 34) env {:?} is not \
              \"sandbox\", \"live\" or \"\".",
-            e.tenant, e.seq, loc.env
+            e.tenant,
+            e.at(),
+            loc.env
         )
     })?;
-    crate::stage_b::ChainKey::new(&loc.tenant, &loc.flow_id, env, loc.version, loc.stripe).map_err(
-        |rule| {
+    crate::stage_b::ChainKey::new(&loc.tenant, &loc.flow_id, env, loc.version, loc.stripe)
+        .map_err(|rule| {
             format!(
-                "tenant '{}': seq {}: MALFORMED LOCATOR — chain_locator (tag 34) (flow {:?}, env {:?}, \
+                "tenant '{}': {}: MALFORMED LOCATOR — chain_locator (tag 34) (flow {:?}, env {:?}, \
                  version {}, stripe {}) names no Stage B chain ({rule}).",
-                e.tenant, e.seq, loc.flow_id, loc.env, loc.version, loc.stripe
+                e.tenant, e.at(), loc.flow_id, loc.env, loc.version, loc.stripe
             )
-        },
-    )?;
+        })?;
     Ok(())
 }
 
@@ -420,9 +429,9 @@ pub fn require_streams(events: &[Event]) -> Result<(), String> {
     for e in events {
         if !crate::chain_key::is_valid_stream_id(&e.stream_id) {
             return Err(format!(
-                "seq {} ({}): no valid stream_id — every seam-event.v1 event names its delivery stream; \
+                "{} ({}): no valid stream_id — every seam-event.v1 event names its delivery stream; \
                  a bare, unstamped event is not accepted",
-                e.seq, e.event_id
+                e.at(), e.event_id
             ));
         }
         let prefixed = e
@@ -431,8 +440,8 @@ pub fn require_streams(events: &[Event]) -> Result<(), String> {
             .is_some_and(|rest| rest.starts_with('/') && rest.len() > 1);
         if !prefixed {
             return Err(format!(
-                "seq {}: event_id {} is not prefixed by its stream '{}/' — a bare event_id is not accepted",
-                e.seq, e.event_id, e.stream_id
+                "{}: event_id {} is not prefixed by its stream '{}/' — a bare event_id is not accepted",
+                e.at(), e.event_id, e.stream_id
             ));
         }
     }
@@ -494,11 +503,11 @@ pub fn dedup_with_warnings(events: Vec<Event>) -> Result<Dedup, String> {
             duplicates += 1;
             if *first != e.flow_ref {
                 warnings.push(format!(
-                    "{FLOW_REF_CONFLICT} — event_id {} (seq {}) arrived twice with different flow_ref \
+                    "{FLOW_REF_CONFLICT} — event_id {} ({}) arrived twice with different flow_ref \
                      stamps: {} then {}. flow_ref is unsealed attribution, so the copy was counted \
                      once; which flow it belongs to is not established by the seal.",
                     e.event_id,
-                    e.seq,
+                    e.at(),
                     show(first),
                     show(&e.flow_ref)
                 ));
@@ -511,9 +520,16 @@ pub fn dedup_with_warnings(events: Vec<Event>) -> Result<Dedup, String> {
             let version_differs = f.env == "sandbox" && f.version != c.version;
             if c.kind == 2 && (f.flow_id != c.flow_id || f.env != c.env || version_differs) {
                 warnings.push(format!(
-                    "{FLOW_REF_CONFLICT} — event_id {} (seq {}): flow_ref names flow {:?} env {:?} \
+                    "{FLOW_REF_CONFLICT} — event_id {} ({}): flow_ref names flow {:?} env {:?} \
                      version {}, but its flow chain (tag 29) is flow {:?} env {:?} version {}.",
-                    e.event_id, e.seq, f.flow_id, f.env, f.version, c.flow_id, c.env, c.version
+                    e.event_id,
+                    e.at(),
+                    f.flow_id,
+                    f.env,
+                    f.version,
+                    c.flow_id,
+                    c.env,
+                    c.version
                 ));
             }
         }
@@ -632,10 +648,10 @@ fn walk(
                 // check. It cannot tell them apart from bytes, and neither may green (S9-O7): a strip
                 // of the LAST link has no next link to catch it.
                 return Err(format!(
-                    "UNCHAINED EVENT — seq {}: a {} event carries no digest/checksum and is not an \
+                    "UNCHAINED EVENT — {}: a {} event carries no digest/checksum and is not an \
                      advisory kind. It is a stripped link or history this tool cannot check, and the \
                      chain does not verify over it.",
-                    e.seq, e.kind
+                    e.at(), e.kind
                 ));
             }
             r.advisory += 1;
@@ -645,21 +661,22 @@ fn walk(
         // `chain_bundle` v1 (RTC C4): a chained event carrying tag 29 is on the chain its key names, from
         // `genesis(K)`. Without tag 29 it is `tenant`-scheme and falls through to the legacy walk below.
         if let Some(cref) = &e.chain {
-            let key = ChainKey::new(
-                cref.kind,
-                &e.stream_id,
-                &e.tenant,
-                &cref.flow_id,
-                &cref.env,
-                cref.version,
-            )
-            .map_err(|rule| {
-                format!(
-                    "seq {}: INVALID CHAIN KEY — tag 29 (kind {}, flow {:?}, env {:?}, version {}) \
-                     with stream_id {:?} and tenant {:?} names no chain ({rule}).",
-                    e.seq, cref.kind, cref.flow_id, cref.env, cref.version, e.stream_id, e.tenant
+            let key =
+                ChainKey::new(
+                    cref.kind,
+                    &e.stream_id,
+                    &e.tenant,
+                    &cref.flow_id,
+                    &cref.env,
+                    cref.version,
                 )
-            })?;
+                .map_err(|rule| {
+                    format!(
+                    "{}: INVALID CHAIN KEY — tag 29 (kind {}, flow {:?}, env {:?}, version {}) \
+                     with stream_id {:?} and tenant {:?} names no chain ({rule}).",
+                    e.at(), cref.kind, cref.flow_id, cref.env, cref.version, e.stream_id, e.tenant
+                )
+                })?;
             let genesis = key.genesis().to_vec();
             let chain = keyed.entry(key.clone()).or_insert_with(|| TenantChain {
                 head: genesis.clone(),
@@ -672,9 +689,11 @@ fn walk(
             });
             if cref.seq != chain.links as u64 {
                 return Err(format!(
-                    "seq {}: CHAIN POSITION MISMATCH — tag 29 says position {} on {key}, but it is \
+                    "{}: CHAIN POSITION MISMATCH — tag 29 says position {} on {key}, but it is \
                      entry {} of that chain in this window.",
-                    e.seq, cref.seq, chain.links
+                    e.at(),
+                    cref.seq,
+                    chain.links
                 ));
             }
             if chain.open.is_none() && e.prev_checksum != chain.head {
@@ -684,10 +703,10 @@ fn walk(
                     "BROKEN CHAIN — prev_checksum does not match the chain's running head"
                 };
                 return Err(format!(
-                    "seq {}: {what} on {key}.\n  expected {}\n  got      {}\n  \
+                    "{}: {what} on {key}.\n  expected {}\n  got      {}\n  \
                      An entry relabelled into a sibling chain, re-stamped onto another stream, \
                      forged, inserted, reordered or dropped fails here.",
-                    e.seq,
+                    e.at(),
                     hex(&chain.head),
                     hex(&e.prev_checksum)
                 ));
@@ -729,9 +748,9 @@ fn walk(
 
         if e.manifest.is_some() {
             return Err(format!(
-                "tenant '{}': seq {}: MANIFEST_TENANT_HEAD_MISMATCH — a CHAIN_MANIFEST with no ChainRef \
+                "tenant '{}': {}: MANIFEST_TENANT_HEAD_MISMATCH — a CHAIN_MANIFEST with no ChainRef \
                  (tag 29): it belongs on its tenant's chain-keyed chain at the position it signs.",
-                e.tenant, e.seq
+                e.tenant, e.at()
             ));
         }
         let is_fresh_partition = !tenants.contains_key(&e.tenant);
@@ -755,7 +774,7 @@ fn walk(
         if chain.open.is_none() && e.prev_checksum != chain.head {
             if is_fresh_partition && chain.links == 0 && chain.base_len == 0 {
                 return Err(format!(
-                    "seq {}: NON-GENESIS FIRST LINK — tenant {:?}'s first observed chained event does \
+                    "{}: NON-GENESIS FIRST LINK — tenant {:?}'s first observed chained event does \
                      not start at genesis.\n  \
                      expected {}\n  got      {}\n  \
                      EITHER this event was forged/inserted/reordered, OR this is an honest export that \
@@ -763,18 +782,18 @@ fn walk(
                      cutover-spanning export predating this tenant's chain partitioning). Re-run with \
                      --from-anchor over a validated anchor for this tenant to resolve the ambiguity; \
                      absent one, treat this as tampering.",
-                    e.seq,
+                    e.at(),
                     e.tenant,
                     hex(&chain.head),
                     hex(&e.prev_checksum)
                 ));
             }
             return Err(format!(
-                "seq {}: BROKEN CHAIN — prev_checksum does not match tenant {:?}'s running head.\n  \
+                "{}: BROKEN CHAIN — prev_checksum does not match tenant {:?}'s running head.\n  \
                  expected {}\n  got      {}\n  \
                  An event was forged, inserted, reordered, dropped, or had its chain fields stripped at \
                  or before this point.",
-                e.seq,
+                e.at(),
                 e.tenant,
                 hex(&chain.head),
                 hex(&e.prev_checksum)
@@ -867,38 +886,42 @@ fn check_manifest_entry(
     v3_tenants: &mut BTreeSet<(String, String)>,
 ) -> Result<(), String> {
     crate::manifest::check_version(m)
-        .map_err(|why| format!("tenant '{}': seq {}: {why}", e.tenant, e.seq))?;
+        .map_err(|why| format!("tenant '{}': {}: {why}", e.tenant, e.at()))?;
     crate::manifest::check_structure(m).map_err(|rule| {
         format!(
-            "tenant '{}': seq {}: MALFORMED MANIFEST ({rule}) — the CHAIN_MANIFEST's chain list breaks \
+            "tenant '{}': {}: MALFORMED MANIFEST ({rule}) — the CHAIN_MANIFEST's chain list breaks \
              §CHAIN_MANIFEST.",
-            e.tenant, e.seq
+            e.tenant, e.at()
         )
     })?;
     if e.classification != "Internal" {
         return Err(format!(
-            "tenant '{}': seq {}: ENTRY REWRITE — a CHAIN_MANIFEST's envelope classification is {:?}, \
+            "tenant '{}': {}: ENTRY REWRITE — a CHAIN_MANIFEST's envelope classification is {:?}, \
              not \"Internal\".",
-            e.tenant, e.seq, e.classification
+            e.tenant,
+            e.at(),
+            e.classification
         ));
     }
     // The signed tenant is the envelope's (seam-runtime `crates/seam-verify/src/entry.rs` @ `253f4995`). A
     // v1 manifest signs no tenant head, so this is its only binding to the chain it sits on.
     if m.tenant != e.tenant {
         return Err(format!(
-            "tenant '{}': seq {}: ENTRY REWRITE — the CHAIN_MANIFEST signs tenant {:?}, not its \
+            "tenant '{}': {}: ENTRY REWRITE — the CHAIN_MANIFEST signs tenant {:?}, not its \
              envelope's.",
-            e.tenant, e.seq, m.tenant
+            e.tenant,
+            e.at(),
+            m.tenant
         ));
     }
     let expect = crate::manifest::entry_digest(m);
     if digest != expect.as_slice() {
         return Err(format!(
-            "tenant '{}': seq {}: ENTRY REWRITE — the CHAIN_MANIFEST's fields do not recompute its \
+            "tenant '{}': {}: ENTRY REWRITE — the CHAIN_MANIFEST's fields do not recompute its \
              digest (seam.audit.chain-manifest-entry.v1 over the {} preimage and signature).\n  \
              expected {}\n  got      {}",
             e.tenant,
-            e.seq,
+            e.at(),
             if crate::manifest::is_v1(m) {
                 "v1"
             } else if crate::manifest::is_v3(m) {
@@ -916,26 +939,26 @@ fn check_manifest_entry(
         v3_tenants.insert(tenant.clone());
     } else if v3_tenants.contains(&tenant) {
         return Err(format!(
-            "tenant '{}': seq {}: MANIFEST_DOWNGRADE — a pre-v3 manifest (no signed S-3 history boundary) \
+            "tenant '{}': {}: MANIFEST_DOWNGRADE — a pre-v3 manifest (no signed S-3 history boundary) \
              after a v3 manifest on the same tenant chain.",
-            e.tenant, e.seq
+            e.tenant, e.at()
         ));
     }
     if crate::manifest::is_v1(m) {
         if covering_tenants.contains(&tenant) {
             return Err(format!(
-                "tenant '{}': seq {}: MANIFEST_DOWNGRADE — a v1 manifest (no signed tenant head) after a \
+                "tenant '{}': {}: MANIFEST_DOWNGRADE — a v1 manifest (no signed tenant head) after a \
                  v2 manifest on the same tenant chain.",
-                e.tenant, e.seq
+                e.tenant, e.at()
             ));
         }
         return Ok(());
     }
     if cref.kind != 1 || m.tenant_len != cref.seq || m.tenant_head != e.prev_checksum {
         return Err(format!(
-            "tenant '{}': seq {}: MANIFEST_TENANT_HEAD_MISMATCH — the manifest signs tenant chain length \
+            "tenant '{}': {}: MANIFEST_TENANT_HEAD_MISMATCH — the manifest signs tenant chain length \
              {}, but it sits at chain kind {} position {} or after another head.",
-            e.tenant, e.seq, m.tenant_len, cref.kind, cref.seq
+            e.tenant, e.at(), m.tenant_len, cref.kind, cref.seq
         ));
     }
     // S-3: a v3 manifest signs where the tenant chain switched to batches below `tenant_len`; the walk
@@ -944,10 +967,10 @@ fn check_manifest_entry(
         && !boundary_agrees(first_batch, m.tenant_batch_boundary, m.tenant_len)
     {
         return Err(format!(
-            "tenant '{}': seq {}: MANIFEST_BOUNDARY_MISMATCH — the tenant chain does not switch to Merkle \
+            "tenant '{}': {}: MANIFEST_BOUNDARY_MISMATCH — the tenant chain does not switch to Merkle \
              batches at the S-3 history boundary {:?} the manifest signs (walked: {:?}).",
             e.tenant,
-            e.seq,
+            e.at(),
             m.tenant_batch_boundary,
             first_batch.filter(|b| *b < m.tenant_len)
         ));
@@ -1591,20 +1614,20 @@ pub fn verify_authenticity_anchored_with(
                 }),
                 entry::Body::Rewritten(what) if what.ends_with("classification") => {
                     return Err(format!(
-                        "seq {}: ENTRY REWRITE — the chained {what} ({:?}) is not the label its action \
+                        "{}: ENTRY REWRITE — the chained {what} ({:?}) is not the label its action \
                          or kind fixes.\n  The envelope classification sits outside the digest, so a \
                          relabel leaves the link hashing; it is bound to the action or kind instead, and \
                          this one was changed after the entry was chained.",
-                        e.seq, e.classification
+                        e.at(), e.classification
                     ));
                 }
                 entry::Body::Rewritten(what) => {
                     return Err(format!(
-                        "seq {}: ENTRY REWRITE — the chained {what}'s fields do not recompute the \
+                        "{}: ENTRY REWRITE — the chained {what}'s fields do not recompute the \
                          digest the chain links.\n  A field (e.g. an actor, a session, an attested head or an \
                          erased id) was rewritten after the entry was chained: the link still hashes, but \
                          the entry no longer matches it.",
-                        e.seq
+                        e.at()
                     ));
                 }
             }
@@ -3072,5 +3095,31 @@ mod tests {
         assert!(err.contains("TWICE with DIFFERENT content"), "{err}");
         let (kept, dups) = dedup(vec![at(4), at(4)]).expect("a true retry collapses");
         assert_eq!((kept.len(), dups), (1, 1));
+    }
+
+    /// P3: a refusal names the Stage B position when `seq` is gone, and is byte-for-byte today's text
+    /// when it is not.
+    #[test]
+    fn a_refusal_names_the_stage_b_position_without_seq() {
+        // A DECISION_SEALED with no decision payload: refused by the kind/payload rule.
+        let e = located("DECISION_SEALED", loc("acme", "payments", "live", 0, 3, 41));
+        let err = check_kind_payload(&e).expect_err("no payload");
+        assert!(
+            err.starts_with(
+                "tenant 'acme': seq 0 (flow_seq 41 on acme/payments/live/v0/s3): KIND/PAYLOAD"
+            ),
+            "{err}"
+        );
+
+        let mut legacy = e.clone();
+        legacy.chain_locator = None;
+        assert_eq!(legacy.at().to_string(), "seq 0", "no locator: today's text");
+        let mut both = e.clone();
+        both.seq = 7;
+        assert_eq!(
+            both.at().to_string(),
+            "seq 7",
+            "seq present: today's text, locator or not"
+        );
     }
 }

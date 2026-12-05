@@ -125,7 +125,7 @@ One PR (PR 1). Rust only, scoped `cargo test`/`clippy`/`fmt` in `verify/`.
 - **Tests:** as above, plus all existing bundle tests unchanged.
 
 ### P3 — Diagnostics name the Stage B position when `seq` is absent
-- **Status:** TODO
+- **Status:** DONE — 37 `e.seq` sites in verify.rs/bundle.rs → `e.at()` (mechanical, audited: only `Event` receivers). Not touched, deferred to PR 2 with the report fields: `Uncovered::describe` (verify.rs) and the `unmodelled` summary at main.rs:645, which read report structs, not `Event`.
 - **Delivers:** `Event::at()`, a `Display` value. It prints `seq N` (today's text), plus ` (flow_seq F on
   <tenant>/<flow_id>/<env>/v<version>/s<stripe>)` when `seq == 0` and tag 34 is present. It replaces
   `seq {}`/`e.seq` in the `verify.rs`/`bundle.rs` refusal messages.
