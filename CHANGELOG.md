@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.201.0 — 2026-12-06
+
 ## 0.200.0 — 2026-12-05
 
 ### `seam-verify` 0.18.0 — control payload v2, and an erasure certificate v3 is refused (SB-P6.5)
