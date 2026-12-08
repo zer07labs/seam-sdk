@@ -76,6 +76,12 @@ function admin(mgmtUrl: string, ...scopes: string[]): SeamAdminClient {
   return SeamAdminClient.connect(mgmtUrl, { token: mintOperatorToken(scopes) });
 }
 
+// The decision ids a certificate records as erased, whatever its version. A v1 certificate lists them in
+// `erased` (tag 2); v2 and v3 leave tag 2 empty and carry `erasedItems` (tag 10) instead (runtime SB-P6.5).
+function erasedIds(cert: { erased: string[]; erasedItems: { decisionId: string }[] }): string[] {
+  return [...cert.erased, ...cert.erasedItems.map((item) => item.decisionId)];
+}
+
 async function sealOne(dataAddr: string): Promise<{ subject: string; decisionId: string }> {
   const client = demoVoting(SeamClient.connect(`http://${dataAddr}`));
   const agent = new Agent(new Uint8Array(32).fill(42));
@@ -106,7 +112,7 @@ test("erasure: preview → confirm → erase (+ empty-tenant & wrong-count rejec
     // (runtime 0.122.0, SEC2-1): `hmac-sha256:<8-hex kid>:<64-hex mac>`.
     assert.match(cert.subject, /^hmac-sha256:[0-9a-f]{8}:[0-9a-f]{64}$/);
     assert.ok(!cert.subject.includes(subject));
-    assert.ok(cert.erased.includes(decisionId));
+    assert.ok(erasedIds(cert).includes(decisionId));
     assert.ok(cert.signature.length > 0);
     assert.ok(cert.issuerAid.length > 0);
 
@@ -124,7 +130,7 @@ test("eraseSubjectConfirmed convenience path", { skip: SKIP }, async () => {
       TENANT,
       subject,
     );
-    assert.ok(cert.erased.includes(decisionId));
+    assert.ok(erasedIds(cert).includes(decisionId));
   });
 });
 
