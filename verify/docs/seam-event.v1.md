@@ -1,4 +1,8 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ fda06e4 on runtime main (refreshed 2026-12-05).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 24aa3ff on runtime main (refreshed 2026-12-08).
+     Adds the ErasureCertificate fields pinned_items, request_entry_digest and request_locator (seam-sdk#540). The SDKs carry
+     them as generated-message passthrough (contract/event-field-manifest.txt). seam-verify does not verify them yet.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ fda06e4 on runtime main (refreshed 2026-12-05).
      Doc-only on the verifier's surface: the Stage B publisher section (SB-P5b, the Raft cell's wire) and its
      partition-key rule became normative. No tag, digest or vector change for this crate.
      Prior pin, kept for history:
@@ -273,7 +277,10 @@ enum EventKind {
 A hash-chained audit event for actions that produce **no** `DecisionRecord` — nothing was
 decided, but the refusal itself must be provable. Carries the chain link (`prev_checksum` is
 the audit head it extends, plus `digest`/`checksum` per §A) and the envelope `decision_id` holds
-the synthetic chain id (e.g. `admit-reject:<session_id>`, `scope-deny:<session_id>`).
+the synthetic chain id (e.g. `admit-reject:<session_id>`, `scope-deny:<session_id>`). Since SB-P6.5d the denial
+ids carry a nonce (`admit-reject:<session_id>:<32 hex>`, `scope-deny:<session_id>:<32 hex>`,
+`policy-deny:<session_id>:<ULID>`, `boundary:<session_id>:<field>:<millis>:<32 hex>`), a coalesced refusal window is
+`coalesced:<tenant>:<window_ms>:<32 hex>`, and these entries reach the outbox only as derived events (below).
 
 > **Exception — the chain anchor.** One `AUDIT_ENTRY` variant, `action: "chain_anchor"`, is emitted
 > **off-chain** (empty `prev_checksum`, no `digest`/`checksum`) — it *records* a chain head for the
@@ -288,6 +295,60 @@ AuditEntry {                               // payload at SeamEvent tag 16
   reason:  string   // the rendered typed denial — no secrets, no free-text agent content
 }
 ```
+
+#### Derived `AUDIT_ENTRY` — from the tenant `_control` chain (SB-P6.5, AUDIT-EVENT-DERIVATION, 0.211.0)
+
+Normative. Since SB-P6.5d, denials, boundary findings and management audit are not `audit_entry` rows: each is a
+kind-8 entry on the tenant's `_control` chain, applied into the `audit` read model (`GET /v1/audit/control`). The
+applier writes no outbox row (one writer, the chain). Each applied kind-8 entry produces **exactly one**
+`AUDIT_ENTRY`, **derived** from the chain by the runtime's control-audit deriver
+(`seam_store::control_event`, written by `Store::derive_control_audit_events`). Tombstone, erasure, legal-hold,
+destroy and GDPR entries are still chained `AUDIT_ENTRY` events as described above.
+
+- **Not a chain link.** A derived event carries `chain_locator` (tag 34) = `(tenant, "_control", "", 0, 0,
+  flow_seq)`, the position of the kind-8 entry it was derived from, and **none** of `prev_checksum` (12),
+  `digest` (19), `checksum` (20), `chain` (29), `chain_manifest` (30) or the Merkle batch link (31-33). It is not a
+  link of the per-tenant hash chain; its integrity is the `_control` entry it names, checked on that chain
+  (`seam-chain-link:v1`). `seam-verify` treats it as advisory (like the chain anchor) and refuses it if it carries
+  any of those fields; a `_control` locator on any other kind, or naming another tenant's chain, is refused.
+- **Identity.** `event_id` is `{stream_id}/{tenant}:{entry_id}#{flow_seq}`, `decision_id` is the entry id: fixed by
+  the chain position (the Stage B publisher's convention), so a re-derivation carries the same id. Tenant-prefixed
+  like the lifecycle events: an entry id such as `resume:<millis>:<session_id>` carries no tenant or nonce, and two
+  tenants at the same `_control` position would otherwise collide under a global `event_id` dedup. `seq` and
+  `tenant_seq` are the outbox's transport numbering, not identity. Consumers dedup on `event_id`, as for every
+  event. Note that `#{flow_seq}` is a `_control` position here, not a decision chain's.
+- **Fields.** `tenant` is always the entry's tenant. `namespace` is `""`: the `_control` body carries no namespace,
+  so a derived event is **tenant-scoped**, and a namespace-filtered read (a connector route, `/v1/threat-signals`
+  with `namespaces`) does not match it; filter derived audit by tenant. `occurred_at` is the entry's
+  `occurred_at_ms`; the payload is the entry's `{action, subject, reason, actor}`. A coalesced refusal window
+  (`audit.refusals_coalesced`) is one event, its count in `reason`. `reason` is display text: its format is not a contract, and a consumer needing the count as data waits for a typed field (a proto change).
+- **`session_id`** is set only when the entry id has one of these exact grammars, and is absent otherwise (never
+  `""`): `admit-reject:{sid}:{nonce}` and `scope-deny:{sid}:{nonce}` (nonce = 32 lowercase hex);
+  `policy-deny:{sid}:{refusal}` (refusal = a 26-character Crockford base32 ULID);
+  `boundary:{sid}:{field}:{millis}:{nonce}`; `resume:{millis}:{sid}` (the session id is the whole rest, `:`
+  included). In the other forms a session id containing `:` changes the part count, so the entry is never
+  attributed to another session.
+- **`classification`** is keyed off `action`: `Internal` for the management actions (`AuditAction`) and
+  `admit.compat_reject`; `Confidential` for every other action, the scope, policy and boundary denials, the
+  coalesced window and any action a reader does not know.
+- **Delivery.** Exactly once per cell into the outbox: the outbox rows and the advance of the chain's derivation
+  cursor (`event_publisher_cursor`, keyed by the `_control` chain key) commit in one transaction, at most 32 rows
+  per chain per transaction. Then
+  at-least-once on the wire, as every event. Derivation is asynchronous (typically under a second after the
+  append) and runs in `flow_seq` order per tenant, so a derived event is not ordered against the same tenant's
+  chained events.
+- **Stated losses.** An entry appended before its tenant's destroy fence, or before its move seal, and not yet
+  derived is never emitted: the fence refuses new outbox rows, the read model goes with the tenant at the drop, and
+  a move carries no `audit` rows to the target cell. On the first deploy of
+  0.211.0 every `audit` row since 0.204.0 is derived once (a backfill); their `occurred_at`, and so their outbox
+  `created_at`, are their original times.
+- **The cursor's second meaning.** An `event_publisher_cursor` row keyed by a `_control` chain means "derived into
+  this Postgres cell's outbox", not "acknowledged by the transport" (its meaning for a decision chain on a Raft
+  cell). A cell that moves to Raft must reconcile the two before a `_control` publisher mapping (PUBLISH-CONTROL-MAP)
+  reads that row; the position-fixed `event_id` keeps a re-emission deduplicable.
+- **Not on a Raft cell.** A Raft cell has no `_control` projection into `audit` (P6.3f) and its wire is the Stage B
+  publisher; the deriver does nothing there, and these events are not delivered from a Raft cell until
+  PUBLISH-CONTROL-MAP.
 
 **`action` is an open string set; a consumer MUST treat an unknown value as opaque** (render it, never
 reject the row). #1293 adds four management values, all chained under the subject's tenant and all carrying
@@ -362,6 +423,9 @@ ErasureCertificate {                       // payload at SeamEvent tag 18
   signature:   bytes    // Ed25519 over the domain-separated certificate payload
 }
 ```
+
+Fields 8-11 are the v2 certificate and 12-14 (`request_locator`, `pinned_items`, `request_entry_digest`) the v3
+certificate: see [erasure certificate v3](#erasure-certificate-v3-sb-p65--normative-no-writer-yet).
 
 ### `CHAIN_HEAD_ATTESTATION` (additive, tag 22 — chained) — A14
 
@@ -635,14 +699,6 @@ when present** (absent appends nothing; `Some("")` appends a zero length and so 
 | `seam.audit.erasure.v1` | `tenant_kek_shred` | `Internal` |
 | `seam.audit.erasure.v1` | `authorize_record_erased` | `Internal` |
 | `seam.audit.context-recall.v1` | `context_recalled` | `Internal` |
-| `seam.audit.epoch-commit.v1` | `epoch_commit` | `Internal` |
-
-`epoch_commit` (retention E5w, `docs/specs/epoch-archive.v1.md` §8) is the one row that is **not** the framed
-preimage above: its digest is `SHA-256("seam.audit.epoch-commit.v1" ‖ closure_sha256)`, both *raw* (no length
-prefix), where `closure_sha256` is the 32 bytes the entry's `subject` spells as 64 lowercase hex. It is
-written on the cell chain (system partition, envelope `tenant` `""`), entry id `epoch-commit:<batch_seq>`,
-with `reason` `""` and `actor` absent; any other shape is a rewrite. Vector:
-`fixtures/epoch-archive/derivations.json` `closure.batches[].epoch_commit`.
 
 `commit.policy_deny` (#2073) is a commit-time policy refusal: one chained entry on the refused session's
 seal chain (its flow chain, or the tenant chain when the session ran in no flow), entry id
@@ -1519,10 +1575,12 @@ Normative. The same message is `seam.api.v1.SessionStep.locator` (the seal ack).
   there is no order across chains. A larger `flow_seq` than the next expected one on a chain is a gap, an equal
   or smaller one a duplicate.
 - **The writer (SB-F3).** Only the `DECISION_SEALED` row of a seal made through the seal port carries it, at
-  the entry's own position (the same locator the port answers and `SessionStep.locator` returns). Every other kind,
-  the learning kinds included, has it absent, and so does every event emitted before SB-F3: its bytes are what
-  they were before the field existed. `seam-verify` refuses a malformed locator, one on a learning kind, and one
-  whose tenant is not the event's.
+  the entry's own position (the same locator the port answers and `SessionStep.locator` returns), and, from
+  0.211.0, a derived `AUDIT_ENTRY` at the position of its kind-8 `_control` entry
+  ([Derived `AUDIT_ENTRY`](#derived-audit_entry--from-the-tenant-_control-chain-sb-p65-audit-event-derivation-02110)).
+  Every other kind, the learning kinds included, has it absent, and so does every event emitted before SB-F3: its
+  bytes are what they were before the field existed. `seam-verify` refuses a malformed locator, one on a learning
+  kind, one whose tenant is not the event's, and a `_control` locator on any kind but `AUDIT_ENTRY`.
 - **UNSEALED on the event.** In no record digest, checksum or event signature. The position is bound by the
   chain link over the Stage B entry (`seam-chain-link:v1`, [`seam-entry.v1`](seam-entry.v1.md)), which covers
   the chain key and `flow_seq`.
@@ -1539,6 +1597,10 @@ Normative for a Raft cell. No tag changes; this pins what the publisher puts on 
   it reads Postgres in `(chain, flow_seq)` order. Advisory kinds come from the outbox in id order, byte for byte
   (source A); an outbox row of a `CHAINED` kind is never published from the outbox. A transport outage never
   stops a seal: the publisher lags and catches up.
+- **No outbox `DECISION_SEALED` on a Raft cell.** The projected seal writes no outbox row; its publisher event is
+  kept in `record_body.event` for the fallback. A Raft cell refuses to boot without the publisher's brokers, and
+  `ReportEventsConsumed` refuses there (the outbox relay must be off). Outbox readers (gRPC tail, evidence export,
+  connectors' relay) see no decisions from a Raft cell until they read the topic.
 - **`DECISION_SEALED` field set.** Everything the seal path stamps from the record and its seal envelope
   (payload, `cost_micros`, `governing_config`, `certificate`, `flow_ref` with a BIGINT `rev`), plus
   `chain_locator` (tag 34, always) and `stream_id` (tag 27). **Absent:** `seq` (3), `prev_checksum` (12),
@@ -1561,7 +1623,9 @@ Normative for a Raft cell. No tag changes; this pins what the publisher puts on 
   must not gap-detect on them.
 - **Not delivered on a Raft cell until P6.5.** `AUDIT_ENTRY`, `ERASURE_CERTIFICATE`, `CHAIN_HEAD_ATTESTATION` and
   `CHAIN_MANIFEST` are `CHAINED`, have no log mapping yet (TODO PUBLISH-CONTROL-MAP), and their outbox rows are
-  withheld and pruned: they are not on the wire from a Raft cell and cannot be backfilled from the outbox.
+  withheld and pruned: they are not on the wire from a Raft cell and cannot be backfilled from the outbox. The
+  `_control`-derived `AUDIT_ENTRY` is not derived on a Raft cell at all (its deriver is off while a seal node is
+  attached).
 - **Gate (fail-closed).** Before the wire, the publisher refuses, counts and pages: a `CHAINED` kind with no
   `chain_locator`; a `HISTORY_RESET` (the publisher never emits one); a publisher `DECISION_SEALED` carrying an
   absent-listed field; a tenantless or streamless event. A refused event is never skipped silently.
@@ -1607,7 +1671,8 @@ genesis(K) = SHA-256( P("seam.audit.chain-genesis.v2") ‖ P([kind]) ‖ P(strea
   `fixtures/chain/chain_link_vectors.json` (a 3-entry chain per key; relabels into Live, into a sibling
   version, a version on a Live entry, a sandbox entry without one, a wrong `stream_id`),
   `fixtures/chain/chain_head_attestation_v3_vectors.json`, `fixtures/chain/chain_manifest_vectors.json` and
-  `fixtures/chain/erasure_certificate_v2_vectors.json` (below). Signatures use a published TEST key (seed
+  `fixtures/chain/erasure_certificate_v2_vectors.json` (below), and (SB-P6.5)
+  `fixtures/chain/erasure_certificate_v3_vectors.json`. Signatures use a published TEST key (seed
   32 × `0x5e`). `fixtures/flow_ref_unsealed_vectors.json` (HUB A3) shows tags 28/29 move no sealed byte.
 
 ### Chain artifacts v2 — attestation v3, `CHAIN_MANIFEST`, erasure certificate v2 (train 1 — normative, NO WRITER YET)
@@ -1653,6 +1718,39 @@ erasure v2     = P("seam.erasure-certificate.v2") ‖ P(tenant) ‖ P(stream_id)
   payload: ErasureCertificate fields 1-7 plus stream_id = 8, heads = 9, erased_items = 10,
            held_items = 11; entry domain seam.audit.erasure-cert.v3
 ```
+
+### Erasure certificate v3 (SB-P6.5 — normative, NO WRITER YET)
+
+The certificate a Stage B erasure issues when its kind-1 request on the tenant `_control` chain completes. It
+binds that request entry instead of chain heads (heads belong to the attestation), and the final erased, held and
+pinned sets. Code: `seam_types::chain::erasure_certificate_v3_preimage`,
+`seam_store::{erasure_v3_refusal, erasure_v3_signed_preimage, erasure_v3_entry_digest}`; `seam-verify
+erasure-cert` verifies it from the issuer AID alone, in its event form only (it signs the envelope's tenant, so a
+bare payload is refused).
+
+```
+erasure v3   = P("seam.erasure-certificate.v3") ‖ P(tenant) ‖ P(stream_id) ‖ P(subject)
+               ‖ P(tenant) ‖ P(flow_id) ‖ P(env) ‖ P(le32 version) ‖ P(le32 stripe) ‖ P(le64 flow_seq)  // request_locator
+               ‖ P(request_entry_digest) ‖ P(erased_digest) ‖ P(held_digest) ‖ P(pinned_digest)
+               ‖ P(le64 erased_at) ‖ P(issuer_aid)
+set digest   = SHA-256(P(le32 n) ‖ n × { P(decision_id) ‖ P(flow_id) ‖ P(env) ‖ V })
+  payload: ErasureCertificate 1 subject, 4 erased_at, 6 issuer_aid, 7 signature, 8 stream_id,
+           10 erased_items, 11 held_items, 12 request_locator (ChainLocator), 13 pinned_items,
+           14 request_entry_digest; entry domain seam.audit.erasure-cert.v3
+```
+
+- **Dispatch.** A certificate is v3 iff any of fields 12-14 is set; else v2 iff `stream_id` is set; else v1.
+- **Set digests** are recomputed by the verifier from fields 10, 11 and 13, never carried; an empty set digests
+  `le32 0`. `ErasureItem` has no stripe: `decision_id` alone names the record.
+- **`request_entry_digest`** is the chained digest of the kind-1 request entry the locator names: after a restore
+  or rollback, a position alone can hold a different entry.
+- **Structural refusals, before the signature, in order:** `v1_fields_set` (any of fields 2, 3, 5, 9 set);
+  `locator_not_control` (field 12 absent; or malformed as a locator: a tenant off the tenant grammar, an env off
+  the wire set, or `flow_seq` = `u64::MAX`; or not `(tenant, "_control", "", 0, 0)` for the envelope's tenant);
+  `request_entry_digest_len` (field 14 not 32 bytes); `items_not_ascending` (each of the three lists strictly
+  ascending by `decision_id`, bytewise); `item_in_both_lists` (the lists share a decision). Then the
+  signature, against the AID-pinned issuer key.
+- A v2 verifier given a v3 certificate fails (a different preimage).
 
 ### `CHAIN_MANIFEST` (additive, tag 30 — chained on the tenant chain) — Flows train 1
 
@@ -1867,12 +1965,10 @@ The **only** tenant-less events are the three **system-partition kinds**: `AUDIT
 #1196 — the `CHAIN_HEAD_ATTESTATION` that signs that partition's own head (envelope and payload `tenant` both
 `""`; see [`CHAIN_HEAD_ATTESTATION`](#chain_head_attestation-additive-tag-22--chained--a14), *Per partition*).
 The reserved E7 action `archive_reverified` (above) joins this set when its producer ships: it is the cell
-chain's own daily record, and it names no tenant. Since retention E5w the set also holds the `AUDIT_ENTRY`
-with `action` = `epoch_commit` (see (b′)): a closure batch's commitment on the cell chain, written only by
-`record_epoch_commit`, which names no tenant either.
+chain's own daily record, and it names no tenant.
 They are the system partition (`tenant == ""` on the wire, `tenant_id IS NULL` in Postgres) and are written
 only through `commit_system_audit`, each by its own tenant-less producer method (`audit_system_management`,
-`record_system_chain_head_attestation`, `record_epoch_commit`); the tenant-taking paths still refuse `""`. Any other kind or action
+`record_system_chain_head_attestation`); the tenant-taking paths still refuse `""`. Any other kind or action
 with an empty `tenant` is a producer defect. A legal hold on a decision with no tenant-bound sealed record
 cannot be audited and is refused before it takes effect (a no-op place/release is unchanged). Adding a kind or
 an action to the exempt set is a spec change, not a code-only change.

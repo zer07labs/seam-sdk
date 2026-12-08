@@ -84,7 +84,7 @@
 #
 # CARRIED, NOT VERIFIED (Flows W4, DECISIONS 2026-11-23): the attestation v3 lines (`ChainHeadAttestation/`
 # chain_kind, env, flow_id, stream_id, version) and the erasure certificate v2 lines (`ErasureCertificate/` erased_items,
-# heads, held_items, stream_id; all of `ErasureItem/` and `ChainHead/`) are in the stubs and recorded here, but no
+# heads, held_items, stream_id; all of `ErasureItem/` and `ChainHead/`; plus pinned_items, request_entry_digest, request_locator, seam-sdk#540) are in the stubs and recorded here, but no
 # verifier in this repo checks v3/v2 signatures or heads yet. `FlowRef/version` and `ChainRef/version` are read by
 # `verify/` since chain_bundle v2 (#416).
 #
@@ -198,6 +198,9 @@ ErasureCertificate/heads
 ErasureCertificate/held
 ErasureCertificate/held_items
 ErasureCertificate/issuer_aid
+ErasureCertificate/pinned_items
+ErasureCertificate/request_entry_digest
+ErasureCertificate/request_locator
 ErasureCertificate/signature
 ErasureCertificate/stream_id
 ErasureCertificate/subject
