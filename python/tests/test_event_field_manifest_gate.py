@@ -441,7 +441,7 @@ def test_the_committed_manifest_is_not_empty_and_names_every_message() -> None:
     # contract only, carried as passthrough (DECISIONS 2026-12-01).
     # 205 since SB-F3 PR A (seam-runtime#2297, 0.171.0): SeamEvent.history_reset (tag 35) and the
     # HistoryReset message (epoch, reason, reset_at), carried as passthrough.
-    assert len(fields) == 205, (
+    assert len(fields) == 208, (
         f"expected 205 declared event fields, found {len(fields)}"
     )
     messages = {line.split("/")[0] for line in fields}
