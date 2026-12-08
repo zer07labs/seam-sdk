@@ -467,11 +467,14 @@ ProposalRequest/proposer
 ProposalRequest/session_id
 ProposalRequest/usage
 RedriveEventsRequest/event_id
+RedriveEventsRequest/from_locator
 RedriveEventsRequest/from_seq
 RedriveEventsRequest/tenant
+RedriveEventsRequest/to_flow_seq
 RedriveEventsRequest/to_seq
 RedriveEventsResponse/outcomes
 RedriveOutcome/event_id
+RedriveOutcome/locator
 RedriveOutcome/redrive_seq
 RedriveOutcome/seq
 RedriveOutcome/status
@@ -573,6 +576,7 @@ StepUsage/cost_micros
 StepUsage/tokens
 StreamEventsRequest/ack
 StreamEventsRequest/follow
+StreamEventsRequest/from_locators
 StreamEventsRequest/from_seq
 StreamEventsRequest/stream_id
 TenantView/aid
