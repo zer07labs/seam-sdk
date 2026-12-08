@@ -1,4 +1,11 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 24aa3ff on runtime main (refreshed 2026-12-08).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 405a08f on runtime main (refreshed 2026-12-08).
+     seam-runtime#2533 (SB-U1, 0.224.0) merged: the Raft-cell readers section, the locator cursor for StreamEvents
+     (from_locators) and RedriveEvents (from_locator, to_flow_seq; RedriveOutcome.locator). These are seam.api.v1 request
+     and response fields, so there is no seam.event.v1 tag, digest or vector change for this crate. The SDKs carry the four
+     fields as generated-message passthrough (contract/field-manifest.txt); wiring them into the hand-written clients
+     is T2 PR 2 (seam-sdk#525).
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 24aa3ff on runtime main (refreshed 2026-12-08).
      Adds the ErasureCertificate fields pinned_items, request_entry_digest and request_locator (seam-sdk#540). The SDKs carry
      them as generated-message passthrough (contract/event-field-manifest.txt). seam-verify does not verify them yet.
      Prior pin, kept for history:
@@ -1368,8 +1375,9 @@ Normative. SB-F1 (train T1) states the retirement; SB-F7 (train T2) deletes.
   retired here.
 - **The replacement** is `chain_locator` (tag 34): the chain and the entry's `flow_seq`
   ([Stage B position](#stage-b-position-chain_locator-additive-tag-34--unsealed--sb-f1)). It is added at T1, so
-  a consumer moves during T1 and T2 only deletes. A locator is not a stream or redrive cursor: the
-  locator-keyed request shapes of `StreamEvents`, `RedriveEvents` and `ReportConsumed` are designed in SB-F7.
+  a consumer moves during T1 and T2 only deletes. The locator-keyed request shapes of `StreamEvents` and
+  `RedriveEvents` are [Raft-cell readers](#raft-cell-readers-sb-u1--the-locator-cursor) (SB-U1, 0.217.0);
+  `ReportConsumed` gets none.
 - **At T2** the fields are deleted and their tags are `reserved` (`reserved 3, 25;` on `SeamEvent`), so a tag is
   never reassigned. The proto marks them in comments only, never `[deprecated = true]`.
 - This replaces the earlier rule that tag 25 is permanent once consumers vendor the descriptor.
@@ -1599,8 +1607,9 @@ Normative for a Raft cell. No tag changes; this pins what the publisher puts on 
   stops a seal: the publisher lags and catches up.
 - **No outbox `DECISION_SEALED` on a Raft cell.** The projected seal writes no outbox row; its publisher event is
   kept in `record_body.event` for the fallback. A Raft cell refuses to boot without the publisher's brokers, and
-  `ReportEventsConsumed` refuses there (the outbox relay must be off). Outbox readers (gRPC tail, evidence export,
-  connectors' relay) see no decisions from a Raft cell until they read the topic.
+  `ReportEventsConsumed` refuses there (the outbox relay must be off). The runtime's own readers (gRPC tail, peek,
+  redrive, evidence export) read sealed events from `record_body` on a Raft cell
+  ([Raft-cell readers](#raft-cell-readers-sb-u1--the-locator-cursor)); external consumers read the topic.
 - **`DECISION_SEALED` field set.** Everything the seal path stamps from the record and its seal envelope
   (payload, `cost_micros`, `governing_config`, `certificate`, `flow_ref` with a BIGINT `rev`), plus
   `chain_locator` (tag 34, always) and `stream_id` (tag 27). **Absent:** `seq` (3), `prev_checksum` (12),
@@ -1631,6 +1640,73 @@ Normative for a Raft cell. No tag changes; this pins what the publisher puts on 
   absent-listed field; a tenantless or streamless event. A refused event is never skipped silently.
 - **Golden.** `crates/seam-store/tests/golden_publisher_events_pb.b64` (genesis, a live chain past genesis,
   sandbox version 2).
+
+### Raft-cell readers (SB-U1) — the locator cursor
+
+Normative from 0.217.0. This is the locator-keyed request shape that
+[Retirement (T2)](#retirement-t2-seq-tenant_seq-and-the-seq-cursors--sb-f1) deferred, for `StreamEvents` and
+`RedriveEvents`. `ReportConsumed` gets none: it is refused on a Raft cell. Additive only: no field is removed.
+Design read: Fable, 2026-12-08 (`DECISIONS.md`, SB-U1).
+
+```
+StreamEventsRequest  { …; repeated seam.event.v1.ChainLocator from_locators = 5; }
+RedriveEventsRequest { …; optional seam.event.v1.ChainLocator from_locator = 5; optional uint64 to_flow_seq = 6; }
+RedriveOutcome       { …; optional seam.event.v1.ChainLocator locator = 5; }
+```
+
+- **Source.** On a Raft cell a projected seal writes no outbox row. The runtime's readers serve sealed
+  `DECISION_SEALED` events from the Postgres read model: the stored event of each `record_body` row, bounded per
+  chain by `seal_projection.projected` (projection is contiguous and committed with its watermark, so every position
+  at or below it is readable). They read Postgres, never the Raft log, so any pod serves them, through a leader change
+  and through a publisher outage. The projected watermark can trail the committed log (the topic) briefly.
+- **Cursor.** Each `from_locators` entry names a chain and the **next** `flow_seq` to deliver on it (the consumer's
+  per-chain high-watermark plus one). Inclusive: echoing the last delivered locator redelivers that one event, never
+  skips. A chain not listed starts at 0, so a chain created after the cursor was taken is delivered from its first
+  entry. A locator set is valid for one `stream_id`. At most one entry per chain, decision chains only (a `_control`
+  locator, a malformed one, or a duplicate chain is `INVALID_ARGUMENT`); at most 100 000 entries, within the 4 MiB
+  request limit, whichever binds first. A tenant-bound caller naming another tenant's chain is `PERMISSION_DENIED`.
+- **Order.** No order across chains is promised, and the order in which chains are visited is unspecified. Within a
+  chain, delivery is in `flow_seq` order with no gap. Delivery is at-least-once; dedup is by `event_id` or the
+  per-chain `flow_seq` high-watermark, as for the topic.
+- **A cursor ahead of the chain** (`flow_seq` greater than the chain's projected watermark + 1, or greater than 0 on
+  a chain the cell does not have) is `FAILED_PRECONDITION` `locator_ahead_of_chain`, never a silent wait: transient
+  while projection trails the topic, persistent after a restore that lost positions. A locator at 0 for an unknown
+  chain, or any locator for a tombstoned chain, is accepted and delivers nothing.
+- **Sealed events only.** On a Raft cell `StreamEvents` carries no advisory kinds; those (session lifecycle,
+  learning, redrive wrappers and the rest) are on the topic only. These are two sources by design: there is no
+  cell-wide order to merge them into. The CHAINED control kinds (`AUDIT_ENTRY`, `ERASURE_CERTIFICATE`,
+  `CHAIN_HEAD_ATTESTATION`, `CHAIN_MANIFEST`) are on neither source from a Raft cell until PUBLISH-CONTROL-MAP.
+- **Modes.** `follow=true` keeps streaming as chains project. `follow=false` streams from the locators until caught
+  up or 1 000 events, whichever comes first, then closes: a close is not a caught-up signal, so a peek consumer
+  repeats from its updated locators until a peek returns nothing. A `locator_ahead_of_chain` refusal is raised
+  once a peek completes a sweep, so a cursor ahead of an unknown chain may first see full pages. `ack=true` is refused (`ack_drain_on_raft_cell`): the publisher owns delivery on a Raft cell.
+- **Refusals.** gRPC `FAILED_PRECONDITION`, reason token in the message. On a Raft cell: `from_seq > 0`, or a redrive
+  without `from_locator` → `offset_cursor_on_raft_cell`; `ack=true` → `ack_drain_on_raft_cell`; a cursor ahead →
+  `locator_ahead_of_chain`. On an outbox cell: any `from_locators` entry or a `from_locator` →
+  `locator_cursor_on_outbox_cell`. A seq cursor is never translated into a locator (no backward compatibility). The
+  same reasons on the HTTP and CLI paths are `400`/`INVALID_ARGUMENT`, as `relay_on_publisher_cell` is. **The reason
+  token is the contract**; clients must not key on the status code.
+- **Redrive by locator.** `from_locator` names the chain and the first `flow_seq`; `to_flow_seq` the inclusive end
+  (absent = one), at most 1000 positions. The locator's tenant must be the request's `tenant`, `from_seq`/`to_seq` must
+  be unset beside it, and `to_flow_seq` without `from_locator` or below its `flow_seq` is refused: all
+  `INVALID_ARGUMENT`. Each found event is wrapped in `EVENT_REDRIVEN` (tag 26) and appended to the outbox as an
+  advisory row, which the publisher ships; the wrapper's `original_seq` is 0. A position above the chain's projected
+  watermark, or never sealed, is `not_found`. Outcomes are in `flow_seq` order, each with `locator`; on a Raft cell
+  `RedriveOutcome.seq` is 0 and `redrive_seq` absent. Advisory events are not redrivable on a Raft cell (seq redrive
+  is refused there), so an advisory DLQ letter from a Raft cell is replayed from the topic, not the runtime.
+- **HTTP scope.** `GET /v1/events` on a Raft cell has no locator cursor: it returns the first page only. HTTP redrive
+  by locator is not offered yet (seq redrive over HTTP is refused on a Raft cell).
+- **Evidence export on a Raft cell** writes each decision chain's sealed events from `flow_seq` 0 to its projected
+  watermark, chains in chain-key byte order, then the advisory outbox rows still retained. It refuses a chain with a
+  gap below the watermark. What it proves is a **per-chain contiguous prefix up to the projected watermark**, not the
+  committed head and not per-event links: a Raft `DECISION_SEALED` carries no `prev_checksum`/`digest`/`checksum`,
+  and `seam-verify` refuses it as an unchained event, so a Raft export is **not a `seam-verify` input** and its
+  summary says so (`verifiable: false`) and names parked chains. It contains none of the CHAINED control kinds above.
+  Authenticity of Raft seals comes from the Stage B entry chain and the attestation tick. Until `seam-verify` learns
+  Stage B entries, no production reliance may rest on a Raft export. The attestation-anchored scoped export
+  (`--decision`) is refused on a Raft cell.
+- **Erased subjects.** Erasure on a Raft cell is refused until its `_control` projection ships (SB-U2); the absence of
+  an erased subject in these readers is proven with it.
 
 ### Chain key and genesis (`chain_bundle` v2 — normative) — Flows W1, train 1
 
