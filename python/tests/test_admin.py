@@ -289,6 +289,14 @@ def _admin(mgmt_addr: str, *scopes: str) -> SeamAdminClient:
     return SeamAdminClient.connect(mgmt_addr, token=mint_operator_token(list(scopes)))
 
 
+def _erased_ids(cert) -> list[str]:
+    """The decision ids a certificate records as erased, whatever its version. A v1 certificate lists them in
+    `erased` (tag 2); v2 and v3 leave tag 2 empty and carry `erased_items` (tag 10) instead (runtime
+    SB-P6.5: "a v3 certificate ... leaves 2, 3, 5 and 9 empty"). Reading both keeps this test honest against
+    any runtime the integration job lifts."""
+    return list(cert.erased) + [item.decision_id for item in cert.erased_items]
+
+
 def _seal_one(data_addr: str) -> tuple[str, str]:
     """Seal a decision as the demo agent; return (agent_aid, decision_id)."""
     client = DemoVotingClient.connect(data_addr)
@@ -339,7 +347,7 @@ def test_erasure_preview_confirm_erase(tmp_path):
             cert.subject
         )
         assert subject not in cert.subject
-        assert decision_id in cert.erased
+        assert decision_id in _erased_ids(cert)
         assert cert.signature  # signed, chain-anchored
         assert cert.issuer_aid
 
@@ -355,7 +363,7 @@ def test_erase_subject_confirmed_convenience(tmp_path):
         subject, decision_id = _seal_one(f"127.0.0.1:{data_port}")
         admin = _admin(f"127.0.0.1:{mgmt_port}", "erasure:preview", "erasure:execute")
         cert = admin.erase_subject_confirmed(TENANT, subject)
-        assert decision_id in cert.erased
+        assert decision_id in _erased_ids(cert)
 
 
 def test_management_operator_token_auth(tmp_path):
