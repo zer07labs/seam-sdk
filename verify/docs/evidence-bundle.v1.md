@@ -1,4 +1,4 @@
-<!-- Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ 1e22f2e1f on runtime main (refreshed 2026-12-02).
+<!-- Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ 5367a23a5 on runtime main (refreshed 2026-12-09).
      seam-runtime#2297 (SB-F3 PR A, 0.171.0) merged: wording only. The decision id form `dec:{tenant}:{session_id}`
      (since P5) is now named in the binding-frame note. The vectors and seam-verify are unchanged.
      Prior pin, kept for history:
@@ -177,8 +177,19 @@ convenience.
                        "issuer": "aid:…", "audience": "…", "accepted_at_ms": 0 } } ],
   "governing_doc_sha256": "<64 hex>" | null,
   "selection": "<hex>" | null,
+  "gate": "<hex>",       // only when the record carries a Gate block (v6)
+  "gate_v2": "<hex>",    // only for a gated (v7) seal: its Gate body v2/v3
+  "env": "live" | "sandbox",  // only when the digest binds an env (v6 field 12, v7 the chain's)
   "issuer_aid": "…", "commitment_digest": "<64 hex>" }
 ```
+
+`gate`, `gate_v2` and `env` (#2364) are present only when the record's digest binds them. `gate` is the v6 Gate
+block, `gate_v2` the exact Gate body v2 or v3 the v7 record stores in its chain entry, both lowercase hex. For a v7
+record `env` is the env of the chain the record sits on, which must be the placement env of the manifest's
+`decision_id`: a verifier refuses another env. A verifier lifts them with the TCT through the one shared
+projection (`seam_trust_aitp::project_commitment`) and refuses `gate` beside `gate_v2`, a v7 TCT without
+`gate_v2` or without `env`, and `gate_v2` under a pre-v7 TCT. The body is bound, not inspected: no decision-api
+field inside it is checked offline.
 
 `id`, `action`, `authority`, `auth_method`, `trust_basis`, `supersedes`, `committer`,
 `governing_doc_sha256` and `explanation` are the `Commitment` exactly as the [`seam-commitment-digest:v5`](seam-commitment-digest.v5.md)

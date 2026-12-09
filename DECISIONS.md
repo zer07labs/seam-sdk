@@ -8,6 +8,25 @@ assumption, the independent recommender's analysis, the human verdict, and the r
 produced it.
 
 
+## 2026-12-09 — carry the G1-RT-B gate fields as passthrough; erasure fields likewise (#540)
+
+The SDK carries `GateSeal.ask_id`, `GateSeal.domain` and `GateSeal.prereg_digest` (seam-event.v1 tags 12-14,
+seam-runtime#2550, 0.235.0) and `Commitment.gate_v2` (seam.api.v1, v7 gated seal) as generated-message
+passthrough, exactly like the L0.5c `GateSeal` surface (2026-12-01): present in both manifests, not wired into
+the hand-written clients, not read by `seam-verify`. The vendored `seam-event.v1.md` and `evidence-bundle.v1.md`
+are re-pinned to runtime main (`8704aad92` / `5367a23a5`).
+
+Why passthrough: a client that does not read a field loses nothing by carrying it, and wiring it is a separate
+decision with its own consumer. Why now: runtime main moved three times after #541, and the contract gate refuses a
+new field until someone decides, so the decision has to be written down, not just a manifest diff.
+
+The earlier erasure-certificate decision (`pinned_items`, `request_entry_digest`, `request_locator`, #540) was only
+on that closed issue. It is the same rule: carry as passthrough, do not verify offline yet.
+
+Lasting fix still open: nothing makes a runtime release refresh these pins, so this drifts again on the next
+runtime change that touches either spec or a manifest-tracked message. Tracked in the PR description.
+
+
 ## 2026-09-13 — issue #130: disclose unverified content, and do NOT overload `--strict`
 
 A DESIGN record. `seam-event.v1` §Versioning states two obligations for an unmodelled `kind` and they
