@@ -437,12 +437,14 @@ def test_the_committed_manifest_is_not_empty_and_names_every_message() -> None:
     # 181 since Stage B SB-F1 (runtime 0.162.0): SeamEvent.chain_locator (tag 34) and its ChainLocator
     # message (6 fields), carried by locator_of / locatorOf.
     # 201 since L0.5c (seam-runtime#2236, 0.165.0): LearningOutcome label tags 8-14,
-    # DecisionSealed.gate/subject_commitments (tags 20/21) and the GateSeal message (11 fields) —
+    # DecisionSealed.gate/subject_commitments (tags 20/21) and the GateSeal message (11 fields, 14 since G1-RT-B) —
     # contract only, carried as passthrough (DECISIONS 2026-12-01).
     # 205 since SB-F3 PR A (seam-runtime#2297, 0.171.0): SeamEvent.history_reset (tag 35) and the
     # HistoryReset message (epoch, reason, reset_at), carried as passthrough.
-    assert len(fields) == 208, (
-        f"expected 205 declared event fields, found {len(fields)}"
+    # 211 since G1-RT-B (seam-runtime#2550, 0.235.0): GateSeal.domain/ask_id/prereg_digest (tags 12-14),
+    # carried as passthrough.
+    assert len(fields) == 211, (
+        f"expected 211 declared event fields, found {len(fields)}"
     )
     messages = {line.split("/")[0] for line in fields}
     assert messages == {
