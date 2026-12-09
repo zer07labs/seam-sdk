@@ -1,4 +1,9 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 405a08f on runtime main (refreshed 2026-12-08).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 8704aad92 on runtime main (refreshed 2026-12-09).
+     Carries DecisionSealed.gate's GateSeal ask_id (13), prereg_digest (14) and domain (seam-runtime#2550, 0.235.0, G1-RT-B; #2463).
+     The SDKs carry them as generated-message passthrough (contract/event-field-manifest.txt). seam-verify does not read them
+     yet. Also picks up the U8 stripes edit to the spec (seam-runtime#2552, 0.227.0), which changes no seam.event.v1 tag.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 405a08f on runtime main (refreshed 2026-12-08).
      seam-runtime#2533 (SB-U1, 0.224.0) merged: the Raft-cell readers section, the locator cursor for StreamEvents
      (from_locators) and RedriveEvents (from_locator, to_flow_seq; RedriveOutcome.locator). These are seam.api.v1 request
      and response fields, so there is no seam.event.v1 tag, digest or vector change for this crate. The SDKs carry the four
@@ -1588,7 +1593,11 @@ Normative. The same message is `seam.api.v1.SessionStep.locator` (the seal ack).
   ([Derived `AUDIT_ENTRY`](#derived-audit_entry--from-the-tenant-_control-chain-sb-p65-audit-event-derivation-02110)).
   Every other kind, the learning kinds included, has it absent, and so does every event emitted before SB-F3: its
   bytes are what they were before the field existed. `seam-verify` refuses a malformed locator, one on a learning
-  kind, one whose tenant is not the event's, and a `_control` locator on any kind but `AUDIT_ENTRY`.
+  kind, one whose tenant is not the event's, and a `_control` locator on any kind but `AUDIT_ENTRY`. From U8
+  (U8), `seam-verify chain` also refuses (`STRIPE REFUSED`, exit 2) a v2 decision whose locator is on its own
+  tenant/flow/env/version but not on its canonical stripe under the cell's schedule (`--stripe-epochs`); without
+  the flag the schedule is one stripe, so any such locator on stripe > 0 is refused. `bundle` verifies under one
+  stripe and takes no `--stripe-epochs` (a striped cell's bundle is refused until T3).
 - **UNSEALED on the event.** In no record digest, checksum or event signature. The position is bound by the
   chain link over the Stage B entry (`seam-chain-link:v1`, [`seam-entry.v1`](seam-entry.v1.md)), which covers
   the chain key and `flow_seq`.
@@ -1968,18 +1977,18 @@ CertificateRef {
   runtime's Gate verified and sealed. No runtime in this release produces it; a consumer that predates it
   reads it as `UNSPECIFIED` (the safe direction).
 
-### Gate seal facts — `DecisionSealed.gate` and `subject_commitments` (additive, payload tags 20/21) — L0.5c
+### GateSeal — `DecisionSealed.gate` (payload tag 20) and `subject_commitments` (tag 21)
 
-**Contract only.** No runtime in this release produces either field: the runtime refuses every Gate
-request field (`GATE_LIFECYCLE_NOT_BUILT`, [`decision-lifecycle-api.v1.md`](decision-lifecycle-api.v1.md)).
-They are allocated so consumers mirror them before L1 emits them; the corpus case `decision_sealed_gate`
-sets both.
+**`gate` is emitted from 0.235.0 (G1-RT-B); `subject_commitments` is still contract only** (emitted empty, G3).
+Every gated seal (`SEAM_GATE_V2_SEAL` on, a Gate binding on the flow) stamps `gate` on its `DECISION_SEALED`;
+an ungated seal carries no `gate`, and its payload bytes are exactly those of a release without the field. The
+corpus case `decision_sealed_gate` sets every tag.
 
 ```
 DecisionSealed {
   …                                        // tags 1-19 as above
   gate: GateSeal?                          // tag 20 — what the Gate sealed
-  subject_commitments: repeated string     // tag 21 — the case's subjects, keyed commitments
+  subject_commitments: repeated string     // tag 21 — the case's subjects, keyed commitments (empty, G3)
 }
 GateSeal {
   seal_status:    int32                    // tag 1 — as seam.api.v1 SealStatus: 0 UNSPECIFIED, 1 ANSWER, 2 GATE_UNAVAILABLE,
@@ -1988,46 +1997,93 @@ GateSeal {
   case_digest:    string                   // tag 3 — sha256:<64 lowercase hex>, the v2 inputs_hash
   unit_digest:    string?                  // tag 4 — decision-api's unit digest, lowercase hex, no prefix: HMAC
                                            //   (business_event_id unit) or SHA-256 of the first decision id
-  unit_key_id:    string?                  // tag 5
-  unit_ref:       string?                  // tag 6 — decision id of the unit's first record
+  unit_key_id:    string?                  // tag 5 — the HMAC key id of a business_event_id unit
+  unit_ref:       string?                  // tag 6 — decision id of the unit's first record (v3 bodies)
   admitted_at_ms: uint64?                  // tag 7 — seal admission; act-by is judged on it
   gate_arm:       int32                    // tag 8 — 0 none, 1 explore, 2 control
   prepare_id:     string?                  // tag 9 — the PrepareDecision the seal presented
-  respond_by_ms:  uint64?                  // tag 10 — first record + the resolution window W
+  respond_by_ms:  uint64?                  // tag 10 — first record + the resolution window W (not set yet)
   decided_day:    uint32                   // tag 11 — UTC day of the decision id's UUIDv7 timestamp
+  domain:         string?                  // tag 12 — the flow's Gate binding domain
+  ask_id:         string?                  // tag 13 — the ask (ask_id_v1) the seal answered
+  prereg_digest:  string?                  // tag 14 — sha256:<64 hex>, the answer's preregistration digest
 }
 ```
 
-- **Outside record digest v4.** Neither field enters the record digest or
-  `seam-commitment-digest:v6`/`:v7`; a consumer MUST NOT treat them as evidence. L1 seals the Gate outcome in
-  the record and names the digest version that frames it; this mirror is advisory until then.
+**Per-field source and presence.** Every value comes from what the runtime verified and sealed: the parked,
+re-verified v2 answer and the session's ask record. The runtime never parses decision-api's opaque block from
+the record to derive them.
+
+| tag | `seal_status` 1 (answer) | 2 (gate unavailable) | 3 / 4 / 5 (explore refused, explore prepared, gate disagrees) |
+|---|---|---|---|
+| 1 `seal_status` | 1 | 2 | 3, 4 or 5 |
+| 2 `answer_status` | the answer's | absent | the answer's |
+| 3 `case_digest` | the answer's `inputs_hash` | the ask's `inputs_hash` | the answer's `inputs_hash` |
+| 4/5 `unit_digest`/`unit_key_id` | the answer's unit (key only for a business-event unit) | absent | the answer's unit |
+| 6 `unit_ref` | the v3 body's | absent | the v3 body's |
+| 7 `admitted_at_ms` | seal admission | seal admission | seal admission |
+| 8 `gate_arm` | the answer's explore arm (0 if none) | 0 | the answer's explore arm |
+| 9 `prepare_id` | the presented Prepare's, if any | absent | the presented Prepare's |
+| 10 `respond_by_ms` | absent (owner ruling 2026-12-03) | absent | absent |
+| 11 `decided_day` | the decision id's UTC day | the decision id's UTC day | the decision id's UTC day |
+| 12 `domain` | the binding's (= the answer's) | the flow binding's, always | the binding's |
+| 13 `ask_id` | the request's | the minted ask id | the ask that produced the answer |
+| 14 `prereg_digest` | the answer's, present iff the lifecycle is `settling` | absent | the answer's, if present |
+
+`ask_id` is present whenever an ask was minted, which is every gated seal.
+
+- **Advisory, outside every digest.** The sealed record is the evidence: record format v7, its Gate outcome
+  framed under `seam-gate-digest:v2` and bound by the record digest. `gate` is a convenience mirror of facts that
+  record already holds. It enters no record digest, no `seam-commitment-digest:v6`/`:v7`, no event `digest` and
+  no `checksum`, so stamping it changes neither. A consumer MUST NOT treat it as evidence.
+- **One stamp, both seal paths.** The Postgres/outbox path and the Raft publisher path stamp `gate` through one
+  shared helper, from the same replicated facts. The Raft seal envelope carries them in its `v2` layout, written
+  only for a gated seal; an ungated envelope stays `v1` byte for byte.
+- **Deploy order.** No environment seals a gated record before this emission is deployed there. The outbox is
+  never re-emitted, so a gated record sealed by an older build would carry no `gate` forever.
 - **No case bytes.** The case never rides the outbox: only `case_digest` (decision-api gate-response v2 §3,
   SHA-256 of JCS(`{"case", "domain"}`)) does. Raw subject values never ride it either.
 - **Closed sets are `int32`** (no enum form in this file), numbered as their `seam.api.v1` twins. The runtime
   and the JSON projection carry the number verbatim (an unknown number passes through); a consumer treats a value
   it does not know as 0 (`UNSPECIFIED`). `CertificateRef.provenance` projecting its name is the legacy exception,
   not the pattern.
-- **Subject commitments.** Each is `hmac-sha256:<kid>:<64 lowercase hex>`, at most 64, sorted by bytes,
-  distinct. The MAC is over `put("seam-case-subject-v1") ‖ put(tenant) ‖ put(value)`, the framing of the
-  `AUTHORIZE_EVALUATED` commitments above, with its own domain label, under the **tenant commitment
-  key** (the same key as `subject_digests`). `value` is the subject identifier's UTF-8 bytes exactly as
-  the case carries it: a string field's text, no trimming, case folding or Unicode normalisation; a
-  subject field must be a string in the case schema (a number or bool subject field is refused at
-  admission, L1). `<kid>` is that key's id as the runtime derives it from the key (`commitment_kid`:
-  8 lowercase hex), never a name the case schema chooses; it fits the decision-api listener's `kid`
-  grammar (1–64 of `A-Z a-z 0-9 . _ -`), and a rotation adds a kid rather than renaming one. Because the
-  key is shared, no key id may be destroyed while a bound row exists (subject-erasure SE §9 item 5).
-  These limits are **producer rules**; this build emits the field empty and checks none of them on
-  decode. This is the runtime's half of the
-  subject-erasure binding: the erasure coordinator matches a subject by recomputing its commitment, and
-  a row holder without the key cannot confirm a guess.
-- **`LearningDecision.features` rule.** A flow whose case schema declares subject fields never writes
-  those fields' values into `features` (enforced from L1).
-- **Wire shape.** Tags 20/21 are emitted after tag 19, so a payload with them equals the payload without
-  them plus the tag-20 message (`0xa2 0x01 <len> …`) and the tag-21 strings (`0xaa 0x01 <len> …`, one per
-  commitment). JSON: `"gate": {…}` and `"subject_commitments": [...]`, each key omitted when absent/empty.
-- **Absent** on every row this release writes, and on any row served by a replica that predates the
-  fields. Consumers MUST tolerate absence (§Versioning).
+- **Subject commitments** (tag 21, still emitted empty). Each is `hmac-sha256:<kid>:<64 lowercase hex>`, at most
+  64, sorted by bytes, distinct. The MAC is over `put("seam-case-subject-v1") ‖ put(tenant) ‖ put(value)`, the
+  framing of the `AUTHORIZE_EVALUATED` commitments above, with its own domain label, under the **tenant
+  commitment key** (the same key as `subject_digests`). `value` is the subject identifier's UTF-8 bytes exactly
+  as the case carries it: a string field's text, no trimming, case folding or Unicode normalisation; a subject
+  field must be a string in the case schema (a number or bool subject field is refused at admission). `<kid>` is
+  that key's id as the runtime derives it from the key (`commitment_kid`: 8 lowercase hex), never a name the case
+  schema chooses; it fits the decision-api listener's `kid` grammar (1–64 of `A-Z a-z 0-9 . _ -`), and a
+  rotation adds a kid rather than renaming one. Because the key is shared, no key id may be destroyed while a
+  bound row exists (subject-erasure SE §9 item 5). These limits are **producer rules**; this build emits the
+  field empty and checks none of them on decode. This is the runtime's half of the subject-erasure binding: the
+  erasure coordinator matches a subject by recomputing its commitment, and a row holder without the key cannot
+  confirm a guess.
+- **`LearningDecision.features` rule.** A flow whose case schema declares subject fields never writes those
+  fields' values into `features`.
+- **Wire shape.** Tags 20/21 are emitted after tag 19, so a payload with them equals the payload without them
+  plus the tag-20 message (`0xa2 0x01 <len> …`) and the tag-21 strings (`0xaa 0x01 <len> …`, one per
+  commitment). Inside `GateSeal`, tags 12-14 follow tag 11 as three optional strings (`0x62`, `0x6a`, `0x72`,
+  each `<len> <utf-8>`), so a status-2 seal adds `domain` and `ask_id` only. JSON: `"gate": {…}` and
+  `"subject_commitments": [...]`, each key omitted when absent or empty. A status-1 example:
+
+```json
+"gate": {
+  "seal_status": 1,
+  "answer_status": "automate",
+  "case_digest": "sha256:abab…ab",
+  "unit_digest": "cdcd…cd",
+  "admitted_at_ms": 1765000000123,
+  "gate_arm": 0,
+  "decided_day": 20428,
+  "domain": "card-dispute-refund",
+  "ask_id": "019ad3a0-0000-7000-8000-0000000000a5"
+}
+```
+
+- **Absent** on every ungated row, and on any row served by a replica that predates the field. Consumers MUST
+  tolerate absence (§Versioning).
 
 ## Tenant tag — a producer rule (invariant 10)
 

@@ -283,6 +283,7 @@ Commitment/env
 Commitment/explanation
 Commitment/explanation_digest
 Commitment/gate
+Commitment/gate_v2
 Commitment/governing_doc_sha256
 Commitment/id
 Commitment/selection

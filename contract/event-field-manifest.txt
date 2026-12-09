@@ -218,10 +218,13 @@ FlowRef/rev
 FlowRef/version
 GateSeal/admitted_at_ms
 GateSeal/answer_status
+GateSeal/ask_id
 GateSeal/case_digest
 GateSeal/decided_day
+GateSeal/domain
 GateSeal/gate_arm
 GateSeal/prepare_id
+GateSeal/prereg_digest
 GateSeal/respond_by_ms
 GateSeal/seal_status
 GateSeal/unit_digest
