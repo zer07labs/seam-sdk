@@ -10,7 +10,7 @@ against a status table alone.
 
 | Plan | Status |
 |---|---|
-| [`w12-stage-b-t1.md`](w12-stage-b-t1.md) | Stage B T1 on runtime 0.162.0 (wave 12): P1–P5 DONE; record-format-v7 verifier is PR 2 on #493 |
+| _none listed_ | |
 
 ## Cross-repo asks
 
@@ -26,6 +26,7 @@ was written, and the target repo fetches it. Each is paired with a tracking issu
 
 | Plan | Delivered |
 |---|---|
+| `archive/w12-stage-b-t1.md` | Merged as PR #494 (`0bd9262`); the record-format-v7 verifier it left to a second PR merged as #495 (`505324a`). Archived 2026-12-11, with 14 other finished plans (two under `archive/cross-repo/`). |
 | `archive/server-info.md` | Issue [#307](https://github.com/zer07labs/seam-sdk/issues/307), merged as PR #308 (`8ced15e`), 2026-10-29, published as SDK 0.63.1 (`v0.63.1` at `c1d5684`). `server_info()` / `serverInfo()` read `SeamTrust/ServerInfo`'s `runtime_version` (runtime 0.63.0+) in Python and TS, with no credential, plus the RPC and field manifests and live tests. Q1-Q3 confirmed. Archived 2026-10-28 during `/sweep`. |
 | `archive/operator-dpop-signer.md` | Issue [#290](https://github.com/zer07labs/seam-sdk/issues/290), merged as PR #302 (`b77609a`), 2026-10-28. An operator DPoP signer in all five SDKs, for `cnf`-bound management tokens. The live aws-stg check was accepted as proven offline by the owner. Archived 2026-10-28 during `/sweep`. **Never indexed here while active.** |
 | `archive/record-explain.md` | Issue [#273](https://github.com/zer07labs/seam-sdk/issues/273), merged as PR #304 (`3ab01d8`), 2026-10-28, published as SDK 0.61.1. The 0.61.0 `DecisionRecordView` fields read through `seal_attestation_of` / `sealAttestationOf` and record-view `policy_enforcement_of` / `policyEnforcementOf` in Python and TS, with the field manifest and live tests. On runtime 0.61.x every record reads NOT_RECORDED; train B (0.62.0) needs no SDK change. Q1/Q2 confirmed by `/reconcile`. |

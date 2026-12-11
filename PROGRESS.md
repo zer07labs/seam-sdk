@@ -143,7 +143,7 @@ Execution: each phase is written by a dedicated Opus executor agent on `feat/pos
 
 ## Phase log
 
-### Authorize D2 verifier row · 2026-11-26 (plans/authorize-d2-verify-policy-deny.md)
+### Authorize D2 verifier row · 2026-11-26 (plans/archive/authorize-d2-verify-policy-deny.md)
 
 - Phase 1: DONE (local). `commit.policy_deny` in the denial domain (Confidential). Spec copies re-vendored @
   `08503f90e`. Runtime vector `entry_domains.d2.jsonl` re-captured from a git-archive export. seam-verify 0.8.0.
@@ -152,7 +152,7 @@ Execution: each phase is written by a dedicated Opus executor agent on `feat/pos
 - Gates: verify `cargo test`/clippy/fmt green; Python 3291 passed; contract exit 0 (after `make generate`);
   vendored spec OK; independence OK.
 
-### Flows W5 clients · 2026-11-23 (plans/flows-w5-clients.md)
+### Flows W5 clients · 2026-11-23 (plans/archive/flows-w5-clients.md)
 - P1-P4 executed on `feat/flows-w5-clients`. Gate:
   - pytest 3238 passed / 73 skipped; ruff clean;
   - TS 738 passed;
@@ -5453,7 +5453,7 @@ not filed here. OQ-1 is resolved, so no phase is gated.
 
 ## outcome-reward-metrics (waves outcome-ingestion W3, 2026-11-02)
 
-- Plan: `plans/outcome-reward-metrics.md` — 3 phases (P1 Python, P2 TS, P3 docs), one PR. No proto or manifest change (BP-2a fields in the BSR since 0.71.0; contract gate exits 0 after `make generate`).
+- Plan: `plans/archive/outcome-reward-metrics.md` — 3 phases (P1 Python, P2 TS, P3 docs), one PR. No proto or manifest change (BP-2a fields in the BSR since 0.71.0; contract gate exits 0 after `make generate`).
 - Release sequencing D-W3-1: merge held until the runtime BP-2c train PR is merged or about to merge.
 - P1 DONE, P2 DONE, P3 DONE (2026-11-02). One Opus verify over P1-P3 (batched): GAPS ×2 (OverflowError on 10**400; a plan citation), fixed in 7bc8a5d.
   - Live: gate-off path against seamd:main 0.72.0 (docker); gate-on path against a seam-grpc 0.73.0 built from a git-archive export of seam-runtime feat/bp-2c @ 432b4421 (features `enroll.kind, outcome.observed_at, outcome.reward_metrics`) — the Python and TS integration suites pass on both.
@@ -5466,7 +5466,7 @@ not filed here. OQ-1 is resolved, so no phase is gated.
 
 ## bp8-allocation-view (waves branchpoint W3, 2026-11-08)
 
-- Plan: `plans/bp8-allocation-view.md`, 5 phases (P1 Py, P2 TS, P3 verify AC6, P4 docs, P5 CI-cost). One PR, branch `feat/bp8-allocation-view`.
+- Plan: `plans/archive/bp8-allocation-view.md`, 5 phases (P1 Py, P2 TS, P3 verify AC6, P4 docs, P5 CI-cost). One PR, branch `feat/bp8-allocation-view`.
 - Main is red: the contract gate exits 6 on the 0.76.0 stubs. This PR fixes it.
 - Repo map:
   - `python/seam_sdk/_seal.py:73-163`: the decoder precedent (WITHHELD).
@@ -5508,7 +5508,7 @@ not filed here. OQ-1 is resolved, so no phase is gated.
 - pushed feat/bp8-allocation-view 802b31e; PR #338 opened (draft): https://github.com/zer07labs/seam-sdk/pull/338
 - PR #338 CI green (run 42534222847); 2vcpu durations recorded in docs/ci-cost.md (P5 AC3); all jobs under 60 s.
 
-# PROGRESS — plans/384-clearance.md (wave 2026-11-21 W1: #384 clearance, #391 flake)
+# PROGRESS — plans/archive/384-clearance.md (wave 2026-11-21 W1: #384 clearance, #391 flake)
 
 Branch `feat/384-clearance-391-flake` off `009728f`. One PR.
 
@@ -5530,7 +5530,7 @@ Branch `feat/384-clearance-391-flake` off `009728f`. One PR.
 ## Phase log
 PR strategy: one PR (brief: one PR per unit; phases are additive per-language, no landing-order seam).
 Risk tiers: P1 simple · P2 complex (Python public API + credentialed send path) · P3 complex (TS public API + send path) · P4 simple · P5 simple (new self-contained helpers, batched gate) · P6 simple (docs; citation tests).
-- 2026-11-20 P1 (#391): PASS, 1 round, Opus verifier (simple phase, solo because P2 is complex). Root cause: SIGPIPE from the `buf` stub not draining `--token-stdin` under pipefail. Files: `scripts/test_release_refire_gate.py`, `plans/384-clearance.md`. Optional verifier notes were not acted on (out of scope): two refusal tests don't check which gate refused. Next: P2.
+- 2026-11-20 P1 (#391): PASS, 1 round, Opus verifier (simple phase, solo because P2 is complex). Root cause: SIGPIPE from the `buf` stub not draining `--token-stdin` under pipefail. Files: `scripts/test_release_refire_gate.py`, `plans/archive/384-clearance.md`. Optional verifier notes were not acted on (out of scope): two refusal tests don't check which gate refused. Next: P2.
 - 2026-11-20 P2 (Python): PASS, 1 round, Opus verifier (complex, so it gated alone). `clearance=` on get_decision/replay_decision/get_commitment_proof/verify_decision, sync and aio; `_clearance.py`; exports; `_seal.py`/`_allocation.py` docstrings; `tests/test_clearance.py` (155 tests). Suite: 3010 passed, 42 skipped, 1 deselected (environmental adapters-pin quote). Nits not acted on: aio docstrings, a test for a bound agent with no credential (same code path). README :701 goes to P6. Next: P3.
 - 2026-11-20 P3 (TypeScript): PASS, 1 round, Opus verifier (complex, so it gated alone). `DecisionReadOptions.clearance` on getDecision/replayDecision/getCommitmentProof/verifyDecision; `ts/src/clearance.ts` (labels, `CLEARANCES`, `CLEARANCE_HEADER`, check/with helpers); root exports; SealAttestation/AllocationView docs; `ts/tests/clearance.test.ts`. 21 `ts/src/client.ts` citations re-pointed. Gates: typecheck, build, 674 tests (656 pass, 0 fail, 18 skipped). Verifier nits closed: a BigInt or circular value gives InvalidArgumentError, and a type-level pin. A bound-agent test was not added (same signer path). Next: P4+P5 (batched).
 - 2026-11-20 P4 (Go) + P5 (Java/Kotlin): PASS, batched gate (both simple), Opus verifier, 1 round, separate verdict per phase. P4: `go/clearance` (`NewContext` copy-then-Set, `Parse`, `ErrClearance`), 7 raw-invoke wire tests, `go/README.md` bullet. P5: `Clearance` enum + `interceptor()` (removeAll+put) in Java and Kotlin, 5 in-process tests each; gradle green for both. Non-blocking notes are recorded in the plan Status lines. Next: P6 docs.
@@ -5548,7 +5548,7 @@ PR strategy: one PR. Risk tiers: P1 simple · P2 simple (batched gate). No Fable
 
 ## flows-w2-clients (waves flows W2, 2026-11-22)
 
-Plan: `plans/flows-w2-clients.md`. Five port branches built in parallel worktrees, merged into
+Plan: `plans/archive/flows-w2-clients.md`. Five port branches built in parallel worktrees, merged into
 `flows-w2/clients`, then one integration fix (0e1a2a2: absent trailers mean none under v6 in every port).
 Local gates on the merged tree: Python 3207 passed / 73 skipped; TS 729 passed / 0 failed; Go, Java,
 Kotlin green; `verify/` cargo 286 passed, clippy and fmt clean; ruff clean;
@@ -5558,7 +5558,7 @@ seam-mcp#161 (acfe00d3). Deferred items and their blockers: DECISIONS 2026-11-22
 
 ## flows-w5-prevendor-1910 (waves flows W5, 2026-11-24)
 
-Plan: `plans/flows-w5-prevendor-1910.md`. Branch `flows-w5/prevendor-1910`, one PR. P1 vendor (proto, spec,
+Plan: `plans/archive/flows-w5-prevendor-1910.md`. Branch `flows-w5/prevendor-1910`, one PR. P1 vendor (proto, spec,
 `chain_manifest_vectors.json` at rt#1910 `a196a6c1`; spec-pin OK via gh), P2 `verify/` CHAIN_MANIFEST v2
 (seam-verify 0.7.0), P3 event-field manifest 169→171 + docs. Local gates against `a196a6c1`
 (`make generate-local` from an export): Python 3246 passed / 73 skipped; scripts 773 passed; ruff clean;
@@ -5577,7 +5577,7 @@ mutation run with the `jti` check disabled fails it. `verify/docs/evidence-bundl
 
 ## r5a-call-sig-v4 (waves scale-retention-authorize, 2026-11-28)
 
-`call_sig` v4 replaces v3 in Python, TS, Go, Java and Kotlin (plan `plans/r5a-call-sig-v4.md`). Phases 1-2 are
+`call_sig` v4 replaces v3 in Python, TS, Go, Java and Kotlin (plan `plans/archive/r5a-call-sig-v4.md`). Phases 1-2 are
 DONE in one verify round each. `conformance/call_sig_v4_payload_vector.json` is byte-identical to runtime
 `97f38c09`, and all 15 cases pass in every language. Python 3383 passed; the one local failure is the
 sibling-quote check reading a stale `../seam-adapters` (origin/main carries the quote). TS: 0 failures. Go, Java
@@ -5588,7 +5588,7 @@ local build of it. The merge is BLOCKED until the leader says R5 is in the queue
 ## r5b-get-authorize-record (waves scale-retention-authorize, 2026-11-29)
 
 `GetAuthorizeRecord` (runtime R5b, seam-runtime#2174 @ `4ee4d273a`, seamd 0.153.0). Plan:
-`plans/r5b-get-authorize-record.md`. One phase, DONE.
+`plans/archive/r5b-get-authorize-record.md`. One phase, DONE.
 - Python (sync + aio) and TS client calls, with typed `AuthorizeRecordNotFoundError` and
   `AuthorizeRecordUnavailableError` (bounded-retryable).
 - Go, Java and Kotlin classifiers; the `feature_flag.authorize_records` advert constant.
@@ -5613,7 +5613,7 @@ Local gates:
 ## w12-stage-b-t1 (waves scale-retention-authorize wave 12, 2026-11-30)
 
 Stage B T1 contract train step 3: SDK on runtime 0.162.0 (seamd-v0.162.0, #2233 SB-F1). Plan:
-`plans/w12-stage-b-t1.md`. Branch `w12/stage-b-t1` in worktree `../seam-sdk-wt-w12`, cut from origin/main
+`plans/archive/w12-stage-b-t1.md`. Branch `w12/stage-b-t1` in worktree `../seam-sdk-wt-w12`, cut from origin/main
 `729c7dc` (v0.159.0). PR strategy: one PR (P1–P5) + release 0.162.0; verify v7 = second PR after hub wave 30
 (leader ruling A).
 
@@ -5638,7 +5638,7 @@ Checkpoints:
 - P5 DONE 2026-11-30T11:51:44Z: CHANGELOG Unreleased, COMPATIBILITY 0.162.0 section, docstrings, citation re-anchoring; all local gates green (pytest 3597, TS 817, go, java, kotlin, cargo test/clippy/fmt, contract exit 0, vendored spec current).
 - Final verify FAIL x1 (Gate act-by row claimed live; split to F3), fixed with README ids section and COMPATIBILITY §4 id/locator rows.
 
-## L5-dx-sdk (2026-12-05, `plans/l5-dx-sdk.md`)
+## L5-dx-sdk (2026-12-05, `plans/archive/l5-dx-sdk.md`)
 - P1 DONE: `conformance/gate_request_vectors.json`; Python 134 + TS 6 replays green (today's behaviour).
 - P2 DONE: Go `lifecycle` (vectors + Go map types, copies, zero values).
 - P3 DONE: Java `GateRequest` (9 tests). P4 DONE: Kotlin `GateRequest` (9 tests).
