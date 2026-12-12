@@ -5643,3 +5643,9 @@ Checkpoints:
 - P2 DONE: Go `lifecycle` (vectors + Go map types, copies, zero values).
 - P3 DONE: Java `GateRequest` (9 tests). P4 DONE: Kotlin `GateRequest` (9 tests).
 - P5 DONE: README (root + go), CHANGELOG Unreleased, DECISIONS D-L5DX.
+
+# PROGRESS: plans/spec-refresh-erasure.md (2026-12-11)
+Branch `chore/spec-refresh-erasure`. PR strategy: one PR, one phase.
+Repo map: `verify/docs/seam-event.v1.md` (the copy), `scripts/check_vendored_spec.py` (the gate), `release-on-runtime.yml`.
+- P1 DONE: spec re-pinned to runtime `40cbcc066`, text only. Tier: Opus. No assumptions logged.
+- Next: ship; let v0.241.0 re-fire (#554) and tag before merging #553.

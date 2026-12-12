@@ -1,4 +1,9 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 8704aad92 on runtime main (refreshed 2026-12-09).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 40cbcc066 on runtime main (refreshed 2026-12-11).
+     Text only for this repo: Raft-cell readers step over erased subjects and the evidence export leaves them out
+     (seam-runtime#2561), and HTTP redrive takes a chain locator (seam-runtime#2613). No seam.event.v1 tag, digest or
+     vector change. seam-verify has no flow_seq contiguity rule, so a stepped-over position is not a finding here.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 8704aad92 on runtime main (refreshed 2026-12-09).
      Carries DecisionSealed.gate's GateSeal ask_id (13), prereg_digest (14) and domain (seam-runtime#2550, 0.235.0, G1-RT-B; #2463).
      The SDKs carry them as generated-message passthrough (contract/event-field-manifest.txt). seam-verify does not read them
      yet. Also picks up the U8 stripes edit to the spec (seam-runtime#2552, 0.227.0), which changes no seam.event.v1 tag.
@@ -973,9 +978,9 @@ rule (D-030, #542 redaction) and the "never split `reason`" rule carry over unch
 
 An operator **re-drove** an existing outbox event by reference (DLQ retry option C,
 `SeamEvents.RedriveEvents` / `POST /v1/events/redrive`, scope `events:redrive`). The operator names the
-event by its coordinates — tenant + global `seq` (a DLQ letter's `tenant`/`seq` headers), or a bounded
-`seq` range, optionally cross-checked by `event_id` — and the runtime reads **its own stored row** and
-appends this wrapper. A DLQ letter's bytes never reach the main stream, so a forged letter (any consumer
+event by its coordinates — on an outbox cell tenant + global `seq` (a DLQ letter's `tenant`/`seq` headers) or a
+bounded `seq` range; on a Raft cell a chain locator and a bounded `flow_seq` range (§Raft-cell readers) — optionally
+cross-checked by `event_id`, and the runtime reads **its own stored row** and appends this wrapper. A DLQ letter's bytes never reach the main stream, so a forged letter (any consumer
 or tenant can write a DLQ) cannot be laundered into `seam.events.v1` by a retry.
 
 ```proto
@@ -1703,8 +1708,17 @@ RedriveOutcome       { …; optional seam.event.v1.ChainLocator locator = 5; }
   watermark, or never sealed, is `not_found`. Outcomes are in `flow_seq` order, each with `locator`; on a Raft cell
   `RedriveOutcome.seq` is 0 and `redrive_seq` absent. Advisory events are not redrivable on a Raft cell (seq redrive
   is refused there), so an advisory DLQ letter from a Raft cell is replayed from the topic, not the runtime.
-- **HTTP scope.** `GET /v1/events` on a Raft cell has no locator cursor: it returns the first page only. HTTP redrive
-  by locator is not offered yet (seq redrive over HTTP is refused on a Raft cell).
+- **HTTP scope.** `GET /v1/events` on a Raft cell has no locator cursor: it returns the first page only.
+- **HTTP redrive (#2581).** `POST /v1/events/redrive` takes the same cursors as gRPC: body `{tenant, from_locator?,
+  to_flow_seq?, from_seq?, to_seq?, event_id?}`, where `from_locator` is the six-member chain-locator JSON
+  (`tenant`, `flow_id`, `env`, `version`, `stripe`, `flow_seq`, each required). The body is strict: an unknown member,
+  at the top or inside `from_locator`, is a `400`; `null` reads as absent. The checks run in gRPC's order. On a Raft
+  cell: no `from_locator` → `offset_cursor_on_raft_cell` (even with `from_seq` present); then a *present*
+  `from_seq`/`to_seq` beside it → `400` (gRPC, without presence, refuses a non-zero one); then the locator rules above.
+  On an outbox cell: `from_locator` → `locator_cursor_on_outbox_cell`; `to_flow_seq` → `400`; no `from_seq` → `400`.
+  Each outcome is `{status, event_id?, locator?, seq?, redrive_seq?}`: `locator` exactly on a Raft cell, `seq` (and
+  `redrive_seq` when re-driven) exactly on an outbox cell — HTTP never sends the retired `seq: 0`. The control plane's
+  `POST /api/control-plane/mgmt/events/redrive` forwards to this route.
 - **Evidence export on a Raft cell** writes each decision chain's sealed events from `flow_seq` 0 to its projected
   watermark, chains in chain-key byte order, then the advisory outbox rows still retained. It refuses a chain with a
   gap below the watermark. What it proves is a **per-chain contiguous prefix up to the projected watermark**, not the
@@ -1714,8 +1728,28 @@ RedriveOutcome       { …; optional seam.event.v1.ChainLocator locator = 5; }
   Authenticity of Raft seals comes from the Stage B entry chain and the attestation tick. Until `seam-verify` learns
   Stage B entries, no production reliance may rest on a Raft export. The attestation-anchored scoped export
   (`--decision`) is refused on a Raft cell.
-- **Erased subjects.** Erasure on a Raft cell is refused until its `_control` projection ships (SB-U2); the absence of
-  an erased subject in these readers is proven with it.
+- **Erased subjects (G1-ERASE).** Erasure on a Raft cell applies through its `_control` projection (SB-U2). Once
+  erasure stage 2 has written a record's `record_erasure` row as `erased`, `erased_at_ingest` or `released_erased`,
+  or as `pending_pin` with no `pending_hold` (a pin defers key destruction, never access:
+  `docs/runbooks/gdpr-erasure.md` §1), its position is **stepped over** by every reader here: the tail and peek never
+  deliver it, move the cursor past it and charge it no budget; redrive answers it `not_found` with no event id; the
+  evidence export leaves it out. It is never a gap. A held record (`pending_hold`) is still delivered: a hold defers
+  erasure. The stored event bytes stay in `record_body.event` (ciphertext payload under the destroyed key) until
+  retention drops the leaf; the readers never serve them. Proven on aws-stg by step 2 of
+  `scripts/proof/g1-raft-aws-stg.sh`.
+  - **Recorded exception to "access is cut at the tombstone"** (`subject-erasure.md` §1 rule 4): these readers hide a
+    record from its stage-2 row, not from the tombstone. The projector runs stage 2 right after the `_control` entry
+    applies (the Authorize step and one batch of up to 10 000 records); a larger subject, or a stage 2 that fails (a
+    key out of reach), leaves the rest to the resumer, and until then those records are still served.
+    `seam_control_erasure_stage2_pending` counts the unfinished requests and `SeamControlErasureStage2Stuck` warns
+    after 30 min. Late seals are hidden at once (`erased_at_ingest` is written with the record).
+    A record held, then released while an export pin is active, keeps its old `pending_hold` row beside the new
+    `pending_pin` and is served until the pin ends and stage 2 writes `erased` (bounded by the pin, 72 h).
+  - **The publisher is not filtered.** The event publisher reads the Raft log above the trim floor (which cannot be
+    filtered) and `record_body.event` below it (`publish_read.rs`, kept unfiltered so the publisher cursor, the destroy
+    publish gate and the topic stay one stream). A publisher lagging behind an erasure can therefore still put the
+    subject's events on `seam.events.v1`; removing such late rows downstream is the lake leg's tombstone check
+    (`subject-erasure.md` §2 and §6), as for every copy on the bus (row 7).
 
 ### Chain key and genesis (`chain_bundle` v2 — normative) — Flows W1, train 1
 
