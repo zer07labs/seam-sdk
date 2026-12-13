@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.242.0 — 2026-12-13
+
 ### Resume and redrive events by position, for a Raft cell (Python, TypeScript)
 
 A Raft cell has no outbox `seq` and refuses one (`offset_cursor_on_raft_cell`), so these clients could
