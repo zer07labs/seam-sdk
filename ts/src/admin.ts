@@ -771,27 +771,11 @@ export class SeamAdminClient {
    * stream. Resolves to one outcome per requested seq, in seq order, whose `status` is `redriven` |
    * `not_found` | `pruned` | `not_redrivable` | `event_id_mismatch`. Requires the `events:redrive`
    * operator scope (not `events:consume`).
-   *
-   * **On a Raft cell** (runtime 0.217.0) there is no `seq`: name the event by position, passing a
-   * {@link ChainLocator} (its chain must be `tenant`'s) in place of `fromSeq`, and optionally the inclusive
-   * end `toFlowSeq` on the same chain (at most 1000 positions). Each outcome then carries `locator`; its
-   * `seq` is 0. The wrong form for the cell is `FAILED_PRECONDITION` (`offset_cursor_on_raft_cell` /
-   * `locator_cursor_on_outbox_cell`).
    */
   async redriveEvents(
     tenant: string,
     fromSeq: bigint,
     opts?: UnaryCallOptions & { toSeq?: bigint; eventId?: string },
-  ): Promise<RedriveOutcome[]>;
-  async redriveEvents(
-    tenant: string,
-    fromLocator: ChainLocator,
-    opts?: UnaryCallOptions & { toFlowSeq?: bigint; eventId?: string },
-  ): Promise<RedriveOutcome[]>;
-  async redriveEvents(
-    tenant: string,
-    from: bigint | ChainLocator,
-    opts?: UnaryCallOptions & { toSeq?: bigint; toFlowSeq?: bigint; eventId?: string },
   ): Promise<RedriveOutcome[]> {
     if (!tenant) {
       throw new InvalidArgumentError(
@@ -799,33 +783,55 @@ export class SeamAdminClient {
         Code.InvalidArgument,
       );
     }
-    const { toSeq, toFlowSeq, eventId } = opts ?? {};
-    let range: { fromSeq: bigint; toSeq?: bigint } | { fromLocator: ChainLocator; toFlowSeq?: bigint };
-    if (typeof from === "bigint") {
-      if (toFlowSeq !== undefined) {
-        throw invalid("redriveEvents: toFlowSeq goes with a ChainLocator — use toSeq");
+    try {
+      const res = await this.events.redriveEvents(
+        { tenant, fromSeq, toSeq: opts?.toSeq, eventId: opts?.eventId },
+        call(opts),
+      );
+      return res.outcomes;
+    } catch (e) {
+      throw toSeamError(e);
+    }
+  }
+
+  /**
+   * {@link redriveEvents} for a **Raft cell** (runtime 0.217.0), which has no outbox `seq`: names sealed
+   * events by log position.
+   *
+   * `fromLocator` is the event's position (`locatorOf`) on one of `tenant`'s decision chains; `toFlowSeq` is
+   * an optional inclusive end on the same chain (at most 1000 positions), and `eventId` cross-checks a single
+   * position. Resolves to one outcome per position, in order, each with its `locator` (`seq` is 0). Each cell
+   * refuses the other's form with `FAILED_PRECONDITION`: `offset_cursor_on_raft_cell` /
+   * `locator_cursor_on_outbox_cell`. Another tenant's chain or an end before the start rejects with a
+   * client-side {@link InvalidArgumentError}, and a malformed chain with {@link MalformedLocatorError}.
+   * Requires the `events:redrive` operator scope.
+   */
+  async redriveEventsAt(
+    tenant: string,
+    fromLocator: ChainLocator,
+    opts?: UnaryCallOptions & { toFlowSeq?: bigint; eventId?: string },
+  ): Promise<RedriveOutcome[]> {
+    if (!tenant) {
+      throw invalid("redriveEventsAt: tenant is required — the tenant whose events to re-drive");
+    }
+    const at = position("redriveEventsAt: fromLocator", fromLocator);
+    if (at.tenant !== tenant) {
+      throw invalid("redriveEventsAt: fromLocator names another tenant's chain");
+    }
+    const toFlowSeq = opts?.toFlowSeq;
+    if (toFlowSeq !== undefined) {
+      requireUint64("redriveEventsAt: toFlowSeq", toFlowSeq);
+      if (toFlowSeq < at.flowSeq) {
+        throw invalid(
+          `redriveEventsAt: toFlowSeq ${toFlowSeq} is below fromLocator's flowSeq ${at.flowSeq}`,
+        );
       }
-      range = { fromSeq: from, toSeq };
-    } else {
-      if (toSeq !== undefined) {
-        throw invalid("redriveEvents: toSeq goes with a fromSeq — use toFlowSeq");
-      }
-      const fromLocator = position("redriveEvents: fromLocator", from);
-      if (fromLocator.tenant !== tenant) {
-        throw invalid("redriveEvents: fromLocator names another tenant's chain");
-      }
-      if (toFlowSeq !== undefined) {
-        requireUint64("redriveEvents: toFlowSeq", toFlowSeq);
-        if (toFlowSeq < fromLocator.flowSeq) {
-          throw invalid(
-            `redriveEvents: toFlowSeq ${toFlowSeq} is below fromLocator's flowSeq ${fromLocator.flowSeq}`,
-          );
-        }
-      }
-      range = { fromLocator, toFlowSeq };
     }
     try {
-      const res = await this.events.redriveEvents({ tenant, eventId, ...range }, call(opts));
+      const res = await this.events.redriveEvents(
+        { tenant, fromLocator: at, toFlowSeq, eventId: opts?.eventId },
+        call(opts),
+      );
       return res.outcomes;
     } catch (e) {
       throw toSeamError(e);

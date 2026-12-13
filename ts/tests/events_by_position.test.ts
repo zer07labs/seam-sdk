@@ -89,10 +89,10 @@ test("follow and several chains reach the wire", async () => {
 
 test("redrive by position: one, and a range", async () => {
   const { admin, redrives } = raftCell();
-  const [one] = await admin.redriveEvents("acme", A, { eventId: "ev-1" });
+  const [one] = await admin.redriveEventsAt("acme", A, { eventId: "ev-1" });
   assert.deepEqual(plain(one!.locator!), A);
   // An outcome's own wire locator names the next redrive as it stands.
-  const out = await admin.redriveEvents("acme", one!.locator!, { toFlowSeq: 5n });
+  const out = await admin.redriveEventsAt("acme", one!.locator!, { toFlowSeq: 5n });
   assert.deepEqual(out.map((o) => o.locator!.flowSeq), [3n, 4n, 5n]);
   assert.equal(redrives[0]!.eventId, "ev-1");
   assert.equal(redrives[0]!.toFlowSeq, undefined);
@@ -102,7 +102,7 @@ test("redrive by position: one, and a range", async () => {
     assert.equal(req.fromSeq, 0n);
     assert.equal(req.toSeq, undefined);
   }
-  await admin.redriveEvents("acme", B, { toFlowSeq: 0n });
+  await admin.redriveEventsAt("acme", B, { toFlowSeq: 0n });
   assert.equal(redrives[2]!.toFlowSeq, 0n);
 });
 
@@ -130,8 +130,7 @@ test("a bad redrive position is refused before the wire", async () => {
   const { admin, redrives } = raftCell();
   const bad: [unknown, object, new (...a: never[]) => Error][] = [
     [undefined, {}, InvalidArgumentError], // names no event
-    [A, { toSeq: 9n }, InvalidArgumentError],
-    [7n, { toFlowSeq: 9n }, InvalidArgumentError],
+    [7n, {}, InvalidArgumentError], // an outbox seq is not a position
     [A, { toFlowSeq: 2n }, InvalidArgumentError], // ends before it starts
     [A, { toFlowSeq: 1n << 64n }, InvalidArgumentError],
     [{ ...A, tenant: "other" }, {}, InvalidArgumentError],
@@ -139,7 +138,8 @@ test("a bad redrive position is refused before the wire", async () => {
     ["loans", {}, InvalidArgumentError],
   ];
   for (const [from, opts, kind] of bad) {
-    await assert.rejects(admin.redriveEvents("acme", from as never, opts as never), kind);
+    await assert.rejects(admin.redriveEventsAt("acme", from as never, opts as never), kind);
   }
+  await assert.rejects(admin.redriveEventsAt("", A), InvalidArgumentError);
   assert.equal(redrives.length, 0);
 });

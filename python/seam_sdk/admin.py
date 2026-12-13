@@ -992,11 +992,9 @@ class SeamAdminClient:
     def redrive_events(
         self,
         tenant: str,
-        from_seq: Optional[int] = None,
+        from_seq: int,
         *,
         to_seq: Optional[int] = None,
-        from_locator: Optional[Union[ChainLocator, ev.ChainLocator]] = None,
-        to_flow_seq: Optional[int] = None,
         event_id: Optional[str] = None,
         timeout: float = DEFAULT_ADMIN_TIMEOUT_S,
     ) -> Sequence[pb.RedriveOutcome]:
@@ -1008,40 +1006,53 @@ class SeamAdminClient:
         each and appends one advisory ``EVENT_REDRIVEN`` wrapper carrying it verbatim; a DLQ letter's own
         bytes never reach the stream. Returns one :class:`pb.RedriveOutcome` per requested seq, in seq
         order, whose ``status`` is ``redriven`` | ``not_found`` | ``pruned`` | ``not_redrivable`` |
-        ``event_id_mismatch``. Requires the ``events:redrive`` operator scope (not ``events:consume``).
-
-        **On a Raft cell** (runtime 0.217.0) there is no ``seq``: name the event by position, with
-        ``from_locator`` (its chain must be ``tenant``'s) and optionally the inclusive end ``to_flow_seq`` on
-        the same chain (at most 1000 positions). Each outcome then carries ``locator``; its ``seq`` is 0.
-        Pass exactly one of ``from_seq`` and ``from_locator``; the wrong one for the cell is
-        ``FAILED_PRECONDITION`` (``offset_cursor_on_raft_cell`` / ``locator_cursor_on_outbox_cell``)."""
+        ``event_id_mismatch``. Requires the ``events:redrive`` operator scope (not ``events:consume``)."""
         if not tenant:
             raise ValueError("tenant is required: the tenant whose events to re-drive")
-        if (from_seq is None) == (from_locator is None):
-            raise ValueError(
-                "pass exactly one of from_seq (an outbox cell) and from_locator (a Raft cell)"
-            )
-        req = pb.RedriveEventsRequest(tenant=tenant)
-        if from_locator is not None:
-            if to_seq is not None:
-                raise ValueError("to_seq goes with from_seq; use to_flow_seq")
-            at = _position("from_locator", from_locator)
-            if at.tenant != tenant:
-                raise ValueError("from_locator names another tenant's chain")
-            req.from_locator.CopyFrom(at)
-            if to_flow_seq is not None:
-                _uint_slot("to_flow_seq", to_flow_seq, 64)
-                if to_flow_seq < at.flow_seq:
-                    raise ValueError(
-                        f"to_flow_seq {to_flow_seq} is below from_locator's flow_seq {at.flow_seq}"
-                    )
-                req.to_flow_seq = to_flow_seq
-        else:
-            if to_flow_seq is not None:
-                raise ValueError("to_flow_seq goes with from_locator; use to_seq")
-            req.from_seq = _uint_slot("from_seq", from_seq, 64)
-            if to_seq is not None:
-                req.to_seq = _uint_slot("to_seq", to_seq, 64)
+        _uint_slot("from_seq", from_seq, 64)
+        req = pb.RedriveEventsRequest(tenant=tenant, from_seq=from_seq)
+        if to_seq is not None:
+            _uint_slot("to_seq", to_seq, 64)
+            req.to_seq = to_seq
+        if event_id is not None:
+            req.event_id = event_id
+        try:
+            return list(self._events.RedriveEvents(req, timeout=timeout).outcomes)
+        except grpc.RpcError as e:
+            raise map_rpc_error(e) from e
+
+    def redrive_events_at(
+        self,
+        tenant: str,
+        from_locator: Union[ChainLocator, ev.ChainLocator],
+        *,
+        to_flow_seq: Optional[int] = None,
+        event_id: Optional[str] = None,
+        timeout: float = DEFAULT_ADMIN_TIMEOUT_S,
+    ) -> Sequence[pb.RedriveOutcome]:
+        """:meth:`redrive_events` for a **Raft cell** (runtime 0.217.0), which has no outbox ``seq``: names
+        sealed events by log position.
+
+        ``from_locator`` is the event's position (:func:`locator_of`) on one of ``tenant``'s decision chains;
+        ``to_flow_seq`` is an optional inclusive end on the same chain (at most 1000 positions), and
+        ``event_id`` cross-checks a single position. Returns one :class:`pb.RedriveOutcome` per position, in
+        order, each with its ``locator`` (``seq`` is 0). Each cell refuses the other's form with
+        ``FAILED_PRECONDITION``: ``offset_cursor_on_raft_cell`` / ``locator_cursor_on_outbox_cell``. A
+        malformed position, another tenant's chain or an end before the start raises :class:`ValueError`
+        here. Requires the ``events:redrive`` operator scope."""
+        if not tenant:
+            raise ValueError("tenant is required: the tenant whose events to re-drive")
+        at = _position("from_locator", from_locator)
+        if at.tenant != tenant:
+            raise ValueError("from_locator names another tenant's chain")
+        req = pb.RedriveEventsRequest(tenant=tenant, from_locator=at)
+        if to_flow_seq is not None:
+            _uint_slot("to_flow_seq", to_flow_seq, 64)
+            if to_flow_seq < at.flow_seq:
+                raise ValueError(
+                    f"to_flow_seq {to_flow_seq} is below from_locator's flow_seq {at.flow_seq}"
+                )
+            req.to_flow_seq = to_flow_seq
         if event_id is not None:
             req.event_id = event_id
         try:

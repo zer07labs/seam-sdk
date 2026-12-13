@@ -116,10 +116,10 @@ def test_follow_and_several_chains_reach_the_wire(cell):
 
 def test_redrive_by_position_one_and_a_range(cell):
     servicer, admin = cell
-    (one,) = admin.redrive_events("acme", from_locator=A, event_id="ev-1")
+    (one,) = admin.redrive_events_at("acme", A, event_id="ev-1")
     assert one.locator == wire(A)
     # An outcome's own wire locator names the next redrive as it stands.
-    out = admin.redrive_events("acme", from_locator=one.locator, to_flow_seq=5)
+    out = admin.redrive_events_at("acme", one.locator, to_flow_seq=5)
     assert [o.locator.flow_seq for o in out] == [3, 4, 5]
     first, rng = servicer.redrives
     assert first.event_id == "ev-1" and not first.HasField("to_flow_seq")
@@ -130,7 +130,7 @@ def test_redrive_by_position_one_and_a_range(cell):
 
 def test_a_range_may_end_at_position_zero(cell):
     servicer, admin = cell
-    admin.redrive_events("acme", from_locator=B, to_flow_seq=0)
+    admin.redrive_events_at("acme", B, to_flow_seq=0)
     assert servicer.redrives[0].HasField("to_flow_seq")
 
 
@@ -159,26 +159,21 @@ def test_a_bad_stream_cursor_is_refused_before_the_wire(cell, kwargs, exc):
 
 
 @pytest.mark.parametrize(
-    "args, kwargs, exc",
+    "tenant, at, kwargs, exc",
     [
-        ((), {}, ValueError),  # names no event
-        ((7,), {"from_locator": A}, ValueError),  # names it twice
-        ((0,), {"from_locator": A}, ValueError),
-        ((), {"from_locator": A, "to_seq": 9}, ValueError),
-        ((7,), {"to_flow_seq": 9}, ValueError),
-        (
-            (),
-            {"from_locator": A, "to_flow_seq": 2},
-            ValueError,
-        ),  # ends before it starts
-        ((), {"from_locator": A, "to_flow_seq": 1 << 64}, ValueError),
-        ((), {"from_locator": replace(A, tenant="other")}, ValueError),
-        ((), {"from_locator": replace(A, flow_id="")}, MalformedLocatorError),
-        ((), {"from_locator": "loans"}, TypeError),
+        ("", A, {}, ValueError),  # the tenant is required
+        ("acme", A, {"to_flow_seq": 2}, ValueError),  # ends before it starts
+        ("acme", A, {"to_flow_seq": 1 << 64}, ValueError),
+        ("acme", replace(A, tenant="other"), {}, ValueError),
+        ("acme", replace(A, flow_id=""), {}, MalformedLocatorError),
+        ("acme", "loans", {}, TypeError),
+        ("acme", 7, {}, TypeError),  # an outbox seq is not a position
     ],
 )
-def test_a_bad_redrive_position_is_refused_before_the_wire(cell, args, kwargs, exc):
+def test_a_bad_redrive_position_is_refused_before_the_wire(
+    cell, tenant, at, kwargs, exc
+):
     servicer, admin = cell
     with pytest.raises(exc):
-        admin.redrive_events("acme", *args, **kwargs)
+        admin.redrive_events_at(tenant, at, **kwargs)
     assert servicer.redrives == []

@@ -512,8 +512,8 @@ opaque). Sealing a decision emits a `DECISION_SEALED` event — asserted live in
 A **Raft cell** has no outbox `seq`, so there both calls go by **position** (a `ChainLocator`: the chain plus
 `flow_seq`, read off an event with `locator_of` / `locatorOf`). Resume with one position per chain, each
 naming the *next* `flow_seq` to deliver: `stream_events(from_locators=...)` / `streamEvents({ fromLocators })`.
-Re-drive with `redrive_events(tenant, from_locator=..., to_flow_seq=...)` /
-`redriveEvents(tenant, locator, { toFlowSeq })`. The `seq` forms stay for a cell that keeps an outbox; each
+Re-drive with `redrive_events_at(tenant, locator, to_flow_seq=...)` /
+`redriveEventsAt(tenant, locator, { toFlowSeq })`. The `seq` forms stay for a cell that keeps an outbox; each
 cell refuses the other's form.
 
 ### Bound (DPoP) operator tokens

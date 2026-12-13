@@ -24,9 +24,9 @@ SB-U1). Additive: the `seq` forms are unchanged, for a cell that keeps an outbox
 
 - **`stream_events(from_locators=...)`** / **`streamEvents({ fromLocators })`**: one position per chain, each
   the *next* `flow_seq` to deliver. A chain not listed starts at 0.
-- **`redrive_events(tenant, from_locator=..., to_flow_seq=...)`** /
-  **`redriveEvents(tenant, locator, { toFlowSeq })`**: one position, or an inclusive range on its chain. In
-  Python `from_seq` is now optional; exactly one of the two is required.
+- **`redrive_events_at(tenant, locator, *, to_flow_seq=None, event_id=None)`** /
+  **`redriveEventsAt(tenant, locator, { toFlowSeq, eventId })`**: one position, or an inclusive range on its
+  chain. `redrive_events` / `redriveEvents` are untouched.
 - A malformed position, two kinds of cursor together, or a chain named twice is refused before the wire.
 
 ## 0.241.0 — 2026-12-12
