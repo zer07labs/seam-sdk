@@ -90,6 +90,7 @@ class _Deadline:
     def __init__(self, deadline_s: float, clock: Callable[[], float]) -> None:
         if not (
             isinstance(deadline_s, (int, float))
+            and not isinstance(deadline_s, bool)
             and math.isfinite(deadline_s)
             and deadline_s > 0
         ):

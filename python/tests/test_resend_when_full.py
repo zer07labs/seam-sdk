@@ -34,6 +34,7 @@ from seam_sdk.errors import (
 from test_credential_refresh import _Harness, _Wire
 from test_credential_wiring import SEED
 from test_error_details import KEY, error_info, retry_info, status
+from test_version_drained import version_drained
 
 SID = new_session_id()
 DEC = pb.DecisionResponse(decision_id=f"dec:t:{SID}")
@@ -85,7 +86,8 @@ class _FullWire(_Wire):
 
     def handle(self, name, req, kw):
         self.sent.append((name, req, kw.get("timeout"), self.clock.now))
-        self.clock.now += self.latency
+        lat = self.latency
+        self.clock.now += lat.get(name, 0.0) if isinstance(lat, dict) else lat
         if self.refuse.get(name):
             raise self.refuse[name].pop(0)
         if name == "IssueChallenge":
@@ -268,9 +270,36 @@ def test_plain_run_decision_never_resends_by_itself(h):
         h.run(client.run_decision(Agent(SEED), SID, ["a", "b"], [("a", "APPROVE")]))
 
     assert len(wire.decisions()) == 1
+    assert [t for _n, _r, t, _a in wire.sent] == [2.0, 2.0], (
+        "the per-RPC timeout, unchanged"
+    )
 
 
-@pytest.mark.parametrize("bad", [0.0, -1.0, float("nan"), float("inf")])
+def test_time_spent_on_the_challenge_stops_the_decision_being_sent(h):
+    """No wait is involved: the challenge alone uses the deadline up, so RunDecision is never sent."""
+    clock = Clock()
+    wire = _FullWire(clock, latency={"IssueChallenge": 1.0})
+    client = h.client(wire)
+
+    with pytest.raises(DeadlineExceededError):
+        _run(h, client, _policy(h, clock), deadline_s=1.0)
+
+    assert [s[0] for s in wire.sent] == ["IssueChallenge"]
+
+
+def test_a_drained_reopen_after_the_deadline_is_not_sent(h):
+    clock = Clock()
+    wire = _FullWire(clock, latency={"RunDecision": 1.0})
+    wire.refuse["RunDecision"] = [version_drained()]
+    client = h.client(wire)
+
+    with pytest.raises(DeadlineExceededError):
+        _run(h, client, _policy(h, clock), deadline_s=1.0)
+
+    assert [s[0] for s in wire.sent] == ["IssueChallenge", "RunDecision"]
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0, float("nan"), float("inf"), True])
 def test_the_deadline_must_be_a_finite_positive_number(h, bad):
     clock = Clock()
     wire = _FullWire(clock)

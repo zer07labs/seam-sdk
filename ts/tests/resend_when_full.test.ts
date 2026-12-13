@@ -12,9 +12,9 @@ import type { DescMessage, DescMethodUnary, MessageInitShape } from "@bufbuild/p
 import { Code } from "@connectrpc/connect";
 import type { Transport, UnaryResponse } from "@connectrpc/connect";
 
-import { Agent, SeamClient } from "../src/client.js";
+import { Agent, DEFAULT_TIMEOUT_MS, SeamClient } from "../src/client.js";
 import { isOverloaded, type ResendWhenFull } from "../src/resend.js";
-import { ResourceExhaustedError } from "../src/errors.js";
+import { DeadlineExceededError, ResourceExhaustedError } from "../src/errors.js";
 import * as sdk from "../src/index.js";
 import { refusal } from "./session_unavailable.js";
 import { sid } from "./_sids.js";
@@ -45,7 +45,7 @@ class Clock {
 }
 
 /** `refuse[method]` errors are thrown by that verb's next calls, in order; every call costs `latencyMs`. */
-function wire(clock: Clock, latencyMs = 0) {
+function wire(clock: Clock, latencyMs: number | Record<string, number> = 0) {
   const sent: Sent[] = [];
   const refuse: Record<string, Error[]> = {};
   let challenges = 0;
@@ -58,7 +58,7 @@ function wire(clock: Clock, latencyMs = 0) {
       input: MessageInitShape<I>,
     ): Promise<UnaryResponse<I, O>> {
       sent.push({ method: method.name, input: input as Record<string, unknown>, timeoutMs, at: clock.now });
-      clock.now += latencyMs;
+      clock.now += typeof latencyMs === "number" ? latencyMs : (latencyMs[method.name] ?? 0);
       const next = refuse[method.name]?.shift();
       if (next) throw next;
       let out: Record<string, unknown>;
@@ -230,6 +230,38 @@ test("plain runDecision never resends by itself", async () => {
   );
 
   assert.equal(w.decisions().length, 1);
+  assert.deepEqual(w.sent.map((s) => s.timeoutMs), [DEFAULT_TIMEOUT_MS, DEFAULT_TIMEOUT_MS], "per-RPC timeout unchanged");
+});
+
+test("time spent on the challenge stops the decision being sent", async () => {
+  const clock = new Clock();
+  const w = wire(clock, { IssueChallenge: 1000 });
+  const client = new SeamClient(w.transport);
+
+  await assert.rejects(run(client, policy(clock), 1000), DeadlineExceededError);
+
+  assert.deepEqual(w.sent.map((s) => s.method), ["IssueChallenge"]);
+});
+
+test("a fractional deadline still puts whole milliseconds on the wire", async () => {
+  const clock = new Clock();
+  const w = wire(clock, { IssueChallenge: 0.25 });
+  const client = new SeamClient(w.transport);
+
+  await run(client, policy(clock), 1500.5);
+
+  assert.deepEqual(w.sent.map((s) => s.timeoutMs), [1500, 1500]);
+});
+
+test("a drained reopen after the deadline is not sent", async () => {
+  const clock = new Clock();
+  const w = wire(clock, { RunDecision: 1000 });
+  w.refuse.RunDecision = [refusal(Code.FailedPrecondition, "VERSION_DRAINED")];
+  const client = new SeamClient(w.transport);
+
+  await assert.rejects(run(client, policy(clock), 1000), DeadlineExceededError);
+
+  assert.deepEqual(w.sent.map((s) => s.method), ["IssueChallenge", "RunDecision"]);
 });
 
 for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {

@@ -103,9 +103,10 @@ export class Deadline {
   left(): number {
     return this.at - this.now();
   }
-  /** The timeout of the next wire call: the time left. Past the deadline nothing is sent. */
+  /** The timeout of the next wire call: the whole milliseconds left (`grpc-timeout` carries digits
+   * only). Under one millisecond left, nothing is sent. */
   rpcTimeoutMs = (): number => {
-    const left = this.left();
+    const left = Math.floor(this.left());
     if (left <= 0) {
       throw new DeadlineExceededError(
         "caller deadline passed before the call was sent",
