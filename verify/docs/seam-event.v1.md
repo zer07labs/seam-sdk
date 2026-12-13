@@ -1,4 +1,6 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 69b04cbb3 on runtime main (refreshed 2026-12-13).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 0d17bf68d on runtime main (refreshed 2026-12-13).
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 69b04cbb3 on runtime main (refreshed 2026-12-13).
      Text only for this repo: the Kafka record headers every producer stamps (seam-runtime#2662). No client here reads
      the topic. No seam.event.v1 tag, digest or vector change.
      Prior pin, kept for history:
