@@ -1,4 +1,6 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 8d14e4a6e on runtime main (refreshed 2026-12-13).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 566308590 on runtime main (refreshed 2026-12-13).
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 8d14e4a6e on runtime main (refreshed 2026-12-13).
      Prior pin, kept for history:
      Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 69b04cbb3 on runtime main (refreshed 2026-12-13).
      Text only for this repo: the Kafka record headers every producer stamps (seam-runtime#2662). No client here reads
@@ -1749,7 +1751,17 @@ RedriveOutcome       { …; optional seam.event.v1.ChainLocator locator = 5; }
   watermark, or never sealed, is `not_found`. Outcomes are in `flow_seq` order, each with `locator`; on a Raft cell
   `RedriveOutcome.seq` is 0 and `redrive_seq` absent. Advisory events are not redrivable on a Raft cell (seq redrive
   is refused there), so an advisory DLQ letter from a Raft cell is replayed from the topic, not the runtime.
-- **HTTP scope.** `GET /v1/events` on a Raft cell has no locator cursor: it returns the first page only.
+- **HTTP scope (C4).** `GET /v1/events` on a Raft cell reads the sealed events page by page: at most 1 000 per page,
+  tenant-scoped under a tenant-bound token. The response header `x-seam-events-next-cursor` carries an **opaque**
+  cursor, present iff the read is not complete; the client sends it back as `?cursor=` for the next page and stops
+  when the header is absent. A whole read is one pass over the chains in chain-key order (a keyset page, not the
+  gRPC per-chain cursor): every event the pass meets is delivered exactly once, each chain in `flow_seq` order with
+  no gap, erased positions stepped over. Seals that land on a chain the pass has already left appear in the next read
+  from no cursor; seals on the chain in progress or on a chain ahead (including a new chain) appear in this one. The
+  cursor stays a few hundred bytes whatever the number of chains; its content is not a contract. A malformed cursor
+  is `400`, one naming another tenant's chain under a tenant binding is `403`, and a position past its chain's
+  projected watermark is `locator_ahead_of_chain`. `drain=true` is still `ack_drain_on_raft_cell`. On an outbox cell
+  any `cursor` is `locator_cursor_on_outbox_cell`, and the read is the relay peek as before (no cursor, no header).
 - **HTTP redrive (#2581).** `POST /v1/events/redrive` takes the same cursors as gRPC: body `{tenant, from_locator?,
   to_flow_seq?, from_seq?, to_seq?, event_id?}`, where `from_locator` is the six-member chain-locator JSON
   (`tenant`, `flow_id`, `env`, `version`, `stripe`, `flow_seq`, each required). The body is strict: an unknown member,

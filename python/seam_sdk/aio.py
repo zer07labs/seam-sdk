@@ -11,6 +11,7 @@ mutations are synchronous and happen only after their RPC await has fully return
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 from typing import Any, Awaitable, Callable, Mapping, Optional, Sequence, TypeVar
 
@@ -59,6 +60,7 @@ from .errors import (
 from ._outcome import ObservedAt
 from ._requester import requester_pb
 from ._transport import channel_credentials
+from .resend import ResendWhenFull, _Deadline, _wait_before_next
 from .tenant import AioTenantInterceptor
 
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
@@ -531,20 +533,101 @@ class SeamClient:
             decision_id=decision_id,
         )
 
+        return await self._run_decision_once(
+            agent,
+            session_id,
+            participants,
+            votes_pb,
+            features,
+            on_behalf_of,
+            gate,
+            lambda: timeout,
+        )
+
+    async def _run_decision_once(
+        self,
+        agent,
+        session_id,
+        participants,
+        votes_pb,
+        features,
+        on_behalf_of,
+        gate,
+        rpc_timeout: Callable[[], float],
+    ) -> pb.DecisionResponse:
+        """See :meth:`seam_sdk.SeamClient._run_decision_once`."""
+
         async def attempt() -> pb.DecisionResponse:
             req = pb.RunDecisionRequest(
                 session_id=session_id,
                 participants=list(participants),
                 votes=votes_pb,
-                presentation=await self._presentation(agent, timeout),
+                presentation=await self._presentation(agent, rpc_timeout()),
                 on_behalf_of=list(on_behalf_of),
             )
             if features:
                 req.features.update(features)
             gate.apply(req)
-            return await self._coord.RunDecision(req, timeout=timeout)
+            return await self._coord.RunDecision(req, timeout=rpc_timeout())
 
         return await _reopen_once_on_drain(attempt)
+
+    async def run_decision_resending(
+        self,
+        agent: Agent,
+        session_id: str,
+        participants,
+        votes,
+        *,
+        deadline_s: float,
+        resend: Optional[ResendWhenFull] = None,
+        features: Optional[Mapping[str, str]] = None,
+        on_behalf_of: Sequence[str] = (),
+        gate_case: Optional[GateCase] = None,
+        unit: Optional[GateUnit] = None,
+        prepare_id: Optional[str] = None,
+        prepared_answer: Optional[AnswerLike] = None,
+        decision_id: Optional[str] = None,
+    ) -> pb.DecisionResponse:
+        """:meth:`run_decision`, resent with the same ``session_id`` while the runtime refuses it for
+        overload, until ``deadline_s`` seconds from now (opt-in). See
+        :meth:`seam_sdk.SeamClient.run_decision_resending`; ``resend.sleep`` defaults to
+        :func:`asyncio.sleep` here and may be a coroutine function."""
+        policy = resend if resend is not None else ResendWhenFull()
+        deadline = _Deadline(deadline_s, policy.clock)
+        validate_session_id(session_id)
+        votes_pb = _vote_messages(votes)
+        gate = gate_fields(
+            gate_case=gate_case,
+            unit=unit,
+            prepare_id=prepare_id,
+            prepared_answer=prepared_answer,
+            decision_id=decision_id,
+        )
+        sleep = policy.sleep if policy.sleep is not None else asyncio.sleep
+        attempt = 1
+        while True:
+            try:
+                return await self._run_decision_once(
+                    agent,
+                    session_id,
+                    participants,
+                    votes_pb,
+                    features,
+                    on_behalf_of,
+                    gate,
+                    deadline.rpc_timeout,
+                )
+            except Exception as exc:
+                delay = _wait_before_next(policy, exc, attempt, deadline)
+                if delay is None:
+                    raise
+                if policy.on_resend is not None:
+                    policy.on_resend(attempt, delay)
+                waited = sleep(delay)
+                if inspect.isawaitable(waited):
+                    await waited
+            attempt += 1
 
     async def open_session(
         self,

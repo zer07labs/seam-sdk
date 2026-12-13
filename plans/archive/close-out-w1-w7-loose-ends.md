@@ -233,7 +233,7 @@ The residual backlog is at `plans/consolidation-2026-08-14.md:71-83`, five bulle
 |---|---|---|---|
 | 1 | `build-agent-ingress` §A–§D | **PARTIAL** — §A and §C **done**, §B and §D still real | `seam-adapters/examples/fraud_budget/`, `fraud_admission_denied/` exist; `seam-adapters/core/seam_agent_core/session_binder.py:43` defines `StepUsage` (both landed in seam-adapters PR #42, `9a05a04`, 2026-08-17). §B is issue #40, open. §D still needs a Cloudsmith entitlement (`seam-adapters/compose/README.md:12-30`). |
 | 2 | No gradle wrapper; CI gradle unpinned | **DONE, both halves** | `java/gradle/wrapper/gradle-wrapper.jar` + `kotlin/…` tracked (`cf23722`); both `.properties` pin `gradle-8.7-bin.zip`; CI runs `./gradlew` (`ci.yml:254-257`, `:268-271`), so the wrapper pins CI too. |
-| 3 | `now_millis` unexposed on both erasure wrappers | **DONE** | `python/seam_sdk/admin.py:250-269`, `:271-290`; `ts/src/admin.ts:183-194`, `:198-210`; shipped per `CHANGELOG.md:75`. |
+| 3 | `now_millis` unexposed on both erasure wrappers | **DONE** | `python/seam_sdk/admin.py:250-269`, `:271-290`; `ts/src/admin.ts:183-194`, `:198-210`; shipped per `CHANGELOG.md:90`. |
 | 4 | adapters lock resolves 0.7.9 | **FACT TRUE, framing wrong twice** | `seam-adapters/uv.lock:3920-3922` still resolves 0.7.9 — but "against an SDK at 0.7.21" is stale (now 0.7.43) and "documented as applying to partners/CI" is **retracted upstream** at `seam-adapters/pyproject.toml:17-29`. |
 | 5 | Differential-harness rotation coverage | **DONE, and not ours** | `seam-runtime/crates/seam-verify/tests/differential.rs:177,453-468` has `rotation-both-issuers` and `rotation-new-issuer-only`. The harness is seam-runtime's; seam-sdk has no file to fix. |
 

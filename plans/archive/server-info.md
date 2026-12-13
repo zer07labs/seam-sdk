@@ -350,7 +350,7 @@ Each returns `ServerInfoResponse.runtime_version` verbatim.
       `serverInfo()`: the `seamd` version string, verbatim, with no credential. An earlier runtime raises
       `UnimplementedError`. Go, Java and Kotlin generate the verb from the BSR module; they carry no
       client." Also add the line "These entries first ship in **0.63.1**: v0.63.0 was tagged and never
-      published (see COMPATIBILITY.md)", mirroring `CHANGELOG.md:25-26`.
+      published (see COMPATIBILITY.md)", mirroring `CHANGELOG.md:40-41`.
     - Under the bot's existing `## 0.63.0 — 2026-10-29` heading (`:19`, present on `main` since `4760f9b`,
       empty), add one line: "Tagged, never published (see COMPATIBILITY.md). It carried no entries; 0.63.1
       supersedes it." This follows `## 0.61.0`'s line (`:49`), worded for an empty heading.

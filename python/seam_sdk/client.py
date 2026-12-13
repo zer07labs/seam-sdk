@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import secrets
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence, TypeVar
 
@@ -52,6 +53,7 @@ from ._outcome import ObservedAt, check_outcome_fields
 from ._requester import requester_pb
 from .ids import InvalidDecisionIdError, parse_decision_id, validate_session_id
 from ._lifecycle import AnswerLike, GateCase, GateUnit, gate_fields, prepare_request
+from .resend import ResendWhenFull, _Deadline, _wait_before_next
 from .selection import selection_block_of
 from .tenant import TenantInterceptor
 
@@ -868,20 +870,104 @@ class SeamClient:
             decision_id=decision_id,
         )
 
+        return self._run_decision_once(
+            agent,
+            session_id,
+            participants,
+            votes_pb,
+            features,
+            on_behalf_of,
+            gate,
+            lambda: timeout,
+        )
+
+    def _run_decision_once(
+        self,
+        agent,
+        session_id,
+        participants,
+        votes_pb,
+        features,
+        on_behalf_of,
+        gate,
+        rpc_timeout: Callable[[], float],
+    ) -> pb.DecisionResponse:
+        """One decision attempt (with its one ``VERSION_DRAINED`` reopen). ``rpc_timeout()`` is read
+        before each wire call, so :meth:`run_decision_resending` can bound them by the caller's deadline."""
+
         def attempt() -> pb.DecisionResponse:
             req = pb.RunDecisionRequest(
                 session_id=session_id,
                 participants=list(participants),
                 votes=votes_pb,
-                presentation=self._presentation(agent, timeout),
+                presentation=self._presentation(agent, rpc_timeout()),
                 on_behalf_of=list(on_behalf_of),
             )
             if features:
                 req.features.update(features)
             gate.apply(req)
-            return self._coord.RunDecision(req, timeout=timeout)
+            return self._coord.RunDecision(req, timeout=rpc_timeout())
 
         return _reopen_once_on_drain(attempt)
+
+    def run_decision_resending(
+        self,
+        agent: Agent,
+        session_id: str,
+        participants,
+        votes,
+        *,
+        deadline_s: float,
+        resend: Optional[ResendWhenFull] = None,
+        features: Optional[Mapping[str, str]] = None,
+        on_behalf_of: Sequence[str] = (),
+        gate_case: Optional[GateCase] = None,
+        unit: Optional[GateUnit] = None,
+        prepare_id: Optional[str] = None,
+        prepared_answer: Optional[AnswerLike] = None,
+        decision_id: Optional[str] = None,
+    ) -> pb.DecisionResponse:
+        """:meth:`run_decision`, sent again with the same ``session_id`` while the runtime refuses it for
+        overload, until ``deadline_s`` seconds from now (opt-in; :mod:`seam_sdk.resend` has the rules).
+
+        ``deadline_s`` bounds the whole call — waits and every wire call — instead of ``timeout``'s
+        per-RPC bound. Only an overload refusal (:func:`seam_sdk.is_overloaded`) is resent, with a
+        random, growing wait; every other error, and the last refusal when the next wait would reach
+        the deadline, is raised typed. ``resend`` tunes it (default :class:`seam_sdk.ResendWhenFull`);
+        ``ResendWhenFull(enabled=False)`` makes one attempt bounded by the deadline."""
+        policy = resend if resend is not None else ResendWhenFull()
+        deadline = _Deadline(deadline_s, policy.clock)
+        validate_session_id(session_id)
+        votes_pb = _vote_messages(votes)
+        gate = gate_fields(
+            gate_case=gate_case,
+            unit=unit,
+            prepare_id=prepare_id,
+            prepared_answer=prepared_answer,
+            decision_id=decision_id,
+        )
+        sleep = policy.sleep if policy.sleep is not None else time.sleep
+        attempt = 1
+        while True:
+            try:
+                return self._run_decision_once(
+                    agent,
+                    session_id,
+                    participants,
+                    votes_pb,
+                    features,
+                    on_behalf_of,
+                    gate,
+                    deadline.rpc_timeout,
+                )
+            except Exception as exc:
+                delay = _wait_before_next(policy, exc, attempt, deadline)
+                if delay is None:
+                    raise
+                if policy.on_resend is not None:
+                    policy.on_resend(attempt, delay)
+                sleep(delay)
+            attempt += 1
 
     # ── Incremental session lifecycle (enterprise 6.2 budget surface) ───────────────────────────
     # open → propose/vote → commit, with resume/cancel/expire/status. Budgets are first-class:
