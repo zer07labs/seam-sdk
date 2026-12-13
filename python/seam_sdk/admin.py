@@ -16,7 +16,7 @@ Erasure is a **preview → confirm → erase** flow (runtime audit P0.1): ``prev
 from __future__ import annotations
 
 import collections
-from typing import Callable, Iterator, Optional, Sequence
+from typing import Callable, Iterable, Iterator, Optional, Sequence, Union
 
 import grpc
 
@@ -25,6 +25,7 @@ from seam_sdk._gen.seam.api.v1 import seam_pb2_grpc as rpc
 from seam_sdk._gen.seam.event.v1 import seam_event_pb2 as ev
 
 from . import client as _client  # noqa: TC001 — referenced by the `raise_` annotation below
+from ._locator import ChainLocator, MalformedLocatorError, chain_key_refusal
 from ._transport import channel_credentials
 from .errors import _MappedStub, map_rpc_error
 from .crypto import (  # noqa: E402
@@ -216,6 +217,45 @@ def _require_stream_id(stream_id: str) -> None:
             "stream_id is required: pass this relay's configured SEAM_STREAM_ID "
             "(it is never discovered from the server it exists to check)"
         )
+
+
+def _position(name: str, at: Union[ChainLocator, ev.ChainLocator]) -> ev.ChainLocator:
+    """A log position as its wire message, refused here when the runtime would refuse it as malformed."""
+    if not isinstance(at, (ChainLocator, ev.ChainLocator)):
+        raise TypeError(f"{name} takes a ChainLocator, not {type(at).__name__}")
+    error = chain_key_refusal(at.tenant, at.flow_id, at.env, at.version, at.stripe)
+    if error is not None:
+        raise MalformedLocatorError(error)
+    return ev.ChainLocator(
+        tenant=at.tenant,
+        flow_id=at.flow_id,
+        env=at.env,
+        version=_uint_slot(f"{name}.version", at.version, 32),
+        stripe=_uint_slot(f"{name}.stripe", at.stripe, 32),
+        flow_seq=_uint_slot(f"{name}.flow_seq", at.flow_seq, 64),
+    )
+
+
+def _stream_cursor(
+    positions: Iterable[Union[ChainLocator, ev.ChainLocator]],
+) -> list[ev.ChainLocator]:
+    """The wire form of a ``from_locators`` cursor: decision chains only, each named once."""
+    cursor: list[ev.ChainLocator] = []
+    chains = set()
+    for at in positions:
+        loc = _position("from_locators", at)
+        if loc.env == "":
+            raise ValueError(
+                "from_locators names a _control chain: it carries no sealed decision events"
+            )
+        chain = (loc.tenant, loc.flow_id, loc.env, loc.version, loc.stripe)
+        if chain in chains:
+            raise ValueError(
+                f"from_locators names chain {loc.tenant}/{loc.flow_id} more than once"
+            )
+        chains.add(chain)
+        cursor.append(loc)
+    return cursor
 
 
 class _BearerAuthInterceptor(
@@ -843,6 +883,7 @@ class SeamAdminClient:
         *,
         stream_id: str,
         from_seq: int = 0,
+        from_locators: Optional[Iterable[Union[ChainLocator, ev.ChainLocator]]] = None,
         follow: bool = False,
         ack: bool = False,
         timeout: Optional[float] = None,
@@ -855,6 +896,24 @@ class SeamAdminClient:
         * **live tail** (``follow=True``): yield the backlog from ``from_seq``, then keep yielding new
           events as they arrive — cursor-based, never acks. Resume from the last ``seq + 1`` and dedup
           by ``event_id``. The stream ends cleanly when the server drains on shutdown.
+
+        **On a Raft cell** (runtime 0.217.0) there is no ``seq``: resume by position, with
+        ``from_locators``. Each entry names a chain and the NEXT ``flow_seq`` to deliver on it, so keep one
+        per chain and advance it past each event handled::
+
+            at = locator_of(event)
+            cursor[at.chain] = dataclasses.replace(at, flow_seq=at.flow_seq + 1)
+            ...
+            admin.stream_events(stream_id=..., from_locators=cursor.values(), follow=True)
+
+        A chain not listed starts at 0, so an empty cursor reads everything. Only sealed decisions are
+        streamed, ordered within a chain and not across chains; dedup by ``event_id``. With
+        ``follow=False`` the stream closes after at most 1000 events, caught up or not: repeat from the
+        advanced cursor until it yields nothing. The wrong cursor for the cell is ``FAILED_PRECONDITION``
+        (``offset_cursor_on_raft_cell`` / ``locator_cursor_on_outbox_cell``), as is a position past the
+        chain's end (``locator_ahead_of_chain``). ``from_locators`` with a non-zero ``from_seq`` or with
+        ``ack=True``, a malformed or ``_control`` position, or a chain named twice raises
+        :class:`ValueError` here.
 
         ``stream_id`` is REQUIRED: the delivery stream this relay is bound to, its configured
         ``SEAM_STREAM_ID`` (k8s P7). The runtime refuses a stream that is not its own, empty included,
@@ -881,8 +940,22 @@ class SeamAdminClient:
                 "ack is drain-only: ack=True cannot be combined with follow=True "
                 "(a live tail is cursor-based and never acks)"
             )
+        if from_locators is not None:
+            if from_seq:
+                raise ValueError(
+                    "pass from_seq or from_locators, not both: an outbox cell resumes by seq, "
+                    "a Raft cell by position"
+                )
+            if ack:
+                raise ValueError(
+                    "ack=True cannot be combined with from_locators: a Raft cell has no ack drain"
+                )
         req = pb.StreamEventsRequest(
-            stream_id=stream_id, from_seq=from_seq, ack=ack, follow=follow
+            stream_id=stream_id,
+            from_seq=from_seq,
+            from_locators=_stream_cursor(from_locators or ()),
+            ack=ack,
+            follow=follow,
         )
         return EventStream(lambda: self._events.StreamEvents(req, timeout=timeout))
 
@@ -941,6 +1014,45 @@ class SeamAdminClient:
         if to_seq is not None:
             _uint_slot("to_seq", to_seq, 64)
             req.to_seq = to_seq
+        if event_id is not None:
+            req.event_id = event_id
+        try:
+            return list(self._events.RedriveEvents(req, timeout=timeout).outcomes)
+        except grpc.RpcError as e:
+            raise map_rpc_error(e) from e
+
+    def redrive_events_at(
+        self,
+        tenant: str,
+        from_locator: Union[ChainLocator, ev.ChainLocator],
+        *,
+        to_flow_seq: Optional[int] = None,
+        event_id: Optional[str] = None,
+        timeout: float = DEFAULT_ADMIN_TIMEOUT_S,
+    ) -> Sequence[pb.RedriveOutcome]:
+        """:meth:`redrive_events` for a **Raft cell** (runtime 0.217.0), which has no outbox ``seq``: names
+        sealed events by log position.
+
+        ``from_locator`` is the event's position (:func:`locator_of`) on one of ``tenant``'s decision chains;
+        ``to_flow_seq`` is an optional inclusive end on the same chain (at most 1000 positions), and
+        ``event_id`` cross-checks a single position. Returns one :class:`pb.RedriveOutcome` per position, in
+        order, each with its ``locator`` (``seq`` is 0). Each cell refuses the other's form with
+        ``FAILED_PRECONDITION``: ``offset_cursor_on_raft_cell`` / ``locator_cursor_on_outbox_cell``. A
+        malformed position, another tenant's chain or an end before the start raises :class:`ValueError`
+        here. Requires the ``events:redrive`` operator scope."""
+        if not tenant:
+            raise ValueError("tenant is required: the tenant whose events to re-drive")
+        at = _position("from_locator", from_locator)
+        if at.tenant != tenant:
+            raise ValueError("from_locator names another tenant's chain")
+        req = pb.RedriveEventsRequest(tenant=tenant, from_locator=at)
+        if to_flow_seq is not None:
+            _uint_slot("to_flow_seq", to_flow_seq, 64)
+            if to_flow_seq < at.flow_seq:
+                raise ValueError(
+                    f"to_flow_seq {to_flow_seq} is below from_locator's flow_seq {at.flow_seq}"
+                )
+            req.to_flow_seq = to_flow_seq
         if event_id is not None:
             req.event_id = event_id
         try:
