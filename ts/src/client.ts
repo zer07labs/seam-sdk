@@ -11,6 +11,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 import { requesterMessage } from "./requester.js";
 import { decisionOf } from "./_decision.js";
 import { validateSessionId } from "./ids.js";
+import { Deadline, resolveResend, waitBeforeNext, type ResendWhenFull } from "./resend.js";
 import {
   type GateCase,
   type GateRequestOptions,
@@ -212,6 +213,16 @@ export interface SeamClientOptions {
 
 /** {@link UnaryCallOptions} plus the decision-lifecycle options (L0.5c, dark) for {@link SeamClient.runDecision}. */
 export interface RunDecisionOptions extends UnaryCallOptions, GateRequestOptions {}
+
+/** {@link SeamClient.runDecisionResending}'s options: the caller's whole-call deadline, the resend policy,
+ * and `runDecision`'s optional fields. There is no per-RPC `timeoutMs`: each wire call gets the time left. */
+export interface RunDecisionResendingOptions extends GateRequestOptions {
+  /** Milliseconds from now; bounds every wait and wire call. Required, finite, greater than zero. */
+  deadlineMs: number;
+  resend?: ResendWhenFull;
+  features?: Record<string, string>;
+  onBehalfOf?: string[];
+}
 
 /** Options for {@link SeamClient.prepareDecision} (L0.5c, dark). */
 export interface PrepareDecisionOptions extends CredentialedCallOptions {
@@ -1628,22 +1639,79 @@ export class SeamClient {
     const voteMsgs = voteMessages(votes);
     // Before the handshake too: a refused Gate argument spends no challenge.
     const gate = gateFields(opts);
-    return reopenOnceOnDrain(async () =>
-      this.coord.runDecision(
+    const timeoutMs = call(opts).timeoutMs;
+    return this.runDecisionOnce(agent, sessionId, participants, voteMsgs, gate, features, onBehalfOf, () => timeoutMs);
+  }
+
+  /** One decision attempt (with its one `VERSION_DRAINED` reopen). `rpcTimeoutMs()` is read before each
+   * wire call, so {@link SeamClient.runDecisionResending} can bound them by the caller's deadline. */
+  private runDecisionOnce(
+    agent: Agent,
+    sessionId: string,
+    participants: string[],
+    voteMsgs: ReturnType<typeof voteMessages>,
+    gate: ReturnType<typeof gateFields>,
+    features: Record<string, string> | undefined,
+    onBehalfOf: string[] | undefined,
+    rpcTimeoutMs: () => number,
+  ) {
+    return reopenOnceOnDrain(async () => {
+      const presentation = await this.presentation(agent, { timeoutMs: rpcTimeoutMs() });
+      return this.coord.runDecision(
         {
           sessionId,
           participants,
           votes: voteMsgs,
           ...gate,
-          presentation: await this.presentation(agent, opts),
+          presentation,
           features: features ?? {},
           // Phase 0b: end-user data subjects. The engine never reads them; the kernel folds each into
           // the sealed record's participation as an inert `subject:<i>` declaration (GDPR-erasure join).
           onBehalfOf: onBehalfOf ?? [],
         },
-        call(opts),
-      ),
-    );
+        { timeoutMs: rpcTimeoutMs() },
+      );
+    });
+  }
+
+  /** {@link SeamClient.runDecision}, sent again with the same session id while the runtime refuses it for
+   * overload, until `deadlineMs` from now (opt-in; `src/resend.ts` has the rules).
+   *
+   * `deadlineMs` bounds the whole call — waits and every wire call — instead of `timeoutMs`'s per-RPC
+   * bound. Only an overload refusal ({@link isOverloaded}) is resent, after a random, growing wait; every
+   * other error, and the last refusal when the next wait would reach the deadline, is thrown typed.
+   * `resend` tunes it; `{ enabled: false }` makes one attempt bounded by the deadline. */
+  async runDecisionResending(
+    agent: Agent,
+    sessionId: string,
+    participants: string[],
+    votes: readonly RunDecisionVote[],
+    opts: RunDecisionResendingOptions,
+  ) {
+    const policy = resolveResend(opts.resend);
+    const deadline = new Deadline(opts.deadlineMs, policy.now);
+    validateSessionId(sessionId);
+    const voteMsgs = voteMessages(votes);
+    const gate = gateFields(opts);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.runDecisionOnce(
+          agent,
+          sessionId,
+          participants,
+          voteMsgs,
+          gate,
+          opts.features,
+          opts.onBehalfOf,
+          deadline.rpcTimeoutMs,
+        );
+      } catch (e) {
+        const delay = waitBeforeNext(policy, e, attempt, deadline);
+        if (delay === undefined) throw e;
+        policy.onResend?.(attempt, delay);
+        await policy.sleep(delay);
+      }
+    }
   }
 
   // ── Incremental session lifecycle (enterprise 6.2 budget surface) ─────────────────────────────

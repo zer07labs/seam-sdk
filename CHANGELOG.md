@@ -16,6 +16,21 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — opt-in resend of a decision refused for overload (`burst/resend-when-full`)
+
+- **Python** `SeamClient.run_decision_resending(agent, session_id, participants, votes, *, deadline_s,
+  resend=ResendWhenFull())` (and the aio twin); **TypeScript** `SeamClient.runDecisionResending(agent,
+  sessionId, participants, votes, { deadlineMs, resend })`. When the runtime sheds a decision for lack
+  of room (`RESOURCE_EXHAUSTED` `QUOTA_EXCEEDED` + `RetryInfo`, or `UNAVAILABLE` `CHALLENGE_REFUSED` on
+  the challenge — `is_overloaded` / `isOverloaded`), it sends the decision again with the **same session
+  id** (the idempotency key) and a fresh challenge, after a random, growing wait (full jitter over a
+  doubling window, capped by the server's hint). `deadline_s` / `deadlineMs` bounds the whole call:
+  each wire call's timeout is the time left, a wait that would reach the deadline is not taken, and
+  nothing is sent after it. Only an overload refusal is resent, one attempt at a time, so one id never
+  makes two decisions. `ResendWhenFull(enabled=False)` / `{ enabled: false }` switches it off.
+- Nothing changes for existing callers: `run_decision` / `runDecision` still make one attempt and
+  raise the refusal. The SDK never resends on overload by itself.
+
 ## 0.241.0 — 2026-12-12
 
 ## 0.237.0 — 2026-12-09

@@ -275,13 +275,13 @@ actual intent (discoverable, correctly placed, correct dual citation) despite th
 - **Depends on:** Phase 1, Phase 2 (describes what they shipped).
 - **Files:**
   - `CHANGELOG.md` — one `### Added` entry under `## Unreleased`, placed immediately after the existing
-    `revoke_tenant`/`revokeTenant` entry (`CHANGELOG.md:109-121`) — matching where the three most recent
+    `revoke_tenant`/`revokeTenant` entry (`CHANGELOG.md:124-136`) — matching where the three most recent
     landings actually went (confirmed: `8f311cd` and `837b4e3` both top-inserted right after
     `## Unreleased`, which is why the pinned-key entry at `:19` sits *above* `:51`'s `supersedes` today;
     only the three most recent entries were appended at the tail, and `DECISIONS.md:1028-1029` itself
     says "a changelog grows at the top" — so this is matching recent precedent, not a settled
     file-wide convention). Header cites both issues this entry closes:
-    `(seam-sdk #172, seam-runtime #922)`, mirroring `CHANGELOG.md:109`'s own dual-citation style.
+    `(seam-sdk #172, seam-runtime #922)`, mirroring `CHANGELOG.md:124`'s own dual-citation style.
   - `DECISIONS.md` — **a new dated entry, plus an in-place amendment to the 2026-10-04 entry's stale
     trigger bullet** (`:2313-2314`). This file is NOT append-only — `:1220-1221` ("This bullet is
     amended rather than deleted, because the reversal removes its support without touching its
@@ -295,7 +295,7 @@ actual intent (discoverable, correctly placed, correct dual citation) despite th
     halves are now wired by this plan, and cross-references the amended bullet above. The 2026-10-04
     entry's original *conclusion* (deferred, re-open on write-side tenant support) is preserved, not
     rewritten — only the trigger mechanism gets the dated correction.
-  - `COMPATIBILITY.md:102` and `DECISIONS.md:1222` — repoint only: both carry a `CHANGELOG.md:1035-1052`
+  - `COMPATIBILITY.md:102` and `DECISIONS.md:1222` — repoint only: both carry a `CHANGELOG.md:1050-1067`
     citation to the "No yank" clause, and this phase's new `CHANGELOG.md` entry shifts that line range
     (see Acceptance criteria below — this is mandatory, not conditional).
   - `plans/README.md` — add this plan to the **Active/pending** table (status `TODO` at write time;
@@ -422,11 +422,11 @@ the wider SDK layout, unchanged by this plan.
 - `contract/field-manifest.txt:399` — already has `VerifyAnchorRequest/tenant`; nothing to change.
 - `DECISIONS.md:2294-2327` — the entry whose stale trigger bullet (`:2313-2314`) Phase 3 amends in
   place, alongside a new dated entry; `:1222` also needs a "No yank" citation repoint (see below).
-- `CHANGELOG.md:17-121` — `## Unreleased`'s entries; the most recent three (`0a48c6e`/`f23a9e1`/
+- `CHANGELOG.md:17-136` — `## Unreleased`'s entries; the most recent three (`0a48c6e`/`f23a9e1`/
   `faa654e`) were tail-appended, the two before them top-inserted. Phase 3's entry goes immediately
   after line 121 (`revoke_tenant`), before `## 0.22.0` at line 123, matching the three most recent
   landings.
-- `COMPATIBILITY.md:102` — carries the same "No yank" `CHANGELOG.md:1035-1052` citation as
+- `COMPATIBILITY.md:102` — carries the same "No yank" `CHANGELOG.md:1050-1067` citation as
   `DECISIONS.md:1222`; both need repointing once Phase 3's new entry shifts that line range.
 - `plans/README.md` — the plan index Phase 3 adds a row to.
 - `README.md:479-483` — the "Data-plane surface" trust clause Phase 3's Docs step adds one sentence to.

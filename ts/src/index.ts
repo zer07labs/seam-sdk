@@ -54,6 +54,8 @@ export { InsecureTransportError } from "./transport_security.js";
 export * from "./tenant.js";
 // Opt-in `SESSION_UNAVAILABLE` retry (Python's `seam_sdk.with_session_retry`).
 export * from "./retry.js";
+// Opt-in resend of an overloaded decision, same id, inside a deadline (Python's `seam_sdk.resend`).
+export { CHALLENGE_FULL_REASON, DEFAULT_RESEND_BASE_DELAY_MS, DEFAULT_RESEND_MAX_ATTEMPTS, DEFAULT_RESEND_MAX_DELAY_MS, OVERLOAD_REASON, isOverloaded, type ResendWhenFull } from "./resend.js";
 // Stage B step journal (Python's `seam_sdk.StepJournal`): re-send from `last_step_held` on STEP_GAP.
 export * from "./steps.js";
 // Session / decision ids — the runtime's P4 / P5 rules (Python's `seam_sdk.ids`).

@@ -280,6 +280,12 @@ from ._outcome import (
     WIRE_FEATURE_OUTCOME_REWARD_METRICS,
 )
 from .tenant import TENANT_HEADER, AioTenantInterceptor, TenantInterceptor
+from .resend import (
+    CHALLENGE_FULL_REASON,
+    OVERLOAD_REASON,
+    ResendWhenFull,
+    is_overloaded,
+)
 from .retry import (
     RetryDecision,
     RetryClassifier,
@@ -505,6 +511,11 @@ __all__ = [
     "NOT_GOVERNED_REASON",
     "is_not_governed",
     "RetryDecision",
+    # burst/resend-when-full: opt-in resend of an overloaded decision, same id, inside a deadline
+    "ResendWhenFull",
+    "is_overloaded",
+    "OVERLOAD_REASON",
+    "CHALLENGE_FULL_REASON",
     "RetryClassifier",
     "load_shed_retry_classifier",
     "is_session_unavailable",

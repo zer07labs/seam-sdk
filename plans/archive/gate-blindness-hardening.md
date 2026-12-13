@@ -482,7 +482,7 @@ divergence note. Measured rot at HEAD, verified independently:
 |---|---|---|
 | `PROGRESS.md:59` → `ts/src/client.ts:202` | `collectiveOutcomeOf` | `:218` |
 | `PROGRESS.md:62` → `ts/src/client.ts:654` | `submitCommit` | `:676` (`:654` is a `submitObjection` comment) |
-| `CHANGELOG.md:437` → `verify/src/verify.rs:545` | "version refusal runs before it" | mid-doc-comment, ~44 lines off |
+| `CHANGELOG.md:452` → `verify/src/verify.rs:545` | "version refusal runs before it" | mid-doc-comment, ~44 lines off |
 
 `PROGRESS.md:60` line-anchors into `ts/gen/seam/api/v1/seam_pb.ts:942` — a **gitignored generated
 file**. That is worse than the vendored class `#73` just outlawed: it is correct only until the next

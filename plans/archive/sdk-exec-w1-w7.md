@@ -98,7 +98,7 @@ Everything else in the source plan holds. Confirmed this session at `5f98ddd`:
 | G3 — publish is not gated on CI | `publish.yml:48`, `:96` — `needs: version-check` only; `ci-ok` exists (`ci.yml:327`) and is never referenced |
 | G4 — Go/Java/Kotlin consume only `admission` + `tct` | `go/crypto/crypto_test.go:50,65,74,87,137`; `ConformanceTest.java:51`; `ConformanceTest.kt:36,59,72,85` |
 | The lockstep rule and its "cannot express its own semver" corollary | `CHANGELOG.md:3-7`, `:9-12` |
-| No yank, deliberately | `CHANGELOG.md:64-67` |
+| No yank, deliberately | `CHANGELOG.md:79-82` |
 | No compatibility matrix, no support window, no version-skew policy, no MSRV | grep across `README`/`CHANGELOG`/`DECISIONS`/`ASSUMPTIONS`/`verify/*`/`plans/*` — zero |
 | All five commitment-digest shims are byte-identical over `[domain, id, action, authority, supersedes, auth_method, trust_basis]`, u64-BE length-prefixed | `crypto.go:128-145`, `SeamCrypto.java:139-155`, `SeamCrypto.kt:118-134`, `crypto.py:93-112`, `crypto.ts:108-123` |
 | …and **Java and Kotlin carry no length-prefix rationale**, while Go/Python/TS do | `crypto.go:125-127`, `crypto.py:96-98`, `crypto.ts:100-101`; Java `:138` and Kotlin `:117` are blank |
@@ -635,7 +635,7 @@ policy, no MSRV for `verify/`. `COMPATIBILITY.md` must contain:
    (`seam-sdk>=0.7.20,<0.8`) and `seam-aegis/pyproject.toml:28`
    (`seam-agent-core[sdk]>=0.1,<0.2`).
 3. **The known-bad bands, permanently:** 0.7.13–0.7.15 unimportable; 0.7.17–0.7.19 wire-broken;
-   floor **0.7.20**. Nothing was yanked (`CHANGELOG.md:64-67`), deliberately — so these versions are
+   floor **0.7.20**. Nothing was yanked (`CHANGELOG.md:79-82`), deliberately — so these versions are
    still installable and **this document is the only barrier**. Do not re-litigate the yank (§9).
 4. **Per-language support reality** (§0.1): Python and TS published and supported; Go tag-resolved;
    **Java and Kotlin build-from-source and unversioned**. A consumer must not learn this by trying.
