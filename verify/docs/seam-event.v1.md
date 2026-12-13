@@ -1,4 +1,4 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 0d17bf68d on runtime main (refreshed 2026-12-13).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 8d14e4a6e on runtime main (refreshed 2026-12-13).
      Prior pin, kept for history:
      Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 69b04cbb3 on runtime main (refreshed 2026-12-13).
      Text only for this repo: the Kafka record headers every producer stamps (seam-runtime#2662). No client here reads
@@ -1623,8 +1623,9 @@ Normative. The same message is `seam.api.v1.SessionStep.locator` (the seal ack).
 Normative for a Raft cell. No tag changes; this pins what the publisher puts on the wire from the committed log.
 
 - **Source.** The publisher reads the Raft cell's committed log (it is not a trim consumer). Below the trim floor
-  it reads Postgres in `(chain, flow_seq)` order. Advisory kinds come from the outbox in id order, their bytes
-  verbatim in `seam-envelope-bin` (source A; [Kafka record headers](#kafka-record-headers--every-producer)); an outbox row of a `CHAINED` kind is never published from the outbox. A transport outage never
+  it reads Postgres in `(chain, flow_seq)` order. Advisory kinds come from the outbox, their bytes
+  verbatim in `seam-envelope-bin` (source A; [Kafka record headers](#kafka-record-headers--every-producer)); an outbox row of a `CHAINED` kind is never published from the outbox. Each advisory batch is in
+  id order, but a row that committed late follows higher ids: deduplicate by `event_id`, never by order. A transport outage never
   stops a seal: the publisher lags and catches up.
 - **No outbox `DECISION_SEALED` on a Raft cell.** The projected seal writes no outbox row; its publisher event is
   kept in `record_body.event` for the fallback. A Raft cell refuses to boot without the publisher's brokers, and
@@ -2180,6 +2181,9 @@ cannot be audited and is refused before it takes effect (a no-op place/release i
 an action to the exempt set is a spec change, not a code-only change.
 
 ## Retention & the relay-consumed cursor (R1)
+
+On a **Raft cell** no relay reports: the publisher drains the outbox per row and marks what it handled `published`,
+and only marked rows past the window below are pruned. The rest of this section is the Postgres cell.
 
 The outbox is **garbage-collected against the relay's durably-consumed cursor**, never against the
 operator ack-drain's `published` flag. A consumer relaying the outbox (e.g. `seam-connectors`) reports its
