@@ -55,6 +55,7 @@ import {
   type EnrollProof,
 } from "./crypto.js";
 import type { BudgetLimits, UnaryCallOptions } from "./client.js";
+import { chainKeyRefusal, MalformedLocatorError, type ChainLocator } from "./locator.js";
 
 // Management-plane calls get their own, larger default deadline — but they DO get one.
 //
@@ -654,6 +655,17 @@ export class SeamAdminClient {
    *     they arrive — cursor-based, never acks. Resume from the last `seq + 1n` and dedup by `eventId`.
    *     The stream ends cleanly when the server drains on shutdown.
    *
+   * **On a Raft cell** (runtime 0.217.0) there is no `seq`: resume by position, with `fromLocators`. Each
+   * entry names a chain and the NEXT `flowSeq` to deliver on it, so keep one per chain and advance it past
+   * each event handled: `const at = locatorOf(ev)`, then store `{ ...at, flowSeq: at.flowSeq + 1n }` for
+   * that chain. A chain not listed starts at 0, so an empty cursor reads everything. Only sealed decisions
+   * are streamed, ordered within a chain and not across chains; dedup by `eventId`. With `follow: false`
+   * the stream closes after at most 1000 events, caught up or not: repeat from the advanced cursor until it
+   * yields nothing. The wrong cursor for the cell is `FAILED_PRECONDITION` (`offset_cursor_on_raft_cell` /
+   * `locator_cursor_on_outbox_cell`), as is a position past the chain's end (`locator_ahead_of_chain`).
+   * `fromLocators` with a non-zero `fromSeq` or with `ack: true`, a `_control` position, or a chain named
+   * twice throws {@link InvalidArgumentError} here, and a malformed chain {@link MalformedLocatorError}.
+   *
    * `streamId` is REQUIRED: the delivery stream this relay is bound to, its configured `SEAM_STREAM_ID`
    * (k8s P7). The runtime refuses a stream that is not its own, empty included, with
    * `FAILED_PRECONDITION` (`stream_id_mismatch`) before reading any event, so a relay pointed at the
@@ -676,6 +688,7 @@ export class SeamAdminClient {
   streamEvents(opts: {
     streamId: string;
     fromSeq?: bigint;
+    fromLocators?: Iterable<ChainLocator>;
     follow?: boolean;
     ack?: boolean;
     signal?: AbortSignal;
@@ -688,6 +701,17 @@ export class SeamAdminClient {
         Code.InvalidArgument,
       );
     }
+    if (opts.fromLocators !== undefined) {
+      if (opts.fromSeq) {
+        throw invalid(
+          "streamEvents: pass fromSeq or fromLocators, not both — an outbox cell resumes by seq, a Raft cell by position",
+        );
+      }
+      if (opts.ack) {
+        throw invalid("streamEvents: ack cannot be combined with fromLocators — a Raft cell has no ack drain");
+      }
+    }
+    const cursor = opts.fromLocators && { fromLocators: streamCursor(opts.fromLocators) };
     const events = this.events;
     return (async function* () {
       try {
@@ -695,6 +719,7 @@ export class SeamAdminClient {
           {
             streamId: opts.streamId,
             fromSeq: opts.fromSeq ?? 0n,
+            ...cursor,
             follow: opts.follow ?? false,
             ack: opts.ack ?? false,
           },
@@ -768,9 +793,97 @@ export class SeamAdminClient {
       throw toSeamError(e);
     }
   }
+
+  /**
+   * {@link redriveEvents} for a **Raft cell** (runtime 0.217.0), which has no outbox `seq`: names sealed
+   * events by log position.
+   *
+   * `fromLocator` is the event's position (`locatorOf`) on one of `tenant`'s decision chains; `toFlowSeq` is
+   * an optional inclusive end on the same chain (at most 1000 positions), and `eventId` cross-checks a single
+   * position. Resolves to one outcome per position, in order, each with its `locator` (`seq` is 0). Each cell
+   * refuses the other's form with `FAILED_PRECONDITION`: `offset_cursor_on_raft_cell` /
+   * `locator_cursor_on_outbox_cell`. Another tenant's chain or an end before the start rejects with a
+   * client-side {@link InvalidArgumentError}, and a malformed chain with {@link MalformedLocatorError}.
+   * Requires the `events:redrive` operator scope.
+   */
+  async redriveEventsAt(
+    tenant: string,
+    fromLocator: ChainLocator,
+    opts?: UnaryCallOptions & { toFlowSeq?: bigint; eventId?: string },
+  ): Promise<RedriveOutcome[]> {
+    if (!tenant) {
+      throw invalid("redriveEventsAt: tenant is required — the tenant whose events to re-drive");
+    }
+    const at = position("redriveEventsAt: fromLocator", fromLocator);
+    if (at.tenant !== tenant) {
+      throw invalid("redriveEventsAt: fromLocator names another tenant's chain");
+    }
+    const toFlowSeq = opts?.toFlowSeq;
+    if (toFlowSeq !== undefined) {
+      requireUint64("redriveEventsAt: toFlowSeq", toFlowSeq);
+      if (toFlowSeq < at.flowSeq) {
+        throw invalid(
+          `redriveEventsAt: toFlowSeq ${toFlowSeq} is below fromLocator's flowSeq ${at.flowSeq}`,
+        );
+      }
+    }
+    try {
+      const res = await this.events.redriveEvents(
+        { tenant, fromLocator: at, toFlowSeq, eventId: opts?.eventId },
+        call(opts),
+      );
+      return res.outcomes;
+    } catch (e) {
+      throw toSeamError(e);
+    }
+  }
 }
 
 export type { Anchor, GrantView, RedriveOutcome };
+
+// ── Log positions (runtime SB-U1) ────────────────────────────────────────────────────────────────
+
+const invalid = (message: string) => new InvalidArgumentError(message, Code.InvalidArgument);
+
+function requireUint64(name: string, value: unknown): void {
+  if (typeof value !== "bigint" || value < 0n || value >= 1n << 64n) {
+    throw invalid(`${name} must be a bigint in [0, 2^64)`);
+  }
+}
+
+/** A log position as its request value, refused here when the runtime would refuse it as malformed. */
+function position(name: string, at: ChainLocator): ChainLocator {
+  if (typeof at !== "object" || at === null) throw invalid(`${name} must be a ChainLocator`);
+  const { tenant, flowId, env, version, stripe, flowSeq } = at;
+  const error = chainKeyRefusal(tenant, flowId, env, version, stripe);
+  if (error !== null) throw new MalformedLocatorError(error);
+  for (const [field, value] of [["version", version], ["stripe", stripe]] as const) {
+    if (!Number.isInteger(value) || value < 0 || value >= 2 ** 32) {
+      throw invalid(`${name}.${field} must be an integer in [0, 2^32)`);
+    }
+  }
+  requireUint64(`${name}.flowSeq`, flowSeq);
+  return { tenant, flowId, env, version, stripe, flowSeq };
+}
+
+/** The request form of a `fromLocators` cursor: decision chains only, each named once. */
+function streamCursor(positions: Iterable<ChainLocator>): ChainLocator[] {
+  const cursor: ChainLocator[] = [];
+  const chains = new Set<string>();
+  for (const each of positions) {
+    const at = position("streamEvents: fromLocators", each);
+    if (at.env === "") {
+      throw invalid("streamEvents: fromLocators names a _control chain — it carries no sealed decision events");
+    }
+    const chain = JSON.stringify([at.tenant, at.flowId, at.env, at.version, at.stripe]);
+    if (chains.has(chain)) {
+      throw invalid(`streamEvents: fromLocators names chain ${at.tenant}/${at.flowId} more than once`);
+    }
+    chains.add(chain);
+    cursor.push(at);
+  }
+  return cursor;
+}
 
 // ── Enrolment proof-of-possession (#205) ─────────────────────────────────────────────────────────
 // Kept at the end of the file so it shifts no line cited by COMPATIBILITY.md / DECISIONS.md above it.

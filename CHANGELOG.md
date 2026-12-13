@@ -31,6 +31,21 @@ than trusting a summary here.
 - Nothing changes for existing callers: `run_decision` / `runDecision` still make one attempt and
   raise the refusal. The SDK never resends on overload by itself.
 
+## 0.242.0 — 2026-12-13
+
+### Resume and redrive events by position, for a Raft cell (Python, TypeScript)
+
+A Raft cell has no outbox `seq` and refuses one (`offset_cursor_on_raft_cell`), so these clients could
+neither resume an event stream nor re-drive an event there. Both now take a `ChainLocator` (runtime 0.217.0,
+SB-U1). Additive: the `seq` forms are unchanged, for a cell that keeps an outbox.
+
+- **`stream_events(from_locators=...)`** / **`streamEvents({ fromLocators })`**: one position per chain, each
+  the *next* `flow_seq` to deliver. A chain not listed starts at 0.
+- **`redrive_events_at(tenant, locator, *, to_flow_seq=None, event_id=None)`** /
+  **`redriveEventsAt(tenant, locator, { toFlowSeq, eventId })`**: one position, or an inclusive range on its
+  chain. `redrive_events` / `redriveEvents` are untouched.
+- A malformed position, two kinds of cursor together, or a chain named twice is refused before the wire.
+
 ## 0.241.0 — 2026-12-12
 
 ## 0.237.0 — 2026-12-09

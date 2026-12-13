@@ -1,4 +1,10 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 40cbcc066 on runtime main (refreshed 2026-12-11).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 8d14e4a6e on runtime main (refreshed 2026-12-13).
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 69b04cbb3 on runtime main (refreshed 2026-12-13).
+     Text only for this repo: the Kafka record headers every producer stamps (seam-runtime#2662). No client here reads
+     the topic. No seam.event.v1 tag, digest or vector change.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 40cbcc066 on runtime main (refreshed 2026-12-11).
      Text only for this repo: Raft-cell readers step over erased subjects and the evidence export leaves them out
      (seam-runtime#2561), and HTTP redrive takes a chain locator (seam-runtime#2613). No seam.event.v1 tag, digest or
      vector change. seam-verify has no flow_seq contiguity rule, so a stepped-over position is not a finding here.
@@ -1525,8 +1531,9 @@ stream**, so `(stream_id, seq)` is the identity a multi-cell consumer keys on.
   `ReportEventsConsumed` before anything advances. The refusal **does not echo** the deployment's stream.
 - **No discovery RPC.** A consumer is configured with the stream it reads (the same value as the cell's
   `SEAM_STREAM_ID`); there is deliberately no RPC that names it.
-- **Kafka.** `seam-relay` sets the `seam-stream-id` record header to the event's `stream_id`, so a
-  multi-cell topic can be partitioned or filtered without decoding the payload.
+- **Kafka.** Every producer sets the `seam-stream-id` record header to the event's `stream_id`
+  ([Kafka record headers](#kafka-record-headers--every-producer)), so a multi-cell topic can be partitioned or
+  filtered without decoding the payload.
 - **Tag 27 is permanent** once consumers vendor the descriptor.
 
 ### Flow attribution `flow_ref` and chain key `chain` (additive, tags 28/29 — UNSEALED) — Flows W1
@@ -1616,8 +1623,9 @@ Normative. The same message is `seam.api.v1.SessionStep.locator` (the seal ack).
 Normative for a Raft cell. No tag changes; this pins what the publisher puts on the wire from the committed log.
 
 - **Source.** The publisher reads the Raft cell's committed log (it is not a trim consumer). Below the trim floor
-  it reads Postgres in `(chain, flow_seq)` order. Advisory kinds come from the outbox in id order, byte for byte
-  (source A); an outbox row of a `CHAINED` kind is never published from the outbox. A transport outage never
+  it reads Postgres in `(chain, flow_seq)` order. Advisory kinds come from the outbox, their bytes
+  verbatim in `seam-envelope-bin` (source A; [Kafka record headers](#kafka-record-headers--every-producer)); an outbox row of a `CHAINED` kind is never published from the outbox. Each advisory batch is in
+  id order, but a row that committed late follows higher ids: deduplicate by `event_id`, never by order. A transport outage never
   stops a seal: the publisher lags and catches up.
 - **No outbox `DECISION_SEALED` on a Raft cell.** The projected seal writes no outbox row; its publisher event is
   kept in `record_body.event` for the fallback. A Raft cell refuses to boot without the publisher's brokers, and
@@ -1654,6 +1662,39 @@ Normative for a Raft cell. No tag changes; this pins what the publisher puts on 
   absent-listed field; a tenantless or streamless event. A refused event is never skipped silently.
 - **Golden.** `crates/seam-store/tests/golden_publisher_events_pb.b64` (genesis, a live chain past genesis,
   sandbox version 2).
+
+### Kafka record headers — every producer
+
+Normative for **every** producer of `seam.events.v1`: `seam-relay` (outbox cells) and the Raft cell's publisher
+(SB-P5b). The connector SDKs decode a record from `seam-envelope-bin` **only** (seam-connectors D-195), so a
+record without it is undecodable. The names are defined once in this repo, `seam_store::publish::HEADER_*`, and
+built by `seam_store::transport_headers`; the relay's `connectors/seam-relay/src/kafka_sink.rs` stamps the same
+set.
+
+| Header | Value (bytes) | When |
+|---|---|---|
+| `seq` | `seq` (tag 3) in decimal ASCII; `0` when absent (a publisher `DECISION_SEALED`) | always |
+| `kind` | `kind`, UTF-8 | always |
+| `tenant` | `tenant`, UTF-8 | always |
+| `schema_version` | `schema_version`, UTF-8 (`seam-event.v1`); a consumer skips a record that names another schema | always |
+| `seam-stream-id` | `stream_id` (tag 27), UTF-8 | only when `stream_id` is non-empty |
+| `seam-envelope-bin` | the event's protobuf, verbatim | exactly once per record |
+
+- **Byte-identical across producers.** For one event, the relay and the Raft cell stamp the same names and
+  values. Header order is not part of the contract: a consumer looks a header up by name (the Raft cell's
+  transport writes them sorted by name).
+- **One record shape.** Every producer writes the same record for one event: the key is the
+  [transport partition key](#transport-partition-key--sb-f3), the value is the
+  [JSON projection](#json-projection-webhooks) (`SeamEvent::to_json`; its field names and structure are pinned
+  against the shared wire golden `golden_seam_event_json.json`, which seam-learning mirrors), and the headers are the
+  table above. A topic reader decodes the event from `seam-envelope-bin`, never from the value (the connector SDKs,
+  `seam-load g1 topic`); seam-learning reads the JSON value.
+- **Raft cell.** `seam-envelope-bin` is a publisher `DECISION_SEALED` as encoded, an advisory row its outbox bytes
+  verbatim. The header is always present: it has no size cap. A record the
+  broker refuses as too large is paged: a chained record faults its chain, an advisory row is stepped past
+  ([Stage B publisher](#stage-b-publisher-sb-p5b--the-raft-cells-wire)).
+- **Relay.** The relay omits `seam-envelope-bin` when raw + JSON exceed its 512 KiB cap, which leaves that record
+  undecodable to the SDKs; below the cap its record and the Raft cell's are identical.
 
 ### Raft-cell readers (SB-U1) — the locator cursor
 
@@ -2140,6 +2181,9 @@ cannot be audited and is refused before it takes effect (a no-op place/release i
 an action to the exempt set is a spec change, not a code-only change.
 
 ## Retention & the relay-consumed cursor (R1)
+
+On a **Raft cell** no relay reports: the publisher drains the outbox per row and marks what it handled `published`,
+and only marked rows past the window below are pruned. The rest of this section is the Postgres cell.
 
 The outbox is **garbage-collected against the relay's durably-consumed cursor**, never against the
 operator ack-drain's `published` flag. A consumer relaying the outbox (e.g. `seam-connectors`) reports its

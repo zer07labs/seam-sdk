@@ -181,6 +181,8 @@ const ADMIN_CALLS: Record<
   auditTrail: (a, o) => a.auditTrail(o),
   reportEventsConsumed: (a, o) => a.reportEventsConsumed(1n, { ...o, streamId: "s1" }),
   redriveEvents: (a, o) => a.redriveEvents("acme", 1n, o),
+  redriveEventsAt: (a, o) =>
+    a.redriveEventsAt("acme", { tenant: "acme", flowId: "loans", env: "live", version: 0, stripe: 0, flowSeq: 1n }, o),
 };
 
 test("every admin wrapper passes the 30s default deadline, and an override, on every RPC it makes", async () => {

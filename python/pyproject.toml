@@ -1,6 +1,6 @@
 [project]
 name = "seam-sdk"
-version = "0.241.0"
+version = "0.242.0"
 description = "Python SDK for the Seam decision-boundary runtime — gRPC transport + stock-crypto client shim."
 readme = "README.md"
 # 3.10, not 3.9: the transport stubs in `_gen` are emitted by protoc gencode 7.x, whose protobuf
@@ -59,7 +59,7 @@ dependencies = [
     # Raised 7.36.1 -> 7.36.2 by the regeneration that added `SeamAuthorization.GetEscalation`
     # (runtime #517): buf's remote plugin emitted 7.36.2 gencode. Same asymmetry as the 7.36.0 ->
     # 7.36.1 bump above — the contract change is unrelated to protobuf's own release cadence.
-    "protobuf>=7.36.2,<8",
+    "protobuf>=7.37.0,<8",
     "cryptography>=42",
 ]
 
