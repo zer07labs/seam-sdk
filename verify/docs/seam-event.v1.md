@@ -1,4 +1,9 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 566308590 on runtime main (refreshed 2026-12-13).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ a5b80d44a on runtime main (refreshed 2026-12-14).
+     seam-runtime#2722 merged: _control AUDIT_ENTRY and v3 ERASURE_CERTIFICATE are published from a Raft cell, located at
+     their own _control entry; CHAIN_HEAD_ATTESTATION and CHAIN_MANIFEST are never published from a Raft cell. Text only for
+     this repo's clients (no generated-type change).
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 566308590 on runtime main (refreshed 2026-12-13).
      Prior pin, kept for history:
      Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 8d14e4a6e on runtime main (refreshed 2026-12-13).
      Prior pin, kept for history:
@@ -367,13 +372,12 @@ destroy and GDPR entries are still chained `AUDIT_ENTRY` events as described abo
   a move carries no `audit` rows to the target cell. On the first deploy of
   0.211.0 every `audit` row since 0.204.0 is derived once (a backfill); their `occurred_at`, and so their outbox
   `created_at`, are their original times.
-- **The cursor's second meaning.** An `event_publisher_cursor` row keyed by a `_control` chain means "derived into
-  this Postgres cell's outbox", not "acknowledged by the transport" (its meaning for a decision chain on a Raft
-  cell). A cell that moves to Raft must reconcile the two before a `_control` publisher mapping (PUBLISH-CONTROL-MAP)
-  reads that row; the position-fixed `event_id` keeps a re-emission deduplicable.
-- **Not on a Raft cell.** A Raft cell has no `_control` projection into `audit` (P6.3f) and its wire is the Stage B
-  publisher; the deriver does nothing there, and these events are not delivered from a Raft cell until
-  PUBLISH-CONTROL-MAP.
+- **On a Raft cell (PUBLISH-CONTROL-MAP).** The deriver does nothing while a seal node is attached; the Stage B
+  publisher emits the same event from the committed `_control` log instead
+  ([Stage B publisher](#stage-b-publisher-sb-p5b--the-raft-cells-wire)), with no outbox in between: `seq` is 0
+  (absent) and `tenant_seq` absent, every other field as above. Its `event_publisher_cursor` row for the
+  `_control` chain means "acknowledged by the transport", as for a decision chain. A cell that moves to Raft
+  starts from wiped data, so no row carries the outbox meaning across.
 
 **`action` is an open string set; a consumer MUST treat an unknown value as opaque** (render it, never
 reject the row). #1293 adds four management values, all chained under the subject's tenant and all carrying
@@ -1604,10 +1608,12 @@ Normative. The same message is `seam.api.v1.SessionStep.locator` (the seal ack).
 - **The writer (SB-F3).** Only the `DECISION_SEALED` row of a seal made through the seal port carries it, at
   the entry's own position (the same locator the port answers and `SessionStep.locator` returns), and, from
   0.211.0, a derived `AUDIT_ENTRY` at the position of its kind-8 `_control` entry
-  ([Derived `AUDIT_ENTRY`](#derived-audit_entry--from-the-tenant-_control-chain-sb-p65-audit-event-derivation-02110)).
+  ([Derived `AUDIT_ENTRY`](#derived-audit_entry--from-the-tenant-_control-chain-sb-p65-audit-event-derivation-02110)),
+  and on a Raft cell an `ERASURE_CERTIFICATE` at its certificate entry (PUBLISH-CONTROL-MAP).
   Every other kind, the learning kinds included, has it absent, and so does every event emitted before SB-F3: its
   bytes are what they were before the field existed. `seam-verify` refuses a malformed locator, one on a learning
-  kind, one whose tenant is not the event's, and a `_control` locator on any kind but `AUDIT_ENTRY`. From U8
+  kind, one whose tenant is not the event's, and a `_control` locator on any kind but `AUDIT_ENTRY` and a v3
+  `ERASURE_CERTIFICATE` (a Raft cell's, at its own `_control` entry; never with a link field). From U8
   (U8), `seam-verify chain` also refuses (`STRIPE REFUSED`, exit 2) a v2 decision whose locator is on its own
   tenant/flow/env/version but not on its canonical stripe under the cell's schedule (`--stripe-epochs`); without
   the flag the schedule is one stripe, so any such locator on stripe > 0 is refused. `bundle` verifies under one
@@ -1654,14 +1660,40 @@ Normative for a Raft cell. No tag changes; this pins what the publisher puts on 
 - **Advisory rows keep their outbox numbering.** An advisory event is the outbox row's bytes, so it keeps its
   `seq` and `tenant_seq`. Those have gaps (the outbox's `CHAINED` rows are withheld), so a consumer of a Raft cell
   must not gap-detect on them.
-- **Not delivered on a Raft cell until P6.5.** `AUDIT_ENTRY`, `ERASURE_CERTIFICATE`, `CHAIN_HEAD_ATTESTATION` and
-  `CHAIN_MANIFEST` are `CHAINED`, have no log mapping yet (TODO PUBLISH-CONTROL-MAP), and their outbox rows are
-  withheld and pruned: they are not on the wire from a Raft cell and cannot be backfilled from the outbox. The
-  `_control`-derived `AUDIT_ENTRY` is not derived on a Raft cell at all (its deriver is off while a seal node is
-  attached).
+- **`_control` chain (PUBLISH-CONTROL-MAP).** The publisher also reads each tenant `_control` chain it leads, in
+  `flow_seq` order, under the same cursor, gate and at-least-once rules as a decision chain
+  (`seam_store::publish::control_entry_event`). Exactly two entry forms reach the wire, each once per request id:
+  - a kind-8 audit record (a denial, a boundary finding, a management audit) → the
+    [derived `AUDIT_ENTRY`](#derived-audit_entry--from-the-tenant-_control-chain-sb-p65-audit-event-derivation-02110),
+    byte for byte what a Postgres cell derives for it except `seq` 0 and no `tenant_seq` (payload tag 16;
+    `event_id` `{stream_id}/{tenant}:{entry_id}#{flow_seq}`; `decision_id` the entry id; `namespace` `""`);
+  - a v2 kind-1 erasure certificate → `ERASURE_CERTIFICATE`, payload tag 18 = the entry's certificate verbatim,
+    which must be [v3](#erasure-certificate-v3-sb-p65--normative-no-writer-yet) (fields 8, 10-14); `chain_locator`
+    its own `_control` entry; `event_id` `{stream_id}/{tenant}:cert:{request_id}#{flow_seq}`, `decision_id`
+    `cert:{request_id}`; `occurred_at` its `erased_at`; `namespace` `""`; `classification` `Pii`; no
+    `session_id`.
+
+  Neither carries `seq`, `tenant_seq` or any link field (12, 19, 20, 29-33): integrity is the `_control` entry
+  the locator names. Every other `_control` entry (v1 control bodies, erasure-ledger entries, format gates) is
+  applied by the projection and carries no event: the cursor moves past it. A `_control` entry that does not
+  decode, or a certificate that is not v3, faults the chain (counted, paged), never skipped. Below a `_control`
+  chain's trim floor (only after the archive confirmed it) there is no Postgres copy to publish from: an entry
+  not yet published there faults the chain. The outbox's `CHAINED` rows are still withheld and pruned.
+
+  One event per request id, as on a Postgres cell (one per applied kind-8 entry): two writers that both saw a
+  request unapplied can both append it, and the projection applies only the first (`control_applied`). So an
+  audit record or certificate is published only from the entry `control_applied` names for its request id; a
+  later entry of the same request id carries no event (the cursor moves past it). The publisher holds before an
+  entry the projection has not applied yet and reads it again on a later pass. On a Raft cell the chain's
+  `event_publisher_cursor` row is the publisher's: the Postgres deriver, which writes that row on a Postgres cell,
+  runs no pass there.
+- **`CHAIN_HEAD_ATTESTATION` and `CHAIN_MANIFEST` are never published from a Raft cell.** They have no `_control`
+  entry; the signed per-cell attestation tick replaces them (an offline check verifies against the tick root).
+  An outbox row of either kind is withheld (`seam_publisher_withheld_total{kind}`) and pruned.
 - **Gate (fail-closed).** Before the wire, the publisher refuses, counts and pages: a `CHAINED` kind with no
-  `chain_locator`; a `HISTORY_RESET` (the publisher never emits one); a publisher `DECISION_SEALED` carrying an
-  absent-listed field; a tenantless or streamless event. A refused event is never skipped silently.
+  `chain_locator`; a `HISTORY_RESET` (the publisher never emits one); a located event (a publisher
+  `DECISION_SEALED`, or a `_control` `AUDIT_ENTRY`/`ERASURE_CERTIFICATE`) carrying an absent-listed link field; a
+  tenantless or streamless event. A refused event is never skipped silently.
 - **Golden.** `crates/seam-store/tests/golden_publisher_events_pb.b64` (genesis, a live chain past genesis,
   sandbox version 2).
 
@@ -1731,8 +1763,8 @@ RedriveOutcome       { …; optional seam.event.v1.ChainLocator locator = 5; }
   chain, or any locator for a tombstoned chain, is accepted and delivers nothing.
 - **Sealed events only.** On a Raft cell `StreamEvents` carries no advisory kinds; those (session lifecycle,
   learning, redrive wrappers and the rest) are on the topic only. These are two sources by design: there is no
-  cell-wide order to merge them into. The CHAINED control kinds (`AUDIT_ENTRY`, `ERASURE_CERTIFICATE`,
-  `CHAIN_HEAD_ATTESTATION`, `CHAIN_MANIFEST`) are on neither source from a Raft cell until PUBLISH-CONTROL-MAP.
+  cell-wide order to merge them into. The `_control` `AUDIT_ENTRY` and `ERASURE_CERTIFICATE` are on the topic only
+  (PUBLISH-CONTROL-MAP); `CHAIN_HEAD_ATTESTATION` and `CHAIN_MANIFEST` are on neither source from a Raft cell.
 - **Modes.** `follow=true` keeps streaming as chains project. `follow=false` streams from the locators until caught
   up or 1 000 events, whichever comes first, then closes: a close is not a caught-up signal, so a peek consumer
   repeats from its updated locators until a peek returns nothing. A `locator_ahead_of_chain` refusal is raised
