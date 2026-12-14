@@ -53,6 +53,7 @@ from .errors import (
     UnauthenticatedError,
     UnavailableError,
     _authorize_record_error,
+    is_config_stale,
     is_retryable,
     is_version_drained,
     map_rpc_error,
@@ -440,7 +441,9 @@ class SeamClient:
         self, signer: Agent, ticket: bytes, rpc_full_name: str, exc: BaseException
     ) -> None:
         """The twin of :meth:`seam_sdk.SeamClient._forget_burned_ticket`."""
-        if rpc_full_name in _REPLAY_GUARDED and is_retryable(exc):
+        if rpc_full_name in _REPLAY_GUARDED and (
+            is_retryable(exc) or is_config_stale(exc)
+        ):
             await self._invalidate_ticket(signer, ticket)
 
     async def _credentialed_call(

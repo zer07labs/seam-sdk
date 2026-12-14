@@ -253,10 +253,14 @@ class SeamRpcError(SeamError, grpc.RpcError):
 
         ``PROTOCOL`` means MACP refused the call and :attr:`macp_code` names why; ``POLICY_DENIED``
         (``PERMISSION_DENIED``) is the bound policy refusing a commitment; ``QUOTA_EXCEEDED``
-        (``RESOURCE_EXHAUSTED``) is load-shed, with :attr:`retry_after`; ``CHALLENGE_REFUSED``
-        (``UNAVAILABLE``, an :class:`UnavailableError`) is ``IssueChallenge`` refusing because the
-        runtime's nonce store is at capacity — **retryable** after :attr:`retry_after`, never an identity
-        failure and never a hard fault. Branch on these, never on message text.
+        (``RESOURCE_EXHAUSTED``) is load-shed, with :attr:`retry_after` — including, since
+        seam-runtime#2761, ``IssueChallenge`` refusing because the runtime's nonce store is at
+        capacity (it was ``UNAVAILABLE`` ``CHALLENGE_REFUSED``) — **retryable** after
+        :attr:`retry_after`, never an identity failure and never a hard fault. ``REFUSAL_UNRECORDED``
+        and ``CONFIG_STALE`` (``FAILED_PRECONDITION``) are a fault the runtime refused rather than
+        risk, and a stale replica; ``COORDINATION`` (``INVALID_ARGUMENT``) also names a session id
+        already in use (it was ``ALREADY_EXISTS`` ``SESSION_ALREADY_EXISTS``). Branch on these, never
+        on message text.
         """
         info = self._seam_error_info()
         return info[0] if info else None
@@ -295,9 +299,10 @@ class SeamRpcError(SeamError, grpc.RpcError):
     def retry_after(self) -> float | None:
         """The server's ``google.rpc.RetryInfo.retry_delay`` in seconds, or ``None`` when it sent none.
 
-        Carried on a load-shed refusal (``RESOURCE_EXHAUSTED``, reason ``QUOTA_EXCEEDED``) and on a
-        capacity refusal of ``IssueChallenge`` (``UNAVAILABLE``, reason ``CHALLENGE_REFUSED``); it is read
-        off whatever status carries it, not only ``RESOURCE_EXHAUSTED``. The SDK **does not retry for
+        Carried on a load-shed refusal (``RESOURCE_EXHAUSTED``, reason ``QUOTA_EXCEEDED``, which since
+        seam-runtime#2761 includes a full nonce store on ``IssueChallenge``) and on
+        ``FAILED_PRECONDITION`` ``REFUSAL_UNRECORDED`` (1s, or jittered 0.5–1.5s on the seal verbs) and ``CONFIG_STALE`` (5s); it is read off
+        whatever status carries it, not only ``RESOURCE_EXHAUSTED``. The SDK **does not retry for
         you**: it surfaces the delay so the caller's own retry policy can honour it before re-issuing.
         A refused admission challenge was never issued, so a retry asks for a fresh one.
         """
@@ -352,6 +357,15 @@ TENANT_MOVING_REASON = "TENANT_MOVING"
 #: was burned at admission, so the client drops that ticket exactly as for ``TENANT_MOVING``. Branch on
 #: this reason, never the message.
 REFUSAL_UNRECORDED_REASON = "REFUSAL_UNRECORDED"
+#: ``FAILED_PRECONDITION`` with ``RetryInfo`` 5s (HTTP 409 + ``Retry-After``): this replica has not
+#: confirmed its governing config with the control plane inside the staleness bound, so it refuses
+#: before admitting anything. Since seam-runtime#2761 a stale tenant directory answers it on
+#: ``IssueChallenge`` and on every admission. The call applied nothing; the remedy is to wait out the
+#: replica's sync, then send the same call again — the opt-in
+#: :func:`~seam_sdk.retry.load_shed_retry_classifier` does that. Not in :func:`is_retryable` (a blind
+#: re-invoke is not its remedy) and never an allow. Which config is stale is in the message text only,
+#: so branch on this reason, never the message.
+CONFIG_STALE_REASON = "CONFIG_STALE"
 #: ``UNAVAILABLE`` (HTTP 503), no ``RetryInfo``: the tenant's key custody refused to open a key (a KEK
 #: revoked or disabled, a KMS unreachable).
 #: On ``GetAuthorizeRecord`` it surfaces as :class:`AuthorizeRecordUnavailableError`. Deliberately
@@ -550,11 +564,13 @@ class ResourceExhaustedError(SeamRpcError):
 class UnavailableError(SeamRpcError):
     """`UNAVAILABLE` — transport/server not reachable, or a capacity refusal the caller may retry.
 
-    With :attr:`reason` ``CHALLENGE_REFUSED`` it is ``IssueChallenge`` refusing because the runtime's
-    nonce store is at capacity (AITP 0.15.0; HTTP 503 on the REST surface). That is **retryable**:
-    wait :attr:`retry_after` (``google.rpc.RetryInfo``) and ask for a fresh challenge. It is not an
-    identity failure and not a hard fault — the per-peer limit is the different ``QUOTA_EXCEEDED`` on
-    :class:`ResourceExhaustedError`. The SDK itself never retries a load-shed — including when it is
+    A runtime from before seam-runtime#2761 answers a full nonce store on ``IssueChallenge`` with
+    :attr:`reason` ``CHALLENGE_REFUSED`` here (HTTP 503 on the REST surface): **retryable** after
+    :attr:`retry_after` with a fresh challenge. A current runtime never sends it: a full store is
+    ``RESOURCE_EXHAUSTED`` ``QUOTA_EXCEEDED`` on :class:`ResourceExhaustedError` (HTTP 429 +
+    ``Retry-After``), a store fault is ``FAILED_PRECONDITION`` ``REFUSAL_UNRECORDED``, and the HTTP
+    in-flight shed is a 429 ``QUOTA_EXCEEDED`` with ``Retry-After: 1`` rather than a plain 503.
+    ``GATE_UNAVAILABLE`` stays here on purpose (the Gate outage class). The SDK itself never retries a load-shed — including when it is
     the refresh ``Admit`` of a credentialed call's one ticket refresh (#275): that failure propagates
     typed, never looped.
     """
@@ -579,8 +595,8 @@ def is_not_governed(exc: BaseException) -> bool:
 def is_session_unavailable(exc: BaseException) -> bool:
     """True when ``exc`` is the runtime's ``SESSION_UNAVAILABLE`` refusal: an
     :class:`UnavailableError` whose :attr:`~SeamRpcError.reason` is
-    :data:`SESSION_UNAVAILABLE_REASON`. Any other ``UNAVAILABLE`` — a dead transport,
-    ``CHALLENGE_REFUSED`` — is False."""
+    :data:`SESSION_UNAVAILABLE_REASON`. Any other ``UNAVAILABLE`` — a dead transport, a
+    pre-#2761 runtime's ``CHALLENGE_REFUSED`` — is False."""
     return (
         isinstance(exc, UnavailableError) and exc.reason == SESSION_UNAVAILABLE_REASON
     )
@@ -632,12 +648,22 @@ def is_refusal_unrecorded(exc: BaseException) -> bool:
     )
 
 
+def is_config_stale(exc: BaseException) -> bool:
+    """True when ``exc`` is the runtime's ``CONFIG_STALE`` refusal: a
+    :class:`FailedPreconditionError` whose :attr:`~SeamRpcError.reason` is
+    :data:`CONFIG_STALE_REASON`. Retried by the opt-in load-shed classifier after its
+    :attr:`~SeamRpcError.retry_after`; not :func:`is_retryable`; never an allow."""
+    return (
+        isinstance(exc, FailedPreconditionError) and exc.reason == CONFIG_STALE_REASON
+    )
+
+
 def is_retryable(exc: BaseException) -> bool:
     """True when re-invoking the same SDK call, unchanged, is safe and is the remedy. Today that is
     exactly :func:`is_session_unavailable`, :func:`is_tenant_moving`, :func:`is_refusal_unrecorded` or
     :func:`is_authorize_record_unavailable` (a read; bounded, and possibly permanent). Deliberately narrow: the runtime's other retryable
-    refusals each need a different recovery first (``CHALLENGE_REFUSED`` a fresh challenge, a fact
-    conflict a re-read chain head), so a blind re-invoke is not their remedy. ``VERSION_DRAINED`` is
+    refusals each need a different recovery first (``QUOTA_EXCEEDED`` and ``CONFIG_STALE`` a wait for
+    their hint, a fact conflict a re-read chain head), so a blind re-invoke is not their remedy. ``VERSION_DRAINED`` is
     excluded on purpose (:func:`is_version_drained`): its remedy is a reopen. Classification only:
     the SDK still never retries on its own; :func:`seam_sdk.with_session_retry` is the opt-in loop."""
     return (

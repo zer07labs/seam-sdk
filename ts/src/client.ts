@@ -83,6 +83,7 @@ import {
   InvalidArgumentError,
   ProtocolViolationError,
   UnauthenticatedError,
+  isConfigStale,
   isRetryable,
   isVersionDrained,
 } from "./errors.js";
@@ -112,7 +113,8 @@ async function reopenOnceOnDrain<T>(attempt: () => Promise<T>): Promise<T> {
 // session lease is taken and before the tenant-move check (seamd `session.rs` `refuse_moving`),
 // and before a commit-time refusal's audit write (Authorize D3), so a `SESSION_UNAVAILABLE`,
 // `TENANT_MOVING` or `REFUSAL_UNRECORDED` refusal — exactly the `isRetryable` set — has already spent
-// the signature:
+// the signature, and so has a `CONFIG_STALE` refusal (seam-runtime#2761: the seal admission hook checks
+// freshness after the burn), which the opt-in load-shed classifier re-sends:
 // re-signing the same body under the same ticket yields the same bytes, refused `request_replayed`.
 // `forgetBurnedTicket` drops that ticket so a retry re-admits and signs fresh bytes.
 const REPLAY_GUARDED: ReadonlySet<string> = new Set(
@@ -1465,12 +1467,12 @@ export class SeamClient {
     }
   }
 
-  /** On a retryable refusal (`isRetryable`: `SESSION_UNAVAILABLE`, `TENANT_MOVING`, `REFUSAL_UNRECORDED`)
-   * for a {@link REPLAY_GUARDED} write, drop `ticket` (see
+  /** On a retryable refusal (`isRetryable`: `SESSION_UNAVAILABLE`, `TENANT_MOVING`, `REFUSAL_UNRECORDED`),
+   * or `CONFIG_STALE`, for a {@link REPLAY_GUARDED} write, drop `ticket` (see
    * there): the runtime burned this call's proof, so the next attempt must re-admit to sign new bytes. Every other
    * error, and every read, leaves the cache alone. */
   private forgetBurnedTicket(agent: Agent, ticket: Uint8Array, rpcFullName: string, e: unknown): void {
-    if (REPLAY_GUARDED.has(rpcFullName) && isRetryable(e)) {
+    if (REPLAY_GUARDED.has(rpcFullName) && (isRetryable(e) || isConfigStale(e))) {
       this.invalidateTicket(agent, ticket);
     }
   }
@@ -1587,8 +1589,8 @@ export class SeamClient {
       "/seam.api.v1.SeamAuthorization/GetAuthorizeRecord",
       authorizeId,
       opts,
-      // Retyped inside `send` only: a failure of the credential's refresh `Admit` (CHALLENGE_REFUSED)
-      // keeps its own class.
+      // Retyped inside `send` only: a failure of the credential's refresh `Admit` (QUOTA_EXCEEDED,
+      // REFUSAL_UNRECORDED) keeps its own class.
       (headers) =>
         this.authz.getAuthorizeRecord({ authorizeId }, { ...call(opts), headers }).catch((e: unknown) => {
           throw authorizeRecordError(e);

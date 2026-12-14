@@ -56,6 +56,7 @@ from .errors import (
     SeamRpcError,
     UnavailableError,
     gate_retry,
+    is_config_stale,
     is_refused_challenge,
     is_retryable,
     step_gap,
@@ -172,15 +173,32 @@ def _skip(call: Callable[..., object]) -> object:
 
 
 def load_shed_retry_classifier(exc: BaseException) -> Optional[RetryDecision]:
-    """Opt in to quota backoff and one fresh-challenge recovery, plus session retries.
+    """Opt in to quota and stale-config backoff, plus session retries.
 
     ``None`` refuses retry. Missing or negative RetryInfo means zero server delay
-    (jitter still applies).
-    CHALLENGE_REFUSED requires the helper's ``refresh_challenge`` callback, e.g. a fresh
-    ``client.admit(agent)`` handshake. This classifier is stateless and safe to share.
+    (jitter still applies). This classifier is stateless and safe to share.
+
+    What it retries, as the runtime answers since seam-runtime#2761:
+
+    * ``RESOURCE_EXHAUSTED`` ``QUOTA_EXCEEDED`` — a per-peer limit, an ingress shed, or a full
+      admission nonce store on ``IssueChallenge`` (it was ``UNAVAILABLE`` ``CHALLENGE_REFUSED``);
+    * ``FAILED_PRECONDITION`` ``CONFIG_STALE`` (:func:`~seam_sdk.errors.is_config_stale`) — the
+      replica's directory is stale; wait its 5s hint;
+    * everything :func:`~seam_sdk.errors.is_retryable`, which includes ``REFUSAL_UNRECORDED`` — a
+      nonce-store fault, or any fail-open fault of ``RunDecision`` / ``OpenSession``; the same call is
+      sent again and a landed seal is returned again.
+
+    Each is the same call re-sent; none asks for a fresh challenge first. A session id already in use
+    (``INVALID_ARGUMENT`` ``COORDINATION``; it was ``ALREADY_EXISTS``) is never retried: the remedy is
+    a new id. A runtime from before #2761 may still answer ``UNAVAILABLE`` ``CHALLENGE_REFUSED``; that
+    keeps its one fresh-challenge recovery, which needs the helper's ``refresh_challenge`` callback,
+    e.g. a fresh ``client.admit(agent)`` handshake.
     """
     if isinstance(exc, ResourceExhaustedError) and exc.reason == "QUOTA_EXCEEDED":
         return RetryDecision(max(0.0, exc.retry_after or 0.0))
+    if isinstance(exc, SeamRpcError) and is_config_stale(exc):
+        return RetryDecision(max(0.0, exc.retry_after or 0.0))
+    # Runtime before seam-runtime#2761 only; a current runtime never sends CHALLENGE_REFUSED.
     if isinstance(exc, UnavailableError) and exc.reason == "CHALLENGE_REFUSED":
         return RetryDecision(max(0.0, exc.retry_after or 0.0), fresh_challenge=True)
     if is_retryable(exc):

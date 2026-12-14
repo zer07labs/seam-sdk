@@ -220,6 +220,7 @@ from .errors import (
     UnknownVerdictError,
     KEY_ACCESS_DENIED_REASON,
     REFUSAL_UNRECORDED_REASON,
+    CONFIG_STALE_REASON,
     SESSION_UNAVAILABLE_REASON,
     SUBJECT_ERASED_REASON,
     TENANT_MOVING_REASON,
@@ -227,6 +228,7 @@ from .errors import (
     WRONG_CELL_REASON,
     is_authorize_record_unavailable,
     is_refusal_unrecorded,
+    is_config_stale,
     is_retryable,
     is_session_unavailable,
     is_subject_erased,
@@ -525,6 +527,9 @@ __all__ = [
     # REFUSAL_UNRECORDED (Authorize D3): FAILED_PRECONDITION + RetryInfo, retryable, never an allow
     "REFUSAL_UNRECORDED_REASON",
     "is_refusal_unrecorded",
+    # CONFIG_STALE (seam-runtime#2761): FAILED_PRECONDITION + RetryInfo 5s, retried by the load-shed classifier
+    "CONFIG_STALE_REASON",
+    "is_config_stale",
     # GetAuthorizeRecord (runtime 0.153.0, R5b)
     "AuthorizeRecordNotFoundError",
     "AuthorizeRecordUnavailableError",

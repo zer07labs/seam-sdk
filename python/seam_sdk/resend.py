@@ -1,8 +1,10 @@
 """Opt-in resend of a decision the runtime refused for overload (task ``burst/resend-when-full``).
 
 When a server has no room it sheds the request before reading its body: gRPC ``RESOURCE_EXHAUSTED``
-``QUOTA_EXCEEDED`` + ``RetryInfo`` 1s (seam-runtime ``crates/seamd/src/ingress.rs``), or, for the
-challenge, ``UNAVAILABLE`` ``CHALLENGE_REFUSED`` when the nonce store is full. Nothing was admitted,
+``QUOTA_EXCEEDED`` + ``RetryInfo`` 1s (seam-runtime ``crates/seamd/src/ingress.rs``). Since
+seam-runtime#2761 a full admission nonce store on the challenge answers the same ``RESOURCE_EXHAUSTED``
+``QUOTA_EXCEEDED`` (its ``RetryInfo`` is the store's earliest expiry); a runtime from before it answers
+``UNAVAILABLE`` ``CHALLENGE_REFUSED``, which is still resent. Nothing was admitted,
 so the same decision may be sent again. The SDK never does so by itself: ``run_decision`` makes one
 attempt and raises the refusal. :meth:`SeamClient.run_decision_resending` is the helper a caller opts
 into; :class:`ResendWhenFull` tunes it, and ``ResendWhenFull(enabled=False)`` switches it off.
@@ -21,7 +23,11 @@ The rules, each pinned by ``python/tests/test_resend_when_full.py``:
   :class:`~seam_sdk.errors.DeadlineExceededError` is raised instead of sending).
 * **One decision per id.** Attempts run one after another, never in parallel, and only an overload
   refusal is resent. Any other error — including ``DEADLINE_EXCEEDED`` and a plain ``UNAVAILABLE``,
-  where the answer may have been lost after the decision sealed — is raised on the spot.
+  where the answer may have been lost after the decision sealed — is raised on the spot. So is
+  ``FAILED_PRECONDITION`` ``REFUSAL_UNRECORDED`` (a nonce-store fault, or a fail-open fault of the
+  seal verb; :func:`~seam_sdk.errors.is_retryable`, so :func:`~seam_sdk.retry.with_session_retry`
+  re-sends it) and ``INVALID_ARGUMENT`` ``COORDINATION`` for a session id already in use (never
+  resent: the remedy is a new id).
 """
 
 from __future__ import annotations
@@ -38,7 +44,9 @@ from .errors import DeadlineExceededError, ResourceExhaustedError, UnavailableEr
 
 #: The reason the runtime's shed refusal and per-peer limiter carry on ``RESOURCE_EXHAUSTED``.
 OVERLOAD_REASON = "QUOTA_EXCEEDED"
-#: The reason ``IssueChallenge`` carries on ``UNAVAILABLE`` when the nonce store is full.
+#: The reason ``IssueChallenge`` carried on ``UNAVAILABLE`` for a full nonce store before
+#: seam-runtime#2761; a current runtime sends :data:`OVERLOAD_REASON` instead. Kept so an older
+#: runtime's refusal is still resent.
 CHALLENGE_FULL_REASON = "CHALLENGE_REFUSED"
 
 DEFAULT_RESEND_BASE_DELAY_S = 0.05
@@ -48,7 +56,8 @@ DEFAULT_RESEND_MAX_ATTEMPTS = 16
 
 def is_overloaded(exc: BaseException) -> bool:
     """Whether ``exc`` is a refusal for lack of room that admitted nothing: ``RESOURCE_EXHAUSTED``
-    ``QUOTA_EXCEEDED`` or ``UNAVAILABLE`` ``CHALLENGE_REFUSED``. Keyed on the reason, never the text."""
+    ``QUOTA_EXCEEDED`` (a full nonce store too, since seam-runtime#2761), or a pre-#2761 runtime's
+    ``UNAVAILABLE`` ``CHALLENGE_REFUSED``. Keyed on the reason, never the text."""
     if isinstance(exc, ResourceExhaustedError):
         return exc.reason == OVERLOAD_REASON
     if isinstance(exc, UnavailableError):

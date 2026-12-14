@@ -52,9 +52,12 @@ export class SeamRpcError extends ConnectError {
    *
    * `PROTOCOL` means MACP refused the call and {@link macpCode} names why; `POLICY_DENIED`
    * (`PERMISSION_DENIED`) is the bound policy refusing a commitment; `QUOTA_EXCEEDED`
-   * (`RESOURCE_EXHAUSTED`) is load-shed, with {@link retryAfter}; `CHALLENGE_REFUSED` (`UNAVAILABLE`,
-   * an {@link UnavailableError}) is `IssueChallenge` refusing because the nonce store is at capacity —
-   * **retryable** after {@link retryAfter}, never an identity failure. Branch on these, never on message
+   * (`RESOURCE_EXHAUSTED`) is load-shed, with {@link retryAfter} — including, since seam-runtime#2761,
+   * `IssueChallenge` refusing because the nonce store is at capacity (it was `UNAVAILABLE`
+   * `CHALLENGE_REFUSED`) — **retryable** after {@link retryAfter}, never an identity failure.
+   * `REFUSAL_UNRECORDED` and `CONFIG_STALE` (`FAILED_PRECONDITION`) are a fault the runtime refused
+   * rather than risk, and a stale replica; `COORDINATION` (`INVALID_ARGUMENT`) also names a session id
+   * already in use (it was `ALREADY_EXISTS` `SESSION_ALREADY_EXISTS`). Branch on these, never on message
    * text. Decoded fail-soft: a malformed detail reads as absent, never displacing the typed error. */
   get reason(): string | undefined {
     return seamErrorInfo(this)?.reason;
@@ -91,9 +94,9 @@ export class SeamRpcError extends ConnectError {
 
   /** The server's `google.rpc.RetryInfo.retry_delay` in seconds, or `undefined` when it sent none.
    *
-   * Carried on a load-shed refusal (`RESOURCE_EXHAUSTED`, reason `QUOTA_EXCEEDED`) and on a capacity
-   * refusal of `IssueChallenge` (`UNAVAILABLE`, reason `CHALLENGE_REFUSED`); read off whatever status
-   * carries it. The SDK **does not retry for you**: it surfaces the delay so the caller's own retry
+   * Carried on a load-shed refusal (`RESOURCE_EXHAUSTED`, reason `QUOTA_EXCEEDED`, which since
+   * seam-runtime#2761 includes a full nonce store on `IssueChallenge`) and on `FAILED_PRECONDITION`
+   * `REFUSAL_UNRECORDED` (1s, or jittered 0.5–1.5s on the seal verbs) and `CONFIG_STALE` (5s); read off whatever status carries it. The SDK **does not retry for you**: it surfaces the delay so the caller's own retry
    * policy can honour it before re-issuing. A refused admission challenge was never issued, so a retry
    * asks for a fresh one. */
   get retryAfter(): number | undefined {
@@ -153,6 +156,14 @@ export const TENANT_MOVING_REASON = "TENANT_MOVING";
  * the client drops that ticket exactly as for {@link TENANT_MOVING_REASON}. Branch on this reason, never the
  * message. */
 export const REFUSAL_UNRECORDED_REASON = "REFUSAL_UNRECORDED";
+/** `ErrorInfo.reason` of a `FAILED_PRECONDITION` refusal with `RetryInfo` 5s (HTTP 409 + `Retry-After`):
+ * this replica has not confirmed its governing config with the control plane inside the staleness
+ * bound, so it refuses before admitting anything. Since seam-runtime#2761 a stale tenant directory
+ * answers it on `IssueChallenge` and on every admission. The call applied nothing; the remedy is to wait
+ * out the replica's sync, then send the same call again — the opt-in {@link loadShedRetryClassifier}
+ * does that. Not {@link isRetryable} (a blind re-invoke is not its remedy) and never an allow. Which
+ * config is stale is in the message text only, so branch on this reason, never the message. */
+export const CONFIG_STALE_REASON = "CONFIG_STALE";
 /** `ErrorInfo.reason` of a `FAILED_PRECONDITION` (HTTP 409) refusal with no `RetryInfo`: the control plane
  * drained the agent version this open or one-shot decision was admitted under, and the drain floor passed
  * the snapshot generation it was admitted at (seam-runtime DC2 S5). Returned only by `OpenSession` (the
@@ -351,11 +362,13 @@ export class UnauthenticatedError extends SeamRpcError {}
 export class NotFoundError extends SeamRpcError {}
 export class AlreadyExistsError extends SeamRpcError {}
 export class ResourceExhaustedError extends SeamRpcError {}
-/** `UNAVAILABLE` — transport/server not reachable, or a capacity refusal the caller may retry. With
- * `reason` `CHALLENGE_REFUSED` it is `IssueChallenge` refusing because the runtime's nonce store is at
- * capacity (AITP 0.15.0; HTTP 503 on REST): **retryable** after `retryAfter`, with a fresh challenge.
- * Not an identity failure and not a hard fault; the per-peer limit is `QUOTA_EXCEEDED` on
- * {@link ResourceExhaustedError}. The SDK itself never retries a load-shed — including when it is
+/** `UNAVAILABLE` — transport/server not reachable, or a capacity refusal the caller may retry. A
+ * runtime from before seam-runtime#2761 answers a full nonce store on `IssueChallenge` with `reason`
+ * `CHALLENGE_REFUSED` here (HTTP 503 on REST): **retryable** after `retryAfter`, with a fresh challenge.
+ * A current runtime never sends it: a full store is `RESOURCE_EXHAUSTED` `QUOTA_EXCEEDED` on
+ * {@link ResourceExhaustedError} (HTTP 429 + `Retry-After`), a store fault is `FAILED_PRECONDITION`
+ * `REFUSAL_UNRECORDED`, and the HTTP in-flight shed is a 429 `QUOTA_EXCEEDED` with `Retry-After: 1`
+ * rather than a plain 503. `GATE_UNAVAILABLE` stays here on purpose (the Gate outage class). The SDK itself never retries a load-shed — including when it is
  * the refresh `Admit` of a credentialed call's one ticket refresh (#275): it propagates typed. */
 export class UnavailableError extends SeamRpcError {}
 
@@ -397,6 +410,13 @@ export function isRefusalUnrecorded(e: unknown): boolean {
   return e instanceof FailedPreconditionError && e.reason === REFUSAL_UNRECORDED_REASON;
 }
 
+/** True when `e` is the runtime's `CONFIG_STALE` refusal: a {@link FailedPreconditionError} whose `reason`
+ * is {@link CONFIG_STALE_REASON}. Retried by the opt-in {@link loadShedRetryClassifier} after its
+ * `retryAfter`; not {@link isRetryable}; never an allow. */
+export function isConfigStale(e: unknown): boolean {
+  return e instanceof FailedPreconditionError && e.reason === CONFIG_STALE_REASON;
+}
+
 /** True when `e` is the runtime's `VERSION_DRAINED` refusal: a {@link FailedPreconditionError} whose
  * `reason` is {@link VERSION_DRAINED_REASON}. Never {@link isRetryable}: reopening is the remedy. */
 export function isVersionDrained(e: unknown): boolean {
@@ -405,8 +425,8 @@ export function isVersionDrained(e: unknown): boolean {
 
 /** True when re-invoking the same SDK call, unchanged, is safe and is the remedy. Today that is exactly
  * {@link isSessionUnavailable}, {@link isTenantMoving} or {@link isRefusalUnrecorded}. Deliberately narrow: the runtime's other retryable refusals each need a
- * different recovery first (`CHALLENGE_REFUSED` a fresh challenge, a fact conflict a re-read chain
- * head), so a blind re-invoke is not their remedy. `VERSION_DRAINED` is excluded on purpose
+ * different recovery first (`QUOTA_EXCEEDED` and `CONFIG_STALE` a wait for their hint, a fact conflict
+ * a re-read chain head), so a blind re-invoke is not their remedy. `VERSION_DRAINED` is excluded on purpose
  * ({@link isVersionDrained}): its remedy is a reopen. Classification only: the SDK still never retries
  * on its own; {@link withSessionRetry} is the opt-in loop. */
 export function isRetryable(e: unknown): boolean {

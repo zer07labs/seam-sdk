@@ -1,4 +1,10 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ a5b80d44a on runtime main (refreshed 2026-12-14).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 21c1f5e47 on runtime main (refreshed 2026-12-14).
+     seam-runtime#2717 merged (burst/drop-global-lock): on a Raft cell `seq` and `tenant_seq` are one value of the
+     outbox id sequence taken with no lock, so they have gaps, `tenant_seq` equals `seq`, and rows need not commit in
+     number order; a consumer must not gap-detect or order on them. Text only for this repo's clients (no
+     generated-type change).
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ a5b80d44a on runtime main (refreshed 2026-12-14).
      seam-runtime#2722 merged: _control AUDIT_ENTRY and v3 ERASURE_CERTIFICATE are published from a Raft cell, located at
      their own _control entry; CHAIN_HEAD_ATTESTATION and CHAIN_MANIFEST are never published from a Raft cell. Text only for
      this repo's clients (no generated-type change).
@@ -1658,8 +1664,9 @@ Normative for a Raft cell. No tag changes; this pins what the publisher puts on 
   the partition. The partition count is fixed for a topic's life: the publisher checks it at the first produce,
   every 60 s and on every failed produce, and on a change it halts and pages rather than moving keys.
 - **Advisory rows keep their outbox numbering.** An advisory event is the outbox row's bytes, so it keeps its
-  `seq` and `tenant_seq`. Those have gaps (the outbox's `CHAINED` rows are withheld), so a consumer of a Raft cell
-  must not gap-detect on them.
+  `seq` and `tenant_seq`. On a Raft cell both are one value of the outbox id sequence, taken with no lock
+  (burst/drop-global-lock): they have gaps, `tenant_seq` equals `seq`, and two rows need not commit in number order,
+  so a consumer of a Raft cell must not gap-detect or order on them.
 - **`_control` chain (PUBLISH-CONTROL-MAP).** The publisher also reads each tenant `_control` chain it leads, in
   `flow_seq` order, under the same cursor, gate and at-least-once rules as a decision chain
   (`seam_store::publish::control_entry_event`). Exactly two entry forms reach the wire, each once per request id:
