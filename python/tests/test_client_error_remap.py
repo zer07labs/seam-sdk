@@ -163,3 +163,54 @@ def test_the_load_shed_classifier_does_not_reissue_an_id_in_use():
             call, classifier=load_shed_retry_classifier, sleep=lambda _s: None
         )
     assert len(calls) == 1
+
+
+# ── A CONFIG_STALE refusal of a guarded write has burned its proof, like REFUSAL_UNRECORDED ───────
+#
+# The runtime records a guarded write's signature as seen before the freshness check runs (the seal
+# admission hook refuses CONFIG_STALE after it), so the load-shed classifier's re-send under the same
+# ticket would be refused ``request_replayed``. The client drops the ticket so the re-send re-admits.
+
+from test_credential_refresh import OLD, _cached, _invoke, _seed  # noqa: E402
+from test_credential_wiring import CRED_SEED  # noqa: E402
+from test_refusal_unrecorded import GUARDED, _RefusingWire  # noqa: E402
+from seam_sdk import Agent  # noqa: E402
+from test_credential_refresh import _Harness  # noqa: E402
+from test_refusal_unrecorded import READS_AND_OUTCOME  # noqa: E402
+
+
+@pytest.fixture(params=["sync", "aio"])
+def h(request):
+    harness = _Harness(request.param == "aio")
+    yield harness
+    harness.close()
+
+
+@pytest.mark.parametrize("verb", GUARDED)
+def test_config_stale_on_a_guarded_write_drops_the_burned_ticket(h, verb):
+    wire = _RefusingWire()
+    cred = Agent(CRED_SEED)
+    client = h.client(wire)
+    _seed(client, cred)
+    wire.refuse[verb] = config_stale()
+
+    with pytest.raises(FailedPreconditionError) as exc:
+        _invoke(h, client, verb, cred)
+
+    assert is_config_stale(exc.value)
+    assert len(wire.of(verb)) == 1, "the SDK itself never retries it"
+    assert _cached(client, cred) is None
+
+
+@pytest.mark.parametrize("verb", READS_AND_OUTCOME)
+def test_config_stale_on_an_unguarded_call_keeps_the_ticket(h, verb):
+    wire = _RefusingWire()
+    cred = Agent(CRED_SEED)
+    client = h.client(wire)
+    _seed(client, cred)
+    wire.refuse[verb] = config_stale()
+
+    with pytest.raises(FailedPreconditionError):
+        _invoke(h, client, verb, cred)
+
+    assert _cached(client, cred) == OLD

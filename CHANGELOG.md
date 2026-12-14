@@ -26,12 +26,12 @@ proto edit is comment-only, so no generated code moved; the hand-written docs an
   `isOverloaded`, the opt-in resend and `load_shed_retry_classifier` / `loadShedRetryClassifier` already
   treat it as overload, so nothing new is needed to resend it.
 - A nonce-store fault, and every fail-open fault of a seal verb, is `FAILED_PRECONDITION`
-  `REFUSAL_UNRECORDED` (1s). It is `is_retryable` / `isRetryable` already: `with_session_retry` re-sends
+  `REFUSAL_UNRECORDED` (1s, or jittered 0.5–1.5s on the seal verbs). It is `is_retryable` / `isRetryable` already: `with_session_retry` re-sends
   the same call, and a landed seal is returned again.
 - **New:** `CONFIG_STALE_REASON` and `is_config_stale` / `isConfigStale` — a replica whose directory is
   stale refuses with `FAILED_PRECONDITION` `CONFIG_STALE` + `RetryInfo` 5s, also on every admission. The
   load-shed classifier now waits its hint and re-sends the same call; it is deliberately not in
-  `is_retryable`.
+  `is_retryable`. A guarded write refused `CONFIG_STALE` drops its burned ticket, so the re-send re-admits.
 - A session id already in use is `INVALID_ARGUMENT` `COORDINATION` with no `RetryInfo` (it was
   `ALREADY_EXISTS` `SESSION_ALREADY_EXISTS`). No helper retries it: the remedy is a new id.
 - `GATE_UNAVAILABLE` stays `UNAVAILABLE`.

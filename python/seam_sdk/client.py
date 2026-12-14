@@ -46,6 +46,7 @@ from .errors import (  # noqa: F401  (SeamError re-exported)
     UnavailableError,
     _MappedStub,
     _authorize_record_error,
+    is_config_stale,
     is_retryable,
     is_version_drained,
 )
@@ -75,7 +76,9 @@ _T = TypeVar("_T")
 # BEFORE the session lease is taken and before the tenant-move check (seamd ``session.rs``
 # ``refuse_moving``), and before a commit-time refusal's audit write (Authorize D3), so a
 # ``SESSION_UNAVAILABLE``, ``TENANT_MOVING`` or ``REFUSAL_UNRECORDED`` refusal — exactly the
-# :func:`~seam_sdk.errors.is_retryable` set — has already spent the signature: re-signing the same
+# :func:`~seam_sdk.errors.is_retryable` set — has already spent the signature, and so has a
+# ``CONFIG_STALE`` refusal (seam-runtime#2761: the seal admission hook checks freshness after the
+# burn), which the opt-in load-shed classifier re-sends: re-signing the same
 # body under the same ticket yields the same bytes, refused ``request_replayed``. :meth:`SeamClient._forget_burned_ticket` drops that ticket so a retry
 # re-admits and signs fresh bytes.
 _REPLAY_GUARDED = frozenset(
@@ -722,10 +725,12 @@ class SeamClient:
         self, signer: Agent, ticket: bytes, rpc_full_name: str, exc: BaseException
     ) -> None:
         """On a retryable refusal (:func:`~seam_sdk.errors.is_retryable`: ``SESSION_UNAVAILABLE``,
-        ``TENANT_MOVING``, ``REFUSAL_UNRECORDED``) for a :data:`_REPLAY_GUARDED` write, drop
+        ``TENANT_MOVING``, ``REFUSAL_UNRECORDED``), or ``CONFIG_STALE``, for a :data:`_REPLAY_GUARDED` write, drop
         ``ticket`` (see there): the runtime burned this call's proof, so the next attempt must
         re-admit to sign new bytes. Every other error, and every read, leaves the cache alone."""
-        if rpc_full_name in _REPLAY_GUARDED and is_retryable(exc):
+        if rpc_full_name in _REPLAY_GUARDED and (
+            is_retryable(exc) or is_config_stale(exc)
+        ):
             self._invalidate_ticket(signer, ticket)
 
     def _credentialed_call(

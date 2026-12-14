@@ -41,6 +41,7 @@ import {
   SeamRpcError,
   UnauthenticatedError,
   UnavailableError,
+  isConfigStale,
   isRefusalUnrecorded,
   isRetryable,
   isSessionUnavailable,
@@ -1678,6 +1679,30 @@ test("REFUSAL_UNRECORDED on a replay-guarded write drops the burned ticket, with
     assert.equal(calls.filter((c) => c.method === name).length, 1, `${name}: the SDK never retries it`);
     assert.equal(wire.state.admits, 0, name);
     assert.equal(ticketsOf(client).has(cred.aid), false, `${name}: the burned ticket was dropped`);
+  }
+});
+
+// CONFIG_STALE (seam-runtime#2761): the seal admission hook checks freshness after the proof is burned,
+// and the opt-in load-shed classifier re-sends it, so the ticket goes exactly as for REFUSAL_UNRECORDED.
+test("CONFIG_STALE on a replay-guarded write drops the burned ticket; a read keeps it", async () => {
+  const cred = new Agent(new Uint8Array(32).fill(3));
+  for (const name of [...GUARDED_REFRESHING, ...EXCLUDED]) {
+    const calls: Recorded[] = [];
+    const wire = refreshWire();
+    wire.state.fail[name] = refusal(Code.FailedPrecondition, "CONFIG_STALE", 5);
+    const client = new SeamClient(fakeTransport(calls, wire.handle));
+    seedCredentialTicket(client, cred.aid);
+    await assert.rejects(CREDENTIAL_CALLS[name]!.invoke(client, cred), (e) => isConfigStale(e));
+    assert.equal(calls.filter((c) => c.method === name).length, 1, `${name}: the SDK never retries it`);
+    assert.equal(ticketsOf(client).has(cred.aid), false, `${name}: the burned ticket was dropped`);
+  }
+  for (const name of UNGUARDED_REFRESHING) {
+    const wire = refreshWire();
+    wire.state.fail[name] = refusal(Code.FailedPrecondition, "CONFIG_STALE", 5);
+    const client = new SeamClient(fakeTransport([], wire.handle));
+    seedCredentialTicket(client, cred.aid);
+    await assert.rejects(CREDENTIAL_CALLS[name]!.invoke(client, cred), FailedPreconditionError);
+    assert.equal(ticketsOf(client).has(cred.aid), true, name);
   }
 });
 

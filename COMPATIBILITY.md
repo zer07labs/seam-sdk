@@ -915,7 +915,7 @@ so it cannot reach the taxonomy. Use `canonicalize_tool_input()`
 
 ### `canonical=` hands you the derivation, and the responsibility with it
 
-`authorize(canonical=…)` (`python/seam_sdk/client.py:507`, `python/seam_sdk/aio.py:259`; `opts.canonical`
+`authorize(canonical=…)` (`python/seam_sdk/client.py:512`, `python/seam_sdk/aio.py:260`; `opts.canonical`
 in TypeScript, `ts/src/client.ts:1295`) is additive and keyword-only. The SDK does **not** verify the
 bytes — re-deriving to check would reinstate the second derivation the parameter exists to remove.
 So two things become possible that were not:

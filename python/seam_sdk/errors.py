@@ -301,7 +301,7 @@ class SeamRpcError(SeamError, grpc.RpcError):
 
         Carried on a load-shed refusal (``RESOURCE_EXHAUSTED``, reason ``QUOTA_EXCEEDED``, which since
         seam-runtime#2761 includes a full nonce store on ``IssueChallenge``) and on
-        ``FAILED_PRECONDITION`` ``REFUSAL_UNRECORDED`` (1s) and ``CONFIG_STALE`` (5s); it is read off
+        ``FAILED_PRECONDITION`` ``REFUSAL_UNRECORDED`` (1s, or jittered 0.5–1.5s on the seal verbs) and ``CONFIG_STALE`` (5s); it is read off
         whatever status carries it, not only ``RESOURCE_EXHAUSTED``. The SDK **does not retry for
         you**: it surfaces the delay so the caller's own retry policy can honour it before re-issuing.
         A refused admission challenge was never issued, so a retry asks for a fresh one.
