@@ -28,6 +28,7 @@
 
 import {
   gateRetry,
+  isConfigStale,
   isRefusedChallenge,
   isRetryable,
   SeamRpcError,
@@ -67,12 +68,24 @@ const defaultDecision: RetryClassifier = (e) =>
 /** undefined means no retry. Replaces the default classifier when supplied. */
 export type RetryClassifier = (error: unknown) => RetryDecision | undefined;
 
-/** Opt-in quota backoff and fresh-challenge recovery, retaining session retries.
- * Missing or negative RetryInfo means zero server delay (jitter still applies). Stateless and safe to share. */
+/** Opt-in quota and stale-config backoff, retaining session retries. Missing or negative RetryInfo means
+ * zero server delay (jitter still applies). Stateless and safe to share.
+ *
+ * What it retries, as the runtime answers since seam-runtime#2761: `RESOURCE_EXHAUSTED` `QUOTA_EXCEEDED`
+ * (a per-peer limit, an ingress shed, or a full admission nonce store on `IssueChallenge`, which was
+ * `UNAVAILABLE` `CHALLENGE_REFUSED`); `FAILED_PRECONDITION` `CONFIG_STALE` ({@link isConfigStale}, wait
+ * its 5s hint); and everything {@link isRetryable}, which includes `REFUSAL_UNRECORDED` (a nonce-store
+ * fault, or any fail-open fault of `RunDecision` / `OpenSession`; a landed seal is returned again). Each
+ * is the same call re-sent; none asks for a fresh challenge first. A session id already in use
+ * (`INVALID_ARGUMENT` `COORDINATION`; it was `ALREADY_EXISTS`) is never retried: the remedy is a new id.
+ * A runtime from before #2761 may still answer `UNAVAILABLE` `CHALLENGE_REFUSED`; that keeps its one
+ * fresh-challenge recovery, which needs `refreshChallenge`. */
 export const loadShedRetryClassifier: RetryClassifier = (e) => {
   if (e instanceof ResourceExhaustedError && e.reason === "QUOTA_EXCEEDED") {
     return { delayMs: Math.max(0, e.retryAfter ?? 0) * 1000 };
   }
+  if (isConfigStale(e)) return { delayMs: Math.max(0, (e as SeamRpcError).retryAfter ?? 0) * 1000 };
+  // Runtime before seam-runtime#2761 only; a current runtime never sends CHALLENGE_REFUSED.
   if (e instanceof UnavailableError && e.reason === "CHALLENGE_REFUSED") {
     return { delayMs: Math.max(0, e.retryAfter ?? 0) * 1000, freshChallenge: true };
   }

@@ -1587,8 +1587,8 @@ export class SeamClient {
       "/seam.api.v1.SeamAuthorization/GetAuthorizeRecord",
       authorizeId,
       opts,
-      // Retyped inside `send` only: a failure of the credential's refresh `Admit` (CHALLENGE_REFUSED)
-      // keeps its own class.
+      // Retyped inside `send` only: a failure of the credential's refresh `Admit` (QUOTA_EXCEEDED,
+      // REFUSAL_UNRECORDED) keeps its own class.
       (headers) =>
         this.authz.getAuthorizeRecord({ authorizeId }, { ...call(opts), headers }).catch((e: unknown) => {
           throw authorizeRecordError(e);

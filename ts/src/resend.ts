@@ -2,8 +2,10 @@
 // twin of Python's `seam_sdk/resend.py`; read its module docstring for the full rule.
 //
 // A server with no room sheds the request before reading its body: `RESOURCE_EXHAUSTED`
-// `QUOTA_EXCEEDED` + `RetryInfo` 1s (seam-runtime crates/seamd/src/ingress.rs), or `UNAVAILABLE`
-// `CHALLENGE_REFUSED` for a challenge when the nonce store is full. Nothing was admitted, so the same
+// `QUOTA_EXCEEDED` + `RetryInfo` 1s (seam-runtime crates/seamd/src/ingress.rs). Since seam-runtime#2761
+// a full admission nonce store on the challenge answers the same `RESOURCE_EXHAUSTED` `QUOTA_EXCEEDED`
+// (its `RetryInfo` is the store's earliest expiry); a runtime from before it answers `UNAVAILABLE`
+// `CHALLENGE_REFUSED`, which is still resent. Nothing was admitted, so the same
 // decision may be sent again. The SDK never does so by itself; `SeamClient.runDecisionResending` is the
 // helper a caller opts into, and `{ enabled: false }` switches it off:
 //
@@ -16,14 +18,18 @@
 //   thrown typed), and nothing is sent at or after it (a `DeadlineExceededError` instead);
 // * one decision per id — attempts run one after another and only an overload refusal is resent; any
 //   other error, including `DEADLINE_EXCEEDED` and a plain `UNAVAILABLE` (the answer may have been lost
-//   after the decision sealed), is thrown on the spot.
+//   after the decision sealed), is thrown on the spot. So is `FAILED_PRECONDITION` `REFUSAL_UNRECORDED` (a
+//   nonce-store fault, or a fail-open fault of the seal verb; `isRetryable`, so `withSessionRetry`
+//   re-sends it) and `INVALID_ARGUMENT` `COORDINATION` for a session id already in use (never resent:
+//   the remedy is a new id).
 
 import { Code } from "@connectrpc/connect";
 import { DeadlineExceededError, ResourceExhaustedError, SeamRpcError, UnavailableError } from "./errors.js";
 
 /** The reason the runtime's shed refusal and per-peer limiter carry on `RESOURCE_EXHAUSTED`. */
 export const OVERLOAD_REASON = "QUOTA_EXCEEDED";
-/** The reason `IssueChallenge` carries on `UNAVAILABLE` when the nonce store is full. */
+/** The reason `IssueChallenge` carried on `UNAVAILABLE` for a full nonce store before seam-runtime#2761; a
+ * current runtime sends {@link OVERLOAD_REASON} instead. Kept so an older runtime's refusal is still resent. */
 export const CHALLENGE_FULL_REASON = "CHALLENGE_REFUSED";
 
 export const DEFAULT_RESEND_BASE_DELAY_MS = 50;
@@ -49,7 +55,8 @@ export interface ResendWhenFull {
 }
 
 /** Whether `e` is a refusal for lack of room that admitted nothing: `RESOURCE_EXHAUSTED`
- * `QUOTA_EXCEEDED` or `UNAVAILABLE` `CHALLENGE_REFUSED`. Keyed on the reason, never the text. */
+ * `QUOTA_EXCEEDED` (a full nonce store too, since seam-runtime#2761), or a pre-#2761 runtime's
+ * `UNAVAILABLE` `CHALLENGE_REFUSED`. Keyed on the reason, never the text. */
 export function isOverloaded(e: unknown): boolean {
   if (e instanceof ResourceExhaustedError) return e.reason === OVERLOAD_REASON;
   if (e instanceof UnavailableError) return e.reason === CHALLENGE_FULL_REASON;

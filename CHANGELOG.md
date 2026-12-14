@@ -16,6 +16,29 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Changed — the retry tables read the seal-tier error classes of seam-runtime#2761 (Python, TypeScript)
+
+seam-runtime#2761 (c4e0ab0eb) changed what `IssueChallenge`, `RunDecision` and `OpenSession` answer. The
+proto edit is comment-only, so no generated code moved; the hand-written docs and retry tables follow:
+
+- A full admission nonce store is `RESOURCE_EXHAUSTED` `QUOTA_EXCEEDED` + `RetryInfo` (HTTP 429 +
+  `Retry-After`), no longer `UNAVAILABLE` `CHALLENGE_REFUSED` (HTTP 503). `is_overloaded` /
+  `isOverloaded`, the opt-in resend and `load_shed_retry_classifier` / `loadShedRetryClassifier` already
+  treat it as overload, so nothing new is needed to resend it.
+- A nonce-store fault, and every fail-open fault of a seal verb, is `FAILED_PRECONDITION`
+  `REFUSAL_UNRECORDED` (1s). It is `is_retryable` / `isRetryable` already: `with_session_retry` re-sends
+  the same call, and a landed seal is returned again.
+- **New:** `CONFIG_STALE_REASON` and `is_config_stale` / `isConfigStale` — a replica whose directory is
+  stale refuses with `FAILED_PRECONDITION` `CONFIG_STALE` + `RetryInfo` 5s, also on every admission. The
+  load-shed classifier now waits its hint and re-sends the same call; it is deliberately not in
+  `is_retryable`.
+- A session id already in use is `INVALID_ARGUMENT` `COORDINATION` with no `RetryInfo` (it was
+  `ALREADY_EXISTS` `SESSION_ALREADY_EXISTS`). No helper retries it: the remedy is a new id.
+- `GATE_UNAVAILABLE` stays `UNAVAILABLE`.
+- **Compatible with an earlier runtime:** `UNAVAILABLE` `CHALLENGE_REFUSED` is still recognised
+  (`CHALLENGE_FULL_REASON`, `is_overloaded`, and the classifier's one fresh-challenge recovery), now
+  documented as the pre-#2761 answer. Go, Java and Kotlin carry no retry table and do not change.
+
 ### Added — opt-in resend of a decision refused for overload (`burst/resend-when-full`)
 
 - **Python** `SeamClient.run_decision_resending(agent, session_id, participants, votes, *, deadline_s,

@@ -819,11 +819,19 @@ const result = await withSessionRetry(
 ```
 
 For Python async clients use `await with_session_retry_async(...)`; both the call and
-`refresh_challenge` must return fresh awaitables. The built-in classifier retains session retries,
-adds `RESOURCE_EXHAUSTED / QUOTA_EXCEEDED`, and handles `UNAVAILABLE / CHALLENGE_REFUSED`.
+`refresh_challenge` must return fresh awaitables. The built-in classifier retains session retries
+(which include `FAILED_PRECONDITION / REFUSAL_UNRECORDED`), and adds `RESOURCE_EXHAUSTED /
+QUOTA_EXCEEDED` and `FAILED_PRECONDITION / CONFIG_STALE`. Since seam-runtime#2761 those are what the
+seal-tier verbs answer: a full admission nonce store is `QUOTA_EXCEEDED` (it was `UNAVAILABLE /
+CHALLENGE_REFUSED`, HTTP 503; now HTTP 429 + `Retry-After`), a nonce-store fault or any fail-open fault
+of `RunDecision` / `OpenSession` is `REFUSAL_UNRECORDED` (the same call is re-sent; a landed seal is
+returned again), and a stale replica directory is `CONFIG_STALE` (5s). A session id already in use is
+`INVALID_ARGUMENT / COORDINATION` (it was `ALREADY_EXISTS / SESSION_ALREADY_EXISTS`) and is never
+retried: use a new id.
 It waits for RetryInfo plus the existing exponential jitter (missing RetryInfo means zero server
-delay). A challenge refusal requires the explicit callback: obtain a new challenge and complete
-admission, then retry the original call once. A second challenge refusal or a failed recovery
+delay). A runtime from before #2761 may still answer `UNAVAILABLE / CHALLENGE_REFUSED`; that refusal
+requires the explicit callback: obtain a new challenge and complete admission, then retry the
+original call once. A second challenge refusal or a failed recovery
 propagates unchanged. No callback means no challenge retry. Recovery runs at most once per helper
 invocation, within the attempt and wait limits; call/recovery durations retain their own RPC timeouts.
 

@@ -629,7 +629,7 @@ class SeamClient:
         self, md: Optional[list], authorize_id: str, timeout: float
     ) -> pb.AuthorizeRecordView:
         # Retyped here, inside ``send``, so only the read's own status is retyped: a failure of the
-        # credential's refresh ``Admit`` (``CHALLENGE_REFUSED``) keeps its own class.
+        # credential's refresh ``Admit`` (``QUOTA_EXCEEDED``, ``REFUSAL_UNRECORDED``) keeps its own class.
         try:
             return self._authz.GetAuthorizeRecord(
                 pb.AuthorizeRecordRef(authorize_id=authorize_id),
@@ -754,7 +754,7 @@ class SeamClient:
           bytes, so a resend under a new ticket must be re-signed; the body is the identical message,
           so both attempts carry byte-identical serialized requests.
         * **Exactly once.** A second ``UNAUTHENTICATED`` propagates typed. A failure of the refresh's
-          own challenge/``Admit`` (``UNAVAILABLE``/``CHALLENGE_REFUSED`` included) propagates typed
+          own challenge/``Admit`` (``QUOTA_EXCEEDED``/``REFUSAL_UNRECORDED``/``CONFIG_STALE`` included) propagates typed
           and is never looped. Any other status (``NOT_FOUND``, ``PERMISSION_DENIED``,
           ``DEADLINE_EXCEEDED``, …) propagates on the first attempt with no refresh.
         * **``retry=False`` is "invalidate, then raise"**: the rejected ticket is dropped from the cache
