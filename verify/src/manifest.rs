@@ -11,9 +11,13 @@
 //! entry digest = SHA-256(P("seam.audit.chain-manifest-entry.v1") ‖ P(manifest) ‖ P(signature))
 //! ```
 //!
+//! **Format only.** The old chain signing is deleted (seam-runtime#2817): the runtime appends no manifest,
+//! and the walk refuses a `CHAIN_MANIFEST` event ([`crate::verify::refuse_old_chain_signing`]). This
+//! module keeps the bytes (preimage, digests, signature, structure) for the published vectors.
+//!
 //! **Domain v2 (W5, D-163).** Since runtime 0.117.0 the manifest also signs `tenant_len`/`tenant_head`,
-//! the tenant chain it follows: the entry sits at `chain.seq = tenant_len` with `prev_checksum =
-//! tenant_head` (`MANIFEST_TENANT_HEAD_MISMATCH`, checked in [`crate::verify::chain_by_tenant`]).
+//! the tenant chain it follows: the entry sat at tenant chain position `tenant_len` with `prev_checksum =
+//! tenant_head`.
 //!
 //! **Domain v1 (runtime 0.115-0.116, before D-163).** Those manifests are still on live streams. They were
 //! signed under `seam.audit.chain-manifest.v1` over fields 1-8 only. The wire carries no version, so the

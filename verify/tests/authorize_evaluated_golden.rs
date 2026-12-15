@@ -1,7 +1,8 @@
 //! `AUTHORIZE_EVALUATED` tags 12/13 (R5, seam-runtime#2076) against the runtime's own golden.
 //!
 //! `tests/goldens/authorize_evaluated.{json,pb}` are copied byte for byte from seam-runtime
-//! `363d45fbd:fixtures/seam-event.v1/` (seam-runtime#2166), written by the runtime's encoder with
+//! `1a98cc4e0:fixtures/seam-event.v1/` (seam-runtime#2821, re-cut without `seq`/`tenant_seq`; first
+//! vendored at `363d45fbd`, seam-runtime#2166), written by the runtime's encoder with
 //! `outcome: "approved"` and `record_stored: true`. They are pinned here by the sha256 the runtime's own
 //! `corpus-index.json` records at that commit, so a silent edit turns the suite red.
 //!
@@ -16,9 +17,9 @@ use sha2::{Digest, Sha256};
 
 const JSON: &str = include_str!("goldens/authorize_evaluated.json");
 const PB: &[u8] = include_bytes!("goldens/authorize_evaluated.pb");
-// seam-runtime 363d45fbd:fixtures/seam-event.v1/corpus-index.json
-const JSON_SHA256: &str = "10d892946c704c71df41204803d63fa646c5305d553f7043395eb22ed04952f9";
-const PB_SHA256: &str = "aa8c5ea58f1af5f4b679d3cb95c6e7cf9c06d27954337f60ad916b4d83086b5f";
+// seam-runtime 1a98cc4e0:fixtures/seam-event.v1/corpus-index.json
+const JSON_SHA256: &str = "82dde783d836c99bb2a27def191d1979f7a4891d36d882fc6d23030152e19c84";
+const PB_SHA256: &str = "fc639599c22989fdc585d0a2dac98f43dae026a7029a307d8dc78e3e515d263f";
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()

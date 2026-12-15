@@ -18,8 +18,8 @@ pub struct SeamEventPb {
     pub schema_version: String,
     #[prost(string, tag = "2")]
     pub event_id: String,
-    #[prost(uint64, tag = "3")]
-    pub seq: u64,
+    // Tag 3 is RESERVED: it was the outbox `seq`, deleted in seam-runtime#2821 (1a98cc4e0). An event's
+    // position is `chain_locator` (tag 34); a stray tag 3 is an unknown field, ignored and outside identity.
     /// tag 4 — part of the event's IDENTITY. Two chain anchors over a quiet stream differ *only* here;
     /// drop it from the canonical form and they collapse into one "duplicate", discarding evidence.
     #[prost(uint64, tag = "4")]
@@ -95,34 +95,25 @@ pub struct SeamEventPb {
     /// [`ADVISORY_KINDS`]).
     #[prost(bytes = "vec", optional, tag = "26")]
     pub event_redriven: Option<Vec<u8>>,
-    /// tag 25 — the per-tenant outbox counter (spec §tenant_seq, runtime #973). UNSEALED: in no digest,
-    /// checksum or signature, so it proves nothing and is never verified here. Decoded anyway because it is
-    /// part of the event's canonical identity: two advisory rows that differ only in `tenant_seq` are two
-    /// events, and a re-encode that dropped it would dedup one of them away. `optional` because 0 is a
-    /// real value and absence means "predates the counter".
-    #[prost(uint64, optional, tag = "25")]
-    pub tenant_seq: Option<u64>,
-    /// tag 27 — the delivery stream the event was appended to (k8s P7, spec §stream). UNSEALED like tag
-    /// 25, so it is never verified here; decoded because it is canonical identity like tag 25. Plain
+    // Tag 25 is RESERVED: it was the per-tenant outbox counter `tenant_seq`, deleted in seam-runtime#2821.
+    /// tag 27 — the delivery stream the event was appended to (k8s P7, spec §stream). UNSEALED, so it is
+    /// never verified here; decoded because it is canonical identity. Plain
     /// proto3 `string`: empty and absent are one value, which is what an event written before the
     /// field carries.
     #[prost(string, tag = "27")]
     pub stream_id: String,
     /// tag 28 — flow attribution (Flows W1, spec §Flow attribution). UNSEALED, and deliberately **not**
-    /// part of the event's canonical identity ([`Event::with_identity`] leaves it out), unlike tags 25
-    /// and 27: a restamp after a flow revision must not turn every redriven chained event into a
+    /// part of the event's canonical identity ([`Event::with_identity`] leaves it out), unlike tag 27: a restamp after a flow revision must not turn every redriven chained event into a
     /// "forgery". Two copies differing only here dedup into one and raise `FLOW_REF_CONFLICT`
     /// ([`crate::verify::dedup_with_warnings`]), a warning.
     #[prost(message, optional, tag = "28")]
     pub flow_ref: Option<FlowRefPb>,
-    /// tag 29 — the chain this CHAINED event belongs to (`chain_bundle` v1). **Presence is the signal**: a
-    /// present-but-empty message (`EA 01 00`) is a cell `ChainRef`, never absent, which prost's
-    /// `Option<message>` gives for free. Part of the identity: it names the chain key, so two copies
-    /// differing here are on different chains.
-    #[prost(message, optional, tag = "29")]
-    pub chain: Option<ChainRefPb>,
-    /// tag 30 — the `CHAIN_MANIFEST` payload (`chain_bundle` v2; domain v2 since runtime 0.117.0, D-163).
-    /// Modelled ([`crate::manifest`]) and part of the identity, like every modelled payload.
+    // Tag 29 is RESERVED: it was `chain` (`ChainRef`, the W4 chain position with no stripe), deleted at T2
+    // (seam-runtime#2821). `chain_locator` (tag 34) is the only chain position on the wire.
+    /// tag 30 — the `CHAIN_MANIFEST` payload (`chain_bundle` v2). Decoded so a manifest is REFUSED by its
+    /// payload as well as by its kind ([`crate::verify::refuse_old_chain_signing`]): the old chain signing
+    /// is deleted (seam-runtime#2817) and this build verifies no manifest event. The format itself stays
+    /// modelled ([`crate::manifest`]) for the published vectors.
     #[prost(message, optional, tag = "30")]
     pub chain_manifest: Option<ChainManifestPb>,
     /// tags 31-33 — S-3, this CHAINED event's place in its chain entry's Merkle batch
@@ -136,10 +127,10 @@ pub struct SeamEventPb {
     #[prost(bytes = "vec", repeated, tag = "33")]
     pub inclusion_path: Vec<Vec<u8>>,
     /// tag 34 — the Stage B position (SB-F1, spec §Stage B position): the chain `(tenant, flow_id, env,
-    /// version, stripe)` and the entry's `flow_seq` in it. It replaces `seq` (tag 3) and `tenant_seq`
-    /// (tag 25), which retire at T2. UNSEALED on the event (bound by the Stage B chain link), and part of
-    /// the identity like tag 29: two copies at different positions are two claims, not one event
-    /// relabelled. Written only on a port-sealed `DECISION_SEALED`; checked by
+    /// version, stripe)` and the entry's `flow_seq` in it. It replaced `seq` (tag 3), `tenant_seq` (tag 25)
+    /// and `chain` (tag 29), deleted at T2. UNSEALED on the event (bound by the Stage B chain link), and
+    /// part of the identity (with `event_id`, the dedup identity): two copies at different positions are
+    /// two claims, not one event relabelled. Written only on a port-sealed `DECISION_SEALED`; checked by
     /// [`crate::verify::check_locator`].
     #[prost(message, optional, tag = "34")]
     pub chain_locator: Option<ChainLocatorPb>,
@@ -181,14 +172,14 @@ pub struct At<'a>(&'a Event);
 
 impl std::fmt::Display for At<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "seq {}", self.0.seq)?;
+        write!(f, "event {}", self.0.event_id)?;
         match &self.0.chain_locator {
-            Some(l) if self.0.seq == 0 => write!(
+            Some(l) => write!(
                 f,
                 " (flow_seq {} on {}/{}/{}/v{}/s{})",
                 l.flow_seq, l.tenant, l.flow_id, l.env, l.version, l.stripe
             ),
-            _ => Ok(()),
+            None => Ok(()),
         }
     }
 }
@@ -270,22 +261,6 @@ pub struct FlowRefPb {
 /// A sandbox `flow_ref` without a version (`version = 0`) is refused at decode.
 pub const FLOW_REF_SANDBOX_VERSION_MISSING: &str = "flow_ref_sandbox_version_missing";
 
-/// `ChainRef` (envelope tag 29): `{flow_id = 1, env = 2, seq = 3, kind = 4, version = 5}`; `kind` 0 cell,
-/// 1 tenant, 2 flow; `version` is the chain key's version part (`≥ 1` exactly on a sandbox flow chain).
-#[derive(Clone, PartialEq, Eq, Message)]
-pub struct ChainRefPb {
-    #[prost(string, tag = "1")]
-    pub flow_id: String,
-    #[prost(string, tag = "2")]
-    pub env: String,
-    #[prost(uint64, tag = "3")]
-    pub seq: u64,
-    #[prost(uint32, tag = "4")]
-    pub kind: u32,
-    #[prost(uint32, tag = "5")]
-    pub version: u32,
-}
-
 /// The JSON projection of tag 28. Every member is REQUIRED (no `serde(default)`): a reader refuses an
 /// object missing one. Unknown members are tolerated, as everywhere in the projection.
 #[derive(Deserialize)]
@@ -293,17 +268,6 @@ pub struct FlowRefJson {
     pub flow_id: String,
     pub rev: u64,
     pub env: String,
-    pub version: u32,
-}
-
-/// The JSON projection of tag 29. All five members REQUIRED, `"kind": 0` and `"version": 0` included: a
-/// missing `kind` would otherwise alias the cell chain, a missing `version` the live one.
-#[derive(Deserialize)]
-pub struct ChainRefJson {
-    pub flow_id: String,
-    pub env: String,
-    pub seq: u64,
-    pub kind: u32,
     pub version: u32,
 }
 
@@ -496,8 +460,6 @@ pub struct SeamEventJson {
     #[serde(default)]
     pub event_id: String,
     #[serde(default)]
-    pub seq: u64,
-    #[serde(default)]
     pub occurred_at: u64,
     #[serde(default)]
     pub tenant: String,
@@ -526,15 +488,10 @@ pub struct SeamEventJson {
     #[serde(default)]
     pub authorize_evaluated: Option<AuthorizeEvaluatedJson>,
     #[serde(default)]
-    pub tenant_seq: Option<u64>,
-    #[serde(default)]
     pub stream_id: String,
     /// Tag 28; omitted when absent.
     #[serde(default)]
     pub flow_ref: Option<FlowRefJson>,
-    /// Tag 29; omitted when absent.
-    #[serde(default)]
-    pub chain: Option<ChainRefJson>,
     /// Tag 34 (SB-F1); omitted when absent.
     #[serde(default)]
     pub chain_locator: Option<ChainLocatorJson>,
@@ -788,7 +745,6 @@ pub struct ErasureCertificateJson {
 #[derive(Clone)]
 pub struct Event {
     pub event_id: String,
-    pub seq: u64,
     pub occurred_at: u64,
     pub tenant: String,
     pub namespace: String,
@@ -805,16 +761,12 @@ pub struct Event {
     pub audit: Option<AuditEntry>,
     /// The `AUTHORIZE_EVALUATED` payload — advisory; carried only for the dedup identity.
     pub authorize: Option<AuthorizeEvaluatedPb>,
-    /// The per-tenant outbox counter — unsealed; carried only for the dedup identity.
-    pub tenant_seq: Option<u64>,
-    /// The delivery stream (k8s P7) — unsealed; carried only for the dedup identity, as `tenant_seq` is.
-    /// Since `chain_bundle` v1 it is also part of a tag-29 event's chain key.
+    /// The delivery stream (k8s P7) — unsealed; carried only for the dedup identity.
     pub stream_id: String,
     /// Tag 28, flow attribution — unsealed and OUTSIDE the dedup identity (see [`SeamEventPb::flow_ref`]).
     pub flow_ref: Option<FlowRefPb>,
-    /// Tag 29, the chain key's (kind, flow_id, env) and the entry's position — inside the identity.
-    pub chain: Option<ChainRefPb>,
-    /// Tag 34, the Stage B chain and `flow_seq` (SB-F1) — inside the identity, like tag 29.
+    /// Tag 34, the Stage B chain and `flow_seq` (SB-F1) — inside the identity: with `event_id`, it is
+    /// what tells two events apart.
     pub chain_locator: Option<ChainLocatorPb>,
     pub cert: Option<Cert>,
     /// The `CHAIN_HEAD_ATTESTATION` payload, when this event is one. `None` otherwise.
@@ -1203,7 +1155,6 @@ impl Event {
             });
             let ev = Event {
                 event_id: j.event_id,
-                seq: j.seq,
                 occurred_at: j.occurred_at,
                 tenant: j.tenant,
                 namespace: j.namespace,
@@ -1233,20 +1184,12 @@ impl Event {
                     outcome: a.outcome,
                     record_stored: a.record_stored,
                 }),
-                tenant_seq: j.tenant_seq,
                 stream_id: j.stream_id,
                 flow_ref: j.flow_ref.map(|f| FlowRefPb {
                     flow_id: f.flow_id,
                     rev: f.rev,
                     env: f.env,
                     version: f.version,
-                }),
-                chain: j.chain.map(|c| ChainRefPb {
-                    flow_id: c.flow_id,
-                    env: c.env,
-                    seq: c.seq,
-                    kind: c.kind,
-                    version: c.version,
                 }),
                 chain_locator: j.chain_locator.map(|l| ChainLocatorPb {
                     tenant: l.tenant,
@@ -1295,7 +1238,6 @@ impl Event {
         }
         Ok(Event {
             event_id: pb.event_id,
-            seq: pb.seq,
             occurred_at: pb.occurred_at,
             tenant: pb.tenant,
             namespace: pb.namespace,
@@ -1312,10 +1254,8 @@ impl Event {
                 actor: a.actor,
             }),
             authorize: pb.authorize_evaluated,
-            tenant_seq: pb.tenant_seq,
             stream_id: pb.stream_id,
             flow_ref: pb.flow_ref,
-            chain: pb.chain,
             chain_locator: pb.chain_locator,
             cert: pb.erasure_certificate.map(|c| Cert {
                 v3: CertV3Presence {
@@ -1386,7 +1326,6 @@ impl Event {
         let pb = SeamEventPb {
             schema_version: "seam-event.v1".into(),
             event_id: self.event_id.clone(),
-            seq: self.seq,
             occurred_at: self.occurred_at,
             tenant: self.tenant.clone(),
             namespace: self.namespace.clone(),
@@ -1431,17 +1370,14 @@ impl Event {
                 actor: a.actor.clone(),
             }),
             authorize_evaluated: self.authorize.clone(),
-            tenant_seq: self.tenant_seq,
             stream_id: self.stream_id.clone(),
             // Tag 28 is deliberately NOT identity (client-surfaces A9): it is an unsealed attribution
             // stamp, and a restamp after a flow revision would otherwise make a redriven chained event
             // a "forgery" at `dedup`. Copies differing only here collapse into one, and `dedup`
-            // compares the stamps separately (FLOW_REF_CONFLICT, a warning). Contrast tags 25/27.
+            // compares the stamps separately (FLOW_REF_CONFLICT, a warning). Contrast tag 27.
             flow_ref: None,
-            // Tag 29 IS identity: it names the chain key, so a copy relabelled into another chain is
-            // an impostor, not a duplicate.
-            chain: self.chain.clone(),
-            // Tag 34 IS identity, for the same reason: it names a chain and a position on it.
+            // Tag 34 IS identity: it names a chain and a position on it, so a copy relabelled into another
+            // chain or position is an impostor, not a duplicate.
             chain_locator: self.chain_locator.clone(),
             // Presence is identity: each present unmodelled slot re-encodes as an EMPTY sub-message,
             // whichever transport delivered it, so one event has one identity over JSON and protobuf
@@ -1474,7 +1410,7 @@ impl Event {
             digest: self.digest.clone(),
             checksum: self.checksum.clone(),
             chain_manifest: self.manifest.clone(),
-            // Tags 31-33 are identity like tag 29: two copies differing in their batch proof are two
+            // Tags 31-33 are identity like tag 34: two copies differing in their batch proof are two
             // claims, and at most one of them folds.
             leaf_index: self.leaf_index,
             leaf_count: self.leaf_count,
@@ -1499,11 +1435,10 @@ impl Event {
         self.with_identity()
     }
 
-    /// Where this event sits, for a refusal message: `seq N` (today's text), plus
-    /// ` (flow_seq F on tenant/flow/env/vV/sS)` when `seq` is 0 and the event carries its Stage B position
-    /// (tag 34). Once tag 3 retires (seam-event.v1 T2) `seq` reads 0 on every event, and the locator is what
-    /// still names the one a message is about. The suffix keys on tag 34, not on `seq == 0` alone: the
-    /// goldens start at `seq` 0.
+    /// Where this event sits, for a refusal message: `event <event_id>`, plus
+    /// ` (flow_seq F on tenant/flow/env/vV/sS)` when the event carries its Stage B position (tag 34). No
+    /// event carries an outbox `seq` (tag 3, deleted at T2), so its id names it, as the runtime's verifier
+    /// names it.
     pub fn at(&self) -> At<'_> {
         At(self)
     }
@@ -1816,7 +1751,6 @@ mod tests {
         let pb = SeamEventPb {
             schema_version: "seam-event.v1".into(),
             event_id: "az01#az#7".into(),
-            seq: 7,
             occurred_at: 1_700,
             tenant: "acme".into(),
             namespace: "fraud".into(),
@@ -1846,7 +1780,7 @@ mod tests {
             "the tag-23 payload must be decoded, not skipped"
         );
 
-        let json = r#"{"schema_version":"seam-event.v1","event_id":"az01#az#7","seq":7,
+        let json = r#"{"schema_version":"seam-event.v1","event_id":"az01#az#7",
             "occurred_at":1700,"tenant":"acme","namespace":"fraud","kind":"AUTHORIZE_EVALUATED",
             "prev_checksum":"","authorize_evaluated":{"authorize_id":"az01",
             "agent_aid":"aid:pubkey:agent","agent_id":"agent-1","tool_name":"payments.transfer",
@@ -1861,16 +1795,14 @@ mod tests {
         );
     }
 
-    /// `tenant_seq` (envelope tag 25) and `subject_digests` (AUTHORIZE_EVALUATED tag 11) are unsealed —
-    /// nothing verifies them — but they are part of the canonical identity, so they must survive BOTH
-    /// transports to the same bytes, and a difference in either must NOT dedup two events into one.
-    /// `tenant_seq = 0` is a real value and must stay distinct from absent ("predates the counter").
+    /// `subject_digests` (AUTHORIZE_EVALUATED tag 11) is unsealed — nothing verifies it — but it is part
+    /// of the canonical identity, so it must survive BOTH transports to the same bytes, and a difference
+    /// in it must NOT dedup two events into one.
     #[test]
-    fn tenant_seq_and_subject_digests_are_identity_on_both_transports() {
-        let mk_pb = |tenant_seq: Option<u64>, subjects: &[&str]| SeamEventPb {
+    fn subject_digests_are_identity_on_both_transports() {
+        let mk_pb = |subjects: &[&str]| SeamEventPb {
             schema_version: "seam-event.v1".into(),
             event_id: "az02#az#8".into(),
-            seq: 8,
             occurred_at: 1_700,
             tenant: "acme".into(),
             namespace: "fraud".into(),
@@ -1886,26 +1818,20 @@ mod tests {
                 subject_digests: subjects.iter().map(|s| s.to_string()).collect(),
                 ..Default::default()
             }),
-            tenant_seq,
             ..Default::default()
         };
         let parse = |pb: &SeamEventPb| Event::parse(&b64e(&pb.encode_to_vec())).expect("pb parses");
 
-        let from_pb = parse(&mk_pb(Some(0), &["hmac-sha256:k1:aa", "hmac-sha256:k1:bb"]));
-        assert_eq!(
-            from_pb.tenant_seq,
-            Some(0),
-            "tag 25 must be decoded, 0 kept as present"
-        );
+        let from_pb = parse(&mk_pb(&["hmac-sha256:k1:aa", "hmac-sha256:k1:bb"]));
         assert_eq!(
             from_pb.authorize.as_ref().map(|a| a.subject_digests.len()),
             Some(2),
             "tag 11 must be decoded, not skipped"
         );
 
-        let json = r#"{"schema_version":"seam-event.v1","event_id":"az02#az#8","seq":8,
+        let json = r#"{"schema_version":"seam-event.v1","event_id":"az02#az#8",
             "occurred_at":1700,"tenant":"acme","namespace":"fraud","kind":"AUTHORIZE_EVALUATED",
-            "prev_checksum":"","tenant_seq":0,"authorize_evaluated":{"authorize_id":"az02",
+            "prev_checksum":"","authorize_evaluated":{"authorize_id":"az02",
             "agent_aid":"aid:pubkey:agent","agent_id":"agent-1","tool_name":"payments.transfer",
             "tool_input_digest":"sha256:00","verdict":"ALLOW","policy_version":"p1",
             "subject_digests":["hmac-sha256:k1:aa","hmac-sha256:k1:bb"]}}"#
@@ -1913,21 +1839,11 @@ mod tests {
         let from_json = Event::parse(&json).expect("JSON transport must parse");
         assert_eq!(
             from_pb.bytes, from_json.bytes,
-            "one event, two transports — tenant_seq and subject_digests must reach the same identity"
+            "one event, two transports — subject_digests must reach the same identity"
         );
 
         let base = &from_pb.bytes;
-        let other_seq = parse(&mk_pb(Some(1), &["hmac-sha256:k1:aa", "hmac-sha256:k1:bb"]));
-        let absent_seq = parse(&mk_pb(None, &["hmac-sha256:k1:aa", "hmac-sha256:k1:bb"]));
-        let other_subjects = parse(&mk_pb(Some(0), &["hmac-sha256:k1:aa", "hmac-sha256:k1:cc"]));
-        assert_ne!(
-            base, &other_seq.bytes,
-            "tenant_seq must reach the canonical bytes"
-        );
-        assert_ne!(
-            base, &absent_seq.bytes,
-            "tenant_seq 0 must stay distinct from absent"
-        );
+        let other_subjects = parse(&mk_pb(&["hmac-sha256:k1:aa", "hmac-sha256:k1:cc"]));
         assert_ne!(
             base, &other_subjects.bytes,
             "subject_digests must reach the canonical bytes"
@@ -1944,7 +1860,6 @@ mod tests {
         let pb = SeamEventPb {
             schema_version: "seam-event.v1".into(),
             event_id: "az03#az#9".into(),
-            seq: 9,
             occurred_at: 1_700,
             tenant: "acme".into(),
             namespace: "fraud".into(),
@@ -1989,7 +1904,7 @@ mod tests {
 
         let json = |legacy_key: &str| {
             format!(
-                r#"{{"schema_version":"seam-event.v1","event_id":"az03#az#9","seq":9,"occurred_at":1700,"tenant":"acme","namespace":"fraud","kind":"AUTHORIZE_EVALUATED","prev_checksum":"","authorize_evaluated":{{"authorize_id":"az03","agent_aid":"aid:pubkey:agent","agent_id":"agent-1","tool_name":"payments.transfer","tool_input_digest":"sha256:00","verdict":"ALLOW","policy_version":"p1",{legacy_key}"subject_digests":["hmac-sha256:k1:aa"]}}}}"#
+                r#"{{"schema_version":"seam-event.v1","event_id":"az03#az#9","occurred_at":1700,"tenant":"acme","namespace":"fraud","kind":"AUTHORIZE_EVALUATED","prev_checksum":"","authorize_evaluated":{{"authorize_id":"az03","agent_aid":"aid:pubkey:agent","agent_id":"agent-1","tool_name":"payments.transfer","tool_input_digest":"sha256:00","verdict":"ALLOW","policy_version":"p1",{legacy_key}"subject_digests":["hmac-sha256:k1:aa"]}}}}"#
             )
         };
         let json_clean = Event::parse(&json("")).expect("JSON parses");
@@ -2004,15 +1919,13 @@ mod tests {
             "one event, two transports — the canonical identity must collapse them"
         );
     }
-    /// `stream_id` (envelope tag 27, k8s P7) is unsealed like `tenant_seq` and canonical identity like
-    /// it: one event reaches the same bytes over both transports, two events that differ only in their
+    /// `stream_id` (envelope tag 27, k8s P7) is unsealed and canonical identity: one event reaches the same bytes over both transports, two events that differ only in their
     /// stream are two events, and an event written before the field (absent) is the empty stream.
     #[test]
     fn stream_id_is_identity_on_both_transports() {
         let mk_pb = |stream_id: &str| SeamEventPb {
             schema_version: "seam-event.v1".into(),
             event_id: "prd/az03#az#9".into(),
-            seq: 9,
             occurred_at: 1_700,
             tenant: "acme".into(),
             namespace: "fraud".into(),
@@ -2023,7 +1936,6 @@ mod tests {
                 reason: "over limit".into(),
                 ..Default::default()
             }),
-            tenant_seq: Some(4),
             stream_id: stream_id.into(),
             ..Default::default()
         };
@@ -2032,9 +1944,9 @@ mod tests {
         let from_pb = parse(&mk_pb("prd"));
         assert_eq!(from_pb.stream_id, "prd", "tag 27 must be decoded");
 
-        let json = r#"{"schema_version":"seam-event.v1","event_id":"prd/az03#az#9","seq":9,
+        let json = r#"{"schema_version":"seam-event.v1","event_id":"prd/az03#az#9",
             "occurred_at":1700,"tenant":"acme","namespace":"fraud","kind":"AUTHORIZE_EVALUATED",
-            "prev_checksum":"","tenant_seq":4,"stream_id":"prd","authorize_evaluated":{
+            "prev_checksum":"","stream_id":"prd","authorize_evaluated":{
             "authorize_id":"az03","verdict":"DENY","reason":"over limit"}}"#
             .replace('\n', "");
         let from_json = Event::parse(&json).expect("JSON transport must parse");
@@ -2077,7 +1989,6 @@ mod tests {
         let pb = SeamEventPb {
             schema_version: "seam-event.v1".into(),
             event_id: "d1#7".into(),
-            seq: 7,
             occurred_at: 1_700,
             tenant: "acme".into(),
             namespace: "fraud".into(),
@@ -2114,7 +2025,7 @@ mod tests {
         assert_eq!(d.auth_method, "aitp-pinned-handshake", "tag 17");
 
         let json = format!(
-            r#"{{"schema_version":"seam-event.v1","event_id":"d1#7","seq":7,"occurred_at":1700,
+            r#"{{"schema_version":"seam-event.v1","event_id":"d1#7","occurred_at":1700,
             "tenant":"acme","namespace":"fraud","kind":"DECISION_SEALED","prev_checksum":"",
             "payload":{{"decision_id":"dec:v4","tenant":"acme","namespace":"fraud",
             "outcome":"Resolved","sealed_at":1700000000000,"schema_version":4,
@@ -2163,7 +2074,7 @@ mod tests {
     fn the_v4_columns_read_a_missing_key_and_an_empty_one_as_the_same_absence() {
         let parse = |field: &str| {
             Event::parse(&format!(
-                r#"{{"schema_version":"seam-event.v1","event_id":"d1#7","seq":7,
+                r#"{{"schema_version":"seam-event.v1","event_id":"d1#7",
                    "kind":"DECISION_SEALED","prev_checksum":"","payload":{{"decision_id":"dec:v4",
                    "tenant":"acme","namespace":"fraud","outcome":"Resolved","sealed_at":1,
                    "schema_version":4{field}}}}}"#
@@ -2197,7 +2108,7 @@ mod tests {
                 .map(|a| format!(r#","actor":{}"#, serde_json::to_string(a).unwrap()))
                 .unwrap_or_default();
             Event::parse(&format!(
-                r#"{{"schema_version":"seam-event.v1","event_id":"a1","seq":4,"kind":"AUDIT_ENTRY",
+                r#"{{"schema_version":"seam-event.v1","event_id":"a1","kind":"AUDIT_ENTRY",
                    "prev_checksum":"","audit_entry":{{"action":"execute.scope_deny",
                    "subject":"{subject}","reason":"{reason}"{actor}}}}}"#
             ))
@@ -2307,15 +2218,13 @@ mod tests {
             ..Default::default()
         };
         let raw = pb.encode_to_vec();
-        let from_pb = Event::parse(&b64e(&raw)).expect("pb without tags 3/25 parses");
+        let from_pb = Event::parse(&b64e(&raw)).expect("pb parses");
         let json = r#"{"schema_version":"seam-event.v1","event_id":"dev/x1","stream_id":"dev",
             "tenant":"acme","kind":"AUDIT_ENTRY","prev_checksum":"",
             "chain_locator":{"tenant":"acme","flow_id":"payments","env":"sandbox","version":2,
                              "stripe":3,"flow_seq":0}}"#
             .replace('\n', "");
-        let from_json = Event::parse(&json).expect("JSON without seq/tenant_seq parses");
-        assert_eq!(from_pb.seq, 0);
-        assert_eq!(from_pb.tenant_seq, None, "absent tag 25 stays absent");
+        let from_json = Event::parse(&json).expect("JSON parses");
         assert_eq!(from_pb.chain_locator.as_ref(), Some(&locator));
         assert_eq!(
             from_json.chain_locator.as_ref(),
