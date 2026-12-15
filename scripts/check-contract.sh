@@ -33,8 +33,8 @@
 #       Phase-0 mirror is published), so CI runs with STREAM=1 as a permanent hard gate; the plain default
 #       stays report-only for local trees mid-regeneration.
 #
-#   3.  ReportEventsConsumed probe (reported; hard under EVENTS=1) — `SeamEvents.ReportEventsConsumed`
-#       (R1). Also on the BSR now; CI runs with EVENTS=1 as a permanent hard gate.
+#   3.  (retired) The ReportEventsConsumed probe: the RPC was deleted from the contract at T2 (SB-F7,
+#       old-engine-gone/sdk-removal). Exit code 4 is retired with it and is never reused.
 #
 #   4.  RPC-completeness meta-check (HARD GATE, always) — the probes above name symbols one at a time,
 #       and for a long time none of them named a `SeamCoordination` verb. So a verb could land on the
@@ -49,14 +49,15 @@
 #           surface can move. A count comparison would not do this — two verbs renamed in one release
 #           keeps the count identical while the surface changes underneath.
 #
-# Usage:  scripts/check-contract.sh                     # hard gates 1+1b+1c+4; report 2+3
-#         STREAM=1 EVENTS=1 scripts/check-contract.sh   # additionally hard-gate 2 and 3 (the CI mode)
+# Usage:  scripts/check-contract.sh                     # hard gates 1+1b+1c+4; report 2
+#         STREAM=1 EVENTS=1 scripts/check-contract.sh   # additionally hard-gate 2 (the CI mode; EVENTS=1 is a no-op
+#                                                       # since probe 3 retired, kept so callers need no edit)
 #         scripts/check-contract.sh --write-manifest    # rewrite contract/rpc-manifest.txt from the
 #                                                       # active stubs (review the diff — it is the
 #                                                       # record of a contract surface change)
 #
 # Exit codes: 0 OK · 1 RPC/Authorize/admin surface stale · 2 streamed-payload fields stale (STREAM=1) ·
-#             3 stubs not generated at all · 4 ReportEventsConsumed stale (EVENTS=1) ·
+#             3 stubs not generated at all · (4 retired) ·
 #             5 RPC surface disagrees with contract/rpc-manifest.txt ·
 #             6 field or enum-value surface disagrees with contract/field-manifest.txt ·
 #             7 a structural precondition the extractors assume failed: a nested enum was found (see
@@ -781,13 +782,6 @@ for spec in \
   probe_event_field "$label" "$want" "$tag" || stream_rc=1
 done
 
-# ── Probe 3: the ReportEventsConsumed RPC (reported; hard under EVENTS=1) ──────────────────────────────
-# R1: the seam-event.v1 relay reports its durably-consumed cursor via SeamEvents.ReportEventsConsumed so
-# the runtime can bound its outbox. The BSR module now carries it (verified 2026-08 via `buf export`), so
-# CI runs with EVENTS=1 as a permanent hard gate; the plain default stays report-only for local trees.
-probe_api "SeamEvents.ReportEventsConsumed (R1)" "ReportEventsConsumed" "reportEventsConsumed"
-report_consumed_rc=$?
-
 # ── Probe 4: RPC-completeness against the manifest (HARD GATE) ─────────────────────────────────────────
 # See the header. Set comparison, per language, in BOTH directions.
 rpc_surface_rc=0
@@ -832,7 +826,7 @@ fi
 # field-surface manifest ... closing it needs its own manifest"); issue #88 asked for exactly that and
 # it is `contract/event-field-manifest.txt`, compared per language in both directions and exiting 8.
 #
-# The four STREAM/EVENTS presence probes above are NOT made redundant by it and must not be deleted as
+# The four STREAM presence probes above are NOT made redundant by it and must not be deleted as
 # duplication. They differ in two ways that matter: they fire even when the event manifest is absent or
 # has just been rewritten by --write-manifest (the manifest gate reports "absent" there, the probes
 # still assert), and they name the four fields a consumer actually decodes
@@ -1033,23 +1027,6 @@ else
     echo "       them; rerun 'make generate' / 'make generate-local'. (Set STREAM=1 to hard-gate, as CI does.)"
   else
     echo "OK — streamed-payload mirror fields present (Phase 6 also unblocked)."
-  fi
-fi
-
-if [ "${EVENTS:-0}" = "1" ]; then
-  if [ "$report_consumed_rc" -ne 0 ]; then
-    err "EVENTS=1: SeamEvents.ReportEventsConsumed is not in every language's stubs. The BSR module"
-    err "carries it, so this is a stale/partial generation — rerun 'make generate' (or 'make"
-    err "generate-local RUNTIME=../seam-runtime') and check both python/_gen and ts/gen."
-    exit 4
-  fi
-  echo "OK — ReportEventsConsumed present (relay cursor reporting unblocked)."
-else
-  if [ "$report_consumed_rc" -ne 0 ]; then
-    echo "NOTE — SeamEvents.ReportEventsConsumed not present in every language's stubs. The BSR carries"
-    echo "       it; rerun 'make generate' / 'make generate-local'. (Set EVENTS=1 to hard-gate, as CI does.)"
-  else
-    echo "OK — ReportEventsConsumed present (relay cursor reporting unblocked)."
   fi
 fi
 

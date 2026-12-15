@@ -250,7 +250,7 @@ function waitPort(port: number, timeoutMs = 8000): Promise<void> {
 }
 
 test(
-  "streamed events carry the A14 payloads live (SESSION_LIFECYCLE + ciphertext_digest)",
+  "a cell without Raft streams nothing live, after a real open and seal (seam-runtime#2821)",
   { skip: !BIN },
   async () => {
     const dataPort = 8215;
@@ -276,7 +276,9 @@ test(
       });
       const agent = new Agent(new Uint8Array(32).fill(42));
 
-      // Interactive open → SESSION_LIFECYCLE; one-shot decision → v4 DECISION_SEALED.
+      // seam-runtime#2821: StreamEvents serves a Raft cell's read model only, and SESSION_LIFECYCLE is no
+      // longer on it. This server has no Raft node (no Postgres here): after a real open and seal the drain
+      // is EMPTY. A streamed v4 DECISION_SEALED's bytes are pinned offline above by the runtime's vectors.
       await data.openSession(agent, { sessionId: sid("p6-ts"), participants: ["lead", "peer"] });
       const dec = await data.runDecision(agent, sid("p6d"), ["fraud-v3", "risk-v2"], [
         ["fraud-v3", "APPROVE"],
@@ -284,33 +286,9 @@ test(
       ]);
       assert.equal(dec.outcome, "Resolved");
 
-      let lifecycle: SeamEvent | undefined;
-      let sealed: SeamEvent | undefined;
-      const kindsSeen = new Set<string>();
-      for await (const ev of admin.streamEvents({ streamId: STREAM_ID, follow: false, ack: false })) {
-        kindsSeen.add(ev.kind); // an unknown kind would still iterate, never throw
-        if (ev.kind === "SESSION_LIFECYCLE") lifecycle = ev;
-        else if (ev.kind === "DECISION_SEALED" && ev.payload?.decisionId === dec.decisionId)
-          sealed = ev;
-      }
-
-      for (const k of kindsSeen) assert.ok(KNOWN_KINDS.has(k), `unexpected kind ${k}`);
-
-      assert.ok(lifecycle, "the interactive open must emit a SESSION_LIFECYCLE");
-      assert.equal(lifecycle!.sessionLifecycle!.phase, "opened");
-      assert.ok(lifecycle!.sessionLifecycle!.openedAtMillis > 0n);
-
-      assert.ok(sealed, "the sealed decision must appear on the stream");
-      // The protocol pass (P7) retired v1-v3: the runtime seals v4 and nothing else, and this SDK
-      // recomputes v4 and nothing else. Against a runtime that predates the pass this assertion is
-      // the one that goes red, by design: a v3 record is cannot-verify here, not a guess.
-      assert.equal(
-        sealed!.payload!.schemaVersion,
-        4,
-        `record schema_version ${sealed!.payload!.schemaVersion}; this SDK recomputes only v4`,
-      );
-      assert.equal(sealed!.payload!.ciphertextDigest.length, 32);
-      assert.equal(verifyStreamedRecordDigest(sealed!), true);
+      const kinds: string[] = [];
+      for await (const ev of admin.streamEvents({ streamId: STREAM_ID, follow: false })) kinds.push(ev.kind);
+      assert.deepEqual(kinds, [], "a cell without Raft streams nothing");
     } finally {
       proc.kill();
     }

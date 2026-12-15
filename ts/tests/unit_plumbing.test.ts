@@ -1,7 +1,7 @@
 // Server-free wrapper plumbing over a recording fake Transport: per-call deadlines (data plane 2s,
 // management plane 30s, streams unbounded), the SeamAdmin grant/party wrappers, the proto-owned
 // budget default (the server's, never a client-side 32), the coalescing ticket refresh (adopt, don't stampede),
-// the TRANSFORM protocol-violation error, and streamEvents' drain-only ack guard + AbortSignal
+// the TRANSFORM protocol-violation error, and streamEvents' request shape + AbortSignal
 // cancellation. Mirrors the Python suite's test_lifecycle_and_timeouts / test_ticket_lifecycle.
 
 import { test } from "node:test";
@@ -180,8 +180,6 @@ const ADMIN_CALLS: Record<
   releaseLegalHold: (a, o) => a.releaseLegalHold("d", o),
   enforceRetention: (a, o) => a.enforceRetention(1n, 2n, 3n, o),
   auditTrail: (a, o) => a.auditTrail(o),
-  reportEventsConsumed: (a, o) => a.reportEventsConsumed(1n, { ...o, streamId: "s1" }),
-  redriveEvents: (a, o) => a.redriveEvents("acme", 1n, o),
   redriveEventsAt: (a, o) =>
     a.redriveEventsAt("acme", { tenant: "acme", flowId: "loans", env: "live", version: 0, stripe: 0, flowSeq: 1n }, o),
 };
@@ -842,23 +840,13 @@ test("an unrecognized verdict (incl. UNSPECIFIED) throws UnknownVerdictError, ne
   });
 });
 
-// ── streamEvents: drain-only ack guard, unbounded default, AbortSignal cancellation ──────────────
+// ── streamEvents: request shape, unbounded default, AbortSignal cancellation ────────────────────
 
-test("streamEvents throws eagerly on ack+follow (ack is drain-only per the proto)", () => {
-  const admin = new SeamAdminClient(fakeTransport([], () => ({})));
-  assert.throws(
-    () => admin.streamEvents({ streamId: "s1", ack: true, follow: true }),
-    (e: unknown) => e instanceof InvalidArgumentError && (e as InvalidArgumentError).code === Code.InvalidArgument,
-  );
-});
-
-test("streamEvents and reportEventsConsumed send the bound streamId (k8s P7)", async () => {
+test("streamEvents sends the bound streamId (k8s P7)", async () => {
   const calls: Recorded[] = [];
   const admin = new SeamAdminClient(fakeTransport(calls, () => ({}), async function* () {}));
-  for await (const _ of admin.streamEvents({ streamId: "prd", fromSeq: 7n, follow: true })) void _;
-  await admin.reportEventsConsumed(42n, { streamId: "prd" });
-  assert.deepEqual(calls[0]!.input, { streamId: "prd", fromSeq: 7n, follow: true, ack: false });
-  assert.deepEqual(calls[1]!.input, { consumedCursor: 42n, streamId: "prd" });
+  for await (const _ of admin.streamEvents({ streamId: "prd", follow: true })) void _;
+  assert.deepEqual(calls[0]!.input, { streamId: "prd", follow: true }); // no `ack`: deleted with `seq`
 });
 
 test("an empty streamId throws before any RPC — an older runtime would ignore it and consume", async () => {
@@ -867,7 +855,6 @@ test("an empty streamId throws before any RPC — an older runtime would ignore 
   const invalid = (e: unknown) =>
     e instanceof InvalidArgumentError && (e as InvalidArgumentError).code === Code.InvalidArgument;
   assert.throws(() => admin.streamEvents({ streamId: "" }), invalid);
-  await assert.rejects(admin.reportEventsConsumed(1n, { streamId: "" }), invalid);
   assert.equal(calls.length, 0);
 });
 
@@ -887,10 +874,10 @@ test("streamEvents: aborting the passed AbortSignal terminates a follow-tail", a
   const calls: Recorded[] = [];
   const admin = new SeamAdminClient(
     fakeTransport(calls, () => ({}), async function* (_method, _input, signal) {
-      let seq = 0n;
+      let n = 0;
       for (;;) {
         if (signal?.aborted) throw new ConnectError("the operation was canceled", Code.Canceled);
-        yield { kind: "AUDIT_ENTRY", seq: seq++ };
+        yield { kind: "AUDIT_ENTRY", eventId: `evt-${n++}` };
         await new Promise((r) => setTimeout(r, 1));
       }
     }),
@@ -1047,31 +1034,6 @@ test("runDecision refuses a malformed vote before any RPC", async () => {
     );
   }
   assert.equal(calls.length, 0, "no RPC at all — not even the IssueChallenge handshake");
-});
-
-// ── #1176: redriveEvents (DLQ retry by reference) ─────────────────────────────────────────────────
-
-test("redriveEvents sends tenant/fromSeq, and toSeq/eventId only when given; refuses an empty tenant", async () => {
-  const calls: Recorded[] = [];
-  const admin = new SeamAdminClient(
-    fakeTransport(calls, () => ({ outcomes: [{ seq: 7n, status: "redriven", redriveSeq: 99n }] })),
-  );
-  const out = await admin.redriveEvents("acme", 7n);
-  assert.equal(calls[0]!.method, "RedriveEvents");
-  const one = calls[0]!.input as { tenant: string; fromSeq: bigint; toSeq?: bigint; eventId?: string };
-  assert.equal(one.tenant, "acme");
-  assert.equal(one.fromSeq, 7n);
-  assert.equal(one.toSeq, undefined);
-  assert.equal(one.eventId, undefined);
-  assert.equal(out[0]!.status, "redriven");
-
-  await admin.redriveEvents("acme", 7n, { toSeq: 9n });
-  await admin.redriveEvents("acme", 7n, { eventId: "ev-1" });
-  assert.equal((calls[1]!.input as { toSeq?: bigint }).toSeq, 9n);
-  assert.equal((calls[2]!.input as { eventId?: string }).eventId, "ev-1");
-
-  await assert.rejects(admin.redriveEvents("", 7n), (e: unknown) => e instanceof InvalidArgumentError);
-  assert.equal(calls.length, 3);
 });
 
 // ── Refresh-once on the credentialed reads, reportOutcome and the seven submit* steps (#275) ─────

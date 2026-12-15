@@ -47,7 +47,6 @@ SeamAdmission/IssueChallenge
 SeamAuthorization/Authorize
 SeamAuthorization/GetAuthorizeRecord
 SeamAuthorization/GetEscalation
-SeamAuthorization/GetEscalationDelivery
 SeamContext/RegisterContext
 SeamContext/ResolveContext
 SeamCoordination/CancelSession
@@ -68,7 +67,6 @@ SeamCoordination/SubmitObjection
 SeamCoordination/SubmitProposal
 SeamCoordination/SubmitVote
 SeamEvents/RedriveEvents
-SeamEvents/ReportEventsConsumed
 SeamEvents/StreamEvents
 SeamTrust/IssuerAid
 SeamTrust/ServerInfo

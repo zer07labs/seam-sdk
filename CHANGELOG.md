@@ -62,6 +62,37 @@ Only `seam-verify` changes here (verify `DECISIONS.md` D-053).
   `check_person_route`) or `verify_commitment_proof` reads them. A `gate_v2` under a v5 or v6 statement is
   refused (`gate_body_v2_outside_v7`).
 
+### Removed (BREAKING) — the outbox `seq` event surface (Python, TypeScript; every language's stubs)
+
+The runtime deleted the global outbox numbering from the public contract (task old-engine-gone/sdk-removal). An
+event's position is its `chain_locator` (chain + `flow_seq`). Each removed tag is `reserved`, never reused:
+
+- `seam.event.v1.SeamEvent`: `seq` (3), `tenant_seq` (25), `chain` (29) and the `ChainRef` message;
+  `EventRedriven.original_seq` (3).
+- `seam.api.v1`: `StreamEventsRequest.from_seq` (1) and `ack` (2); `RedriveEventsRequest.from_seq` / `to_seq`
+  (2, 3); `RedriveOutcome.seq` / `redrive_seq` (1, 4); the `ReportEventsConsumed` RPC and `ReportConsumedRequest`;
+  the `GetEscalationDelivery` RPC and `EscalationDeliveryView` (its answer came from `ReportEventsConsumed`
+  witnesses; this SDK never wrapped it).
+
+Shipped by seam-runtime#2821 (1a98cc4e0). Pair this SDK with a runtime image built from that commit or later
+(COMPATIBILITY.md §1, "Your runtime image pin must move with your SDK pin"): an older runtime still answers,
+but nothing here can ask it for an outbox position any more.
+
+Client changes, with no compatibility path (pin the previous SDK to keep them against an older runtime):
+
+- `stream_events` / `streamEvents` lose `from_seq` / `fromSeq`: resume with `from_locators` / `fromLocators`.
+- `stream_events` / `streamEvents` lose `ack`: the publisher owns delivery and a stream read marks nothing.
+  Passing it is a `TypeError` (Python) and a compile error (TypeScript); untyped JS has it ignored.
+- `report_events_consumed` / `reportEventsConsumed` are deleted.
+- The seq-form `redrive_events` / `redriveEvents` are deleted: use `redrive_events_at` / `redriveEventsAt`.
+- `verify/` (seam-verify) drops tags 3, 25 and 29 in its own PR, seam-sdk#565, which merges after this one.
+- The contract manifests record `PersonDecision` / `CommitRequest.person_decisions` and the
+  `PERSON_DECISION` / `PERSON_DECIDED` enum values (seam-runtime#2816) without wiring them: no client sends
+  one yet, and an offline explanation digest over a `person_decision` entry is refused as an unknown kind
+  (DECISIONS.md, 2026-12-15).
+- `scripts/check-contract.sh` retires its `ReportEventsConsumed` probe; exit code 4 is retired and never
+  reused. `EVENTS=1` is accepted and no longer changes anything.
+
 ### Changed — the retry tables read the seal-tier error classes of seam-runtime#2761 (Python, TypeScript)
 
 seam-runtime#2761 (c4e0ab0eb) changed what `IssueChallenge`, `RunDecision` and `OpenSession` answer. The

@@ -353,9 +353,6 @@ ErasurePreview/would_erase
 ErasureRequest/confirm_count
 ErasureRequest/subject
 ErasureRequest/tenant
-EscalationDeliveryView/authorize_id
-EscalationDeliveryView/delivered
-EscalationDeliveryView/reporters_seen
 EscalationRef/authorize_id
 EscalationView/agent_aid
 EscalationView/agent_id
@@ -473,15 +470,11 @@ ProposalRequest/session_id
 ProposalRequest/usage
 RedriveEventsRequest/event_id
 RedriveEventsRequest/from_locator
-RedriveEventsRequest/from_seq
 RedriveEventsRequest/tenant
 RedriveEventsRequest/to_flow_seq
-RedriveEventsRequest/to_seq
 RedriveEventsResponse/outcomes
 RedriveOutcome/event_id
 RedriveOutcome/locator
-RedriveOutcome/redrive_seq
-RedriveOutcome/seq
 RedriveOutcome/status
 RegisterContextRequest/content
 RegisterContextRequest/derived_from
@@ -492,8 +485,6 @@ RemovePartyRequest/party_id
 ReplayView/chain_verified
 ReplayView/decided_value
 ReplayView/terminal
-ReportConsumedRequest/consumed_cursor
-ReportConsumedRequest/stream_id
 ReportOutcomeRequest/correct
 ReportOutcomeRequest/decision_context
 ReportOutcomeRequest/decision_id
@@ -579,10 +570,8 @@ SessionStep/step_no
 SessionStep/vote_policy
 StepUsage/cost_micros
 StepUsage/tokens
-StreamEventsRequest/ack
 StreamEventsRequest/follow
 StreamEventsRequest/from_locators
-StreamEventsRequest/from_seq
 StreamEventsRequest/stream_id
 TenantView/aid
 TenantView/kind

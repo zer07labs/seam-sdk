@@ -73,13 +73,13 @@ async function withServer(
       );
       if (opts.hold) {
         // One event, then the stream stays open until the client goes away.
-        stream.write(frame(toBinary(SeamEventSchema, create(SeamEventSchema, { seq: 1n }))));
+        stream.write(frame(toBinary(SeamEventSchema, create(SeamEventSchema, { eventId: "e1" }))));
         stream.on("error", () => {});
         return;
       }
       if (opts.failWith === undefined) {
         const reply = path.endsWith("/StreamEvents")
-          ? toBinary(SeamEventSchema, create(SeamEventSchema, { seq: 1n }))
+          ? toBinary(SeamEventSchema, create(SeamEventSchema, { eventId: "e1" }))
           : new Uint8Array();
         stream.end(frame(reply));
       } else {
@@ -142,15 +142,15 @@ test("listTenants: an empty message, one-slash htu", () =>
 test("streamEvents: the one request message is signed and still sent", () =>
   withServer(async (url, calls) => {
     const admin = SeamAdminClient.connect(url, { token: BOUND, dpopKey: KEY });
-    const seqs: bigint[] = [];
+    const seqs: string[] = [];
     try {
-      for await (const ev of admin.streamEvents({ streamId: "s1", fromSeq: 7n })) seqs.push(ev.seq);
+      for await (const ev of admin.streamEvents({ streamId: "s1" })) seqs.push(ev.eventId);
     } finally {
       admin.close();
     }
-    assert.deepEqual(seqs, [1n]);
+    assert.deepEqual(seqs, ["e1"]);
     assert.equal(calls[0]!.path, "/seam.api.v1.SeamEvents/StreamEvents");
-    assert.ok(calls[0]!.message.length > 0, "streamId and fromSeq reached the wire");
+    assert.ok(calls[0]!.message.length > 0, "streamId reached the wire");
     checkProof(calls[0]!);
   }));
 
@@ -250,12 +250,12 @@ test("a stream cancelled mid-flight rejects and is not resent", () =>
     async (url, calls) => {
       const admin = SeamAdminClient.connect(url, { token: BOUND, dpopKey: KEY });
       const ac = new AbortController();
-      const seqs: bigint[] = [];
+      const seqs: string[] = [];
       try {
         await assert.rejects(
           (async () => {
             for await (const ev of admin.streamEvents({ streamId: "s1", follow: true, signal: ac.signal })) {
-              seqs.push(ev.seq);
+              seqs.push(ev.eventId);
               ac.abort();
             }
           })(),
@@ -263,7 +263,7 @@ test("a stream cancelled mid-flight rejects and is not resent", () =>
       } finally {
         admin.close();
       }
-      assert.deepEqual(seqs, [1n]);
+      assert.deepEqual(seqs, ["e1"]);
       assert.equal(calls.length, 1);
       checkProof(calls[0]!);
     },
