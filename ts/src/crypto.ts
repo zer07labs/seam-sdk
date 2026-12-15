@@ -5,6 +5,7 @@
 // `conformance/vectors.json` (generated from the Rust reference) pin the exact bytes.
 
 import { ed25519 } from "@noble/curves/ed25519";
+import { p256 } from "@noble/curves/p256";
 import { sha256 } from "@noble/hashes/sha256";
 
 const enc = new TextEncoder();
@@ -101,8 +102,8 @@ export interface Presentation {
 
 /** The `kind` words `seam-explanation-digest:v2` frames — lowercase ASCII, exactly; never the proto enum name.
  * `proposal` (runtime 0.90.0, option selection) is one accepted option of a selection session: it never
- * carries a voter record. */
-export const EXPLANATION_KINDS = ["vote", "evaluation", "objection", "ballot", "proposal"] as const;
+ * carries a voter record. `person_decision` (person-decision.v1, `ExplanationKind` 6) always does. */
+export const EXPLANATION_KINDS = ["vote", "evaluation", "objection", "ballot", "proposal", "person_decision"] as const;
 
 /** One sealed explanation entry, as the digest frames it (snake_case, like {@link Commitment}).
  * `confidence` / `rationale_ref` absent (`undefined` or `null`) is NOT the same as a stated `0.0` /
@@ -116,9 +117,9 @@ export interface ExplanationEntryInput {
   reason: string;
   confidence?: number | null;
   rationale_ref?: string | null;
-  /** The sealed voter verification record (#1687): present on every `vote`, `ballot` and `objection` the
-   * runtime seals, absent (`undefined` or `null`) on evaluations. Framed as `VV` in
-   * `seam-explanation-digest:v2`. */
+  /** The sealed voter verification record (#1687): present on every `vote`, `ballot`, `objection` and
+   * `person_decision` the runtime seals, absent (`undefined` or `null`) on evaluations and proposals.
+   * Framed as `VV` in `seam-explanation-digest:v2`. */
   voter_verification?: VoterVerificationInput | null;
 }
 
@@ -2356,19 +2357,39 @@ function asU64(v: number | bigint): bigint {
   return uintSlot("voter record integer", v, 64);
 }
 
-/** Re-check one sealed entry's `voter_verification` offline, from the record alone: rebuild the signed
- * input from the record's own addressing fields and the entry's frozen `entry_bytes`, check the window
- * at `accepted_at_ms`, and verify the signature with the key `principal` embeds. `false` for a missing
- * record, a non-`pop` method, a signer certificate, or anything that does not verify. Twin of Python
- * `verify_voter_record`. */
-export function verifyVoterRecord(entry: ExplanationEntryInput): boolean {
+/** Why one sealed entry's voter record does not re-check offline, or `null` when it does. The names are the
+ * runtime's `VoterRecordFailure` variants: `Missing`, `UnsupportedMethod`, `Malformed` (the window does not
+ * hold at `accepted_at_ms`, or a POP carries a signer certificate) and `BadSignature`.
+ *
+ * The kind branch (person-decision.v1): a `person_decision` entry is signed under `seam-person-decision-v1`
+ * (its own framing, over the participant and reason as sealed) and holds under the frozen offline rule
+ * with no maximum lifetime; `vote`, `ballot` and `objection` keep `seam-voter-pop-v1` and its 15-minute
+ * window. Twin of Python `_voter_record_failure`. */
+export function voterRecordFailure(entry: ExplanationEntryInput): VoterRecordFailure | null {
   const vv = entry.voter_verification;
-  if (vv === undefined || vv === null || vv.method !== "pop") return false;
+  if (vv === undefined || vv === null) return "Missing";
+  if (vv.method !== "pop") return "UnsupportedMethod";
   try {
     const issued = asU64(vv.issued_at_ms);
     const expires = asU64(vv.expires_at_ms);
     const accepted = asU64(vv.accepted_at_ms);
+    const cert = vv.signer_certificate === undefined ? new Uint8Array(0) : digestBytes(vv.signer_certificate, "signer_certificate");
+    if (entry.kind === PERSON_DECISION_KIND) {
+      if (cert.length !== 0 || !personDecisionOfflineWindowHolds(issued, expires, accepted)) return "Malformed";
+      const signed = personDecisionSigned(
+        vv.issuer,
+        vv.audience,
+        vv.principal,
+        entry.participant,
+        digestBytes(vv.content_digest, "content_digest"),
+        issued,
+        expires,
+        entry.reason ?? "",
+      );
+      return personDecisionSignatureOk(vv.principal, signed, digestBytes(vv.signature, "signature")) ? null : "BadSignature";
+    }
     if (
+      cert.length !== 0 ||
       !(
         issued <= expires &&
         expires - issued <= BigInt(VOTER_POP_MAX_LIFETIME_MS) &&
@@ -2376,8 +2397,7 @@ export function verifyVoterRecord(entry: ExplanationEntryInput): boolean {
         accepted <= expires
       )
     )
-      return false;
-    if (digestBytes(vv.signer_certificate, "signer_certificate").length !== 0) return false;
+      return "Malformed";
     const target: VoterPopTarget = {
       issuer: vv.issuer,
       tenant: vv.tenant,
@@ -2386,7 +2406,7 @@ export function verifyVoterRecord(entry: ExplanationEntryInput): boolean {
       openedAtMillis: asU64(vv.opened_at_millis),
       audience: vv.audience,
     };
-    return verifyVoterPop(
+    const ok = verifyVoterPop(
       target,
       vv.principal,
       digestBytes(vv.content_digest, "content_digest"),
@@ -2403,43 +2423,277 @@ export function verifyVoterRecord(entry: ExplanationEntryInput): boolean {
       },
       digestBytes(vv.signature, "signature"),
     );
+    return ok ? null : "BadSignature";
   } catch {
-    return false;
+    return "BadSignature";
   }
 }
 
+/** A sealed record's re-check failure, named as the runtime's `VoterRecordFailure`. */
+export type VoterRecordFailure = "Missing" | "UnsupportedMethod" | "Malformed" | "BadSignature";
+/** The commitment-level voter check's failure, named as the runtime's `CommitmentVoterFailure` or its
+ * record failure ({@link VoterRecordFailure}). */
+export type CommitmentVoterFailure =
+  | VoterRecordFailure
+  | "PersonDecisionUnchecked"
+  | "UnexpectedRecord"
+  | "WrongIssuer"
+  | "MixedSession"
+  | "WrongDecision";
+
+/** Re-check one sealed entry's `voter_verification` offline, from the record alone: rebuild the signed
+ * input from the record's own addressing fields and the entry, check the window at `accepted_at_ms`, and
+ * verify the signature with the key `principal` embeds. `false` for a missing record, a non-`pop` method,
+ * a signer certificate, or anything that does not verify.
+ *
+ * Branches on the entry's kind: a `person_decision` entry is re-checked under `seam-person-decision-v1`
+ * (Ed25519 or P-256 by the AID, the offline rule with no maximum lifetime); every other kind under
+ * `seam-voter-pop-v1`. Whether a person decision's `content_digest` is this record's is the reader rule's
+ * ({@link checkPersonRoute}), not this check's. Twin of Python `verify_voter_record`. */
+export function verifyVoterRecord(entry: ExplanationEntryInput): boolean {
+  return voterRecordFailure(entry) === null;
+}
+
+/** Options of the commitment-level voter check. */
+export interface CommitmentVotersOptions {
+  /** Accept a `person_decision` entry (re-checked under its own framing). Default `false`: refused
+   * (`PersonDecisionUnchecked`), because only the reader rule ({@link checkPersonRoute}) rebuilds its
+   * `content_digest`. A caller that passes `true` MUST also run that rule under the bound decision id. */
+  personReader?: boolean;
+  /** Bind a `person_decision` record's tenant and session to `decision` here (default `true`). `false`
+   * leaves it to the reader rule, which names it `person_decision_content_mismatch`. */
+  bindPersonToDecision?: boolean;
+}
+
+/** The first failure of {@link verifyCommitmentVoters}, or `null`. Twin of Python
+ * `_commitment_voters_failure`. */
+export function commitmentVotersFailure(
+  entries: readonly ExplanationEntryInput[],
+  issuer: string,
+  decision?: readonly [tenant: string, sessionId: string] | null,
+  opts: CommitmentVotersOptions = {},
+): CommitmentVoterFailure | null {
+  const personReader = opts.personReader === true;
+  const bindPerson = opts.bindPersonToDecision !== false;
+  let addressing: string | undefined;
+  for (const e of entries) {
+    const kind = e.kind;
+    const person = kind === PERSON_DECISION_KIND;
+    if (person && !personReader) return "PersonDecisionUnchecked";
+    const vv = e.voter_verification;
+    const binds = person || (VOTER_VERIFIED_KINDS as readonly string[]).includes(kind);
+    if (vv === undefined || vv === null) {
+      if (binds) return "Missing";
+      continue;
+    }
+    if (!binds) return "UnexpectedRecord";
+    if (vv.issuer !== issuer) return "WrongIssuer";
+    let a: string;
+    try {
+      a = JSON.stringify([vv.tenant, vv.namespace, vv.session_id, String(asU64(vv.opened_at_millis)), vv.audience]);
+    } catch {
+      return "BadSignature";
+    }
+    if (addressing === undefined) addressing = a;
+    else if (a !== addressing) return "MixedSession";
+    if (
+      decision !== undefined &&
+      decision !== null &&
+      (!person || bindPerson) &&
+      (vv.tenant !== decision[0] || vv.session_id !== decision[1])
+    )
+      return "WrongDecision";
+    const failure = voterRecordFailure(e);
+    if (failure !== null) return failure;
+  }
+  return null;
+}
+
 /** The commitment-level voter check (`voter-verification.v1.md` §"The sealed record"). `true` iff every
- * `vote`, `ballot` and `objection` carries a record and no `evaluation` does; every record's `issuer` is
- * `issuer` (the one the verifier pinned); all records share one `(tenant, namespace, session_id,
- * opened_at_millis, audience)`; when `decision` = `[tenant, sessionId]` is known, that is the records'
- * own; and each record re-checks ({@link verifyVoterRecord}). An explanation with no voter-kind entries
- * passes. `content_digest` is not re-derived: what it covers is not in the commitment. Twin of Python
+ * `vote`, `ballot`, `objection` and `person_decision` carries a record and no `evaluation` or `proposal`
+ * does; every record's `issuer` is `issuer` (the one the verifier pinned); all records share one `(tenant,
+ * namespace, session_id, opened_at_millis, audience)`; when `decision` = `[tenant, sessionId]` is known,
+ * that is the records' own; and each record re-checks ({@link verifyVoterRecord}, which branches on the
+ * kind). An explanation with no voter-kind entries passes. `content_digest` is not re-derived: what it
+ * covers is not in the commitment.
+ *
+ * **Fail closed on a person's decision.** A `person_decision` entry is refused unless
+ * `opts.personReader` is `true`: only person-decision.v1's reader rule ({@link checkPersonRoute}) rebuilds
+ * its `content_digest`, and without it the entry would verify on any record. Twin of Python
  * `verify_commitment_voters`. */
 export function verifyCommitmentVoters(
   entries: readonly ExplanationEntryInput[],
   issuer: string,
   decision?: readonly [tenant: string, sessionId: string],
+  opts: { personReader?: boolean } = {},
 ): boolean {
-  let addressing: string | undefined;
-  for (const e of entries) {
-    const vv = e.voter_verification;
-    if (!(VOTER_VERIFIED_KINDS as readonly string[]).includes(e.kind)) {
-      if (vv !== undefined && vv !== null) return false;
-      continue;
-    }
-    if (vv === undefined || vv === null || vv.issuer !== issuer) return false;
-    let a: string;
-    try {
-      a = JSON.stringify([vv.tenant, vv.namespace, vv.session_id, String(asU64(vv.opened_at_millis)), vv.audience]);
-    } catch {
-      return false;
-    }
-    if (addressing === undefined) addressing = a;
-    else if (a !== addressing) return false;
-    if (decision !== undefined && (vv.tenant !== decision[0] || vv.session_id !== decision[1])) return false;
-    if (!verifyVoterRecord(e)) return false;
+  return commitmentVotersFailure(entries, issuer, decision, { personReader: opts.personReader === true }) === null;
+}
+
+// ── person-decision.v1 (seam-person-decision-v1): the byte constructions and the offline check ────────
+//
+// Here, not in `person_decision.ts`, because the voter check ({@link voterRecordFailure}) branches on the
+// entry's kind. Spec (seam-runtime, frozen): `docs/specs/person-decision.v1.md`; vector
+// `conformance/person_decision_v1_vector.json`. An independent reading, sharing no code with the runtime:
+//
+//     F(x)    = u32_LE(len(x)) ‖ x
+//     content = SHA-256( F("seam-person-decision-v1") ‖ F(tenant) ‖ F(namespace) ‖ F(decision_id)
+//                      ‖ case_digest[32] ‖ F(action) )
+//     signed  = F("seam-person-decision-v1") ‖ F(issuer) ‖ F(audience) ‖ F(voter_aid) ‖ F(participant)
+//             ‖ content[32] ‖ be64(issued_at_ms) ‖ be64(expires_at_ms) ‖ F(reason)
+//
+// The signature is exactly 64 bytes, by the algorithm the voter AID pins: Ed25519 (strict) for
+// `aid:pubkey:[ed25519:]<b64url 32 B>`, or P-256 ES256 (one SHA-256 of `signed`, raw `R ‖ S`, low-S only)
+// for `aid:pubkey:p256:<b64url 33-byte compressed point>`.
+
+/** The explanation kind word of a person's decision: its voter record is signed under
+ * `seam-person-decision-v1`, and only a reader that runs the reader rule may accept it. */
+export const PERSON_DECISION_KIND = "person_decision";
+/** The domain tag, framed first in both `content` and `signed` (FROZEN: a change is a `-v2` tag). */
+export const PERSON_DECISION_DOMAIN = "seam-person-decision-v1";
+/** The runtime's admission default for `expires_at_ms - issued_at_ms` (`SEAM_PERSON_DECISION_MAX_LIFETIME_MS`).
+ * Admission only: no reader applies it. */
+export const PERSON_DECISION_MAX_LIFETIME_MS_DEFAULT = 15 * 60 * 1000;
+/** {@link signPersonDecision}'s default lifetime (5 minutes). */
+export const PERSON_DECISION_DEFAULT_LIFETIME_MS = 5 * 60 * 1000;
+/** The voter AID prefix that pins P-256 ES256 (33-byte compressed SEC1 point, unpadded base64url). */
+export const P256_AID_PREFIX = "aid:pubkey:p256:";
+
+const U64_MAX = (1n << 64n) - 1n;
+// The P-256 group order, for the explicit low-S rule.
+const P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+const ED25519_AID_PREFIXES = ["aid:pubkey:ed25519:", "aid:pubkey:"] as const;
+
+/** `sha256:<64 lowercase hex>` (an answer's `inputs_hash`) or its 32 raw bytes. */
+function caseDigestBytes(caseDigest: string | Uint8Array): Uint8Array {
+  if (typeof caseDigest === "string") {
+    const m = /^sha256:([0-9a-f]{64})$/.exec(caseDigest);
+    if (m === null) throw new Error("case_digest must be 'sha256:<64 lowercase hex>' or 32 raw bytes");
+    return new Uint8Array(Buffer.from(m[1]!, "hex"));
   }
-  return true;
+  if (!(caseDigest instanceof Uint8Array) || caseDigest.length !== 32)
+    throw new Error(`case_digest must be 32 bytes, got ${(caseDigest as Uint8Array)?.length}`);
+  return caseDigest;
+}
+
+function pdText(s: string, what: string): Uint8Array {
+  return frameLE(utf8Field(s, what));
+}
+
+/** `content` (32 raw bytes): what the person decided. `caseDigest` is the answer's `inputs_hash`
+ * (`sha256:<hex>` or its raw 32 bytes); it is hashed raw, never framed. */
+export function personDecisionContent(
+  tenant: string,
+  namespace: string,
+  decisionId: string,
+  caseDigest: string | Uint8Array,
+  action: string,
+): Uint8Array {
+  return sha256(
+    concat(
+      frameLE(enc.encode(PERSON_DECISION_DOMAIN)),
+      pdText(tenant, "tenant"),
+      pdText(namespace, "namespace"),
+      pdText(decisionId, "decision_id"),
+      caseDigestBytes(caseDigest),
+      pdText(action, "action"),
+    ),
+  );
+}
+
+/** `signed`: the exact bytes the person's key signs. `content` is {@link personDecisionContent} (32 raw
+ * bytes, never framed); the times are `be64`. */
+export function personDecisionSigned(
+  issuer: string,
+  audience: string,
+  voterAid: string,
+  participant: string,
+  content: Uint8Array,
+  issuedAtMs: number | bigint,
+  expiresAtMs: number | bigint,
+  reason = "",
+): Uint8Array {
+  const c = requireBytes("content", content);
+  if (c.length !== 32) throw new RangeError(`content must be 32 bytes, got ${c.length}`);
+  return concat(
+    frameLE(enc.encode(PERSON_DECISION_DOMAIN)),
+    pdText(issuer, "issuer"),
+    pdText(audience, "audience"),
+    pdText(voterAid, "voter_aid"),
+    pdText(participant, "participant"),
+    c,
+    be64("issued_at_ms", issuedAtMs),
+    be64("expires_at_ms", expiresAtMs),
+    pdText(reason, "reason"),
+  );
+}
+
+function p256PublicKey(aid: string): Uint8Array | null {
+  try {
+    const raw = b64urlDecodeStrict(aid.slice(P256_AID_PREFIX.length));
+    if (raw.length !== 33 || (raw[0] !== 2 && raw[0] !== 3)) return null;
+    p256.ProjectivePoint.fromHex(raw).assertValidity();
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+function bigFromBytes(b: Uint8Array): bigint {
+  return b.length === 0 ? 0n : BigInt("0x" + Buffer.from(b).toString("hex"));
+}
+
+/** Whether `signature` is `voterAid`'s over `signed`, by the algorithm the AID pins: exactly 64 bytes;
+ * Ed25519 strict (a non-canonical `S` or a small-order key or `R` refuses), or P-256 ES256 over one
+ * SHA-256 of `signed`, raw `R ‖ S`, with `0 < R < n` and `0 < S <= n/2` (a high-S twin refuses). An AID
+ * of any other form, or one that does not decode, is `false`. Never throws. */
+export function personDecisionSignatureOk(voterAid: string, signed: Uint8Array, signature: Uint8Array): boolean {
+  try {
+    if (typeof voterAid !== "string" || !(signature instanceof Uint8Array) || !(signed instanceof Uint8Array)) return false;
+    if (signature.length !== 64) return false;
+    if (voterAid.startsWith(P256_AID_PREFIX)) {
+      const pk = p256PublicKey(voterAid);
+      if (pk === null) return false;
+      const r = bigFromBytes(signature.subarray(0, 32));
+      const s = bigFromBytes(signature.subarray(32));
+      if (!(r > 0n && r < P256_N && s > 0n && s <= P256_N / 2n)) return false;
+      // The parsed (r, s) as a Signature object, never the raw bytes: noble tries DER first on bytes, and
+      // a 64-byte string that also parses as DER must not be read as DER. (Typed as bytes; noble accepts
+      // a Signature at runtime on every 1.x.)
+      const sig = new p256.Signature(r, s) as unknown as Uint8Array;
+      return p256.verify(sig, sha256(signed), pk, { lowS: true });
+    }
+    for (const prefix of ED25519_AID_PREFIXES) {
+      if (voterAid.startsWith(prefix)) {
+        const rest = voterAid.slice(prefix.length);
+        if (rest.includes(":")) return false;
+        return ed25519VerifyStrict(signature, signed, b64urlDecodeStrict(rest));
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/** The frozen offline rule every reader applies: `issued <= expires`, `issued <= accepted + 60 s` (in u64,
+ * saturating) and `accepted <= expires`. There is no maximum lifetime offline. A value that is not a u64
+ * is `false`. */
+export function personDecisionOfflineWindowHolds(
+  issuedAtMs: number | bigint,
+  expiresAtMs: number | bigint,
+  acceptedAtMs: number | bigint,
+): boolean {
+  let i: bigint, e: bigint, a: bigint;
+  try {
+    i = uintSlot("issued_at_ms", issuedAtMs, 64);
+    e = uintSlot("expires_at_ms", expiresAtMs, 64);
+    a = uintSlot("accepted_at_ms", acceptedAtMs, 64);
+  } catch {
+    return false;
+  }
+  const skewed = a + BigInt(VOTER_POP_MAX_SKEW_MS);
+  return i <= e && i <= (skewed > U64_MAX ? U64_MAX : skewed) && a <= e;
 }
 
 // ── context_digest (wire tag 11) — seam.audit.context-provenance.v4 ──────────────────────────────

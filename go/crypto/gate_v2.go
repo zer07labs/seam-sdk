@@ -17,7 +17,7 @@ package crypto
 // are unassigned and 0xFF is test-only, and the sealable-block rule refuses all of them.
 //
 // Reader scope. CompactAnswerFacts walks the compact answer only as far as policy_digest, which is all the
-// answer-binding rule reads. It does not verify decision-api's signature or anchor, and does not check the
+// answer-binding rule and the seal-kind cross-check (CheckSealKind, gate_v3.go) read. It does not verify decision-api's signature or anchor, and does not check the
 // answer for canonical form: that is the answer verifier, not this reader.
 
 import (
@@ -183,8 +183,24 @@ func SealableAnswer(g GateBodyV2) ([]byte, error) {
 	}
 }
 
-// GateAnswerFacts are the answer fields the binding rule reads, from a compact answer. UnitKeyID is set only
-// for a business_event_id unit. A compact answer carries no domain (it is decode context, v2 §5.2).
+// InstructionKinds is decision-api's closed `instruction.kind` table (gate-response v2 §5.2): the compact
+// byte indexes it.
+var InstructionKinds = []string{"delegate", "option", "escalate", "refuse"}
+
+// ExploreArms is the closed `explore.arm` table (gate-response v2 §2.4): the compact byte indexes it.
+var ExploreArms = []string{"explore", "control"}
+
+// authorityExploration is AUTHORITIES[1] in decision-api's compact symbol table: the `exploration` authority.
+const authorityExploration = 1
+
+// GateAnswerFacts are the answer fields the binding rule and the seal-kind cross-check read, from a compact
+// answer. UnitKeyID is set only for a business_event_id unit. A compact answer carries no domain (it is
+// decode context, v2 §5.2).
+//
+// Instruction is the signed `instruction.kind` word (InstructionKinds). ExploreArm is "explore" / "control",
+// or "" when the answer carries no explore. RevealedDraw is decision-lifecycle-rules.v1 §2 step 2's draw:
+// action automate, authority exploration and arm explore (an advise with explore_skipped also has arm
+// explore, and is not one).
 type GateAnswerFacts struct {
 	InputsHash   [32]byte
 	UnitSource   string // "decision_id" | "business_event_id"
@@ -193,6 +209,9 @@ type GateAnswerFacts struct {
 	PolicyDigest [32]byte
 	PrepareID    *string // lowercase hyphenated UUID text
 	Explore      bool
+	Instruction  string // "delegate" | "option" | "escalate" | "refuse"
+	ExploreArm   string // "explore" | "control" | "" (no explore)
+	RevealedDraw bool
 }
 
 // GateSealFacts is what a seal binds the answer to (the request and the runtime's own state). Exploration is
@@ -238,15 +257,17 @@ func (w *compactWalk) text() ([]byte, error) {
 	return w.take(n)
 }
 
-func (w *compactWalk) sym() error {
+// sym reads a `sym`: its table index, or -1 for an out-of-table string (0xFF ‖ str).
+func (w *compactWalk) sym() (int, error) {
 	c, err := w.u8()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if c == 0xFF {
 		_, err = w.text()
+		return -1, err
 	}
-	return err
+	return int(c), nil
 }
 
 func uuidText(b []byte) string {
@@ -256,7 +277,8 @@ func uuidText(b []byte) string {
 
 // CompactAnswerFacts walks decision-api's compact answer (gate-response v2 §5.2) in layout order up to
 // policy_digest. Any overrun, a wrong prefix, an unknown unit source, an over-long varint, an empty string or
-// a non-UTF-8 key id is answer_unreadable (a *Refusal).
+// a non-UTF-8 key id, an instruction.kind byte outside 0..=3 or an explore.arm byte outside 0..=1 is
+// answer_unreadable (a *Refusal; both tables are closed, seam-runtime gate_answer::compact_facts).
 func CompactAnswerFacts(payload []byte) (GateAnswerFacts, error) {
 	var f GateAnswerFacts
 	w := &compactWalk{byteReader{b: payload, truncated: "answer_unreadable"}}
@@ -284,10 +306,13 @@ func CompactAnswerFacts(payload []byte) (GateAnswerFacts, error) {
 		out, err = w.text()
 		return out
 	}
-	sym := func() {
-		if err == nil {
-			err = w.sym()
+	sym := func() int {
+		if err != nil {
+			return -1
 		}
+		var i int
+		i, err = w.sym()
+		return i
 	}
 	if p := take(2); err == nil && !bytes.Equal(p, GateCompactPrefix) {
 		return f, refuse("answer_unreadable")
@@ -330,7 +355,7 @@ func CompactAnswerFacts(payload []byte) (GateAnswerFacts, error) {
 	default:
 		return GateAnswerFacts{}, refuse("answer_unreadable")
 	}
-	u8() // action
+	automate := u8() == 0 && err == nil // action: 0 automate
 	if bit(1) {
 		text() // outcome
 	}
@@ -340,14 +365,28 @@ func CompactAnswerFacts(payload []byte) (GateAnswerFacts, error) {
 	if bit(3) && u8() == 2 && err == nil {
 		sym() // path: interim rule
 	}
-	u8() // instruction.kind
+	kind := u8() // instruction.kind
+	if err != nil {
+		return GateAnswerFacts{}, err
+	}
+	if int(kind) >= len(InstructionKinds) {
+		return GateAnswerFacts{}, refuse("answer_unreadable")
+	}
 	if bit(11) {
 		text() // instruction.option
 	}
-	sym() // authority
-	sym() // status
+	byExploration := sym() == authorityExploration // authority
+	sym()                                          // status
 	if bit(4) {
-		take(3) // explore: arm, propensity_bp
+		arm := u8() // explore.arm
+		if err != nil {
+			return GateAnswerFacts{}, err
+		}
+		if int(arm) >= len(ExploreArms) {
+			return GateAnswerFacts{}, refuse("answer_unreadable")
+		}
+		f.ExploreArm = ExploreArms[arm]
+		take(2) // propensity_bp
 		text()  // experiment_id
 	}
 	if bit(5) {
@@ -380,6 +419,8 @@ func CompactAnswerFacts(payload []byte) (GateAnswerFacts, error) {
 		return GateAnswerFacts{}, err
 	}
 	f.Explore = bit(4)
+	f.Instruction = InstructionKinds[kind]
+	f.RevealedDraw = automate && byExploration && f.ExploreArm == "explore"
 	return f, nil
 }
 

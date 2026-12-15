@@ -50,9 +50,10 @@ public final class SeamCrypto {
    * The {@code kind} words the explanation digest frames — lowercase ASCII, exactly; never the proto
    * enum name ({@code EXPLANATION_KIND_VOTE} → {@code "vote"}). {@code "proposal"} (runtime 0.90.0,
    * option selection) is one accepted option of a selection session; it never carries a voter record.
+   * {@code "person_decision"} (person-decision.v1, {@code ExplanationKind} 6) always does.
    */
   public static final List<String> EXPLANATION_KINDS =
-      List.of("vote", "evaluation", "objection", "ballot", "proposal");
+      List.of("vote", "evaluation", "objection", "ballot", "proposal", "person_decision");
 
   /** The voter-verification {@code method} words the explanation digest frames — lowercase, exactly. */
   public static final List<String> VOTER_VERIFICATION_METHODS = List.of("pop", "cp_signed");
@@ -1463,7 +1464,7 @@ public final class SeamCrypto {
    * §Refusal rules): where an input breaks more than one rule any applicable one may be named, so a
    * caller must branch on the refusal, never on the name.
    */
-  public static final class CommitmentRefusal extends IllegalArgumentException {
+  public static class CommitmentRefusal extends IllegalArgumentException {
     private static final long serialVersionUID = 1L;
     private final String rule;
 
@@ -2857,29 +2858,49 @@ public final class SeamCrypto {
 
   /**
    * Re-check one sealed entry's voter verification record offline, from the record alone: rebuild the
-   * signed input from the record's own addressing fields and the entry's frozen {@code entry_bytes},
-   * check the window at {@code accepted_at_ms} ({@code issued <= expires <= issued + 15 min}, {@code
-   * issued <= accepted + 60 s}, {@code accepted <= expires}), and verify the signature with the key
-   * {@code principal} embeds. {@code false} for a missing record, a non-{@code pop} method, a signer
-   * certificate, or anything that does not verify. Twin of Python {@code verify_voter_record}.
+   * signed input from the record's own addressing fields and the entry, check the window at {@code
+   * accepted_at_ms}, and verify the signature with the key {@code principal} embeds. {@code false}
+   * for a missing record, a non-{@code pop} method, a signer certificate, or anything that does not
+   * verify. Twin of Python {@code verify_voter_record}.
+   *
+   * <p>Branches on the entry's kind: a {@code person_decision} entry is re-checked under {@code
+   * seam-person-decision-v1} (Ed25519 or P-256 by the AID, the offline rule with no maximum lifetime;
+   * {@link PersonDecision}); every other kind under {@code seam-voter-pop-v1} ({@code issued <=
+   * expires <= issued + 15 min}, {@code issued <= accepted + 60 s}, {@code accepted <= expires}).
+   * Whether a person decision's {@code content_digest} is this record's is the reader rule's ({@link
+   * PersonDecision#checkPersonRoute}), not this check's.
    */
   public static boolean verifyVoterRecord(ExplanationEntry entry) {
+    return voterRecordFailure(entry) == null;
+  }
+
+  /**
+   * Why one sealed entry's voter record does not re-check offline ({@link #verifyVoterRecord}), or
+   * {@code null} when it does. The names are the runtime's {@code VoterRecordFailure} variants: {@code
+   * Missing}, {@code UnsupportedMethod}, {@code Malformed} (the window does not hold at {@code
+   * accepted_at_ms}, or a POP carries a certificate) and {@code BadSignature}.
+   */
+  public static String voterRecordFailure(ExplanationEntry entry) {
+    if (entry == null) return "Missing";
+    if (PersonDecision.KIND.equals(entry.kind())) return PersonDecision.recordFailure(entry);
+    VoterVerification vv = entry.voterVerification();
+    if (vv == null) return "Missing";
+    if (!"pop".equals(vv.method())) return "UnsupportedMethod";
     try {
-      VoterVerification vv = entry.voterVerification();
-      if (vv == null || !"pop".equals(vv.method())) return false;
       long issued = vv.issuedAtMs();
       long expires = vv.expiresAtMs();
       long accepted = vv.acceptedAtMs();
       boolean skewOk =
           Long.compareUnsigned(issued, VOTER_POP_MAX_SKEW_MS) < 0
               || Long.compareUnsigned(issued - VOTER_POP_MAX_SKEW_MS, accepted) <= 0;
-      if (!(Long.compareUnsigned(issued, expires) <= 0
-          && Long.compareUnsigned(expires - issued, VOTER_POP_MAX_LIFETIME_MS) <= 0
-          && skewOk
-          && Long.compareUnsigned(accepted, expires) <= 0)) {
-        return false;
+      boolean cert = vv.signerCertificate() != null && vv.signerCertificate().length != 0;
+      if (cert
+          || !(Long.compareUnsigned(issued, expires) <= 0
+              && Long.compareUnsigned(expires - issued, VOTER_POP_MAX_LIFETIME_MS) <= 0
+              && skewOk
+              && Long.compareUnsigned(accepted, expires) <= 0)) {
+        return "Malformed";
       }
-      if (vv.signerCertificate() != null && vv.signerCertificate().length != 0) return false;
       VoterPopTarget target =
           new VoterPopTarget(
               vv.issuer(),
@@ -2897,10 +2918,12 @@ public final class SeamCrypto {
               entry.reason(),
               entry.confidence(),
               entry.rationaleRef());
-      return verifyVoterPop(
-          target, vv.principal(), vv.contentDigest(), issued, expires, signed, vv.signature());
+      boolean ok =
+          verifyVoterPop(
+              target, vv.principal(), vv.contentDigest(), issued, expires, signed, vv.signature());
+      return ok ? null : "BadSignature";
     } catch (RuntimeException e) {
-      return false;
+      return "BadSignature";
     }
   }
 
@@ -2912,25 +2935,65 @@ public final class SeamCrypto {
   /**
    * The commitment-level voter check ({@code voter-verification.v1.md} §"The sealed record"). {@code
    * true} iff every {@code vote}, {@code ballot} and {@code objection} carries a record and no {@code
-   * evaluation} does; every record's {@code issuer} is {@code issuer} (the one the verifier pinned);
-   * all records share one {@code (tenant, namespace, session_id, opened_at_millis, audience)}; when
-   * {@code decision} is given, that is the records' own; and each record re-checks ({@link
-   * #verifyVoterRecord}). An explanation with no voter-kind entries passes. {@code content_digest} is
-   * not re-derived: what it covers is not in the commitment. Twin of Python {@code
+   * evaluation} or {@code proposal} does; every record's {@code issuer} is {@code issuer} (the one the
+   * verifier pinned); all records share one {@code (tenant, namespace, session_id, opened_at_millis,
+   * audience)}; when {@code decision} is given, that is the records' own; and each record re-checks
+   * ({@link #verifyVoterRecord}). An explanation with no voter-kind entries passes. {@code
+   * content_digest} is not re-derived: what it covers is not in the commitment. Twin of Python {@code
    * verify_commitment_voters}.
+   *
+   * <p><b>Fails closed on a person's decision</b>: any {@code person_decision} entry is refused here.
+   * Only person-decision.v1's reader rule rebuilds its {@code content_digest}; a reader that runs it
+   * calls {@link #verifyCommitmentVoters(List, String, VoterDecisionRef, boolean)} with {@code
+   * personReader = true}.
    */
   public static boolean verifyCommitmentVoters(
       List<ExplanationEntry> entries, String issuer, VoterDecisionRef decision) {
+    return verifyCommitmentVoters(entries, issuer, decision, false);
+  }
+
+  /**
+   * {@link #verifyCommitmentVoters(List, String, VoterDecisionRef)}, person-aware when {@code
+   * personReader}: a {@code person_decision} entry must then carry a record, which is checked like any
+   * voter record (issuer, shared addressing, {@code decision}) and re-checked under {@code
+   * seam-person-decision-v1}. A caller that passes {@code true} MUST also run {@link
+   * PersonDecision#checkPersonRoute} under the decision id the record is bound to.
+   */
+  public static boolean verifyCommitmentVoters(
+      List<ExplanationEntry> entries,
+      String issuer,
+      VoterDecisionRef decision,
+      boolean personReader) {
     if (entries == null || issuer == null) return false;
+    return commitmentVotersFailure(entries, issuer, decision, personReader) == null;
+  }
+
+  /**
+   * The first failure of {@link #verifyCommitmentVoters(List, String, VoterDecisionRef, boolean)},
+   * named as the runtime's {@code CommitmentVoterFailure} ({@code PersonDecisionUnchecked}, {@code
+   * UnexpectedRecord}, {@code WrongIssuer}, {@code MixedSession}, {@code WrongDecision}) or its record
+   * failure ({@link #voterRecordFailure}), or {@code null} when it passes.
+   */
+  public static String commitmentVotersFailure(
+      List<ExplanationEntry> entries,
+      String issuer,
+      VoterDecisionRef decision,
+      boolean personReader) {
+    Objects.requireNonNull(entries, "entries");
+    Objects.requireNonNull(issuer, "issuer");
     List<Object> addressing = null;
     for (ExplanationEntry e : entries) {
-      if (e == null) return false;
+      if (e == null) return "Malformed";
+      boolean person = PersonDecision.KIND.equals(e.kind());
+      if (person && !personReader) return "PersonDecisionUnchecked";
       VoterVerification vv = e.voterVerification();
-      if (!VOTER_VERIFIED_KINDS.contains(e.kind())) {
-        if (vv != null) return false;
+      boolean binds = person || VOTER_VERIFIED_KINDS.contains(e.kind());
+      if (vv == null) {
+        if (binds) return "Missing";
         continue;
       }
-      if (vv == null || !issuer.equals(vv.issuer())) return false;
+      if (!binds) return "UnexpectedRecord";
+      if (!issuer.equals(vv.issuer())) return "WrongIssuer";
       List<Object> a =
           Arrays.asList(
               vv.tenant(),
@@ -2939,14 +3002,15 @@ public final class SeamCrypto {
               Long.toUnsignedString(vv.openedAtMillis()),
               vv.audience());
       if (addressing == null) addressing = a;
-      else if (!a.equals(addressing)) return false;
+      else if (!a.equals(addressing)) return "MixedSession";
       if (decision != null
           && (!Objects.equals(vv.tenant(), decision.tenant())
               || !Objects.equals(vv.sessionId(), decision.sessionId()))) {
-        return false;
+        return "WrongDecision";
       }
-      if (!verifyVoterRecord(e)) return false;
+      String failure = voterRecordFailure(e);
+      if (failure != null) return failure;
     }
-    return true;
+    return null;
   }
 }

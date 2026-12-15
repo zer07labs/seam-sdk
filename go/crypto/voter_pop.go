@@ -343,23 +343,63 @@ func verifyVoterPopBytes(t VoterPopTarget, audience, voterAID string, contentDig
 	return ed25519.Verify(ed25519.PublicKey(pub), payload, signature)
 }
 
-// VerifyVoterRecord re-checks one sealed entry's voter record offline, from the record alone: it rebuilds
-// the signed input from the record's own addressing fields and the entry's frozen entry bytes, checks the
-// window at AcceptedAtMs, and verifies the signature with the key Principal embeds. False for a missing
-// record, a non-"pop" method, a signer certificate, or anything that does not verify. Twin of Python
-// `verify_voter_record` and TypeScript `verifyVoterRecord`.
-func VerifyVoterRecord(e ExplanationEntry) bool {
+// The runtime's VoterRecordFailure / CommitmentVoterFailure names, as CommitmentVotersFailure and
+// VoterRecordFailure report them ("" is no failure).
+const (
+	VoterFailureMissing                 = "Missing"
+	VoterFailureUnexpectedRecord        = "UnexpectedRecord"
+	VoterFailureUnsupportedMethod       = "UnsupportedMethod"
+	VoterFailureMalformed               = "Malformed"
+	VoterFailureBadSignature            = "BadSignature"
+	VoterFailureWrongIssuer             = "WrongIssuer"
+	VoterFailureMixedSession            = "MixedSession"
+	VoterFailureWrongDecision           = "WrongDecision"
+	VoterFailurePersonDecisionUnchecked = "PersonDecisionUnchecked"
+)
+
+// VoterCheckFailure is a commitment voter check that failed, named as the runtime names it (Failure is a
+// VoterFailure* word).
+type VoterCheckFailure struct{ Failure string }
+
+func (f *VoterCheckFailure) Error() string { return "voter check failed: " + f.Failure }
+
+// VoterRecordFailure is why one sealed entry's voter record does not re-check offline, or "" when it
+// does: VoterFailureMissing, VoterFailureUnsupportedMethod, VoterFailureMalformed (a signer certificate,
+// or the window does not hold at AcceptedAtMs) or VoterFailureBadSignature.
+//
+// It branches on the entry's kind (person-decision.v1): a person_decision entry is signed under
+// seam-person-decision-v1 (its own framing, over the participant and reason as sealed; Ed25519 or P-256
+// by the AID) and holds under the frozen offline rule with no maximum lifetime; vote, ballot and
+// objection keep seam-voter-pop-v1 and its 15-minute window. Whether a person decision's content digest is
+// this record's is the reader rule's (CheckPersonRoute), not this check's.
+func VoterRecordFailure(e ExplanationEntry) string {
 	vv := e.VoterVerification
-	if vv == nil || vv.Method != VoterMethodPop || len(vv.SignerCertificate) != 0 {
-		return false
+	if vv == nil {
+		return VoterFailureMissing
+	}
+	if vv.Method != VoterMethodPop {
+		return VoterFailureUnsupportedMethod
 	}
 	issued, expires, accepted := vv.IssuedAtMs, vv.ExpiresAtMs, vv.AcceptedAtMs
+	if e.Kind == PersonDecisionKind {
+		if len(vv.SignerCertificate) != 0 || !PersonDecisionOfflineWindowHolds(issued, expires, accepted) {
+			return VoterFailureMalformed
+		}
+		signed, err := PersonDecisionSigned(vv.Issuer, vv.Audience, vv.Principal, e.Participant, vv.ContentDigest, issued, expires, e.Reason)
+		if err != nil || !PersonDecisionSignatureOK(vv.Principal, signed, vv.Signature) {
+			return VoterFailureBadSignature
+		}
+		return ""
+	}
+	if len(vv.SignerCertificate) != 0 {
+		return VoterFailureMalformed
+	}
 	if !(issued <= expires && expires-issued <= VoterPopMaxLifetimeMs && accepted <= expires) {
-		return false
+		return VoterFailureMalformed
 	}
 	// issued <= accepted + skew, without overflowing near 2^64.
 	if accepted <= math.MaxUint64-VoterPopMaxSkewMs && issued > accepted+VoterPopMaxSkewMs {
-		return false
+		return VoterFailureMalformed
 	}
 	eb, err := VoteEntryBytes(VoteEntry{
 		Kind:         e.Kind,
@@ -371,7 +411,7 @@ func VerifyVoterRecord(e ExplanationEntry) bool {
 		RationaleRef: e.RationaleRef,
 	})
 	if err != nil {
-		return false
+		return VoterFailureBadSignature
 	}
 	t := VoterPopTarget{
 		Issuer:         vv.Issuer,
@@ -380,8 +420,18 @@ func VerifyVoterRecord(e ExplanationEntry) bool {
 		SessionID:      vv.SessionID,
 		OpenedAtMillis: vv.OpenedAtMillis,
 	}
-	return verifyVoterPopBytes(t, vv.Audience, vv.Principal, vv.ContentDigest, issued, expires, eb, vv.Signature)
+	if !verifyVoterPopBytes(t, vv.Audience, vv.Principal, vv.ContentDigest, issued, expires, eb, vv.Signature) {
+		return VoterFailureBadSignature
+	}
+	return ""
 }
+
+// VerifyVoterRecord re-checks one sealed entry's voter record offline, from the record alone: it rebuilds
+// the signed input from the record's own addressing fields and the entry, checks the window at
+// AcceptedAtMs, and verifies the signature with the key Principal embeds. False for a missing record, a
+// non-"pop" method, a signer certificate, or anything that does not verify. It branches on the entry's
+// kind (see VoterRecordFailure). Twin of Python `verify_voter_record` and TypeScript `verifyVoterRecord`.
+func VerifyVoterRecord(e ExplanationEntry) bool { return VoterRecordFailure(e) == "" }
 
 // VoterDecision names the decision a commitment's voter records must belong to.
 type VoterDecision struct {
@@ -389,14 +439,31 @@ type VoterDecision struct {
 	SessionID string
 }
 
-// VerifyCommitmentVoters is the commitment-level voter check (voter-verification.v1.md §"The sealed
-// record"). It is true iff every vote, ballot and objection carries a record and no evaluation does; every
-// record's issuer is issuer (the one the verifier pinned); all records share one (tenant, namespace,
-// session_id, opened_at_millis, audience); when decision is non-nil, that is the records' own; and each
-// record re-checks (VerifyVoterRecord). An explanation with no voter-kind entries passes. The content
-// digest is not re-derived: what it covers is not in the commitment. Twin of Python
-// `verify_commitment_voters` and TypeScript `verifyCommitmentVoters`.
-func VerifyCommitmentVoters(entries []ExplanationEntry, issuer string, decision *VoterDecision) bool {
+// VoterCheckOptions tunes CommitmentVotersFailure. PersonReader accepts a person_decision entry (re-checked
+// under its own framing); without it such an entry is VoterFailurePersonDecisionUnchecked. A caller that
+// sets it MUST also run CheckPersonRoute under the decision id the record is bound to: only that rebuilds
+// the entry's content digest. LeavePersonDecisionToRoute skips the decision check on a person_decision
+// record, leaving it to CheckPersonRoute, which names it person_decision_content_mismatch.
+type VoterCheckOptions struct {
+	PersonReader               bool
+	LeavePersonDecisionToRoute bool
+}
+
+func bindsAVoter(kind string) bool {
+	for _, k := range VoterVerifiedKinds {
+		if kind == k {
+			return true
+		}
+	}
+	return kind == PersonDecisionKind
+}
+
+// CommitmentVotersFailure is the first failure of the commitment-level voter check, named as the runtime's
+// CommitmentVoterFailure (VoterFailurePersonDecisionUnchecked, VoterFailureMissing,
+// VoterFailureUnexpectedRecord, VoterFailureWrongIssuer, VoterFailureMixedSession,
+// VoterFailureWrongDecision) or its record failure (VoterRecordFailure), or "" when it passes. See
+// VerifyCommitmentVoters for the rule.
+func CommitmentVotersFailure(entries []ExplanationEntry, issuer string, decision *VoterDecision, opts VoterCheckOptions) string {
 	type addressing struct {
 		tenant, namespace, sessionID string
 		openedAt                     uint64
@@ -404,35 +471,59 @@ func VerifyCommitmentVoters(entries []ExplanationEntry, issuer string, decision 
 	}
 	var first *addressing
 	for _, e := range entries {
-		vv := e.VoterVerification
-		voterKind := false
-		for _, k := range VoterVerifiedKinds {
-			if e.Kind == k {
-				voterKind = true
-				break
-			}
+		person := e.Kind == PersonDecisionKind
+		if person && !opts.PersonReader {
+			return VoterFailurePersonDecisionUnchecked
 		}
-		if !voterKind {
-			if vv != nil {
-				return false
+		vv := e.VoterVerification
+		binds := bindsAVoter(e.Kind)
+		if vv == nil {
+			if binds {
+				return VoterFailureMissing
 			}
 			continue
 		}
-		if vv == nil || vv.Issuer != issuer {
-			return false
+		if !binds {
+			return VoterFailureUnexpectedRecord
+		}
+		if vv.Issuer != issuer {
+			return VoterFailureWrongIssuer
 		}
 		a := addressing{vv.Tenant, vv.Namespace, vv.SessionID, vv.OpenedAtMillis, vv.Audience}
 		if first == nil {
 			first = &a
 		} else if a != *first {
-			return false
+			return VoterFailureMixedSession
 		}
-		if decision != nil && (vv.Tenant != decision.Tenant || vv.SessionID != decision.SessionID) {
-			return false
+		if decision != nil && !(person && opts.LeavePersonDecisionToRoute) &&
+			(vv.Tenant != decision.Tenant || vv.SessionID != decision.SessionID) {
+			return VoterFailureWrongDecision
 		}
-		if !VerifyVoterRecord(e) {
-			return false
+		if f := VoterRecordFailure(e); f != "" {
+			return f
 		}
 	}
-	return true
+	return ""
+}
+
+// VerifyCommitmentVoters is the commitment-level voter check (voter-verification.v1.md §"The sealed
+// record"). It is true iff every vote, ballot, objection and person_decision carries a record and no
+// evaluation or proposal does; every record's issuer is issuer (the one the verifier pinned); all records
+// share one (tenant, namespace, session_id, opened_at_millis, audience); when decision is non-nil, that is
+// the records' own; and each record re-checks (VerifyVoterRecord, which branches on the kind). An
+// explanation with no voter-kind entries passes. The content digest is not re-derived: what it covers is
+// not in the commitment. Twin of Python `verify_commitment_voters` and TypeScript `verifyCommitmentVoters`.
+//
+// Fail closed on a person's decision: a person_decision entry is refused here, because only
+// person-decision.v1's reader rule (CheckPersonRoute) rebuilds its content digest, and without it the
+// entry would verify on any record. A reader that runs that rule calls VerifyCommitmentVotersWithPerson.
+func VerifyCommitmentVoters(entries []ExplanationEntry, issuer string, decision *VoterDecision) bool {
+	return CommitmentVotersFailure(entries, issuer, decision, VoterCheckOptions{}) == ""
+}
+
+// VerifyCommitmentVotersWithPerson is VerifyCommitmentVoters that also re-checks a person_decision entry's
+// record. The caller MUST also run CheckPersonRoute under the decision id the record is bound to
+// (CheckPersonDecisionRecord does both).
+func VerifyCommitmentVotersWithPerson(entries []ExplanationEntry, issuer string, decision *VoterDecision) bool {
+	return CommitmentVotersFailure(entries, issuer, decision, VoterCheckOptions{PersonReader: true}) == ""
 }

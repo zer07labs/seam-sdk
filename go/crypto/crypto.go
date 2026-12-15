@@ -316,8 +316,8 @@ func BuildPresentation(agentSeed []byte, receiverAID, popNonce string, nowMs int
 
 // ExplanationKinds are the `kind` words the explanation digest frames — lowercase ASCII, exactly.
 // "proposal" (runtime 0.90.0, option selection) is one accepted option of a selection session; it never
-// carries a voter record.
-var ExplanationKinds = []string{"vote", "evaluation", "objection", "ballot", "proposal"}
+// carries a voter record. "person_decision" (person-decision.v1, ExplanationKind 6) always does.
+var ExplanationKinds = []string{"vote", "evaluation", "objection", "ballot", "proposal", PersonDecisionKind}
 
 // ExplanationDomain and CommitmentDigestDomain are the two domain tags of the commitment binding.
 // Normative: seam-runtime docs/specs/seam-commitment-digest.v5.md.

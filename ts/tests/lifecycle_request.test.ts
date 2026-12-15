@@ -17,10 +17,12 @@ import { GateAnswer, GateCase, GateUnit, InvalidGateRequestError } from "../src/
 import {
   CommitRequestSchema,
   GateAnswerSchema,
+  PersonDecisionSchema,
   PrepareDecisionResponseSchema,
   RunDecisionRequestSchema,
   VoteRequestSchema,
 } from "../gen/seam/api/v1/seam_pb.js";
+import { signPersonDecision } from "../src/person_decision.js";
 import { sid } from "./_sids.js";
 
 const SEED = new Uint8Array(32).fill(7);
@@ -504,4 +506,79 @@ test("a bad answer is refused, and an answer round-trips through its message", (
     const back = GateAnswer.fromMessage(create(GateAnswerSchema, a.toMessageInit()));
     assert.deepEqual([back.fullJson, back.compact], [a.fullJson, a.compact]);
   }
+});
+
+// ── (e) a person's decision (person-decision.v1): CommitRequest.person_decisions ────────────────────
+
+const PERSON = signPersonDecision(new Uint8Array(32).fill(5), {
+  tenant: "acme",
+  namespace: "default",
+  decisionId: DID,
+  caseDigest: new Uint8Array(32).fill(0xa1),
+  action: "approve",
+  issuer: "aid:pubkey:ed25519:issuer",
+  participant: "reviewer",
+  reason: "checked by phone",
+  issuedAtMs: 1_000,
+  expiresAtMs: 2_000,
+});
+
+test("submitCommit carries one person decision with prepareId, as CommitRequest.person_decisions", async () => {
+  const w = wire();
+  await commit(client(w), { prepareId: PREP, decisionId: DID, personDecisions: [PERSON] });
+  const msg = create(CommitRequestSchema, w.of("SubmitCommit")[0]!.input as never);
+  assert.equal(msg.personDecisions.length, 1);
+  const d = msg.personDecisions[0]!;
+  assert.equal(d.participant, "reviewer");
+  assert.equal(d.reason, "checked by phone");
+  assert.equal(d.proof?.proof.case, "pop");
+  const pop = d.proof!.proof.value as { voterAid: string; issuedAtMs: bigint; expiresAtMs: bigint; signature: Uint8Array };
+  assert.equal(pop.voterAid, PERSON.voterAid);
+  assert.equal(pop.issuedAtMs, 1_000n);
+  assert.equal(pop.expiresAtMs, 2_000n);
+  assert.deepEqual(pop.signature, PERSON.signature);
+});
+
+test("a generated PersonDecision message is carried as given", async () => {
+  const w = wire();
+  const m = create(PersonDecisionSchema, {
+    participant: "reviewer",
+    reason: "",
+    proof: { proof: { case: "pop", value: { voterAid: PERSON.voterAid, issuedAtMs: 1n, expiresAtMs: 2n, signature: PERSON.signature } } },
+  });
+  await commit(client(w), { prepareId: PREP, decisionId: DID, personDecisions: [m] });
+  const msg = create(CommitRequestSchema, w.of("SubmitCommit")[0]!.input as never);
+  assert.equal(msg.personDecisions[0]!.participant, "reviewer");
+  assert.equal(msg.personDecisions[0]!.proof?.proof.case, "pop");
+});
+
+test("no or empty person decisions send today's bytes", async () => {
+  for (const personDecisions of [undefined, null, []]) {
+    const w = wire();
+    await commit(client(w), { personDecisions });
+    assert.equal("personDecisions" in w.of("SubmitCommit")[0]!.input, false);
+  }
+});
+
+test("a person decision is refused before any RPC without prepareId, or more than one", async () => {
+  for (const [opts, rule] of [
+    [{ personDecisions: [PERSON] }, "person_decision_without_prepare"],
+    [{ prepareId: PREP, decisionId: DID, personDecisions: [PERSON, PERSON] }, "person_decisions_too_many"],
+  ] as const) {
+    const w = wire();
+    await assert.rejects(commit(client(w), opts), (e: unknown) => {
+      assert.ok(e instanceof InvalidGateRequestError);
+      assert.ok(e.message.includes(`${rule}:`), e.message);
+      return true;
+    });
+    assert.equal(w.calls.length, 0);
+  }
+  const w = wire();
+  const badSig = { ...PERSON, signature: new Uint8Array(63) };
+  await assert.rejects(commit(client(w), { prepareId: PREP, decisionId: DID, personDecisions: [badSig] }), RangeError);
+  await assert.rejects(
+    commit(client(w), { prepareId: PREP, decisionId: DID, personDecisions: [{ participant: "x" } as never] }),
+    TypeError,
+  );
+  assert.equal(w.calls.length, 0);
 });

@@ -343,9 +343,10 @@ object SeamCrypto {
     /**
      * The `kind` words the explanation digest frames — lowercase ASCII, exactly; never the proto enum name.
      * `"proposal"` (runtime 0.90.0, option selection) is one accepted option of a selection session; it
-     * never carries a voter record.
+     * never carries a voter record. `"person_decision"` (person-decision.v1, `ExplanationKind` 6) always does.
      */
-    val EXPLANATION_KINDS: List<String> = listOf("vote", "evaluation", "objection", "ballot", "proposal")
+    val EXPLANATION_KINDS: List<String> =
+        listOf("vote", "evaluation", "objection", "ballot", "proposal", PersonDecision.KIND)
 
     /** Domain tag of the option-selection block digest v5 field 9 binds. */
     const val SELECTION_DIGEST_DOMAIN = "seam-selection-digest:v1"
@@ -1995,26 +1996,36 @@ object SeamCrypto {
     fun voterPopToRest(p: VoterPopProof): Map<String, Any> = p.toRest()
 
     /**
-     * Re-check one sealed entry's voter verification record offline, from the record alone: rebuild the
-     * signed input from the record's own addressing fields and the entry's frozen `entry_bytes`, check the
-     * window at `accepted_at_ms` (`issued <= expires <= issued + 15 min`, `issued <= accepted + 60 s`,
-     * `accepted <= expires`), and verify the signature with the key `principal` embeds. `false` for a
-     * missing record, a non-`pop` method, a signer certificate, or anything that does not verify. Twin of
-     * Python `verify_voter_record`.
+     * Why one sealed entry's voter record does not re-check offline, or `null` when it does. The names are the
+     * runtime's `VoterRecordFailure` variants: `Missing`, `UnsupportedMethod`, `Malformed` (the window does not
+     * hold at `accepted_at_ms`, or a POP carries a certificate) and `BadSignature`.
+     *
+     * The kind branch (person-decision.v1): a `person_decision` entry is signed under `seam-person-decision-v1`
+     * (its own framing, over the participant and reason as sealed) and holds under the frozen offline rule with
+     * no maximum lifetime ([PersonDecision.offlineWindowHolds]); `vote`, `ballot` and `objection` keep
+     * `seam-voter-pop-v1` and its 15-minute window. Twin of Python `_voter_record_failure`.
      */
-    fun verifyVoterRecord(entry: ExplanationEntry): Boolean {
-        val vv = entry.voterVerification ?: return false
-        if (vv.method != "pop") return false
+    fun voterRecordFailure(entry: ExplanationEntry): String? {
+        val vv = entry.voterVerification ?: return "Missing"
+        if (vv.method != "pop") return "UnsupportedMethod"
         return try {
             val issued = vv.issuedAtMs
             val expires = vv.expiresAtMs
             val accepted = vv.acceptedAtMs
-            val skewOk = issued < MAX_SKEW || issued - MAX_SKEW <= accepted
-            if (!(issued <= expires && expires - issued <= MAX_LIFETIME && skewOk && accepted <= expires)) {
-                return false
+            val cert = vv.signerCertificate.isNotEmpty()
+            if (entry.kind == PersonDecision.KIND) {
+                if (cert || !PersonDecision.offlineWindowHolds(issued, expires, accepted)) return "Malformed"
+                val signed = PersonDecision.signed(
+                    vv.issuer, vv.audience, vv.principal, entry.participant, vv.contentDigest, issued, expires,
+                    entry.reason,
+                )
+                return if (PersonDecision.signatureOk(vv.principal, signed, vv.signature)) null else "BadSignature"
             }
-            if (vv.signerCertificate.isNotEmpty()) return false
-            verifyVoterPop(
+            val skewOk = issued < MAX_SKEW || issued - MAX_SKEW <= accepted
+            if (cert || !(issued <= expires && expires - issued <= MAX_LIFETIME && skewOk && accepted <= expires)) {
+                return "Malformed"
+            }
+            val ok = verifyVoterPop(
                 VoterPopTarget(vv.issuer, vv.tenant, vv.namespace, vv.sessionId, vv.openedAtMillis, vv.audience),
                 vv.principal,
                 vv.contentDigest,
@@ -2031,40 +2042,84 @@ object SeamCrypto {
                 ),
                 vv.signature,
             )
+            if (ok) null else "BadSignature"
         } catch (e: RuntimeException) {
-            false
+            "BadSignature"
         }
     }
 
     /**
+     * Re-check one sealed entry's voter verification record offline, from the record alone: rebuild the
+     * signed input from the record's own addressing fields and the entry, check the window at
+     * `accepted_at_ms`, and verify the signature with the key `principal` embeds. `false` for a missing
+     * record, a non-`pop` method, a signer certificate, or anything that does not verify.
+     *
+     * Branches on the entry's kind ([voterRecordFailure]): a `person_decision` entry is re-checked under
+     * `seam-person-decision-v1` (Ed25519 or P-256 by the AID, the offline rule with no maximum lifetime); every
+     * other kind under `seam-voter-pop-v1` (`issued <= expires <= issued + 15 min`, `issued <= accepted + 60 s`,
+     * `accepted <= expires`). Whether a person decision's `content_digest` is this record's is the reader
+     * rule's ([PersonDecision.checkPersonRoute]), not this check's. Twin of Python `verify_voter_record`.
+     */
+    fun verifyVoterRecord(entry: ExplanationEntry): Boolean = voterRecordFailure(entry) == null
+
+    /**
+     * The first failure of [verifyCommitmentVoters], named as the runtime's `CommitmentVoterFailure`
+     * (`PersonDecisionUnchecked`, `UnexpectedRecord`, `WrongIssuer`, `MixedSession`, `WrongDecision`) or its
+     * record failure ([voterRecordFailure]), or `null`. [bindPersonToDecision] `= false` leaves a
+     * `person_decision` record's decision check to the reader rule, which names it
+     * `person_decision_content_mismatch`. Twin of Python `_commitment_voters_failure`.
+     */
+    fun commitmentVotersFailure(
+        entries: List<ExplanationEntry>,
+        issuer: String,
+        decision: VoterDecisionRef? = null,
+        personReader: Boolean = false,
+        bindPersonToDecision: Boolean = true,
+    ): String? {
+        var addressing: List<Any>? = null
+        for (e in entries) {
+            val person = e.kind == PersonDecision.KIND
+            if (person && !personReader) return "PersonDecisionUnchecked"
+            val vv = e.voterVerification
+            val binds = e.kind in VOTER_VERIFIED_KINDS || person
+            if (vv == null) {
+                if (binds) return "Missing"
+                continue
+            }
+            if (!binds) return "UnexpectedRecord"
+            if (vv.issuer != issuer) return "WrongIssuer"
+            val a = listOf(vv.tenant, vv.namespace, vv.sessionId, vv.openedAtMillis.toString(), vv.audience)
+            if (addressing == null) addressing = a else if (a != addressing) return "MixedSession"
+            if (decision != null && (!person || bindPersonToDecision) &&
+                (vv.tenant != decision.tenant || vv.sessionId != decision.sessionId)
+            ) {
+                return "WrongDecision"
+            }
+            voterRecordFailure(e)?.let { return it }
+        }
+        return null
+    }
+
+    /**
      * The commitment-level voter check (`voter-verification.v1.md` §"The sealed record"). `true` iff
-     * every `vote`, `ballot` and `objection` carries a record and no `evaluation` does; every record's
-     * `issuer` is [issuer] (the one the verifier pinned); all records share one `(tenant, namespace,
-     * session_id, opened_at_millis, audience)`; when [decision] is given, that is the records' own; and
-     * each record re-checks ([verifyVoterRecord]). An explanation with no voter-kind entries passes.
-     * `content_digest` is not re-derived: what it covers is not in the commitment. Twin of Python
-     * `verify_commitment_voters`.
+     * every `vote`, `ballot`, `objection` and `person_decision` carries a record and no `evaluation` or
+     * `proposal` does; every record's `issuer` is [issuer] (the one the verifier pinned); all records share one
+     * `(tenant, namespace, session_id, opened_at_millis, audience)`; when [decision] is given, that is the
+     * records' own; and each record re-checks ([verifyVoterRecord], which branches on the kind). An explanation
+     * with no voter-kind entries passes. `content_digest` is not re-derived: what it covers is not in the
+     * commitment. Twin of Python `verify_commitment_voters`.
+     *
+     * **Fail closed on a person's decision.** A `person_decision` entry is refused unless [personReader] is
+     * `true`: only person-decision.v1's reader rule ([PersonDecision.checkPersonRoute]) rebuilds its
+     * `content_digest`, and without it the entry would verify on any record. A caller that passes
+     * `personReader = true` MUST also run that rule under the decision id the record is bound to.
      */
     fun verifyCommitmentVoters(
         entries: List<ExplanationEntry>,
         issuer: String,
         decision: VoterDecisionRef? = null,
-    ): Boolean {
-        var addressing: List<Any>? = null
-        for (e in entries) {
-            val vv = e.voterVerification
-            if (e.kind !in VOTER_VERIFIED_KINDS) {
-                if (vv != null) return false
-                continue
-            }
-            if (vv == null || vv.issuer != issuer) return false
-            val a = listOf(vv.tenant, vv.namespace, vv.sessionId, vv.openedAtMillis.toString(), vv.audience)
-            if (addressing == null) addressing = a else if (a != addressing) return false
-            if (decision != null && (vv.tenant != decision.tenant || vv.sessionId != decision.sessionId)) return false
-            if (!verifyVoterRecord(e)) return false
-        }
-        return true
-    }
+        personReader: Boolean = false,
+    ): Boolean = commitmentVotersFailure(entries, issuer, decision, personReader) == null
 }
 
 /**
@@ -2229,7 +2284,7 @@ enum class CommitmentVersion { V5, V6 }
  * where an input breaks more than one rule any applicable one may be named, so a caller must branch on
  * the refusal, never on the name.
  */
-class CommitmentRefusal(val rule: String) : IllegalArgumentException(rule)
+open class CommitmentRefusal(val rule: String) : IllegalArgumentException(rule)
 
 /**
  * The digest-function inputs for fields 9-12 ([SeamCrypto.commitmentDigest]). Each digest is `null` when

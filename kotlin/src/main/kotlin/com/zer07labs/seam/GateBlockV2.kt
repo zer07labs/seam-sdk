@@ -22,8 +22,9 @@ import java.security.MessageDigest
  * Every be64 is unsigned (`ULong`, like the Gate v1 reader). Every refusal is a [CommitmentRefusal] whose
  * `rule` is the spec's rule name: `gate_v2_*` / `gate_block_*` (decode and tag rule) or `answer_*` (binding).
  *
- * Reader scope: [compactAnswerFacts] walks the compact answer only as far as `policy_digest`. It does not
- * verify decision-api's signature or anchor, nor canonical form.
+ * Reader scope: [compactAnswerFacts] walks the compact answer only as far as `policy_digest`, which is all the
+ * answer-binding rule and the seal-kind cross-check ([GateBlockV3.checkSealKind]) read. It does not verify
+ * decision-api's signature or anchor, nor canonical form.
  */
 object GateBlockV2 {
     /** The version byte leading a Gate body v2 (inside the hashed body). */
@@ -174,10 +175,25 @@ object GateBlockV2 {
             return take(n)
         }
 
-        fun sym() {
-            if (u8() == 0xFF) text()
+        /** A `sym`: its table index, or `null` for an out-of-table string (`0xFF ‖ str`). */
+        fun sym(): Int? {
+            val i = u8()
+            if (i == 0xFF) {
+                text()
+                return null
+            }
+            return i
         }
     }
+
+    /** decision-api's closed `instruction.kind` table (gate-response v2 §5.2): the compact byte indexes it. */
+    val INSTRUCTION_KINDS: List<String> = listOf("delegate", "option", "escalate", "refuse")
+
+    /** The closed `explore.arm` table (gate-response v2 §2.4): the compact byte indexes it. */
+    val EXPLORE_ARMS: List<String> = listOf("explore", "control")
+
+    // AUTHORITIES[1] in decision-api's compact symbol table: the `exploration` authority.
+    private const val AUTHORITY_EXPLORATION = 1
 
     private fun uuidText(b: ByteArray): String {
         val h = b.joinToString("") { "%02x".format(it.toInt() and 0xFF) }
@@ -186,8 +202,9 @@ object GateBlockV2 {
 
     /**
      * Walk decision-api's compact answer (gate-response v2 §5.2) in layout order up to `policy_digest`. Any
-     * overrun, a wrong prefix, an unknown unit source, an over-long varint, an empty string or a non-UTF-8 key
-     * id is `answer_unreadable`.
+     * overrun, a wrong prefix, an unknown unit source, an over-long varint, an empty string, a non-UTF-8 key
+     * id, an `instruction.kind` byte outside 0..=3 or an `explore.arm` byte outside 0..=1 is `answer_unreadable`
+     * (both tables are closed; seam-runtime `gate_answer::compact_facts`).
      */
     fun compactAnswerFacts(payload: ByteArray): GateAnswerFacts {
         val w = Walk(payload)
@@ -221,16 +238,21 @@ object GateBlockV2 {
             }
             else -> throw refused("answer_unreadable")
         }
-        w.u8() // action
+        val automate = w.u8() == 0 // action: 0 automate
         if (bit(1)) w.text() // outcome
         if (bit(2)) w.sym() // route_reason
         if (bit(3) && w.u8() == 2) w.sym() // path: interim rule
-        w.u8() // instruction.kind
+        val kind = w.u8() // instruction.kind
+        if (kind >= INSTRUCTION_KINDS.size) throw refused("answer_unreadable")
         if (bit(11)) w.text() // instruction.option
-        w.sym() // authority
+        val byExploration = w.sym() == AUTHORITY_EXPLORATION // authority
         w.sym() // status
+        var exploreArm: String? = null
         if (bit(4)) {
-            w.take(3) // explore: arm, propensity_bp
+            val arm = w.u8() // explore.arm
+            if (arm >= EXPLORE_ARMS.size) throw refused("answer_unreadable")
+            exploreArm = EXPLORE_ARMS[arm]
+            w.take(2) // propensity_bp
             w.text() // experiment_id
         }
         if (bit(5)) {
@@ -249,7 +271,12 @@ object GateBlockV2 {
         w.varint() // config.rev
         w.take(32) // config.doc_sha256
         val policyDigest = w.take(32)
-        return GateAnswerFacts(inputsHash, unitSource, unitDigest, keyId, policyDigest, prepareId, bit(4))
+        return GateAnswerFacts(
+            inputsHash, unitSource, unitDigest, keyId, policyDigest, prepareId, bit(4),
+            instruction = INSTRUCTION_KINDS[kind],
+            exploreArm = exploreArm,
+            revealedDraw = automate && byExploration && exploreArm == "explore",
+        )
     }
 
     /**
@@ -287,7 +314,14 @@ data class GateBodyV2(
     val givenUpAtMs: ULong? = null,
 )
 
-/** The answer fields the binding rule reads. `unitKeyId` is set only for a `business_event_id` unit. */
+/**
+ * The answer fields the binding rule and the seal-kind cross-check read. `unitKeyId` is set only for a
+ * `business_event_id` unit.
+ *
+ * [instruction] is the signed `instruction.kind` word ([GateBlockV2.INSTRUCTION_KINDS]); [exploreArm] is
+ * `explore` / `control`, or `null` when the answer carries no `explore`. [revealedDraw] is
+ * decision-lifecycle-rules.v1 §2 step 2's draw: action `automate`, authority `exploration` and arm `explore`.
+ */
 data class GateAnswerFacts(
     val inputsHash: ByteArray,
     val unitSource: String,
@@ -296,6 +330,9 @@ data class GateAnswerFacts(
     val policyDigest: ByteArray,
     val prepareId: String?,
     val explore: Boolean,
+    val instruction: String,
+    val exploreArm: String?,
+    val revealedDraw: Boolean,
 ) {
     override fun equals(other: Any?): Boolean =
         other is GateAnswerFacts &&
@@ -305,11 +342,14 @@ data class GateAnswerFacts(
             unitKeyId == other.unitKeyId &&
             policyDigest.contentEquals(other.policyDigest) &&
             prepareId == other.prepareId &&
-            explore == other.explore
+            explore == other.explore &&
+            instruction == other.instruction &&
+            exploreArm == other.exploreArm &&
+            revealedDraw == other.revealedDraw
 
     override fun hashCode(): Int = listOf(
         inputsHash.contentHashCode(), unitSource, unitDigest.contentHashCode(), unitKeyId,
-        policyDigest.contentHashCode(), prepareId, explore,
+        policyDigest.contentHashCode(), prepareId, explore, instruction, exploreArm, revealedDraw,
     ).hashCode()
 }
 

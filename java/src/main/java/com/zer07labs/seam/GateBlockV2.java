@@ -9,6 +9,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -32,7 +33,9 @@ import java.util.Objects;
  * / {@code gate_block_*} (decode and tag rule) or {@code answer_*} (binding).
  *
  * <p>Reader scope: {@link #compactAnswerFacts(byte[])} walks the compact answer only as far as {@code
- * policy_digest}. It does not verify decision-api's signature or anchor, nor canonical form.
+ * policy_digest}, which is all the answer-binding rule and the seal-kind cross-check ({@link
+ * GateBlockV3#checkSealKind}) read. It does not verify decision-api's signature or anchor, nor
+ * canonical form.
  */
 public final class GateBlockV2 {
   private GateBlockV2() {}
@@ -76,9 +79,24 @@ public final class GateBlockV2 {
       String reason,
       Long givenUpAtMs) {}
 
+  /** decision-api's closed {@code instruction.kind} table (gate-response v2 §5.2): the byte indexes it. */
+  public static final List<String> INSTRUCTION_KINDS =
+      List.of("delegate", "option", "escalate", "refuse");
+
+  /** The closed {@code explore.arm} table (gate-response v2 §2.4): the compact byte indexes it. */
+  public static final List<String> EXPLORE_ARMS = List.of("explore", "control");
+
+  // AUTHORITIES[1] in decision-api's compact symbol table: the `exploration` authority.
+  private static final int AUTHORITY_EXPLORATION = 1;
+
   /**
-   * The answer fields the binding rule reads. {@code unitKeyId} is set only for a {@code
-   * business_event_id} unit. A compact answer carries no domain.
+   * The answer fields the binding rule and the seal-kind cross-check read. {@code unitKeyId} is set
+   * only for a {@code business_event_id} unit. A compact answer carries no domain.
+   *
+   * <p>{@code instruction} is the signed {@code instruction.kind} word ({@link #INSTRUCTION_KINDS});
+   * {@code exploreArm} is {@code "explore"} / {@code "control"}, or {@code null} when the answer
+   * carries no {@code explore}. {@code revealedDraw} is decision-lifecycle-rules.v1 §2 step 2's draw:
+   * action {@code automate}, authority {@code exploration} and arm {@code explore}.
    */
   public record GateAnswerFacts(
       byte[] inputsHash,
@@ -87,7 +105,10 @@ public final class GateBlockV2 {
       String unitKeyId,
       byte[] policyDigest,
       String prepareId,
-      boolean explore) {
+      boolean explore,
+      String instruction,
+      String exploreArm,
+      boolean revealedDraw) {
     @Override
     public boolean equals(Object o) {
       return o instanceof GateAnswerFacts f
@@ -97,7 +118,10 @@ public final class GateBlockV2 {
           && Objects.equals(unitKeyId, f.unitKeyId)
           && Arrays.equals(policyDigest, f.policyDigest)
           && Objects.equals(prepareId, f.prepareId)
-          && explore == f.explore;
+          && explore == f.explore
+          && Objects.equals(instruction, f.instruction)
+          && Objects.equals(exploreArm, f.exploreArm)
+          && revealedDraw == f.revealedDraw;
     }
 
     @Override
@@ -109,7 +133,10 @@ public final class GateBlockV2 {
           unitKeyId,
           Arrays.hashCode(policyDigest),
           prepareId,
-          explore);
+          explore,
+          instruction,
+          exploreArm,
+          revealedDraw);
     }
   }
 
@@ -299,8 +326,14 @@ public final class GateBlockV2 {
       return take(n);
     }
 
-    void sym() {
-      if (u8() == 0xFF) text();
+    /** A {@code sym}: its table index, or {@code -1} for an out-of-table string ({@code 0xFF ‖ str}). */
+    int sym() {
+      int i = u8();
+      if (i == 0xFF) {
+        text();
+        return -1;
+      }
+      return i;
     }
   }
 
@@ -320,7 +353,9 @@ public final class GateBlockV2 {
   /**
    * Walk decision-api's compact answer (gate-response v2 §5.2) in layout order up to {@code
    * policy_digest}. Any overrun, a wrong prefix, an unknown unit source, an over-long varint, an empty
-   * string or a non-UTF-8 key id is {@code answer_unreadable}.
+   * string, a non-UTF-8 key id, an {@code instruction.kind} byte outside {@code 0..=3} or an {@code
+   * explore.arm} byte outside {@code 0..=1} is {@code answer_unreadable} (both tables are closed;
+   * seam-runtime {@code gate_answer::compact_facts}).
    */
   public static GateAnswerFacts compactAnswerFacts(byte[] payload) {
     Walk w = new Walk(payload);
@@ -355,16 +390,21 @@ public final class GateBlockV2 {
     } else {
       throw refused("answer_unreadable");
     }
-    w.u8(); // action
+    boolean automate = w.u8() == 0; // action: 0 automate
     if (bit(presence, 1)) w.text(); // outcome
     if (bit(presence, 2)) w.sym(); // route_reason
     if (bit(presence, 3) && w.u8() == 2) w.sym(); // path: interim rule
-    w.u8(); // instruction.kind
+    int kind = w.u8(); // instruction.kind
+    if (kind >= INSTRUCTION_KINDS.size()) throw refused("answer_unreadable");
     if (bit(presence, 11)) w.text(); // instruction.option
-    w.sym(); // authority
+    boolean byExploration = w.sym() == AUTHORITY_EXPLORATION; // authority
     w.sym(); // status
+    String exploreArm = null;
     if (bit(presence, 4)) {
-      w.take(3); // explore: arm, propensity_bp
+      int arm = w.u8(); // explore.arm
+      if (arm >= EXPLORE_ARMS.size()) throw refused("answer_unreadable");
+      exploreArm = EXPLORE_ARMS.get(arm);
+      w.take(2); // propensity_bp
       w.text(); // experiment_id
     }
     if (bit(presence, 5)) {
@@ -384,7 +424,16 @@ public final class GateBlockV2 {
     w.take(32); // config.doc_sha256
     byte[] policyDigest = w.take(32);
     return new GateAnswerFacts(
-        inputsHash, unitSource, unitDigest, keyId, policyDigest, prepareId, bit(presence, 4));
+        inputsHash,
+        unitSource,
+        unitDigest,
+        keyId,
+        policyDigest,
+        prepareId,
+        bit(presence, 4),
+        INSTRUCTION_KINDS.get(kind),
+        exploreArm,
+        automate && byExploration && "explore".equals(exploreArm));
   }
 
   private static boolean bit(int presence, int n) {
