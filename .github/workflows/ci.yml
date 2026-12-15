@@ -128,8 +128,8 @@ jobs:
         run: make generate
       # The SDK's contract-freshness gate: assert the just-generated stubs carry the surface the
       # hand-written clients call, per language (the SDK analogue of the runtime's published-surface
-      # gate). STREAM=1 + EVENTS=1 are permanent hard gates: the BSR module carries the streamed-payload
-      # mirror fields and SeamEvents.ReportEventsConsumed, so their absence here is a regression.
+      # gate). STREAM=1 is a permanent hard gate: the BSR module carries the streamed-payload mirror
+      # fields, so their absence here is a regression. EVENTS=1 is a no-op since ReportEventsConsumed was deleted.
       #
       # This also hard-gates the WHOLE RPC surface against contract/rpc-manifest.txt, in both
       # directions and per language. A verb that lands on the contract and is never wired into the

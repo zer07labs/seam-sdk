@@ -39,7 +39,7 @@ Branch `dl-sdk-req` off main `0ba2cc1` (v0.180.0), worktree `/Users/Shared/zer07
 - Go `go/ids/ids.go`, `go/refusal/refusal.go:23-95`; Java `java/src/main/java/com/zer07labs/seam/{SeamIds,Refusals}.java`; Kotlin `kotlin/src/main/kotlin/com/zer07labs/seam/{SeamIds,Refusals}.kt`.
 - Contract gate: `scripts/check-contract.sh` (stubs vs manifest only; already lists PrepareDecision + fields).
 - Runtime sources (read via `git show origin/main:` in seam-runtime, never its working tree): seam.proto (Decision lifecycle section, RunDecisionRequest, CommitRequest, PrepareDecision); seam-traits lib.rs `GateRefusalCode`/`GateRetryClass`/`GateMetaKey`; seam-types ids.rs `DecisionIdV2::new`; docs/specs decision-lifecycle-api.v1.md, error-model.md "Gate refusals".
-- Docs: `COMPATIBILITY.md:171` adapters row; `CHANGELOG.md:35` Unreleased; `DECISIONS.md:3641-3655` "not wired"; `README.md`.
+- Docs: `COMPATIBILITY.md:171` adapters row; `CHANGELOG.md:17` Unreleased; `DECISIONS.md:3641-3655` "not wired"; `README.md`.
 
 ## Checkpoints (l1-sdk-req)
 - 2026-12-03 plan written (2 review rounds).
@@ -2450,7 +2450,7 @@ review audiences, and over one-PR-per-phase because several phases are too small
 
 | Path | Purpose |
 |---|---|
-| `scripts/check-contract.sh` | The contract gate. Exit codes: 0 ok · 1 RPC/Authorize/admin stale · 2 stream fields · 3 stubs absent · 4 ReportEventsConsumed · 5 RPC manifest · 6 field/enum manifest · 7 structural precondition · 8 event field manifest. |
+| `scripts/check-contract.sh` | The contract gate. Exit codes: 0 ok · 1 RPC/Authorize/admin stale · 2 stream fields · 3 stubs absent · (4 retired) · 5 RPC manifest · 6 field/enum manifest · 7 structural precondition · 8 event field manifest. |
 | `contract/rpc-manifest.txt` | Verb surface — **`seam.api.v1` only**; the gap Phase 5 closes. |
 | `contract/field-manifest.txt` | Field surface, and the record of which fields are declared-not-interpreted. |
 | `contract/event-field-manifest.txt` | `seam.event.v1` field surface. |
@@ -5522,7 +5522,7 @@ Branch `feat/384-clearance-391-flake` off `009728f`. One PR.
 - `ts/src/client.ts`: `CredentialedCallOptions` :139-146; `call()` :175; `credentialedCall` :1375-1406; `getDecision` :1940, `replayDecision` :1949, `getCommitmentProof` :2008, `verifyDecision` :2210-2215; clearance docs :507-508, :678-679. `ts/src/admin.ts:116-132`: union/set + InvalidArgumentError precedent. `ts/tests/unit_plumbing.test.ts:88`.
 - `go/routing/routing.go` + `go/routing/routing_test.go:27-75`: metadata helper + raw-invoke test pattern (gen stubs are outside the go module).
 - `java/src/main/java/com/zer07labs/seam/TenantRouting.java:33-90`, `java/src/test/java/com/zer07labs/seam/TenantRoutingTest.java:45-120`; `kotlin/src/main/kotlin/com/zer07labs/seam/TenantRouting.kt:26-60`, `kotlin/src/test/kotlin/com/zer07labs/seam/TenantRoutingTest.kt:62-88`: interceptor + in-process test pattern. `grpc-stub` is test-only.
-- `COMPATIBILITY.md` §4 :345, identity table :367-380 (`x-seam-tenant` row :375). the `DEFERRED.md` #273 Q2 line (removed by P6). `CHANGELOG.md:35` Unreleased.
+- `COMPATIBILITY.md` §4 :345, identity table :367-380 (`x-seam-tenant` row :375). the `DEFERRED.md` #273 Q2 line (removed by P6). `CHANGELOG.md:17` Unreleased.
 - `python/tests/test_compatibility_citations_resolve.py`: checks file:line citations in COMPATIBILITY/DECISIONS/PROGRESS (slack 3), incl. this section; use repo-relative paths.
 - Release: `.github/workflows/release-on-runtime.yml` (version must equal the runtime's), `publish.yml` (v* tag).
 - #391: `scripts/test_release_refire_gate.py` ~:569.

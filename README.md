@@ -84,14 +84,14 @@ and probes the emitted stubs:
 - **`SeamTrust.VerifyPartyAttestation`** (the A4 RPC the attestation client calls) — a **hard gate**;
   a stale contract missing it exits non-zero.
 - the **streamed-payload mirror fields** (`session_lifecycle` tag 21, `chain_head_attestation` tag 22,
-  `DecisionSealed.ciphertext_digest` tag 10, `AuditEntryEvent.actor` tag 4) and
-  **`SeamEvents.ReportEventsConsumed`** — **permanent hard gates** (`STREAM=1` / `EVENTS=1`, set in CI).
+  `DecisionSealed.ciphertext_digest` tag 10, `AuditEntryEvent.actor` tag 4) — a **permanent hard gate**
+  (`STREAM=1`, set in CI). The `ReportEventsConsumed` probe retired with the RPC (exit 4 is never reused).
   Each probe checks the Python and TypeScript stubs **independently**, so a partial regen that leaves one
   language stale fails loudly.
 
 > **BSR state (re-probed 2026-08-31, `buf build buf.build/zer07labs/seam` → descriptor, module commit
 > `4bf014bd5b194010b569ec6bbc006d60`):** the BSR carries the full surface — `VerifyPartyAttestation`,
-> all four streamed-payload mirror fields, and `ReportEventsConsumed`. Their absence is now a
+> and all four streamed-payload mirror fields. Their absence is now a
 > regression, which is why the gates above are permanent.
 >
 > It also carries the coordination surface: `PolicyEnforcement`
