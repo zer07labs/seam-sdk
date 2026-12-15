@@ -95,7 +95,7 @@ That costs **content** coverage, not linkage, and the `unverified content` line 
 run, zero included, naming the kinds:
 
 ```
-  unverified content: 2 link(s) of unmodelled kind: GRAPH_COMMIT, RETENTION_HOLD (first seq 2)
+  unverified content: 2 link(s) of unmodelled kind: GRAPH_COMMIT, RETENTION_HOLD (first event dev/e2)
                       LINKAGE verified — folded into the head above, exactly as for a kind
                       this build models. CONTENT not verified: no payload model, so the
                       digest was not recomputed, and these are in NO recompute count.
@@ -129,11 +129,10 @@ event, not a forgery. Two copies of one event that differ **only** in `flow_ref`
 duplicate) and reported as a warning, exit 0:
 
 ```
-  WARNING           : FLOW_REF_CONFLICT — event_id dev/d1#1 (seq 1) arrived twice with different flow_ref stamps: …
+  WARNING           : FLOW_REF_CONFLICT — event dev/d1#1 arrived twice with different flow_ref stamps: …
 ```
 
-The same warning is raised when an event's `flow_ref` names another `flow_id`/`env` than its flow-kind
-`chain` (tag 29). Identical stamps warn nothing. A copy that differs in anything inside the identity,
+Identical stamps warn nothing. A copy that differs in anything inside the identity,
 `stream_id` included, is still the hard `CHAIN VERIFICATION FAILED` (exit 2). Under `--json` the warnings
 are a `"warnings"` array, present only when non-empty. Treat a `flow_ref` as a label you were told, never
 as something this tool proved. (Checking `flow_ref.env` against the env a v6 Commitment seals needs the
@@ -142,79 +141,36 @@ record's env, which the event stream does not carry: not checked yet.)
 #### Stage B position (`chain_locator`, tag 34) — 0.17.0
 
 A port-sealed `DECISION_SEALED` may carry `chain_locator` (`{tenant, flow_id, env, version, stripe,
-flow_seq}`): its Stage B chain and its gap-free position on it. The position replaces envelope `seq` and
-`tenant_seq`, which seam-event.v1 retires at T2. The locator is unsealed but **inside the event's
-identity**: two copies of one `event_id` that differ only in `flow_seq` are a hard failure, not a
+flow_seq}`): its Stage B chain and its gap-free position on it. The locator is unsealed but **inside the
+event's identity**: two copies of one `event_id` that differ only in `flow_seq` are a hard failure, not a
 duplicate. It is refused when it names no Stage B chain (`MALFORMED LOCATOR`), sits on a `LEARNING_*`
-event, or names another tenant. In JSON, all six members are required when present. When an event carries
-no `seq`, a refusal names it as `seq 0 (flow_seq F on tenant/flow/env/vV/sS)`.
+event, or names another tenant. In JSON, all six members are required when present. A refusal names an
+event as `event <event_id>`, followed by ` (flow_seq F on tenant/flow/env/vV/sS)` when it carries a
+locator.
 
-#### Chain-keyed chains (`chain`, tag 29) — `chain_bundle` v2
+#### No outbox position (`seq`, `tenant_seq`, `chain`) — 0.18.0
 
-A chained event that carries `chain` (`{flow_id, env, seq, kind, version}`; present-but-empty is the cell
-chain) is walked on the chain its key names, `K = (kind, stream_id, tenant, flow_id, env, version)`,
-starting at `genesis(K)` (a domain-separated SHA-256 of K, domain `seam.audit.chain-genesis.v2`, the u32
-version framed last; never 32 zero bytes). `chain.seq` must be the entry's position on that chain, and a
-key outside the table (unknown kind, invalid `stream_id`, a flow chain with an env other than
-`sandbox`/`live`, a version on a cell, tenant or live key (`live_key_has_version`), a sandbox key without
-one (`sandbox_version_missing`), …) is refused. An entry relabelled into a sibling chain or sibling
-version, or re-stamped onto another stream, fails at its first link. An event without `chain` stays on the
-legacy rule: one chain per tenant, from the zero genesis. Each keyed chain is printed (JSON `"chains"`,
-with its `version`, present only when non-empty).
+seam-runtime#2821 deleted envelope `seq` (tag 3), `tenant_seq` (tag 25) and `chain` (tag 29, `ChainRef`),
+and `EventRedriven.original_seq` (tag 3); all are reserved. This build does not model them. On either
+transport they are unknown fields: ignored, and outside the event's identity, so a copy that still
+carries one is the same event as a copy that does not. An event's identity is its `event_id` and its
+`chain_locator`, plus the rest of its content.
+
+The walk takes the file's order: no event carries a position to sort by. Each tenant's links must appear
+in chain order, and a file that has them out of order fails as `BROKEN CHAIN` (exit 2). Keep an export in
+the order the stream delivered it.
+
+There is no chain-keyed walk and no `--chain <SELECTOR>` any more (both read tag 29). Every chained event
+is on its tenant's chain, from the zero genesis, as the runtime's own verifier walks it since the same
+change.
 
 `flow_ref.version` is required in JSON and must be `≥ 1` on sandbox (else the event is refused,
 `flow_ref_sandbox_version_missing`); on live it is `0` before Promote or the promoted version after.
-`FLOW_REF_CONFLICT` compares the version against the chain on sandbox only.
 
-**One chain alone — `--chain <SELECTOR>`** (0.6.0, Flows W5). A stream usually holds several keyed
-chains: a flow's Live chain, one Sandbox chain per version, the tenant chain and the cell chain. Every
-chain is already walked independently, from its own genesis. `--chain` keeps only the events tag 29 places
-on one chain, so that chain is verified alone and reported with `selected_chain` and
-`skipped_other_chains` in JSON:
-
-```
-seam-verify chain stream.jsonl --chain flow:acme:flow-fraud:live
-seam-verify chain stream.jsonl --chain flow:acme:flow-fraud:sandbox:2
-seam-verify chain stream.jsonl --chain tenant:acme        # or: --chain cell
-```
-
-The tenant may not contain `:`; the flow id may, since env and version are read from the right. A
-selector the chain-key table refuses (a Live version, a Sandbox without one) is a usage error. A
-selection with no events, or one spanning two `stream_id`s, exits 1. It never reports a green over
-nothing. An entry relabelled onto the selected chain is kept, so the walk refuses it rather than dropping
-it, and an entry whose tag-29 key the chain-key table refuses fails the run whatever chain it names,
-exactly as without `--chain`. A tamper on one chain fails that chain only, so the other chains still verify alone. `--chain` does
-not pair with `--from-anchor` / `--expect-anchor`, because an anchor attests a per-tenant chain.
-
-This build checks **integrity only** for keyed chains. Authenticity over them needs attestation v3, which
-this build carries but does not verify, so `--issuer` and `bundle` refuse a window that contains a keyed
-chain rather than vouch for it.
-
-**`CHAIN_MANIFEST`** (0.7.0, Flows W5, D-163; runtime 0.117.0). The tenant's signed list of its flow chains
-(tag 30) is modelled on both transports. The integrity walk checks, for each one:
-
-- its structure: chains strictly ascending, each entry a valid flow key, `state` 1-4, an empty chain at
-  `genesis(K)` (`MALFORMED MANIFEST (<rule>)`);
-- its entry digest, recomputed from its own fields under `seam.audit.chain-manifest-entry.v1` over the
-  preimage of the domain it was sealed with and the signature, with the envelope classification `Internal`
-  (`ENTRY REWRITE`);
-- for a domain v2 manifest, that it sits on its tenant chain at `tenant_len`, after `tenant_head`
-  (`MANIFEST_TENANT_HEAD_MISMATCH`);
-- for a domain v1 manifest, that no v2 manifest precedes it on its tenant chain (`MANIFEST_DOWNGRADE`);
-- V7: every chain it lists has its listed head at its listed length (`MANIFEST_HEAD_MISMATCH`), and a
-  listed non-empty chain is in the stream (`CHAIN_MISSING`). `--chain` skips V7, since the chains a tenant
-  manifest lists are outside the selection.
-
-**Domain v1** (0.7.1, runtime 0.115-0.116, before D-163). Those manifests are still on live streams. They
-signed fields 1-8 only, under `seam.audit.chain-manifest.v1`. The wire carries no version, so a manifest
-with `tenant_len` 0 and an empty `tenant_head` is v1: a v2 manifest always signs a 32-byte head. The choice
-is signed, not trusted. A v2 manifest stripped to that shape no longer recomputes its digest. 0.7.0 refused
-every v1 manifest as `ENTRY REWRITE`.
-
-The signature, under either domain, is checked against a pinned issuer by
-`seam_verify::manifest::verify_signature`. The CLI cannot reach it yet, because `--issuer` still refuses
-keyed chains. Not checked: V9 `CHAIN_UNDECLARED` completeness, V10 `MANIFEST_STALE`, and the
-governing-doc checks that need the CP-signed doc history.
+**`CHAIN_MANIFEST` is refused** (`OLD CHAIN SIGNING`, exit 2), by its payload (tag 30) or its kind. The old
+chain signing that appended manifests is deleted (seam-runtime#2817) and this build verifies none. The
+format stays in the library (`seam_verify::manifest`: preimage, digests, structure and
+`verify_signature`), pinned by the runtime's vectors.
 
 #### AUTHENTICITY — `chain <FILE> --issuer <AID>`
 
@@ -298,7 +254,7 @@ of a kind it does not model is **uncovered**: its content was never checked. Spe
 REFUSED (--issuer)
 
 UNCOVERED ENTRY — 1 chained entry carries an action or kind this build cannot recompute, so its content is unverified, and --issuer refuses to report a green chain over content it never checked (spec (b′): uncovered is REFUSED under --issuer). A rewritten entry relabelled to an unknown action would otherwise verify. A newer producer needs a newer seam-verify.
-  seq 7, tenant "acme", kind "AUDIT_ENTRY", action "hold_extended"
+  event "dev/legal-hold:hold_placed:d2#7", tenant "acme", kind "AUDIT_ENTRY", action "hold_extended"
   (`chain --issuer <AID> --allow-uncovered` prints a diagnostic report of them; it still exits 2)
 ```
 
@@ -319,7 +275,7 @@ AUTHENTICITY NOT ESTABLISHED: 1 uncovered chained entry (--allow-uncovered diagn
   unverified content: 0 (every link's kind is modelled by this build)
   entries recomputed: 18 (audit, attestation and erasure entry digests)
   uncovered         : 1
-    seq 7, tenant "acme", kind "AUDIT_ENTRY", action "hold_extended"
+    event "dev/legal-hold:hold_placed:d2#7", tenant "acme", kind "AUDIT_ENTRY", action "hold_extended"
   tenants           : 3
     "": links 2, head ed218495295782755877f245fd62fde9881ed93258439ba9e68c8c26fc4f3aaf
       attestations 1 (issuer-signed), covered prefix 1 links, records recomputed 0, entries recomputed 2, uncovered 0
@@ -344,8 +300,8 @@ no `entries recomputed` or `uncovered` keys, and a rewrite or uncovered entry ar
   checks only events carrying a payload, a digest and a checksum. Spec clause (c) and §Versioning refuse
   such a record with no link qualifier.
 * **The first defect named.** This build recomputes every entry before it checks any attestation; the
-  runtime does both per event, in sequence order. On a stream with an attestation defect at seq 3 and a
-  rewritten entry at seq 9, the runtime names the attestation and this build names the `ENTRY REWRITE`.
+  runtime does both per event, in stream order. On a stream with an attestation defect at its third
+  event and a rewritten entry at its ninth, the runtime names the attestation and this build names the `ENTRY REWRITE`.
   Both exit 2, and on a single-defect stream they agree.
 * **Library placement.** The uncovered refusal lives in the library, so an embedder and `bundle` get it
   too; the runtime refuses in its CLI only. An embedder can opt into the diagnostic with

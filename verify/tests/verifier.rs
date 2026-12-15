@@ -62,7 +62,7 @@ fn stub_payload(kind: &str) -> Option<(&'static str, &'static str)> {
 /// helper-built stream satisfies the kind/payload binding and each test keeps exercising what it names.
 fn event(seq: u64, kind: &str, prev: &[u8], digest: Option<&[u8]>, extra: &str) -> String {
     let mut s = format!(
-        r#"{{"schema_version":"seam-event.v1","stream_id":"dev","event_id":"dev/e{seq}","seq":{seq},"kind":"{kind}","prev_checksum":"{}""#,
+        r#"{{"schema_version":"seam-event.v1","stream_id":"dev","event_id":"dev/e{seq}","kind":"{kind}","prev_checksum":"{}""#,
         b64(prev)
     );
     if let Some(d) = digest {
@@ -190,7 +190,7 @@ fn two_chain_anchors_over_a_quiet_stream_are_not_a_forgery() {
     let mut c = chain(3);
     for occurred in ["100", "200"] {
         c.push(format!(
-            r#"{{"schema_version":"seam-event.v1","stream_id":"dev","event_id":"dev/chain-anchor:3#3","seq":3,"kind":"AUDIT_ENTRY","prev_checksum":"","occurred_at":{occurred},"audit_entry":{{"action":"chain_anchor","subject":"audit-chain","reason":"len=3"}}}}"#
+            r#"{{"schema_version":"seam-event.v1","stream_id":"dev","event_id":"dev/chain-anchor:3#3","kind":"AUDIT_ENTRY","prev_checksum":"","occurred_at":{occurred},"audit_entry":{{"action":"chain_anchor","subject":"audit-chain","reason":"len=3"}}}}"#
         ));
     }
     let (code, out) = run("anchors", &c, &[]);
@@ -205,7 +205,7 @@ fn an_advisory_event_does_not_advance_the_head() {
     let mut c = chain(3);
     c.insert(
         1,
-        r#"{"schema_version":"seam-event.v1","stream_id":"dev","event_id":"dev/ld1","seq":1,"kind":"LEARNING_DECISION","prev_checksum":"","learning_decision":{}}"#.to_string(),
+        r#"{"schema_version":"seam-event.v1","stream_id":"dev","event_id":"dev/ld1","kind":"LEARNING_DECISION","prev_checksum":"","learning_decision":{}}"#.to_string(),
     );
     let (code, out) = run("advisory", &c, &[]);
     assert_eq!(code, VERIFIED, "{out}");
@@ -219,13 +219,13 @@ fn an_advisory_event_does_not_advance_the_head() {
 fn an_unchained_non_advisory_event_fails_the_stream() {
     let mut c = chain(3);
     c.push(
-        r#"{"schema_version":"seam-event.v1","stream_id":"dev","event_id":"dev/old","seq":99,"kind":"DECISION_SEALED","prev_checksum":"","payload":{"decision_id":"old"}}"#
+        r#"{"schema_version":"seam-event.v1","stream_id":"dev","event_id":"dev/old","kind":"DECISION_SEALED","prev_checksum":"","payload":{"decision_id":"old"}}"#
             .to_string(),
     );
 
     let (code, out) = run("unchained", &c, &[]);
     assert_eq!(code, FAILED, "an unchained chained kind must fail:\n{out}");
-    assert!(out.contains("UNCHAINED EVENT — seq 99"), "{out}");
+    assert!(out.contains("UNCHAINED EVENT — event dev/old"), "{out}");
 }
 
 /// S9-O7 regression: tags 19/20 stripped off the LAST link. No next link catches the strip, so before
@@ -272,23 +272,22 @@ fn garbage_is_a_parse_error_not_a_green_chain() {
     }
 }
 
+/// No event carries an outbox position (tag 3 is reserved, seam-runtime#2821): the walk takes the file's
+/// order, as the runtime's verifier does, so a file whose links are out of their chain's order fails as a
+/// broken chain. A file in chain order verifies.
 #[test]
-fn out_of_order_delivery_is_fine_but_a_real_reorder_is_not() {
-    // Delivery is unordered (retries, replays, merged shards), so the LINE order must not matter...
+fn stream_order_is_the_walk_order() {
+    let (code, out) = run("in-order", &chain(5), &[]);
+    assert_eq!(code, VERIFIED, "{out}");
+
     let mut c = chain(5);
     c.swap(1, 4);
     let (code, out) = run("shuffled", &c, &[]);
     assert_eq!(
-        code, VERIFIED,
-        "out-of-order delivery is legitimate:\n{out}"
+        code, FAILED,
+        "an out-of-order file is a broken chain:\n{out}"
     );
-
-    // ...but rewriting the sequence numbers so events genuinely change places is a rewrite of history.
-    let mut c = chain(5);
-    c[1] = c[1].replace("\"seq\":1", "\"seq\":3");
-    c[3] = c[3].replace("\"seq\":3", "\"seq\":1");
-    let (code, out) = run("reordered", &c, &[]);
-    assert_eq!(code, FAILED, "a genuine reorder MUST fail:\n{out}");
+    assert!(out.contains("BROKEN CHAIN"), "{out}");
 }
 
 // ── CLI hardening ─────────────────────────────────────────────────────────────────────────────────────
@@ -393,7 +392,7 @@ fn two_audit_entries_differing_only_in_payload_do_not_dedupe_into_one() {
     let digest = Sha256::digest(b"audit").to_vec();
     let audit = |reason: &str| {
         format!(
-            r#"{{"schema_version":"seam-event.v1","stream_id":"dev","event_id":"dev/audit:2#2","seq":2,"kind":"AUDIT_ENTRY","prev_checksum":"{}","digest":"{}","checksum":"{}","audit_entry":{{"action":"execute.scope_deny","subject":"agent-1","reason":"{reason}"}}}}"#,
+            r#"{{"schema_version":"seam-event.v1","stream_id":"dev","event_id":"dev/audit:2#2","kind":"AUDIT_ENTRY","prev_checksum":"{}","digest":"{}","checksum":"{}","audit_entry":{{"action":"execute.scope_deny","subject":"agent-1","reason":"{reason}"}}}}"#,
             b64(&head_after),
             b64(&digest),
             b64(&link(&head_after, &digest))
@@ -417,15 +416,15 @@ fn an_unmodelled_kind_is_verified_as_a_link_but_disclosed_as_unverified_content(
     //             and advance `running_head` exactly as for a kind it models, because the link check
     //             needs no payload semantics". Skipping it instead "falsely reports the chain broken
     //             at the next link" — which is why there is a modelled link AFTER the unmodelled one
-    //             here: if the head did not advance through it, seq 3 is where it would show.
+    //             here: if the head did not advance through it, event e3 is where it would show.
     //
     //   content — its digest "cannot be recomputed from a payload the consumer cannot parse", so it
     //             MUST be disclosed as unverified content and MUST NOT be folded into a green claim.
     //
-    // The AUDIT_ENTRY at seq 1 is the load-bearing fixture, not decoration. It is chained, it is
+    // The AUDIT_ENTRY at e1 is the load-bearing fixture, not decoration. It is chained, it is
     // modelled, and this verifier never recomputes a record digest for it — so it sits in precisely
     // the population a reader would confuse with an unmodelled kind if the disclosure were left to be
-    // inferred from `links - records_recomputed`. The counter has to isolate seq 2 and leave seq 1
+    // inferred from `links - records_recomputed`. The counter has to isolate e2 and leave e1
     // alone; a disclosure that merely counted "links we did not recompute" would say 2 here.
     let c = chain_of(&[
         ("DECISION_SEALED", ""),
@@ -451,7 +450,7 @@ fn an_unmodelled_kind_is_verified_as_a_link_but_disclosed_as_unverified_content(
         "the MUST: disclose it, count it, and NAME the kind so a reader knows what went unchecked:\n{out}"
     );
     assert!(
-        out.contains("(first seq 2)"),
+        out.contains("(first event dev/e2)"),
         "the disclosure must point at the event, not just assert a number:\n{out}"
     );
     assert!(

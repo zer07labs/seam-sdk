@@ -39,13 +39,11 @@ fn body(rows: &[Value]) -> String {
     rows.iter().map(|r| r.to_string() + "\n").collect()
 }
 
-/// The stream with `edit` applied to the row at `seq`.
-fn mutated(seq: u64, edit: impl FnOnce(&mut Value)) -> Vec<Value> {
+/// The stream with `edit` applied to the row on 0-based `line`. (No event carries an outbox position:
+/// a row is named by where it sits in the file.)
+fn mutated(line: usize, edit: impl FnOnce(&mut Value)) -> Vec<Value> {
     let mut rows = stream();
-    let row = rows
-        .iter_mut()
-        .find(|r| r["seq"] == seq)
-        .expect("the stream has that seq");
+    let row = rows.get_mut(line).expect("the stream has that line");
     edit(row);
     rows
 }
@@ -206,8 +204,8 @@ fn an_envelope_tenant_change_is_a_rewrite() {
     let tc = &report.tenants["acme"];
     let mut acme: Vec<Event> = evs.into_iter().filter(|e| e.tenant == "acme").collect();
     acme.iter_mut()
-        .find(|e| e.seq == 6)
-        .expect("seq 6 is acme's")
+        .find(|e| e.event_id == "dev/mgmt:p1#6")
+        .expect("line 6 is acme's")
         .tenant = "acmf".into();
     let err = match seam_verify::verify_authenticity_anchored(
         &acme,
@@ -222,7 +220,7 @@ fn an_envelope_tenant_change_is_a_rewrite() {
     };
     assert!(err.contains("ENTRY REWRITE"), "{err}");
     assert!(err.contains("AUDIT_ENTRY"), "{err}");
-    assert!(err.contains("seq 6"), "{err}");
+    assert!(err.contains("event dev/mgmt:p1#6"), "{err}");
 }
 
 #[test]
@@ -306,12 +304,12 @@ fn context_recalled_with_an_empty_actor_does_not_recompute() {
 
 #[test]
 fn a_relabelled_classification_is_a_rewrite() {
-    for (name, seq, from, to) in [
+    for (name, line, from, to) in [
         ("class-scope-deny", 11, "Confidential", "Internal"),
         ("class-gdpr", 13, "Pii", "Internal"),
         ("class-internal", 6, "Internal", "Public"),
     ] {
-        let rows = mutated(seq, |r| {
+        let rows = mutated(line, |r| {
             assert_eq!(r["classification"], from, "{name}: the recorded label");
             r["classification"] = to.into();
         });
@@ -327,12 +325,12 @@ fn a_relabelled_classification_is_a_rewrite() {
 // ---- CHAIN_HEAD_ATTESTATION: one mutation per preimage field ---------------------------------------
 
 /// `acme`'s attestation in the Phase 0 stream (genesis mode, covering).
-const ATT_SEQ: u64 = 22;
+const ATT_LINE: usize = 22;
 /// The erasure certificate in the Phase 0 stream.
-const CERT_SEQ: u64 = 14;
+const CERT_LINE: usize = 14;
 
-fn att(seq: u64, edit: impl FnOnce(&mut Value)) -> Vec<Value> {
-    mutated(seq, |r| {
+fn att(line: usize, edit: impl FnOnce(&mut Value)) -> Vec<Value> {
+    mutated(line, |r| {
         assert_eq!(r["kind"], "CHAIN_HEAD_ATTESTATION");
         edit(&mut r["chain_head_attestation"]);
     })
@@ -352,30 +350,33 @@ fn an_attestation_field_change_is_a_rewrite() {
     for (name, rows) in [
         (
             "att-len",
-            att(ATT_SEQ, |a| {
+            att(ATT_LINE, |a| {
                 a["attested_len"] = (a["attested_len"].as_u64().unwrap() + 1).into()
             }),
         ),
-        ("att-head", att(ATT_SEQ, |a| flip(&mut a["attested_head"]))),
+        ("att-head", att(ATT_LINE, |a| flip(&mut a["attested_head"]))),
         (
             "att-at",
-            att(ATT_SEQ, |a| {
+            att(ATT_LINE, |a| {
                 a["attested_at"] = (a["attested_at"].as_u64().unwrap() + 1).into()
             }),
         ),
         (
             "att-schema",
-            att(ATT_SEQ, |a| {
+            att(ATT_LINE, |a| {
                 a["digest_schema"] = (a["digest_schema"].as_u64().unwrap() + 1).into()
             }),
         ),
         (
             "att-issuer",
-            att(ATT_SEQ, |a| {
+            att(ATT_LINE, |a| {
                 a["issuer_aid"] = "aid:pubkey:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw".into()
             }),
         ),
-        ("att-signature", att(ATT_SEQ, |a| flip(&mut a["signature"]))),
+        (
+            "att-signature",
+            att(ATT_LINE, |a| flip(&mut a["signature"])),
+        ),
     ] {
         assert_rewrite_of(name, &rows, "CHAIN_HEAD_ATTESTATION");
     }
@@ -383,7 +384,7 @@ fn an_attestation_field_change_is_a_rewrite() {
 
 #[test]
 fn a_relabelled_attestation_classification_is_a_rewrite() {
-    let rows = mutated(ATT_SEQ, |r| {
+    let rows = mutated(ATT_LINE, |r| {
         assert_eq!(r["classification"], "Internal");
         r["classification"] = "Public".into();
     });
@@ -399,7 +400,7 @@ fn a_relabelled_attestation_classification_is_a_rewrite() {
 /// agreement check or the v2 signature. Pinned so nobody "fixes" the preimage by adding the tenant.
 #[test]
 fn an_attestation_payload_tenant_change_is_not_an_entry_rewrite() {
-    let rows = att(ATT_SEQ, |a| {
+    let rows = att(ATT_LINE, |a| {
         assert_eq!(a["tenant"], "acme");
         a["tenant"] = "beta".into();
     });
@@ -415,7 +416,7 @@ fn an_attestation_payload_tenant_change_is_not_an_entry_rewrite() {
 // ---- ERASURE_CERTIFICATE: one mutation per preimage field -----------------------------------------
 
 fn cert(edit: impl FnOnce(&mut Value)) -> Vec<Value> {
-    mutated(CERT_SEQ, |r| {
+    mutated(CERT_LINE, |r| {
         assert_eq!(r["kind"], "ERASURE_CERTIFICATE");
         let c = &mut r["erasure_certificate"];
         assert_eq!(c["erased"], serde_json::json!(["d1"]));
@@ -465,7 +466,7 @@ fn a_certificate_field_change_is_a_rewrite() {
 
 #[test]
 fn a_relabelled_certificate_classification_is_a_rewrite() {
-    let rows = mutated(CERT_SEQ, |r| {
+    let rows = mutated(CERT_LINE, |r| {
         assert_eq!(r["classification"], "Pii");
         r["classification"] = "Internal".into();
     });
@@ -580,7 +581,7 @@ fn an_in_window_attestation_rewrite_is_caught_before_its_signature() {
 
 // ---- uncovered, and the seal arm left as it was ---------------------------------------------------
 
-/// The stream with seq 6's action relabelled to one this build has no domain for. Its digest is
+/// The stream with line 6's action relabelled to one this build has no domain for. Its digest is
 /// untouched, so every link still hashes and plain `chain` stays green.
 fn unknown_action() -> Vec<Value> {
     mutated(6, |r| {
@@ -588,7 +589,7 @@ fn unknown_action() -> Vec<Value> {
     })
 }
 
-/// seq 6 relabelled to a kind this build does not model, with its payload removed: a chain link of an
+/// Line 6 relabelled to a kind this build does not model, with its payload removed: a chain link of an
 /// unknown kind (criterion 4).
 fn unknown_kind() -> Vec<Value> {
     mutated(6, |r| {
@@ -604,7 +605,8 @@ fn only(rows: Vec<Value>, tenant: &str) -> Vec<Value> {
     rows.into_iter().filter(|r| r["tenant"] == tenant).collect()
 }
 
-const SEQ6: &str = r#"seq 6, tenant "acme", kind "AUDIT_ENTRY", action "party_registered_v2""#;
+const SEQ6: &str =
+    r#"event "dev/mgmt:p1#6", tenant "acme", kind "AUDIT_ENTRY", action "party_registered_v2""#;
 
 /// `--issuer` refuses an uncovered entry (spec `:293`), and under `--json` it
 /// is a `"verified":false` naming "cannot recompute". Plain `chain` (integrity) does not refuse it.
@@ -704,7 +706,7 @@ fn fact_appended_is_refused_under_issuer() {
     assert_uncovered_refused(
         "fact-appended",
         &rows,
-        r#"seq 6, tenant "acme", kind "AUDIT_ENTRY", action "fact_appended""#,
+        r#"event "dev/mgmt:p1#6", tenant "acme", kind "AUDIT_ENTRY", action "fact_appended""#,
     );
     let (_, out) = run("fact-appended-issuer", &rows, &["--issuer", ENTRY_ISSUER]);
     assert!(
@@ -718,7 +720,7 @@ fn fact_appended_is_refused_under_issuer() {
 #[test]
 fn an_unknown_kind_is_refused_under_issuer_and_diagnosed_under_allow_uncovered() {
     let rows = unknown_kind();
-    let entry = r#"seq 6, tenant "acme", kind "FUTURE_ENTRY", action (none)"#;
+    let entry = r#"event "dev/mgmt:p1#6", tenant "acme", kind "FUTURE_ENTRY", action (none)"#;
     let (code, out) = run("unknown-kind-plain", &rows, &[]);
     assert_eq!(code, VERIFIED, "{out}");
     assert!(out.contains("unverified content: 1"), "{out}");
@@ -792,7 +794,7 @@ fn the_library_refuses_an_uncovered_entry_unless_the_caller_opts_in() {
     assert_eq!(all.len(), 1, "{all:?}");
     assert_eq!(all[0].kind, "AUDIT_ENTRY");
     assert_eq!(all[0].action.as_deref(), Some("party_registered_v2"));
-    assert_eq!(all[0].seq, 6);
+    assert_eq!(all[0].event_id, "dev/mgmt:p1#6");
     assert_eq!(all[0].tenant, "acme");
     assert_eq!(all[0].describe(), SEQ6);
     let got: usize = reports.values().map(|r| r.entries_recomputed).sum();
@@ -934,8 +936,7 @@ fn the_json_shape_is_unchanged() {
 #[test]
 fn a_rewrite_beside_an_uncovered_entry_is_refused_as_a_rewrite_even_under_allow_uncovered() {
     let mut rows = unknown_action();
-    rows.iter_mut().find(|r| r["seq"] == 7).unwrap()["audit_entry"]["action"] =
-        "ciphertext_evicted".into();
+    rows[7]["audit_entry"]["action"] = "ciphertext_evicted".into();
     for args in [
         &["--issuer", ENTRY_ISSUER][..],
         &["--issuer", ENTRY_ISSUER, "--allow-uncovered"][..],
@@ -949,12 +950,15 @@ fn a_rewrite_beside_an_uncovered_entry_is_refused_as_a_rewrite_even_under_allow_
 }
 
 /// The anchored-window report path (`WINDOW AUTHENTICATED`): an uncovered entry inside the window is
-/// refused, and `--allow-uncovered` replaces that banner too. The window's second seal (seq 4) is
+/// refused, and `--allow-uncovered` replaces that banner too. The window's second seal (`dev/d3#4`) is
 /// relabelled into an `AUDIT_ENTRY` with an unknown action, keeping its digest, so the link still hashes.
 #[test]
 fn an_uncovered_entry_in_an_anchored_window_is_refused_and_never_reads_as_authenticated() {
     let mut rows = window();
-    let r = rows.iter_mut().find(|r| r["seq"] == 4).unwrap();
+    let r = rows
+        .iter_mut()
+        .find(|r| r["event_id"] == "dev/d3#4")
+        .unwrap();
     let o = r.as_object_mut().unwrap();
     o.remove("payload");
     o.insert("kind".into(), "AUDIT_ENTRY".into());
@@ -984,7 +988,7 @@ fn an_uncovered_entry_in_an_anchored_window_is_refused_and_never_reads_as_authen
         &out,
         code,
         1,
-        &[r#"seq 4, tenant "acme", kind "AUDIT_ENTRY", action "party_registered_v2""#],
+        &[r#"event "dev/d3#4", tenant "acme", kind "AUDIT_ENTRY", action "party_registered_v2""#],
     );
     assert!(out.contains("anchored start"), "{out}");
 }
@@ -997,13 +1001,12 @@ fn an_unchained_non_v4_seal_is_still_refused() {
     let mut rows = stream();
     let mut seal = rows
         .iter()
-        .find(|r| r["seq"] == 5 && r["kind"] == "DECISION_SEALED")
-        .expect("seq 5 is a seal")
+        .find(|r| r["event_id"] == "dev/d5#5" && r["kind"] == "DECISION_SEALED")
+        .expect("dev/d5#5 is a seal")
         .clone();
     let o = seal.as_object_mut().unwrap();
     o.remove("digest");
     o.remove("checksum");
-    o.insert("seq".into(), 25.into());
     o.insert("event_id".into(), "dev/unchained#25".into());
     seal["payload"]["schema_version"] = 3.into();
     rows.push(seal);
@@ -1014,7 +1017,10 @@ fn an_unchained_non_v4_seal_is_still_refused() {
     ] {
         let (code, out) = run(name, &rows, args);
         assert_eq!(code, FAILED, "{name}: {out}");
-        assert!(out.contains("UNCHAINED EVENT — seq 25"), "{name}: {out}");
+        assert!(
+            out.contains("UNCHAINED EVENT — event dev/unchained#25"),
+            "{name}: {out}"
+        );
     }
 }
 

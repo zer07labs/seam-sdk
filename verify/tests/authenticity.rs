@@ -1,8 +1,9 @@
 //! `chain --issuer <AID>` — AUTHENTICITY, driven against the runtime's committed golden streams.
 //!
 //! The goldens in `tests/goldens/` are copied verbatim from the runtime
-//! (`seam-runtime/crates/seam-verify/tests/goldens/`, re-vendored at the runtime 0.57.0 pin 2de71b5d (k8s P7: `dev/` ids and `stream_id`), matching the
-//! `seam-event.v1` spec pin in `docs/seam-event.v1.md`); they are the SAME fixtures the runtime's own
+//! (`seam-runtime/crates/seam-verify/tests/goldens/`, re-vendored at runtime 1a98cc4e0 (seam-runtime#2821:
+//! re-cut without `seq`), matching the `seam-event.v1` spec pin in `docs/seam-event.v1.md`, and pinned by
+//! sha256 in `tests/removed_outbox_tags.rs`); they are the SAME fixtures the runtime's own
 //! verifier is tested against, so agreement here is the independent verifier reaching parity on
 //! authenticity. Nothing of Seam's is linked (the whole point) — see Cargo.toml.
 //!
@@ -178,7 +179,6 @@ fn an_authentic_attestation_spliced_onto_another_chain_is_refused() {
     };
     att["prev_checksum"] = serde_json::Value::String(b64e(&fab_head));
     att["checksum"] = serde_json::Value::String(b64e(&new_checksum));
-    att["seq"] = serde_json::json!(9999);
 
     let mut spliced = fab.clone();
     spliced.push(serde_json::to_string(&att).unwrap());
@@ -602,7 +602,6 @@ fn v4_stream(records: &[(serde_json::Value, Vec<u8>)]) -> String {
             serde_json::json!({
                 "schema_version": "seam-event.v1",
                 "stream_id": "dev", "event_id": format!("dev/v4#{seq}"),
-                "seq": seq,
                 "occurred_at": 1_700u64 + seq as u64,
                 "kind": "DECISION_SEALED",
                 "prev_checksum": b64e(&head),
@@ -911,7 +910,6 @@ fn two_v4_records_differing_only_in_a_digest_column_are_not_one_event() {
             serde_json::json!({
                 "schema_version": "seam-event.v1",
                 "stream_id": "dev", "event_id": "dev/v4#0",
-                "seq": 0,
                 "occurred_at": 1_700,
                 "kind": "DECISION_SEALED",
                 "prev_checksum": b64e(&prev),
@@ -954,7 +952,7 @@ fn sealed_line(seq: u64, prev: &[u8], payload: &serde_json::Value) -> (String, V
         h.finalize().to_vec()
     };
     let line = serde_json::json!({
-        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": format!("dev/dec#{seq}"), "seq": seq,
+        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": format!("dev/dec#{seq}"),
         "occurred_at": 1_700 + seq, "kind": "DECISION_SEALED", "prev_checksum": b64e(prev),
         "digest": b64e(&d), "checksum": b64e(&checksum), "payload": payload,
     })
@@ -992,7 +990,6 @@ fn an_attestation_below_the_prefix_ceiling_is_refused() {
     let sealed = serde_json::json!({
         "schema_version": "seam-event.v1",
         "stream_id": "dev", "event_id": "dev/dec#0",
-        "seq": 0,
         "occurred_at": 1_700,
         "kind": "DECISION_SEALED",
         "prev_checksum": b64e(&head0),
@@ -1049,7 +1046,7 @@ fn a_stale_attestation_over_an_earlier_prefix_still_passes() {
         h.finalize().to_vec()
     };
     let entry = serde_json::json!({
-        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": "dev/aud#0", "seq": 0, "occurred_at": 1_700,
+        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": "dev/aud#0", "occurred_at": 1_700,
         "kind": "AUDIT_ENTRY", "classification": "Internal", "prev_checksum": b64e(&head0), "digest": b64e(&d0),
         "checksum": b64e(&c1),
         "audit_entry": {"action": "party_registered", "subject": "agent-1", "reason": ""},
@@ -1086,7 +1083,7 @@ fn a_ceiling_above_the_prefix_maximum_is_legitimate() {
         h.finalize().to_vec()
     };
     let sealed = serde_json::json!({
-        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": "dev/dec#0", "seq": 0, "occurred_at": 1_700,
+        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": "dev/dec#0", "occurred_at": 1_700,
         "kind": "DECISION_SEALED", "prev_checksum": b64e(&head0), "digest": b64e(&d),
         "checksum": b64e(&checksum), "payload": v4,
     })
@@ -1119,7 +1116,7 @@ fn a_prefix_with_no_sealed_records_cannot_violate_the_ceiling() {
         h.finalize().to_vec()
     };
     let entry = serde_json::json!({
-        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": "dev/aud#0", "seq": 0, "occurred_at": 1_700,
+        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": "dev/aud#0", "occurred_at": 1_700,
         "kind": "AUDIT_ENTRY", "classification": "Internal", "prev_checksum": b64e(&head0), "digest": b64e(&d),
         "checksum": b64e(&checksum),
         "audit_entry": {"action": "party_registered", "subject": "agent-1", "reason": ""},
@@ -1160,7 +1157,7 @@ fn a_vacuous_attestation_is_refused_outright() {
         h.finalize().to_vec()
     };
     let sealed = serde_json::json!({
-        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": "dev/dec#0", "seq": 0, "occurred_at": 1_700,
+        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": "dev/dec#0", "occurred_at": 1_700,
         "kind": "DECISION_SEALED", "prev_checksum": b64e(&head0), "digest": b64e(&d),
         "checksum": b64e(&checksum), "payload": p,
     })
@@ -1207,7 +1204,7 @@ fn a_vacuous_attestation_is_refused_even_beside_a_valid_one() {
         h.finalize().to_vec()
     };
     let sealed = serde_json::json!({
-        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": "dev/dec#0", "seq": 0, "occurred_at": 1_700,
+        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": "dev/dec#0", "occurred_at": 1_700,
         "kind": "DECISION_SEALED", "prev_checksum": b64e(&head0), "digest": b64e(&d),
         "checksum": b64e(&checksum), "payload": p,
     })
@@ -1256,7 +1253,7 @@ fn a_mismatched_prefix_max_slice_refuses_instead_of_skipping_the_check() {
         h.finalize().to_vec()
     };
     let sealed = serde_json::json!({
-        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": "dev/dec#0", "seq": 0, "occurred_at": 1_700,
+        "schema_version": "seam-event.v1", "stream_id": "dev", "event_id": "dev/dec#0", "occurred_at": 1_700,
         "kind": "DECISION_SEALED", "prev_checksum": b64e(&head0), "digest": b64e(&d),
         "checksum": b64e(&checksum), "payload": p,
     })

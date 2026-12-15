@@ -574,3 +574,33 @@ locator in a refusal message when `seq` is 0.
 * **An API change.** `wire::Event` gains a public field, so an `Event` struct literal downstream stops
   compiling. At 0.x a minor version may break: **0.17.0**.
 * **Independence is untouched.** No new dependency.
+
+## D-053 — Tags 3, 25 and 29 are gone; the chain-keyed walk and the manifest walk go with them (seam-runtime#2821)
+
+**Decision.** seam-runtime#2821 (1a98cc4e0) deleted envelope `seq` (tag 3), `tenant_seq` (tag 25) and `chain`
+(tag 29, `ChainRef`), and `EventRedriven.original_seq`, and reserved them. This crate (0.18.0) follows the
+runtime's own verifier in that commit:
+
+* the wire model drops all three, on both transports and in the dedup identity. A stray one is an unknown
+  field: ignored, never identity. Identity is `event_id` and `chain_locator` plus the rest of the content;
+* nothing sorts. `chain` and `bundle` walk the file's order, and a file out of its chain's order fails as
+  `BROKEN CHAIN`, as D-052 foresaw;
+* the chain-keyed walk (`ChainReport::chains`, keyed by tag 29) is deleted, with `--chain <SELECTOR>`
+  (`ChainSelector`), `chain_selected` and the `FLOW_REF_CONFLICT` comparison against tag 29;
+* a `CHAIN_MANIFEST` event is refused, by its payload or its kind (`OLD CHAIN SIGNING`,
+  `verify::refuse_old_chain_signing`, run first in every walk), as spec §Chain artifacts v2 says. The old
+  chain signing is deleted (seam-runtime#2817), so the manifest walk (`ChainReport::manifests`, D-163's
+  tenant-head check, V7, `boundary_agrees`) goes too. The manifest format stays in `manifest`, pinned by the
+  runtime's vectors;
+* a refusal names an event as `event <event_id>`, plus its locator when it has one; `Uncovered` carries
+  `event_id`, not `seq`.
+
+* **No compatibility path.** Owner rule: no old-format reader. A stream that still carries tag 29 verifies
+  per tenant from the zero genesis, so a real chain-keyed export now fails `NON-GENESIS FIRST LINK`. None
+  exists past the P9 wipe.
+* **`conformance/chain/chain_link_vectors.json` has no reader here.** Its rows are chain-keyed chains; the
+  runtime re-cut them at 1a98cc4e0 with the key outside the events, and its own verifier walks none. The S-3
+  batch rules they exercised stay covered on the per-tenant walk by the unit tests in `src/verify.rs`.
+* **An API change.** `wire::Event` and `ChainReport` lose public fields, `Uncovered::seq` becomes
+  `event_id`, and `ChainSelector`, `ChainRefPb`, `chain_selected` and `boundary_agrees` are gone: **0.18.0**.
+* **Independence is untouched.** No new dependency.
