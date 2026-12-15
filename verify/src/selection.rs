@@ -448,6 +448,7 @@ pub fn decide(s: &SelectionBlock, entries: &[ExplanationEntry]) -> Decision {
             // Sealed, never scored: v1 has no objection veto.
             "evaluation" | "objection" => {}
             "ballot" => return mal("ballot_in_selection"),
+            "person_decision" => return mal("person_decision_in_selection"),
             _ => return mal("unknown_kind"),
         }
     }

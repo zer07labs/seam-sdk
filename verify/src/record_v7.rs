@@ -37,7 +37,8 @@ use crate::commitment::{
     CommitmentRefusal, ExplanationEntry, GoverningBody, VoterVerification, EXPLANATION_KINDS,
     GOVERNING_TRAILER,
 };
-use crate::gate::{GateBlock, GateBodyV2, GATE_BODY_V1, GATE_BODY_V2, GATE_TRAILER};
+use crate::gate::{GateBlock, GATE_BODY_V1, GATE_BODY_V2, GATE_TRAILER};
+use crate::gate_v3::{GateSealBody, GATE_BODY_V3};
 
 /// The v7 commitment digest's domain tag, field 0. Defined in [`crate::commitment`] beside v5 and v6,
 /// so the domain strings live in one file.
@@ -161,8 +162,9 @@ pub struct RecordV7 {
     pub governing_v2: bool,
     /// A Gate body v1 (only a re-expressed v6 record carries one) and its raw body.
     pub gate_v1: Option<(GateBlock, Vec<u8>)>,
-    /// A Gate body v2 and its raw body.
-    pub gate_v2: Option<(GateBodyV2, Vec<u8>)>,
+    /// A Gate seal body (v2, or since 0.19.0 v3, `seam-gate-block.v3.md`) and its raw body. Both digest as
+    /// `seam-gate-digest:v2` over the whole body.
+    pub gate_v2: Option<(GateSealBody, Vec<u8>)>,
     /// Every trailer in its v6 byte form, in order (`marker ‖ …`, the `0x05`/`0x06` bodies `u32le`
     /// framed): the trailer run the v6 record carried.
     pub v6_trailers: Vec<u8>,
@@ -366,6 +368,7 @@ fn kind_of_byte(k: u8) -> Option<&'static str> {
         3 => Some("objection"),
         4 => Some("ballot"),
         5 => Some("proposal"),
+        6 => Some("person_decision"),
         _ => None,
     }
 }
@@ -760,8 +763,8 @@ impl RecordV7 {
                             let g = crate::gate::decode_gate_body(body).map_err(|_| tb())?;
                             gate_v1 = Some((g, body.to_vec()));
                         }
-                        Some(&GATE_BODY_V2) => {
-                            let g = crate::gate::decode_gate_body_v2(body).map_err(|_| tb())?;
+                        Some(&GATE_BODY_V2) | Some(&GATE_BODY_V3) => {
+                            let g = GateSealBody::decode(body).map_err(|_| tb())?;
                             gate_v2 = Some((g, body.to_vec()));
                         }
                         _ => return Err(tb()),

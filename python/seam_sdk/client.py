@@ -54,6 +54,7 @@ from ._outcome import ObservedAt, check_outcome_fields
 from ._requester import requester_pb
 from .ids import InvalidDecisionIdError, parse_decision_id, validate_session_id
 from ._lifecycle import AnswerLike, GateCase, GateUnit, gate_fields, prepare_request
+from ._lifecycle import person_decisions_pb as _person_decisions_pb
 from .resend import ResendWhenFull, _Deadline, _wait_before_next
 from .selection import selection_block_of
 from .tenant import TenantInterceptor
@@ -1274,6 +1275,7 @@ class SeamClient:
         prepare_id: Optional[str] = None,
         prepared_answer: Optional[AnswerLike] = None,
         decision_id: Optional[str] = None,
+        person_decisions: Optional[Sequence[Any]] = None,
         credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.SessionStep:
@@ -1294,7 +1296,15 @@ class SeamClient:
         ``decision_id`` set the matching ``CommitRequest`` fields, under the same rules as
         :meth:`run_decision`: absent by default, so the bytes are unchanged, and checked before any RPC.
         ``decision_id`` travels with ``prepare_id`` and never without it.
+
+        **A person's decision (person-decision.v1).** ``person_decisions`` (at most one) is the person's
+        signed decision on the case the prepared answer routed (:func:`seam_sdk.sign_person_decision`, or
+        a generated ``PersonDecision``); the runtime seals it as a ``person_decided`` Gate seal. It travels
+        with ``prepare_id`` only. Refused before any RPC (:class:`~seam_sdk.InvalidGateRequestError`):
+        ``person_decision_without_prepare``, ``person_decisions_too_many``. Absent or empty, the request
+        bytes are unchanged.
         """
+        persons = _person_decisions_pb(person_decisions, prepare_id)
         gate = gate_fields(
             gate_case=gate_case,
             unit=unit,
@@ -1312,6 +1322,7 @@ class SeamClient:
         if usage is not None:
             req.usage.CopyFrom(usage.to_pb())
         gate.apply(req)
+        req.person_decisions.extend(persons)
         return self._credentialed_call(
             credential,
             "/seam.api.v1.SeamCoordination/SubmitCommit",
@@ -1885,6 +1896,7 @@ _EXPLANATION_KIND_WORDS = {
     pb.EXPLANATION_KIND_OBJECTION: "objection",
     pb.EXPLANATION_KIND_BALLOT: "ballot",
     pb.EXPLANATION_KIND_PROPOSAL: "proposal",
+    pb.EXPLANATION_KIND_PERSON_DECISION: "person_decision",
 }
 
 
@@ -1923,6 +1935,8 @@ def commitment_view(c: "pb.Commitment") -> dict:
         # Under v6 the verifier rebuilds the raw trailers from these and `governing_doc_sha256`
         # (crypto.served_commitment_trailers); v5 refuses either.
         "gate_body": bytes(c.gate.body) if c.HasField("gate") else None,
+        # Record format v7: the exact Gate body v2/v3 (field 15); v7 digests it, v5/v6 refuse it.
+        "gate_v2": bytes(c.gate_v2.body) if c.HasField("gate_v2") else None,
         "env": c.env if c.HasField("env") else None,
         # proto3 bytes cannot say "absent": empty means not published, and the entries decide.
         "explanation_digest": bytes(c.explanation_digest) or None,

@@ -269,6 +269,7 @@ CommitRequest/action
 CommitRequest/commitment_id
 CommitRequest/decision_id
 CommitRequest/gate_case
+CommitRequest/person_decisions
 CommitRequest/prepare_id
 CommitRequest/prepared_answer
 CommitRequest/session_id
@@ -442,6 +443,9 @@ OpenSessionRequest/session_id
 ParticipantVerdict/agent
 ParticipantVerdict/recommendation
 ParticipantVerdict/vote
+PersonDecision/participant
+PersonDecision/proof
+PersonDecision/reason
 PinnedPresentation/presentation_json
 PlaceGrantRequest/expires_at
 PlaceGrantRequest/from_ns
@@ -659,6 +663,7 @@ CollectiveVerdict#COLLECTIVE_VERDICT_UNSPECIFIED
 ExplanationKind#EXPLANATION_KIND_BALLOT
 ExplanationKind#EXPLANATION_KIND_EVALUATION
 ExplanationKind#EXPLANATION_KIND_OBJECTION
+ExplanationKind#EXPLANATION_KIND_PERSON_DECISION
 ExplanationKind#EXPLANATION_KIND_PROPOSAL
 ExplanationKind#EXPLANATION_KIND_UNSPECIFIED
 ExplanationKind#EXPLANATION_KIND_VOTE
@@ -693,6 +698,7 @@ SealStatus#SEAL_STATUS_EXPLORE_PREPARED
 SealStatus#SEAL_STATUS_EXPLORE_REFUSED
 SealStatus#SEAL_STATUS_GATE_DISAGREES
 SealStatus#SEAL_STATUS_GATE_UNAVAILABLE
+SealStatus#SEAL_STATUS_PERSON_DECIDED
 SealStatus#SEAL_STATUS_UNSPECIFIED
 VoterVerification#VOTER_VERIFICATION_CP_SIGNED
 VoterVerification#VOTER_VERIFICATION_POP

@@ -16,8 +16,9 @@ Compact only: tag ``0x02`` carries decision-api's compact answer verbatim (it st
 ``0x03..=0xFE`` are unassigned and ``0xFF`` is test-only, and the sealable-block rule refuses all of them.
 
 Reader scope. :func:`compact_answer_facts` walks the compact answer only as far as ``policy_digest``,
-which is all the answer-binding rule reads. It does not verify decision-api's signature or anchor, and does
-not check the answer for canonical form: that is the answer verifier, not this reader.
+which is all the answer-binding rule and the seal-kind cross-check (:func:`seam_sdk.check_seal_kind`)
+read. It does not verify decision-api's signature or anchor, and does not check the answer for
+canonical form: that is the answer verifier, not this reader.
 """
 
 from __future__ import annotations
@@ -39,6 +40,8 @@ __all__ = [
     "GateBodyV2",
     "GateAnswerFacts",
     "GateSealFacts",
+    "INSTRUCTION_KINDS",
+    "EXPLORE_ARMS",
     "decode_gate_body_v2",
     "gate_digest_v2",
     "sealable_answer",
@@ -192,10 +195,24 @@ def sealable_answer(gate: GateBodyV2) -> bytes:
     raise GateBlockRefused("gate_block_tag_unassigned")
 
 
+#: decision-api's closed ``instruction.kind`` table (gate-response v2 §5.2): the compact byte indexes it.
+INSTRUCTION_KINDS = ("delegate", "option", "escalate", "refuse")
+#: The closed ``explore.arm`` table (gate-response v2 §2.4): the compact byte indexes it.
+EXPLORE_ARMS = ("explore", "control")
+# AUTHORITIES[1] in decision-api's compact symbol table: the `exploration` authority.
+_AUTHORITY_EXPLORATION = 1
+
+
 @dataclass(frozen=True)
 class GateAnswerFacts:
-    """The answer fields the binding rule reads, from a compact answer. ``unit_key_id`` is set only for
-    a ``business_event_id`` unit. A compact answer carries no domain (it is decode context, v2 §5.2)."""
+    """The answer fields the binding rule and the seal-kind cross-check read, from a compact answer.
+    ``unit_key_id`` is set only for a ``business_event_id`` unit. A compact answer carries no domain (it
+    is decode context, v2 §5.2).
+
+    ``instruction`` is the signed ``instruction.kind`` word (:data:`INSTRUCTION_KINDS`); ``explore_arm``
+    is ``"explore"`` / ``"control"``, or ``None`` when the answer carries no ``explore``. ``revealed_draw``
+    is decision-lifecycle-rules.v1 §2 step 2's draw: action ``automate``, authority ``exploration`` and
+    arm ``explore`` (an ``advise`` with ``explore_skipped`` also has arm ``explore``, and is not one)."""
 
     inputs_hash: bytes
     unit_source: str
@@ -204,6 +221,9 @@ class GateAnswerFacts:
     policy_digest: bytes
     prepare_id: str | None
     explore: bool
+    instruction: str
+    explore_arm: str | None
+    revealed_draw: bool
 
 
 @dataclass(frozen=True)
@@ -238,9 +258,13 @@ class _Walk(_Reader):
             raise GateBlockRefused(self.refusal)
         return self.take(n)
 
-    def sym(self) -> None:
-        if self.u8() == 0xFF:
+    def sym(self) -> int | None:
+        """A ``sym``: its table index, or ``None`` for an out-of-table string (``0xFF ‖ str``)."""
+        i = self.u8()
+        if i == 0xFF:
             self.text()
+            return None
+        return i
 
 
 def _uuid_text(b: bytes) -> str:
@@ -251,7 +275,9 @@ def _uuid_text(b: bytes) -> str:
 def compact_answer_facts(payload: bytes) -> GateAnswerFacts:
     """Walk decision-api's compact answer (gate-response v2 §5.2) in layout order up to
     ``policy_digest``. Any overrun, a wrong prefix, an unknown unit source, an over-long varint, an empty
-    string or a non-UTF-8 key id is ``answer_unreadable``."""
+    string, a non-UTF-8 key id, an ``instruction.kind`` byte outside 0..=3 or an ``explore.arm`` byte
+    outside 0..=1 is ``answer_unreadable`` (both tables are closed; seam-runtime
+    ``gate_answer::compact_facts``)."""
     w = _Walk(bytes(payload), "answer_unreadable")
     if w.take(2) != GATE_COMPACT_PREFIX:
         raise GateBlockRefused("answer_unreadable")
@@ -274,20 +300,27 @@ def compact_answer_facts(payload: bytes) -> GateAnswerFacts:
             raise GateBlockRefused("answer_unreadable") from None
     else:
         raise GateBlockRefused("answer_unreadable")
-    w.u8()  # action
+    automate = w.u8() == 0  # action: 0 automate
     if bit(1):
         w.text()  # outcome
     if bit(2):
         w.sym()  # route_reason
     if bit(3) and w.u8() == 2:
         w.sym()  # path: interim rule
-    w.u8()  # instruction.kind
+    kind = w.u8()  # instruction.kind
+    if kind >= len(INSTRUCTION_KINDS):
+        raise GateBlockRefused("answer_unreadable")
     if bit(11):
         w.text()  # instruction.option
-    w.sym()  # authority
+    by_exploration = w.sym() == _AUTHORITY_EXPLORATION  # authority
     w.sym()  # status
+    explore_arm = None
     if bit(4):
-        w.take(3)  # explore: arm, propensity_bp
+        arm = w.u8()  # explore.arm
+        if arm >= len(EXPLORE_ARMS):
+            raise GateBlockRefused("answer_unreadable")
+        explore_arm = EXPLORE_ARMS[arm]
+        w.take(2)  # propensity_bp
         w.text()  # experiment_id
     if bit(5):
         w.text()  # score.option
@@ -316,6 +349,9 @@ def compact_answer_facts(payload: bytes) -> GateAnswerFacts:
         policy_digest=policy_digest,
         prepare_id=prepare_id,
         explore=bit(4),
+        instruction=INSTRUCTION_KINDS[kind],
+        explore_arm=explore_arm,
+        revealed_draw=automate and by_exploration and explore_arm == "explore",
     )
 
 

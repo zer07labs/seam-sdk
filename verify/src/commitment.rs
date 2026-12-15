@@ -33,7 +33,14 @@ use sha2::{Digest, Sha256};
 ///
 /// `proposal` (option selection, seam-runtime 0.90.0) is additive under `seam-explanation-digest:v2`: the kind
 /// set is closed per release, and a new word is not a new framing, so no tag moves.
-pub const EXPLANATION_KINDS: &[&str] = &["vote", "evaluation", "objection", "ballot", "proposal"];
+pub const EXPLANATION_KINDS: &[&str] = &[
+    "vote",
+    "evaluation",
+    "objection",
+    "ballot",
+    "proposal",
+    "person_decision",
+];
 
 /// The TCT protocol version a Seam-minted TCT carries (`aitp/0.3`, AITP 0.17.0). Strict: AITP
 /// 0.17.0 cut over with no dual-accept, so an `aitp/0.2` TCT — any record sealed before the

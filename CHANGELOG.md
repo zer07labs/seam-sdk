@@ -16,6 +16,45 @@ than trusting a summary here.
 
 ## Unreleased
 
+### `seam-verify` 0.19.0 — a person's decision (Gate seal kind 6) and a `commitment` subcommand
+
+Only `seam-verify` changes here (verify `DECISIONS.md` D-053).
+
+- **Gate body v3 decoded** (`gate_v3`, `0x03`): seal kind and unit reference, with the runtime's refusal rules. A
+  record v7 `0x05` trailer reads v2 or v3. `gate_answer::check_seal_kind` is the runtime's seal-kind rule.
+- **A person's decision is checked.** A `person_decision` entry's `person-decision.v1` record is checked with
+  Ed25519 or P-256 ES256 low-S (new dependency `p256` 0.13, not a Seam crate) and the offline window. The route
+  rule (`person::check_person_route`) uses the runtime's rule names and order.
+- **New subcommand: `commitment <FILE> --issuer <AID> [--decision <DEC>] [--namespace <NS>] [--json]`** verifies
+  one record, from seamd's REST proof or a `{"record_export":{...}}`. Exit 0 verified, 2 failed, 1 usage.
+- An API change: `RecordV7::gate_v2` is now a `GateSealBody`, and `AnswerFacts` and `VoterFailure` gain members.
+
+### Added — a person's decision and record format v7 readers (Python)
+
+- **Gate body v3:** `decode_gate_body_v3`, `decode_gate_seal_body` (v2 or v3 by the first byte; any other is
+  `gate_seal_body_unknown_version`), `gate_seal_digest`, and `check_seal_kind(kind, record_id, unit_ref,
+  sealed_action, answer)`, which uses the runtime's rule names. `compact_answer_facts` now also returns
+  `instruction`, `explore_arm` and `revealed_draw`.
+- **person-decision.v1:** `person_decision_content`, `person_decision_signed`, `person_decision_signature_ok`
+  (Ed25519, or P-256 ES256 with low-S only) and `person_decision_offline_window_holds`.
+  `sign_person_decision(key, *, tenant, namespace, decision_id, case_digest, action, issuer, participant, ...)`
+  returns a `PersonDecisionProof` with `to_pb()` and `to_rest()`. It signs for five minutes by default and
+  refuses a window over 15 minutes. `check_person_route(gate_body, commitment, decision_id, *, namespace=None)`
+  is the reader rule.
+- **`submit_commit(..., person_decisions=[...])`** (sync and aio) sets `CommitRequest.person_decisions`. It is
+  refused before any RPC without `prepare_id` (`person_decision_without_prepare`) or with more than one
+  (`person_decisions_too_many`).
+- **`seam-commitment-digest:v7`:** `commitment_digest_v7`. The statement with domain `:v7` now selects v7
+  (it was refused `statement_domain_not_v6`). `verify_tct` reads a v7 record from `gate_v2` and `env`, and
+  `commitment_view` now carries `gate_v2`.
+- **`verify_commitment_proof(issuer_aid, proof, *, decision_id=None, namespace=None, now_s=None)`** verifies
+  seamd's REST proof JSON. It returns a report with `route` (`"person_decided"` or `None`), `participant` and
+  `person_action`. A failure raises `CommitmentProofRefused` with `.rule`.
+- **Fails closed:** `verify_commitment_voters` and `verify_tct` refuse a `person_decision` entry and a
+  `person_decided` seal. Only `verify_commitment_voters(..., person_reader=True)` (together with
+  `check_person_route`) or `verify_commitment_proof` reads them. A `gate_v2` under a v5 or v6 statement is
+  refused (`gate_body_v2_outside_v7`).
+
 ### Changed — the retry tables read the seal-tier error classes of seam-runtime#2761 (Python, TypeScript)
 
 seam-runtime#2761 (c4e0ab0eb) changed what `IssueChallenge`, `RunDecision` and `OpenSession` answer. The

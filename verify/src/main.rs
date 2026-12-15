@@ -10,6 +10,8 @@
 //! seam-verify chain <FILE> --issuer <AID> --allow-uncovered  # diagnostic report; never exit 0 over one
 //! seam-verify erasure-cert <FILE> --issuer <AID>   # a GDPR erasure certificate, from the issuer AID alone
 //! seam-verify bundle <DIR> --issuer <AID>          # a seam-evidence-bundle.v2 directory, end to end
+//! seam-verify commitment <FILE> --issuer <AID> [--decision <ID>] [--namespace <NS>]
+//!                                                  # one sealed record: a REST proof or a record export
 //! ```
 //!
 //! `FILE` is one event per line — the JSON projection or base64 protobuf; `-` reads stdin.
@@ -39,7 +41,8 @@ fn usage() -> ! {
              seam-verify chain <FILE> [--issuer <AID>] [--from-anchor <FILE>]\n                             \
              [--expect-anchor <FILE>] [--allow-uncovered] [--chain <SELECTOR>] [--json]\n    \
              seam-verify erasure-cert <FILE> --issuer <AID> [--json]\n    \
-             seam-verify bundle <DIR> --issuer <AID> [--json]\n\
+             seam-verify bundle <DIR> --issuer <AID> [--json]\n    \
+             seam-verify commitment <FILE> --issuer <AID> [--decision <ID>] [--namespace <NS>] [--json]\n\
          \n\
          chain <FILE>\n    \
              Verify the seam-event.v1 hash chain from the stream ALONE. One event per line: the JSON\n    \
@@ -128,6 +131,25 @@ fn usage() -> ! {
              (5) the issuer's signed binding of that Commitment to the chain link; (6) the disclosed\n    \
              context.json and policy.json against the chained digests. Withheld items are printed.\n    \
              Exactly one --issuer: the bundle names its issuer, and that name is never trusted.\n\
+         \n\
+         commitment <FILE> --issuer <AID> [--decision <ID>] [--namespace <NS>]\n    \
+             Verify ONE sealed record against the pinned issuer AID. FILE is seamd's REST proof JSON\n    \
+             (GET /v1/decisions/{{id}}/proof) or a single-record export\n    \
+             {{\"record_export\":{{version,entry,seal_key_cert,inclusion}}}}. The TCT's statement selects\n    \
+             the commitment digest (v5/v6/v7; a v7 record binds its Gate body v2/v3 and chain env).\n    \
+             Then the reader rule for a person's decision (a person_decided seal, Gate body v3 kind 6,\n    \
+             and its one person_decision entry rebuilt from the record), every voter record under the\n    \
+             bound decision's session, and option selection. --json prints `gate_v2`\n    \
+             (\"bound_not_inspected\" when a Gate body is sealed) and `route` (\"person_decided\" or\n    \
+             null); a failure's `error` leads with its rule name.\n\
+         \n    \
+             --decision <ID>  The decision the record is bound to. A proof names none of its own: ID\n                      \
+                       binds only when the verified TCT's jti names it, and is REFUSED otherwise. A\n                      \
+                       person_decided seal is read only under a bound decision\n                      \
+                       (seal_person_decided_unchecked without one). An export's header names its\n                      \
+                       decision; a different ID is refused.\n    \
+             --namespace <NS>  The namespace a person's decision must name (else\n                      \
+                       person_decision_content_mismatch).\n\
          \n\
          EXIT CODES:\n    \
              0  verified     1  usage/IO error     2  VERIFICATION FAILED"
@@ -912,6 +934,92 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
     }
 }
 
+fn cmd_commitment(
+    path: &str,
+    issuer: &str,
+    decision: Option<&str>,
+    namespace: Option<&str>,
+    json: bool,
+) -> ExitCode {
+    use seam_verify::proof::{verify_commitment_document, ProofError};
+    let raw = match std::fs::read_to_string(path) {
+        Ok(r) => r,
+        Err(e) => return io_error(&format!("{path}: {e}"), json),
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let r = match verify_commitment_document(&raw, issuer, decision, namespace, now) {
+        Ok(r) => r,
+        Err(ProofError::Usage(m)) => return io_error(&m, json),
+        Err(ProofError::Failed(m)) => return fail(&m, json, "COMMITMENT FAILED VERIFICATION"),
+    };
+    let c = &r.commitment;
+    let opt = |s: Option<&str>| s.map_or_else(|| "null".to_owned(), q);
+    if json {
+        println!(
+            "{{\"verified\":true,\"input\":{},\"id\":{},\"committer\":{},\"explanation_entries\":{},\
+             \"voters_verified\":{},\"explanation_digest\":\"{}\",\"governing_doc_sha256\":{},\
+             \"selection\":{},\"env\":{},\"decision_id\":{},\"sealed_at_ms\":{},\"gate_v2\":{},\
+             \"route\":{}}}",
+            q(r.input.word()),
+            q(&c.id),
+            q(&c.committer),
+            c.explanation.len(),
+            r.voters_verified,
+            verify::hex(&r.explanation_digest),
+            c.governing_doc_sha256
+                .as_deref()
+                .map_or_else(|| "null".to_owned(), |d| q(&verify::hex(d))),
+            r.selection.as_ref().map_or_else(
+                || "null".to_owned(),
+                |(w, n)| format!("{{\"winner_proposal_id\":{},\"votes_linked\":{n}}}", q(w))
+            ),
+            opt(r.env.as_deref()),
+            opt(r.decision_id.as_deref()),
+            r.sealed_at_ms
+                .map_or_else(|| "null".to_owned(), |m| m.to_string()),
+            // The runtime's word: the TCT binds the body; its answer is read only by the route rule.
+            opt(r.gate_v2.as_ref().map(|_| "bound_not_inspected")),
+            opt(r.route.word()),
+        );
+    } else {
+        println!("COMMITMENT VERIFIED ({})", r.input.word());
+        println!("  id          : {}", c.id);
+        println!("  committer   : {}", c.committer);
+        if let Some(d) = &r.decision_id {
+            println!("  decision    : {d} (bound by the TCT's jti)");
+        }
+        if let Some(e) = &r.env {
+            println!("  env         : {e}");
+        }
+        if let Some(g) = &r.gate_v2 {
+            println!(
+                "  gate_v2     : sealed Gate body ({}) — bound by the TCT, answer not inspected",
+                g.seal_kind().map_or("unavailable", |k| k.as_str())
+            );
+        }
+        if r.route.word().is_some() {
+            println!(
+                "  route       : person_decided — a person's signed decision on the routed case, rebuilt \
+                 from the record for this decision"
+            );
+        }
+        println!("  explanation : {} entr(y/ies)", c.explanation.len());
+        println!(
+            "  voters      : {} verified (distinct keys, not distinct parties)",
+            r.voters_verified
+        );
+        match &r.selection {
+            None => println!("  selection   : not a selection decision"),
+            Some((w, n)) => println!("  selection   : winner {w:?}, {n} vote(s) linked"),
+        }
+        println!("  issuer      : {issuer}");
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let Some(cmd) = argv.first().map(String::as_str) else {
@@ -938,6 +1046,9 @@ fn main() -> ExitCode {
     let mut allow_uncovered = false;
     // `--chain <SELECTOR>`: chain only; verify one keyed chain of the stream alone (Flows W5).
     let mut chain_sel: Option<ChainSelector> = None;
+    // `commitment` only: the decision the record is bound to, and the namespace a person's decision names.
+    let mut decision: Option<String> = None;
+    let mut namespace: Option<String> = None;
 
     let mut it = argv[1..].iter();
     while let Some(a) = it.next() {
@@ -1001,6 +1112,24 @@ fn main() -> ExitCode {
                     usage();
                 }
             },
+            "--decision" | "--namespace" => {
+                let slot = if a == "--decision" {
+                    &mut decision
+                } else {
+                    &mut namespace
+                };
+                match it.next() {
+                    Some(v) if slot.is_none() => *slot = Some(v.clone()),
+                    Some(_) => {
+                        eprintln!("seam-verify: {a} given twice");
+                        usage();
+                    }
+                    None => {
+                        eprintln!("seam-verify: {a} requires a value");
+                        usage();
+                    }
+                }
+            }
             "-h" | "--help" => usage(),
             o if o.starts_with('-') && o != "-" => {
                 eprintln!("seam-verify: unknown option '{o}'");
@@ -1021,6 +1150,10 @@ fn main() -> ExitCode {
         }
     }
 
+    if cmd != "commitment" && (decision.is_some() || namespace.is_some()) {
+        eprintln!("seam-verify: --decision / --namespace are commitment-only flags");
+        usage();
+    }
     match cmd {
         "chain" => match positional {
             Some(p) => {
@@ -1131,6 +1264,24 @@ fn main() -> ExitCode {
                 usage();
             };
             cmd_bundle(&p, i, json)
+        }
+        "commitment" => {
+            if from_anchor.is_some()
+                || expect_anchor.is_some()
+                || allow_uncovered
+                || chain_sel.is_some()
+            {
+                eprintln!(
+                    "seam-verify: --from-anchor, --expect-anchor, --allow-uncovered and --chain are \
+                     chain-only flags"
+                );
+                usage();
+            }
+            let (Some(p), [i]) = (positional, issuers.as_slice()) else {
+                eprintln!("seam-verify: commitment requires a FILE and exactly one --issuer <AID>");
+                usage();
+            };
+            cmd_commitment(&p, i, decision.as_deref(), namespace.as_deref(), json)
         }
         o => {
             eprintln!("seam-verify: unknown command '{o}'");
