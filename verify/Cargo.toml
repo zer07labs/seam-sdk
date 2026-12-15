@@ -7,7 +7,7 @@
 
 [package]
 name = "seam-verify"
-version = "0.18.0"
+version = "0.19.0"
 edition = "2021"
 license = "Apache-2.0"
 description = "Independently verify a Seam audit chain and an erasure certificate. Links nothing of Seam's."
@@ -43,7 +43,11 @@ categories = ["command-line-utilities", "cryptography"]
 # `../conformance/commitment_digest_v6_voter_vector.json`); the voter check's unit tests are in
 # `src/voter.rs`, which ship. `tests/record_v7_vectors.rs` and `tests/stage_b_vectors.rs` too (they
 # read `../conformance/v7/`); record format v7's and Stage B's unit tests are in `src/record_v7.rs`
-# and `src/stage_b.rs`, which ship.
+# and `src/stage_b.rs`, which ship. `tests/gate_block_v3_vectors.rs`, `tests/person_decision_v1_vectors.rs` and
+# `tests/person_decision_records.rs` too (they read `../conformance/v7/gate_block_v3_vector.json`,
+# `../conformance/person_decision_v1_vector.json` and `../conformance/v7/person_decision_records.json`); Gate
+# body v3's, the seal-kind rule's and the person route rule's unit tests are in `src/gate_v3.rs`,
+# `src/gate_answer.rs` and `src/person.rs`, which ship.
 exclude = [
     "tests/conformance.rs",
     "tests/commitment_vectors.rs",
@@ -54,6 +58,9 @@ exclude = [
     "tests/selection_vectors.rs",
     "tests/record_v7_vectors.rs",
     "tests/stage_b_vectors.rs",
+    "tests/gate_block_v3_vectors.rs",
+    "tests/person_decision_v1_vectors.rs",
+    "tests/person_decision_records.rs",
 ]
 
 # MSRV. There was NONE before publishing was contemplated, and crates.io would have accepted that
@@ -112,6 +119,7 @@ publish = ["zer07labs"]
 #   prost          decode protobuf
 #   sha2           SHA-256 (the chain link, and the certificate's signed digest)
 #   ed25519-dalek  verify the issuer's signature
+#   p256           verify a person decision signed with a P-256 key (ES256, high-S refused)
 #   base64         the AID's key encoding, and the JSON projection's bytes fields
 #   serde_json     the JSON projection
 #
@@ -126,6 +134,9 @@ publish = ["zer07labs"]
 prost = "0.14"
 sha2 = "0.10"
 ed25519-dalek = "2"
+# ECDSA P-256 (ES256, low-S) for a person decision signed by a `aid:pubkey:p256:` key (person-decision.v1).
+# 0.13 (ecdsa 0.16), not 0.14: 0.14's ecdsa 0.17 would raise the derived MSRV to 1.87.
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

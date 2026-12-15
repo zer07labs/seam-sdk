@@ -406,3 +406,42 @@ def prepare_request(
         req.decision_id = _v2_decision_id(decision_id, "decision_id")
     req.ask_id = new_session_id() if ask_id is None else _uuid7(ask_id, "ask_id")
     return req
+
+
+def person_decisions_pb(person_decisions, prepare_id: Optional[str]) -> list:
+    """``CommitRequest.person_decisions`` (person-decision.v1): each a :class:`~seam_sdk.PersonDecisionProof`
+    (:func:`~seam_sdk.sign_person_decision`) or a generated ``PersonDecision``. Refused before any RPC
+    (:class:`~seam_sdk.InvalidGateRequestError`): any without ``prepare_id``
+    (``person_decision_without_prepare``: a person decides a case a prepared answer routed), or more than
+    one (``person_decisions_too_many``). ``None`` and an empty sequence send nothing."""
+    if person_decisions is None:
+        return []
+    if isinstance(person_decisions, (str, bytes)) or not hasattr(
+        person_decisions, "__iter__"
+    ):
+        raise TypeError("person_decisions must be a sequence of person decisions")
+    items = list(person_decisions)
+    if not items:
+        return []
+    if prepare_id is None:
+        raise InvalidGateRequestError(
+            "person_decision_without_prepare: a person decision travels with prepare_id"
+        )
+    if len(items) > 1:
+        raise InvalidGateRequestError(
+            "person_decisions_too_many: at most one person decision per commit"
+        )
+    out = []
+    for d in items:
+        if isinstance(d, pb.PersonDecision):
+            out.append(d)
+        elif hasattr(d, "to_pb") and hasattr(d, "participant"):
+            if len(d.signature) != 64:
+                raise ValueError("person decision signature must be 64 bytes")
+            out.append(d.to_pb(pb))
+        else:
+            raise TypeError(
+                "person_decisions entries must be seam_sdk.PersonDecisionProof (sign_person_decision) "
+                f"or PersonDecision, got {type(d).__name__}"
+            )
+    return out

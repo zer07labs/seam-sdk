@@ -49,6 +49,19 @@ from ._gate_v2 import (
     decode_gate_body_v2,
     gate_digest_v2,
     sealable_answer,
+    INSTRUCTION_KINDS,
+    EXPLORE_ARMS,
+)
+from ._gate_v3 import (
+    GATE_BODY_V3,
+    SEAL_KINDS,
+    SEAL_STATUS_WORDS,
+    GateBodyV3,
+    GateSealBody,
+    check_seal_kind,
+    decode_gate_body_v3,
+    decode_gate_seal_body,
+    gate_seal_digest,
 )
 from ._gate_deferred import (
     GATE_DEFERRED_ACK_KEYS,
@@ -140,6 +153,9 @@ from .crypto import (
     verify_chain_head_attestation_message,
     verify_tct,
     COMMITMENT_DIGEST_V6_DOMAIN,
+    COMMITMENT_DIGEST_V7_DOMAIN,
+    PERSON_DECISION_KIND,
+    commitment_digest_v7,
     FLOW_ENVS,
     CommitmentRefused,
     CommitmentTrailers,
@@ -149,6 +165,24 @@ from .crypto import (
     decode_gate_body,
     gate_digest,
     select_commitment_version,
+)
+from ._person_decision import (
+    PERSON_DECISION_DEFAULT_LIFETIME_MS,
+    PERSON_DECISION_DOMAIN,
+    PERSON_DECISION_MAX_LIFETIME_MS_DEFAULT,
+    PersonDecisionProof,
+    PersonRouteRefused,
+    check_person_route,
+    person_decision_content,
+    person_decision_offline_window_holds,
+    person_decision_signature_ok,
+    person_decision_signed,
+    sign_person_decision,
+)
+from ._commitment_proof import (
+    CommitmentProofRefused,
+    CommitmentProofReport,
+    verify_commitment_proof,
 )
 from ._flow import flow_ref_of
 from ._locator import (
@@ -357,6 +391,37 @@ __all__ = [
     "sealable_answer",
     "compact_answer_facts",
     "check_answer_binding",
+    "INSTRUCTION_KINDS",
+    "EXPLORE_ARMS",
+    # Gate body v3 (record format v7): seal kinds, the v2/v3 dispatcher, the reader's seal-kind cross-check
+    "GATE_BODY_V3",
+    "SEAL_KINDS",
+    "SEAL_STATUS_WORDS",
+    "GateBodyV3",
+    "GateSealBody",
+    "decode_gate_body_v3",
+    "decode_gate_seal_body",
+    "gate_seal_digest",
+    "check_seal_kind",
+    # person-decision.v1: a person's signed decision on a routed case, and the reader rule
+    "PERSON_DECISION_DOMAIN",
+    "PERSON_DECISION_KIND",
+    "PERSON_DECISION_DEFAULT_LIFETIME_MS",
+    "PERSON_DECISION_MAX_LIFETIME_MS_DEFAULT",
+    "PersonDecisionProof",
+    "PersonRouteRefused",
+    "person_decision_content",
+    "person_decision_signed",
+    "person_decision_signature_ok",
+    "person_decision_offline_window_holds",
+    "sign_person_decision",
+    "check_person_route",
+    # seam-commitment-digest:v7 and the REST proof verifier
+    "COMMITMENT_DIGEST_V7_DOMAIN",
+    "commitment_digest_v7",
+    "CommitmentProofRefused",
+    "CommitmentProofReport",
+    "verify_commitment_proof",
     # decision-api-gate-deferred.v1 (draft, dark): the deferred ask, its signed acknowledgement, the decided link
     "GATE_DEFERRED_FORMAT",
     "GATE_DEFERRED_MODE",

@@ -46,6 +46,7 @@ from .client import (
 from .crypto import CallSigDecision, build_presentation, verify_tct
 from .ids import validate_session_id
 from ._lifecycle import AnswerLike, GateCase, GateUnit, gate_fields, prepare_request
+from ._lifecycle import person_decisions_pb as _person_decisions_pb
 from .errors import (
     FailedPreconditionError,
     IssuerMismatchError,
@@ -911,6 +912,7 @@ class SeamClient:
         prepare_id: Optional[str] = None,
         prepared_answer: Optional[AnswerLike] = None,
         decision_id: Optional[str] = None,
+        person_decisions: Optional[Sequence[Any]] = None,
         credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.SessionStep:
@@ -931,7 +933,12 @@ class SeamClient:
         ``decision_id`` set the matching ``CommitRequest`` fields, under the same rules as
         :meth:`run_decision`: absent by default, so the bytes are unchanged, and checked before any RPC.
         ``decision_id`` travels with ``prepare_id`` and never without it.
+
+        **A person's decision (person-decision.v1).** ``person_decisions`` (at most one), with
+        ``prepare_id`` only; see :meth:`seam_sdk.SeamClient.submit_commit`. Refused before any RPC
+        (``person_decision_without_prepare``, ``person_decisions_too_many``).
         """
+        persons = _person_decisions_pb(person_decisions, prepare_id)
         gate = gate_fields(
             gate_case=gate_case,
             unit=unit,
@@ -949,6 +956,7 @@ class SeamClient:
         if usage is not None:
             req.usage.CopyFrom(usage.to_pb())
         gate.apply(req)
+        req.person_decisions.extend(persons)
         return await self._credentialed_call(
             credential,
             "/seam.api.v1.SeamCoordination/SubmitCommit",

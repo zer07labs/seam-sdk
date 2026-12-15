@@ -606,3 +606,27 @@ runtime's own verifier in that commit:
 * **An API change.** `wire::Event` and `ChainReport` lose public fields, `Uncovered::seq` becomes
   `event_id`, and `ChainSelector`, `ChainRefPb`, `chain_selected` and `boundary_agrees` are gone: **0.18.0**.
 * **Independence is untouched.** No new dependency.
+
+## D-054 — A person's decision (Gate seal kind 6) is read as the runtime reads it; `commitment` verifies one record
+
+**Decision.** `gate_v3` decodes Gate body v3 (`seam-gate-block.v3.md`), and `GateSealBody` dispatches v2/v3. A record
+v7 `0x05` trailer accepts both versions. `gate_answer::check_seal_kind` ports the runtime's seal-kind rule. The voter
+check reads the `person_decision` kind and checks its `person-decision.v1` record: u32le framing, Ed25519
+`verify_strict` or P-256 ES256 low-S (chosen by the voter AID), and the offline window. `person::check_person_route`
+is the runtime's route rule, with its rule names in its order. The new `commitment` subcommand (`proof` module)
+verifies one record, either seamd's REST proof bound by `--decision` or a single-record export bound by its header.
+Pinned by `conformance/v7/gate_block_v3_vector.json`, `conformance/person_decision_v1_vector.json` and
+`conformance/v7/person_decision_records.json`.
+
+* **One new dependency: `p256` 0.13** (RustCrypto, `ecdsa` + `std`, no default features). A person may hold an
+  `aid:pubkey:p256:` key, and an ES256 signature cannot be checked without a P-256 implementation. It is not a
+  Seam crate (`scripts/check-independence.sh` passes). 0.13 is chosen, not 0.14, because 0.14's `ecdsa` 0.17
+  would raise the derived MSRV to 1.87.
+* **Route before voters, on both paths.** The runtime checks the proof path's voters before its route, and the
+  export path's route first. This crate checks the route first on both paths, so a proof with
+  `an_entry_from_another_decision` fails as `person_decision_content_mismatch` on either input. Both outcomes
+  refuse the record; only the reported rule can differ.
+* **A bundle carries no Gate body**, so a `person_decision` entry in a bundle's `commitment.json` is refused as
+  `person_decision_without_route` (the route rule with no Gate body), never passed.
+* **An API change.** `RecordV7::gate_v2` is now `Option<(GateSealBody, Vec<u8>)>`, and `gate_answer::AnswerFacts`
+  and `voter::VoterFailure` gain members. At 0.x a minor version may break: **0.19.0**.

@@ -1221,7 +1221,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:3157-3184` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:3203-3230` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -2051,7 +2051,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:3191` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:3237` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -3870,3 +3870,18 @@ runtime change that touches either spec or a manifest-tracked message. Tracked i
 - **Re-open trigger and owner.** Trigger: the first consumer that commits or verifies a person decision.
   Owner: whoever next touches the explanation digest. Add `person_decision` to `EXPLANATION_KINDS` in
   every language with the runtime's vectors, and wire `person_decisions` into the Commit builders.
+
+## 2026-12-15 — the SDK carries `PersonDecision`, and a reader binds the person's namespace to the caller's (person-after-route/sdk-six-readers)
+
+- **Closes the entry above.** Its re-open trigger fired: decision-api and the adapters commit and verify a
+  person decision (plan `commit-a-route` T5). `person_decision` joins the explanation kinds with the
+  runtime's vectors (`conformance/person_decision_v1_vector.json`, `conformance/v7/gate_block_v3_vector.json`,
+  15 runtime-minted records), and `person_decisions` is wired into Python `submit_commit` (TypeScript
+  `submitCommit` in the second PR).
+- **Namespace.** The person's content signs tenant AND namespace. A record header carries no namespace
+  (RecordHeaderV1), so a reader cannot compare the entry's namespace with the record's. The tenant is bound to
+  the bound decision id's; the namespace is compared with the caller's expected namespace when one is given
+  (`--namespace` / `namespace=`) and is otherwise only inside the person's signature. Same as the runtime's
+  reader, which has no namespace to compare either.
+- **A v5/v6 token never carries a person decision.** `verify_tct` stays v5/v6; v7 records are read by
+  `verify_commitment_proof` / `seam-verify commitment`, which run the route rule.

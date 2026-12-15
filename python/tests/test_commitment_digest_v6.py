@@ -266,9 +266,18 @@ def _ext_of(row: dict) -> str:
     return '{"com.zer07labs.seam":' + row["statement"] + "}"
 
 
+# The v6 file's `domain_v7` row predates record format v7 and stays byte-unchanged (vendored): since
+# seam-commitment-digest.v7 §1 that statement selects v7, as the runtime's own v6 test and verify/ assert
+# (`SUPERSEDED_BY_V7`). The v7 vector owns the v7 selection rows.
+SUPERSEDED_BY_V7 = "domain_v7"
+
+
 @pytest.mark.parametrize("row", V6["statement_selection"], ids=lambda r: r["name"])
 def test_statement_selection(row):
     ext = _ext_of(row)
+    if row["name"] == SUPERSEDED_BY_V7:
+        assert select_commitment_version(ext) == "v7"
+        return
     if row["expect"] == "refused":
         with pytest.raises(CommitmentRefused):
             select_commitment_version(ext)
@@ -492,9 +501,17 @@ def test_signed_negatives_fail_where_the_spec_says():
     assert (
         select_commitment_version(by["v5_statement_over_env_commitment"]["ext"]) == "v5"
     )
-    for name in ("domain_v5", "domain_v7", "duplicate_domain_member"):
+    for name in ("domain_v5", "duplicate_domain_member"):
         with pytest.raises(CommitmentRefused):
             select_commitment_version(by[name]["ext"])
+    # Superseded by record format v7: the statement selects v7, whose recompute then refuses a
+    # commitment without a Gate body v2/v3 (never a fallback to v6).
+    assert select_commitment_version(by[SUPERSEDED_BY_V7]["ext"]) == "v7"
+    with pytest.raises(CommitmentRefused) as e:
+        _tct_commitment_digest(
+            "v7", _signed_commitment(SIGNED_CASES["v6_gate_answered_env_live"])
+        )
+    assert e.value.rule in ("v7_refuses_gate_body_v1", "v7_trailers_not_read")
     with pytest.raises(CommitmentRefused):
         _tct_commitment_digest(
             "v5", _signed_commitment(SIGNED_CASES["v6_gate_answered_env_live"])

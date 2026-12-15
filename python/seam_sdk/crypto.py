@@ -140,9 +140,9 @@ def _aid_to_pubkey(aid: str) -> bytes:
 
 
 #: The ``kind`` words the explanation digest frames — lowercase ASCII, exactly; never the proto enum name.
-#: ``proposal`` (runtime 0.90.0, option selection) is one accepted option of a selection session; it never
-#: carries a voter record.
+#: ``proposal`` (option selection) never carries a voter record; ``person_decision`` always does.
 EXPLANATION_KINDS = ("vote", "evaluation", "objection", "ballot", "proposal")
+EXPLANATION_KINDS += ("person_decision",)  # person-decision.v1 (ExplanationKind 6)
 
 
 def _be64_frame(field: bytes) -> bytes:
@@ -543,7 +543,9 @@ def verify_tct(
     thumbprint, and an integer ``iat`` with ``not_before_ms <= iat*1000 <= not_after_ms`` (no grace).
     There is no backward compatibility: a TCT the issuer signed directly (every TCT before runtime
     0.123.0) verifies ``False``. Also checked: `typ`/`alg`, `exp`, and that `grants` is exactly
-    `["aitp.attestation"]`. The statement's exact member set picks v5 or v6 (:func:`select_commitment_version`)
+    `["aitp.attestation"]`. The statement's exact member set picks v5 or v6 (:func:`select_commitment_version`;
+    a ``seam-commitment-digest:v7`` statement verifies ``False`` here: v7 records are read by
+    :func:`seam_sdk.verify_commitment_proof`, which runs the seal-kind and person-decision reader rule)
     and the digest is recomputed under that version only, over this exact commitment (a v6 one carries
     its raw ``trailers``; :func:`commitment_digest_v6`). A duplicate JSON key anywhere in the header or
     payload, a statement carried in `grants` (the retired v2 shape), or an extra grant verifies
@@ -674,9 +676,11 @@ def verify_tct(
         }:
             return False
         stmt = ext[COMMITMENT_EXT_KEY]
-        # v6 statement selection: the exact member set picks v5 or v6 (or refuses, raising), then the
-        # digest is recomputed under that version only, with its trailer rules; never both, no fallback.
+        # Statement selection picks v5 or v6 (v7 is verify_commitment_proof's: it runs the kind-6 reader
+        # rule), then the digest is recomputed under that version only; never both, no fallback.
         version = _select_statement_version(stmt)
+        if version == "v7":
+            return False
         expected = _tct_commitment_digest(version, commitment)
         # Exact string compare: the runtime emits lowercase hex, and an uppercase spelling is a
         # different statement, not a normalization opportunity.
@@ -2046,26 +2050,50 @@ def verify_voter_pop(
         return False
 
 
-def verify_voter_record(entry) -> bool:
-    """Re-check one sealed entry's ``voter_verification`` offline, from the record alone: rebuild the
-    signed input from the record's own addressing fields and the entry's frozen ``entry_bytes``, check
-    the window at ``accepted_at_ms``, and verify the signature with the key ``principal`` embeds.
-    ``False`` for a missing record, a non-``pop`` method, or anything that does not verify."""
+def _voter_record_failure(entry) -> Optional[str]:
+    """Why one sealed entry's voter record does not re-check offline, or ``None`` when it does. The names
+    are the runtime's ``VoterRecordFailure`` variants: ``Missing``, ``UnsupportedMethod``, ``Malformed``
+    (the window does not hold at ``accepted_at_ms``, or a POP carries a certificate) and ``BadSignature``.
+
+    The kind branch (person-decision.v1): a ``person_decision`` entry is signed under
+    ``seam-person-decision-v1`` (its own framing, over the participant and reason as sealed) and holds
+    under the frozen offline rule with no maximum lifetime; ``vote``, ``ballot`` and ``objection`` keep
+    ``seam-voter-pop-v1`` and its 15-minute window."""
     vv = entry.get("voter_verification")
-    if vv is None or vv.get("method") != "pop":
-        return False
+    if vv is None:
+        return "Missing"
+    if vv.get("method") != "pop":
+        return "UnsupportedMethod"
     try:
         issued, expires = int(vv["issued_at_ms"]), int(vv["expires_at_ms"])
         accepted = int(vv["accepted_at_ms"])
-        if not (
+        cert = _vv_bytes(vv, "signer_certificate")
+        if entry["kind"] == PERSON_DECISION_KIND:
+            if cert or not person_decision_offline_window_holds(
+                issued, expires, accepted
+            ):
+                return "Malformed"
+            signed = person_decision_signed(
+                vv["issuer"],
+                vv["audience"],
+                vv["principal"],
+                entry["participant"],
+                _vv_bytes(vv, "content_digest"),
+                issued,
+                expires,
+                entry.get("reason", ""),
+            )
+            ok = person_decision_signature_ok(
+                vv["principal"], signed, _vv_bytes(vv, "signature")
+            )
+            return None if ok else "BadSignature"
+        if cert or not (
             issued <= expires
             and expires - issued <= VOTER_POP_MAX_LIFETIME_MS
             and issued <= accepted + VOTER_POP_MAX_SKEW_MS
             and accepted <= expires
         ):
-            return False
-        if _vv_bytes(vv, "signer_certificate"):
-            return False
+            return "Malformed"
         target = VoterPopTarget(
             issuer=vv["issuer"],
             tenant=vv["tenant"],
@@ -2074,7 +2102,7 @@ def verify_voter_record(entry) -> bool:
             opened_at_millis=int(vv["opened_at_millis"]),
             audience=vv["audience"],
         )
-        return verify_voter_pop(
+        ok = verify_voter_pop(
             target,
             vv["principal"],
             _vv_bytes(vv, "content_digest"),
@@ -2083,29 +2111,52 @@ def verify_voter_record(entry) -> bool:
             entry,
             _vv_bytes(vv, "signature"),
         )
+        return None if ok else "BadSignature"
     except Exception:
-        return False
+        return "BadSignature"
 
 
-def verify_commitment_voters(
-    entries, issuer: str, decision: tuple[str, str] | None = None
-) -> bool:
-    """The commitment-level voter check every verifier runs (``voter-verification.v1.md`` §The sealed
-    record). ``True`` iff: every ``vote``, ``ballot`` and ``objection`` carries a record and no
-    ``evaluation`` does; every record's ``issuer`` is ``issuer`` (the one the verifier pinned); all records
-    share one ``(tenant, namespace, session_id, opened_at_millis, audience)``; when ``decision`` =
-    ``(tenant, session_id)`` is known, that is the records' own; and each record re-checks
-    (:func:`verify_voter_record`). An explanation with no voter-kind entries passes. ``content_digest``
-    is not re-derived: what it covers is not in the commitment."""
+def verify_voter_record(entry) -> bool:
+    """Re-check one sealed entry's ``voter_verification`` offline, from the record alone: rebuild the
+    signed input from the record's own addressing fields and the entry, check the window at
+    ``accepted_at_ms``, and verify the signature with the key ``principal`` embeds. ``False`` for a
+    missing record, a non-``pop`` method, or anything that does not verify.
+
+    Branches on the entry's kind: a ``person_decision`` entry is re-checked under
+    ``seam-person-decision-v1`` (Ed25519 or P-256 by the AID, the offline rule with no maximum lifetime);
+    every other kind under ``seam-voter-pop-v1``. Whether a person decision's ``content_digest`` is this
+    record's is the reader rule's (:func:`seam_sdk.check_person_route`), not this check's."""
+    return _voter_record_failure(entry) is None
+
+
+def _commitment_voters_failure(
+    entries,
+    issuer: str,
+    decision: tuple[str, str] | None,
+    person_reader: bool,
+    *,
+    bind_person_to_decision: bool = True,
+) -> Optional[str]:
+    """The first failure of :func:`verify_commitment_voters`, named as the runtime's
+    ``CommitmentVoterFailure`` (``PersonDecisionUnchecked``, ``UnexpectedRecord``, ``WrongIssuer``,
+    ``MixedSession``, ``WrongDecision``) or its record failure (:func:`_voter_record_failure`), or
+    ``None``. ``bind_person_to_decision=False`` leaves a ``person_decision`` record's decision check to
+    the reader rule, which names it ``person_decision_content_mismatch``."""
     addressing = None
     for e in entries:
+        kind = e["kind"]
+        if kind == PERSON_DECISION_KIND and not person_reader:
+            return "PersonDecisionUnchecked"
         vv = e.get("voter_verification")
-        if e["kind"] not in VOTER_VERIFIED_KINDS:
-            if vv is not None:
-                return False
+        binds = kind in VOTER_VERIFIED_KINDS or kind == PERSON_DECISION_KIND
+        if vv is None:
+            if binds:
+                return "Missing"
             continue
-        if vv is None or vv.get("issuer") != issuer:
-            return False
+        if not binds:
+            return "UnexpectedRecord"
+        if vv.get("issuer") != issuer:
+            return "WrongIssuer"
         a = (
             vv.get("tenant"),
             vv.get("namespace"),
@@ -2116,12 +2167,41 @@ def verify_commitment_voters(
         if addressing is None:
             addressing = a
         elif a != addressing:
-            return False
-        if decision is not None and (a[0], a[2]) != tuple(decision):
-            return False
-        if not verify_voter_record(e):
-            return False
-    return True
+            return "MixedSession"
+        if (
+            decision is not None
+            and (kind != PERSON_DECISION_KIND or bind_person_to_decision)
+            and (a[0], a[2]) != tuple(decision)
+        ):
+            return "WrongDecision"
+        failure = _voter_record_failure(e)
+        if failure is not None:
+            return failure
+    return None
+
+
+def verify_commitment_voters(
+    entries,
+    issuer: str,
+    decision: tuple[str, str] | None = None,
+    *,
+    person_reader: bool = False,
+) -> bool:
+    """The commitment-level voter check every verifier runs (``voter-verification.v1.md`` §The sealed
+    record). ``True`` iff: every ``vote``, ``ballot``, ``objection`` and ``person_decision`` carries a
+    record and no ``evaluation`` or ``proposal`` does; every record's ``issuer`` is ``issuer`` (the one the
+    verifier pinned); all records share one ``(tenant, namespace, session_id, opened_at_millis,
+    audience)``; when ``decision`` = ``(tenant, session_id)`` is known, that is the records' own; and each
+    record re-checks (:func:`verify_voter_record`, which branches on the kind). An explanation with no
+    voter-kind entries passes. ``content_digest`` is not re-derived: what it covers is not in the
+    commitment.
+
+    **Fail closed on a person's decision.** A ``person_decision`` entry is refused unless
+    ``person_reader=True``: only person-decision.v1's reader rule (:func:`seam_sdk.check_person_route`)
+    rebuilds its ``content_digest``, and without it the entry would verify on any record. A caller that
+    passes ``person_reader=True`` MUST also run that rule under the decision id the record is bound to
+    (:func:`seam_sdk.verify_commitment_proof` does both)."""
+    return _commitment_voters_failure(entries, issuer, decision, person_reader) is None
 
 
 # ── context_digest (wire tag 11) — seam.audit.context-provenance.v4 ─────────────────────────────────
@@ -2730,6 +2810,9 @@ def verify_selection(record, entries, action: str) -> SelectionResult:
 #: The v5 and v6 commitment digest domain tags (field 0).
 COMMITMENT_DIGEST_V5_DOMAIN = "seam-commitment-digest:v5"
 COMMITMENT_DIGEST_V6_DOMAIN = "seam-commitment-digest:v6"
+#: The v7 domain tag (``seam-commitment-digest.v7.md``): written only for a seal carrying a Gate body
+#: v2 or v3; selected by the same three-member statement as v6.
+COMMITMENT_DIGEST_V7_DOMAIN = "seam-commitment-digest:v7"
 #: The Gate digest's domain tag: ``gate_digest = SHA-256(F("seam-gate-digest:v1") ‖ gate_body)``.
 GATE_DIGEST_DOMAIN = b"seam-gate-digest:v1"
 #: The Gate trailer (``0x05``) and the governing trailer (``0x06``): ``marker ‖ u32le(len) ‖ body``.
@@ -3136,7 +3219,8 @@ def _refuse_constant(name: str):
 
 
 def _select_statement_version(stmt) -> str:
-    """Selection by exact member set over the (strictly parsed) statement object: ``"v5"`` or ``"v6"``."""
+    """Selection by exact member set over the (strictly parsed) statement object: ``"v5"``, ``"v6"`` or
+    ``"v7"``."""
     if not isinstance(stmt, dict):
         raise CommitmentRefused("statement_not_object")
     members = set(stmt)
@@ -3144,9 +3228,13 @@ def _select_statement_version(stmt) -> str:
         version = "v5"
     elif members == _V6_MEMBERS:
         domain = stmt["commitment_digest_domain"]
-        if not isinstance(domain, str) or domain != COMMITMENT_DIGEST_V6_DOMAIN:
+        if isinstance(domain, str) and domain == COMMITMENT_DIGEST_V6_DOMAIN:
+            version = "v6"
+        elif isinstance(domain, str) and domain == COMMITMENT_DIGEST_V7_DOMAIN:
+            version = "v7"
+        else:
+            # The rule keeps its v6-era name for every domain but these two (v7 spec §1).
             raise CommitmentRefused("statement_domain_not_v6", repr(domain))
-        version = "v6"
     else:
         raise CommitmentRefused("statement_member_set", repr(sorted(members)))
     if stmt["type"] != _STATEMENT_TYPE:
@@ -3162,10 +3250,12 @@ def select_commitment_version(ext_raw) -> str:
 
     v6 §Verifiers, by exact member set of the ``com.zer07labs.seam`` statement: ``{type,
     commitment_digest}`` is ``"v5"``; ``{type, commitment_digest, commitment_digest_domain}`` with the
-    domain exactly ``"seam-commitment-digest:v6"`` is ``"v6"``. Member order is not significant.
+    domain exactly ``"seam-commitment-digest:v6"`` is ``"v6"``, and exactly
+    ``"seam-commitment-digest:v7"`` is ``"v7"`` (v7 §1; a v7 record is verified by
+    :func:`seam_sdk.verify_commitment_proof`, never :func:`verify_tct`). Member order is not significant.
     Everything else raises :class:`CommitmentRefused`: not JSON, not an object, no statement, a
     duplicate member name ANYWHERE in ``ext`` (compared after JSON unescaping, detected before any map
-    keeps one of the two), another member set, another domain value (``:v5``, ``:v7``, a non-string),
+    keeps one of the two), another member set, another domain value (``:v5``, ``:v8``, a non-string),
     another ``type``, or a digest that is not exactly 64 lowercase hex characters.
 
     The caller then recomputes under the selected version ONLY. It never tries both and never falls
@@ -3245,13 +3335,135 @@ def served_commitment_trailers(gate_body, governing_doc_sha256, env) -> bytes:
     return out + bytes([GOVERNING_TRAILER_MARKER]) + struct.pack("<I", len(body)) + body
 
 
-def _tct_commitment_digest(version: str, commitment: dict) -> str:
+def _supersedes_binary(s: str) -> Optional[tuple[str, bytes]]:
+    """``{session}/sha256:<64 lowercase hex>`` split at the LAST ``/sha256:``, or ``None``."""
+    at = s.rfind("/sha256:")
+    if at < 0:
+        return None
+    hx = s[at + len("/sha256:") :]
+    if len(hx) != 64 or not set(hx) <= _HEX64:
+        return None
+    return s[:at], bytes.fromhex(hx)
+
+
+def v7_field_4(supersedes: Optional[str]) -> bytes:
+    """v7 field 4: ``0x00`` (no supersedes) or ``0x01 ‖ F(session) ‖ digest[32]``. Any other form of
+    ``supersedes`` refuses (``v7_supersedes_not_binary``)."""
+    if supersedes is None:
+        return b"\x00"
+    split = _supersedes_binary(supersedes)
+    if split is None:
+        raise CommitmentRefused(
+            "v7_supersedes_not_binary",
+            "supersedes is not session/sha256:<64 lowercase hex>",
+        )
+    session, digest = split
+    return b"\x01" + _be64_frame(session.encode()) + digest
+
+
+def v7_field_6(trust_basis: str, committer: str) -> bytes:
+    """v7 field 6: ``0x00 ‖ F(level)`` when ``trust_basis`` is ``{committer}:{level}`` with a non-empty
+    committer, else ``0x01 ‖ F(trust_basis)``."""
+    if committer and trust_basis.startswith(committer + ":"):
+        return b"\x00" + _be64_frame(trust_basis[len(committer) + 1 :].encode())
+    return b"\x01" + _be64_frame(trust_basis.encode())
+
+
+def commitment_digest_v7(commitment: dict) -> str:
+    """``seam-commitment-digest:v7`` (hex) over a commitment-shaped record (``seam-commitment-digest.v7.md``
+    §1): v6's thirteen fields in v6's order with four changed::
+
+        ENC(0)  = F("seam-commitment-digest:v7")
+        ENC(4)  = 0x00 | 0x01 ‖ F(session) ‖ digest[32]          (v7_field_4)
+        ENC(6)  = 0x00 ‖ F(level) | 0x01 ‖ F(trust_basis)        (v7_field_6)
+        ENC(10) = 0x00 | 0x01 ‖ be64(32) ‖ gate_digest_v2        over the whole Gate body v2 or v3
+        ENC(12) = 0x00 | 0x01 ‖ F(env)                           the CHAIN's env; no governing doc needed
+
+    Field 10 comes from ``gate_v2`` (the exact Gate body v2/v3 bytes, strictly decoded and digested here;
+    a body v1 refuses ``v7_refuses_gate_body_v1``) or, digest-only (the vectors), from ``gate_digest_v2``
+    (32 bytes). ``env`` is ``"sandbox"`` / ``"live"`` or absent (``env_not_sandbox_or_live`` otherwise).
+    Fields 1-3, 5, 7-9 and 11 read as in v6 (``explanation`` / ``explanation_digest``, ``selection`` /
+    ``selection_digest``, ``governing_doc_sha256``). Raises :class:`CommitmentRefused`."""
+    env = commitment.get("env")
+    env_b = None if env is None else _env_input(env)
+    body = commitment.get("gate_v2")
+    if body is not None:
+        if commitment.get("gate_digest_v2") is not None:
+            raise ValueError("gate_v2 and gate_digest_v2 are exclusive")
+        raw = _bytes_or_hex(body)
+        if raw[:1] == bytes([GATE_BODY_V1]):
+            raise CommitmentRefused("v7_refuses_gate_body_v1")
+        gate = _gate_seal_reader()(raw)[0]
+    else:
+        gate = _slot_input(commitment, "gate_digest_v2")
+    if commitment.get("selection") is None:
+        field_9 = _slot32(_slot_input(commitment, "selection_digest"))
+    else:
+        field_9 = _selection_slot(commitment)
+    out = [
+        _be64_frame(COMMITMENT_DIGEST_V7_DOMAIN.encode()),
+        _be64_frame(commitment["id"].encode()),
+        _be64_frame(commitment["action"].encode()),
+        _be64_frame(commitment["authority"].encode()),
+        v7_field_4(commitment.get("supersedes")),
+        _be64_frame(commitment["auth_method"].encode()),
+        v7_field_6(commitment["trust_basis"], commitment.get("committer") or ""),
+        _be64_frame((commitment.get("committer") or "").encode()),
+        _be64_frame(_commitment_explanation_digest(commitment)),
+        field_9,
+        _slot32(gate),
+        _slot32(_slot_input(commitment, "governing_doc_sha256")),
+        _env_slot(env_b),
+    ]
+    return hashlib.sha256(b"".join(out)).hexdigest()
+
+
+def _v7_projected(commitment: dict, person_reader: bool) -> dict:
+    """The v7 reading of a commitment-shaped record (seam-runtime ``project_commitment``, v7 §2a): the
+    exact Gate body v2/v3 (``gate_v2``, field 15) and the chain env (``env``, field 14) are both
+    required; a Gate body v1 (``gate_body``, field 13) beside or instead refuses; a ``person_decided``
+    body (seal kind 6) is refused unless the caller runs the reader rule. Raw v6 ``trailers`` are not a
+    v7 input. Returns the commitment with ``gate_v2`` as checked bytes."""
+    if commitment.get("trailers") is not None:
+        raise CommitmentRefused(
+            "v7_trailers_not_read", "a v7 record is read from gate_v2 and env"
+        )
+    v1 = commitment.get("gate_body")
+    body = commitment.get("gate_v2")
+    if v1 is not None and body is not None:
+        raise CommitmentRefused("gate_v1_and_v2")
+    if v1 is not None:
+        raise CommitmentRefused("v7_refuses_gate_body_v1")
+    if body is None:
+        raise CommitmentRefused("v7_gate_v2_missing")
+    raw = _bytes_or_hex(body)
+    _, seal_kind = _gate_seal_reader()(raw)
+    if seal_kind == "person_decided" and not person_reader:
+        raise CommitmentRefused("seal_person_decided_unchecked")
+    env = commitment.get("env")
+    if env is None:
+        raise CommitmentRefused("v7_env_missing")
+    _env_input(env)
+    return {**commitment, "gate_v2": raw}
+
+
+def _tct_commitment_digest(
+    version: str, commitment: dict, *, person_reader: bool = False
+) -> str:
     """The digest :func:`verify_tct` compares, under the selected ``version`` only. Under v6 fields 10-12
     come from the raw ``trailers`` only, never from values beside them (VG1). A commitment without raw
     ``trailers`` is a served one: its ``gate_body`` / ``governing_doc_sha256`` / ``env`` projection is
     rebuilt into the trailers (:func:`served_commitment_trailers`, #420), so a governed record fetched
     through ``GetCommitmentProof`` verifies. A bare ``gate_digest`` beside is never a source: it must agree
-    with the digest recomputed over the Gate body, so with no body it refuses."""
+    with the digest recomputed over the Gate body, so with no body it refuses.
+
+    Under v7 the record is read as seam-runtime's ``project_commitment`` reads a served ``Commitment``
+    (:func:`_v7_projected`: ``gate_v2`` and ``env`` required, a kind-6 body refused unless
+    ``person_reader``); v5 and v6 refuse a ``gate_v2`` (``gate_body_v2_outside_v7``)."""
+    if version == "v7":
+        return commitment_digest_v7(_v7_projected(commitment, person_reader))
+    if commitment.get("gate_v2") is not None:
+        raise CommitmentRefused("gate_body_v2_outside_v7")
     if version == "v6":
         if commitment.get("trailers") is None:
             served = served_commitment_trailers(
@@ -3278,3 +3490,276 @@ def _tct_commitment_digest(version: str, commitment: dict) -> str:
     if commitment.get("gate_body") is not None:
         raise CommitmentRefused("v5_refuses_gate_block")
     return _seam_commitment_digest(_v5_commitment_input(commitment))
+
+
+def _tct_envelope(issuer_aid: str, tct_jws: str, now_s: Optional[int]) -> dict:
+    """The TCT envelope checks :func:`verify_tct` and :func:`verify_commitment_proof` share: the seal-key
+    certificate under the pinned issuer, the EdDSA JWS under the certified seal key, ``typ`` / ``alg``,
+    ``iss == sub == aud``, ``cnf.jkt``, an integer ``iat`` inside the certificate window, ``exp``, the
+    ``grants`` marker and the exact ``ext`` member set. Returns the verified payload; raises on anything
+    else (the caller fails closed)."""
+    parts = tct_jws.split(".")
+    if len(parts) != 3:
+        raise CommitmentRefused("tct_not_compact_jws")
+    header_b64, payload_b64, sig_b64 = parts
+    # S-4 (1): read the seal-key certificate member from the not-yet-verified payload (parsed with the
+    # duplicate-key guard): the token's signer is only known once the certificate names it.
+    payload = json.loads(
+        _b64url_decode(payload_b64), object_pairs_hook=_no_duplicate_keys
+    )
+    if not isinstance(payload, dict) or not isinstance(payload.get("ext"), dict):
+        raise CommitmentRefused("tct_payload_shape")
+    peeked = payload["ext"].get(SEAL_KEY_CERT_EXT_KEY)
+    cert_bytes, cert_sig = _seal_key_cert_member(peeked)
+    # (2) the certificate, under the PINNED issuer it must name.
+    cert = verify_seal_key_cert(issuer_aid, cert_bytes, cert_sig)
+    if cert is None:
+        raise CommitmentRefused("seal_key_cert_unverified")
+    seal_aid = "aid:pubkey:" + _b64url_nopad(cert.seal_pk)
+    # (3) the token as a self-attestation by the certified seal key.
+    Ed25519PublicKey.from_public_bytes(cert.seal_pk).verify(
+        _b64url_decode(sig_b64), f"{header_b64}.{payload_b64}".encode("ascii")
+    )
+    header = json.loads(
+        _b64url_decode(header_b64), object_pairs_hook=_no_duplicate_keys
+    )
+    if header.get("alg") != "EdDSA" or header.get("typ") != "aitp-tct+jwt":
+        raise CommitmentRefused("tct_header")
+    if not (payload.get("iss") == payload.get("sub") == payload.get("aud") == seal_aid):
+        raise CommitmentRefused("tct_subject")
+    cnf = payload.get("cnf")
+    if not isinstance(cnf, dict) or cnf.get("jkt") != _jwk_thumbprint(cert.seal_pk):
+        raise CommitmentRefused("tct_cnf")
+    if payload["ext"].get(SEAL_KEY_CERT_EXT_KEY) != peeked:
+        raise CommitmentRefused("tct_cert_member")
+    # (4) iat inside the certificate window, no grace. `bool` subclasses `int`: refuse it first.
+    iat = payload.get("iat")
+    if isinstance(iat, bool) or not isinstance(iat, int):
+        raise CommitmentRefused("tct_iat")
+    t = iat * 1000
+    if not (-(2**63) <= t <= _I64_MAX):
+        raise CommitmentRefused("tct_iat")
+    if not (cert.not_before_ms <= t <= cert.not_after_ms):
+        raise CommitmentRefused("tct_iat_outside_cert_window")
+    now = now_s if now_s is not None else int(time.time())
+    # ``exp`` must be a JSON NUMBER. ``int(payload.get("exp", 0))`` accepted a numeric STRING —
+    # ``int("10000000000")`` is a perfectly good integer — which Go's ``payload["exp"].(float64)``
+    # and Java's ``instanceof Number`` both refuse. And ``bool`` subclasses ``int``, so
+    # ``exp: true`` became ``1``: at any ``now`` below 1 the token VERIFIED. That is invisible at
+    # a realistic clock, which is why the shared vector pins ``now = 0``.
+    #
+    # The ``bool`` exclusion has to come first for the same reason it does in ``_uint_slot``:
+    # ``isinstance(True, int)`` is ``True``, so the type test alone lets it through.
+    exp = payload.get("exp")
+    if isinstance(exp, bool) or not isinstance(exp, (int, float)):
+        raise CommitmentRefused("tct_exp")
+    # The normative rule is bounded to int64, because in Go it has to be: `int64(exp)` is
+    # implementation-defined when the value does not fit, and `exp: 1e300` verified on arm64
+    # (saturating to MaxInt64) while amd64 refused it. Python has no such hazard — `int()` is
+    # arbitrary precision — so this bound buys Python nothing on its own. It is here so that all
+    # five SDKs answer the same thing, which is the only reason any of this code is shaped the
+    # way it is. 2^63 is exactly representable as a float, so the comparison is exact.
+    if not (-(2**63) <= exp < 2**63):
+        raise CommitmentRefused("tct_exp")
+    if now >= int(exp):  # RFC 7519: reject at/after expiry, truncating to whole seconds
+        raise CommitmentRefused("tct_expired")
+    if payload.get("grants") != [ATTESTATION_GRANT]:
+        raise CommitmentRefused("tct_grants")
+    ext = payload.get("ext")
+    if not isinstance(ext, dict) or set(ext) != {
+        COMMITMENT_EXT_KEY,
+        SEAL_KEY_CERT_EXT_KEY,
+    }:
+        raise CommitmentRefused("tct_ext_members")
+    return payload
+
+
+# ── person-decision.v1 (seam-person-decision-v1): the byte constructions and the offline check ────────
+#
+# Here, not in `_person_decision.py`, because the voter check (`verify_voter_record`) branches on the
+# entry's kind and this file stays loadable as a single file (no package imports). See
+# :mod:`seam_sdk._person_decision` for the framing, the sign helper and the reader rule.
+
+#: The explanation kind word of a person's decision (person-decision.v1): its voter record is signed
+#: under ``seam-person-decision-v1``, and only a reader that runs the reader rule may accept it.
+PERSON_DECISION_KIND = "person_decision"
+
+#: The domain tag, framed first in both ``content`` and ``signed`` (FROZEN: a change is a ``-v2`` tag).
+PERSON_DECISION_DOMAIN = b"seam-person-decision-v1"
+#: The runtime's admission default for ``expires_at_ms - issued_at_ms``
+#: (``SEAM_PERSON_DECISION_MAX_LIFETIME_MS``). Admission only: no reader applies it.
+PERSON_DECISION_MAX_LIFETIME_MS_DEFAULT = 15 * 60 * 1000
+#: :func:`sign_person_decision`'s default lifetime (5 minutes).
+PERSON_DECISION_DEFAULT_LIFETIME_MS = 5 * 60 * 1000
+
+_PD_U64_MAX = 2**64 - 1
+_PD_SIG_LEN = 64
+# The P-256 group order, for the explicit low-S rule.
+_P256_N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+_ED25519_PREFIXES = ("aid:pubkey:ed25519:", "aid:pubkey:")
+_P256_PREFIX = "aid:pubkey:p256:"
+
+
+def _pd_frame(x: bytes) -> bytes:
+    if len(x) > 0xFFFFFFFF:
+        raise ValueError("a framed field is over u32::MAX bytes")
+    return struct.pack("<I", len(x)) + x
+
+
+def _pd_u64(name: str, v: object) -> int:
+    if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= _PD_U64_MAX:
+        raise ValueError(f"{name} must be an integer in [0, 2**64 - 1]")
+    return v
+
+
+def _case_digest_bytes(case_digest: str | bytes) -> bytes:
+    """``sha256:<64 lowercase hex>`` (an answer's ``inputs_hash``) or its 32 raw bytes."""
+    if isinstance(case_digest, str):
+        hx = case_digest[len("sha256:") :] if case_digest.startswith("sha256:") else ""
+        if len(hx) != 64 or not all(c in "0123456789abcdef" for c in hx):
+            raise ValueError(
+                "case_digest must be 'sha256:<64 lowercase hex>' or 32 raw bytes"
+            )
+        return bytes.fromhex(hx)
+    b = bytes(case_digest)
+    if len(b) != 32:
+        raise ValueError(f"case_digest must be 32 bytes, got {len(b)}")
+    return b
+
+
+def person_decision_content(
+    tenant: str,
+    namespace: str,
+    decision_id: str,
+    case_digest: str | bytes,
+    action: str,
+) -> bytes:
+    """``content`` (32 raw bytes): what the person decided. ``case_digest`` is the answer's
+    ``inputs_hash`` (``sha256:<hex>`` or its raw 32 bytes); it is hashed raw, never framed."""
+    m = (
+        _pd_frame(PERSON_DECISION_DOMAIN)
+        + _pd_frame(tenant.encode())
+        + _pd_frame(namespace.encode())
+        + _pd_frame(decision_id.encode())
+        + _case_digest_bytes(case_digest)
+        + _pd_frame(action.encode())
+    )
+    return hashlib.sha256(m).digest()
+
+
+def person_decision_signed(
+    issuer: str,
+    audience: str,
+    voter_aid: str,
+    participant: str,
+    content: bytes,
+    issued_at_ms: int,
+    expires_at_ms: int,
+    reason: str = "",
+) -> bytes:
+    """``signed``: the exact bytes the person's key signs. ``content`` is
+    :func:`person_decision_content` (32 raw bytes, never framed); the times are ``be64``."""
+    content = bytes(content)
+    if len(content) != 32:
+        raise ValueError(f"content must be 32 bytes, got {len(content)}")
+    return b"".join(
+        (
+            _pd_frame(PERSON_DECISION_DOMAIN),
+            _pd_frame(issuer.encode()),
+            _pd_frame(audience.encode()),
+            _pd_frame(voter_aid.encode()),
+            _pd_frame(participant.encode()),
+            content,
+            struct.pack(">Q", _pd_u64("issued_at_ms", issued_at_ms)),
+            struct.pack(">Q", _pd_u64("expires_at_ms", expires_at_ms)),
+            _pd_frame(reason.encode()),
+        )
+    )
+
+
+def _p256_public_key(aid: str):
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    try:
+        raw = _b64url_decode_strict(aid[len(_P256_PREFIX) :])
+        if len(raw) != 33 or raw[0] not in (2, 3):
+            return None
+        return ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw)
+    except Exception:
+        return None
+
+
+def person_decision_signature_ok(
+    voter_aid: str, signed: bytes, signature: bytes
+) -> bool:
+    """Whether ``signature`` is ``voter_aid``'s over ``signed``, by the algorithm the AID pins: exactly 64
+    bytes; Ed25519 strict (a non-canonical ``S`` or a small-order key or ``R`` refuses), or P-256 ES256
+    over one SHA-256 of ``signed``, raw ``R ‖ S``, with ``0 < R < n`` and ``0 < S <= n/2`` (a high-S twin
+    refuses). An AID of any other form, or one that does not decode, is ``False``. Never raises."""
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+
+    try:
+        sig, msg = bytes(signature), bytes(signed)
+        if len(sig) != _PD_SIG_LEN or not isinstance(voter_aid, str):
+            return False
+        if voter_aid.startswith(_P256_PREFIX):
+            pk = _p256_public_key(voter_aid)
+            if pk is None:
+                return False
+            r, s = int.from_bytes(sig[:32], "big"), int.from_bytes(sig[32:], "big")
+            if not (0 < r < _P256_N and 0 < s <= _P256_N // 2):
+                return False
+            try:
+                pk.verify(encode_dss_signature(r, s), msg, ec.ECDSA(hashes.SHA256()))
+            except InvalidSignature:
+                return False
+            return True
+        for prefix in _ED25519_PREFIXES:
+            if voter_aid.startswith(prefix):
+                rest = voter_aid[len(prefix) :]
+                if ":" in rest:
+                    return False
+                return _ed25519_verify_strict(_b64url_decode_strict(rest), sig, msg)
+        return False
+    except Exception:
+        return False
+
+
+def person_decision_offline_window_holds(
+    issued_at_ms: int, expires_at_ms: int, accepted_at_ms: int
+) -> bool:
+    """The frozen offline rule every reader applies: ``issued <= expires``, ``issued <= accepted + 60 s``
+    (in u64, saturating) and ``accepted <= expires``. There is no maximum lifetime offline."""
+    try:
+        i, e, a = (
+            _pd_u64("issued_at_ms", issued_at_ms),
+            _pd_u64("expires_at_ms", expires_at_ms),
+            _pd_u64("accepted_at_ms", accepted_at_ms),
+        )
+    except ValueError:
+        return False
+    return i <= e and i <= min(a + VOTER_POP_MAX_SKEW_MS, _PD_U64_MAX) and a <= e
+
+
+# ── the Gate seal reader (record format v7) ──────────────────────────────────────────────────────────
+#
+# The v7 digest's field 10 and the v7 reading of a served commitment need a strict Gate body v2/v3
+# decoder, which lives in `_gate_v2.py` / `_gate_v3.py`. This file stays loadable as a single file, so the
+# decoder is registered here when the package imports `_gate_v3` (`seam_sdk` always does). Loaded alone,
+# a v7 record with a Gate body is refused (`gate_seal_reader_unavailable`); a bare `gate_digest_v2` still
+# reads.
+
+_GATE_SEAL_READER: Optional[Any] = None
+
+
+def _gate_seal_reader():
+    """``body -> (seam-gate-digest:v2 [32], seal kind word or None)``, strictly decoded (raises)."""
+    if _GATE_SEAL_READER is None:
+        raise CommitmentRefused(
+            "gate_seal_reader_unavailable",
+            "a Gate body v2/v3 needs seam_sdk._gate_v3 (import the package)",
+        )
+    return _GATE_SEAL_READER

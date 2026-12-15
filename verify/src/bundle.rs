@@ -874,6 +874,11 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
                     ),
                 )
             })?;
+        // person-decision.v1: the bundle's `commitment.json` projects no Gate body (fields 9/10 beyond
+        // `selection` are refused above), so it cannot carry a `person_decided` seal. The reader rule then
+        // refuses any `person_decision` entry as `person_decision_without_route`, before the voter check.
+        crate::person::check_person_route(None, &c, Some(&decision_id), None)
+            .map_err(|e| failed(4, format!("commitment.json: {}", e.explain())))?;
         let voters = crate::voter::verify_commitment_voters(
             &c.explanation,
             pinned,

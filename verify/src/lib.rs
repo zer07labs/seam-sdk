@@ -68,13 +68,18 @@
 //!   Control entry payloads v1. [`stage_b::verify_record_entry_v7`] verifies one exported record from the
 //!   issuer AID alone: its TCT under the env of the header's decision-id placement, and the header's
 //!   decision id bound to the TCT's `jti`. Not checked there: the entry's inclusion under its chain head
-//!   (so `admitted_at_ms` is unauthenticated) and anything inside a Gate block.
+//!   (so `admitted_at_ms` is unauthenticated) and anything inside a Gate block. Since 0.19.0 the Gate
+//!   body may also be v3 ([`gate_v3`]), which names a seal kind and a unit reference.
+//! * **One sealed record** ([`proof`], the `commitment` subcommand, 0.19.0): seamd's REST proof
+//!   (`GET /v1/decisions/{id}/proof`, bound by the decision id its TCT names) or a single-record
+//!   export, verified from the issuer AID alone: TCT, digest, voters and option selection, and a
+//!   person's decision (Gate seal kind 6) by the runtime's route rule ([`person`]), its
+//!   `person-decision.v1` record re-checked offline (Ed25519 or P-256).
 //!
 //! **Not** verified, and stated here so no caller infers otherwise:
 //!
-//! * **A standalone Commitment proof** (`GET /v1/decisions/{id}/proof`). The digest and TCT code is
-//!   here, but there is no `commitment` subcommand; the five SDK crypto shims are the supported path
-//!   for a proof outside a bundle.
+//! * **A Gate block's payload.** Only a v3 body's seal kind and unit reference are read; the rest is
+//!   bound by the digest and reported as not inspected.
 //!
 //! # Example — verify the shipped reference vector through the library
 //!
@@ -115,8 +120,11 @@ pub mod commitment;
 mod entry;
 pub mod gate;
 pub mod gate_answer;
+pub mod gate_v3;
 pub mod manifest;
 pub mod merkle;
+pub mod person;
+pub mod proof;
 pub mod record_v7;
 pub mod selection;
 pub mod stage_b;

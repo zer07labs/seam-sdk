@@ -193,9 +193,10 @@ fn signature_verifies(aid: &str, msg: &[u8], sig: &[u8]) -> bool {
         .unwrap_or(false)
 }
 
-/// Does this entry kind bind a voter? `vote`, `ballot` and `objection` do; `evaluation` and `proposal` do not.
+/// Does this entry kind bind a voter? `vote`, `ballot`, `objection` and (since 0.19.0) `person_decision` do;
+/// `evaluation` and `proposal` do not.
 pub fn binds_a_voter(kind: &str) -> bool {
-    matches!(kind, "vote" | "ballot" | "objection")
+    matches!(kind, "vote" | "ballot" | "objection" | "person_decision")
 }
 
 /// Why a commitment's voters did not verify, and at which entry.
@@ -217,6 +218,9 @@ pub enum VoterFailure {
     MixedSession,
     /// The records' tenant or session is not the decision's.
     WrongDecision,
+    /// A `person_decision` entry given to [`verify_commitment_voters`], whose caller does not run the reader
+    /// rule ([`crate::person::check_person_route`]): without it the entry's content digest is never rebuilt.
+    PersonDecisionUnchecked,
 }
 
 impl std::fmt::Display for VoterFailure {
@@ -230,6 +234,7 @@ impl std::fmt::Display for VoterFailure {
             Self::WrongIssuer => "the record is addressed to a runtime other than the pinned issuer",
             Self::MixedSession => "the records come from more than one session (tenant, namespace, session, open time, audience)",
             Self::WrongDecision => "the records come from a session other than this decision's",
+            Self::PersonDecisionUnchecked => "a person's decision this reader cannot check (it does not run the reader rule for a person's decision)",
         })
     }
 }
@@ -252,6 +257,43 @@ pub fn verify_record(e: &ExplanationEntry) -> Result<(), VoterFailure> {
     let r = e.voter_verification.as_ref().ok_or(VoterFailure::Missing)?;
     if r.method != "pop" {
         return Err(VoterFailure::UnsupportedMethod);
+    }
+    // person-decision.v1: its own framing over the participant and reason as sealed, the offline window
+    // (no maximum lifetime), and an Ed25519 or P-256 key chosen by the voter AID. Whether its content digest
+    // is the decision's is the reader rule's (`crate::person::check_person_route`).
+    if e.kind == crate::person::PERSON_DECISION_KIND {
+        use crate::person::{
+            person_decision_offline_window_holds, person_decision_signature_ok,
+            person_decision_signed, PersonDecisionSigner,
+        };
+        if !r.signer_certificate.is_empty()
+            || !person_decision_offline_window_holds(
+                r.issued_at_ms,
+                r.expires_at_ms,
+                r.accepted_at_ms,
+            )
+        {
+            return Err(VoterFailure::Malformed);
+        }
+        let signed = person_decision_signed(
+            &PersonDecisionSigner {
+                issuer: &r.issuer,
+                audience: &r.audience,
+                voter_aid: &r.principal,
+                participant: &e.participant,
+                issued_at_ms: r.issued_at_ms,
+                expires_at_ms: r.expires_at_ms,
+                reason: &e.reason,
+            },
+            &r.content_digest,
+        );
+        return if r.content_digest.len() == 32
+            && person_decision_signature_ok(&r.principal, &signed, &r.signature)
+        {
+            Ok(())
+        } else {
+            Err(VoterFailure::BadSignature)
+        };
     }
     if !r.signer_certificate.is_empty()
         || r.content_digest.len() != 32
@@ -285,19 +327,47 @@ pub fn verify_record(e: &ExplanationEntry) -> Result<(), VoterFailure> {
 /// The commitment-level check every verifier runs (spec § The sealed record, 1-5). Returns how many
 /// records verified.
 ///
-/// `issuer` is the pinned issuer AID, compared at the KEY level (the two textual AID forms name one key,
-/// as everywhere else in this crate); an unparseable record issuer is [`VoterFailure::WrongIssuer`].
+/// `issuer` is the pinned issuer AID, compared at the KEY level for a vote, ballot or objection (the two
+/// textual AID forms name one key, as everywhere else in this crate) and as the exact string for a
+/// `person_decision` record, as the runtime compares it; an unparseable record issuer is
+/// [`VoterFailure::WrongIssuer`].
 /// `decision` is `(tenant, session_id)` where the caller knows it (the bundle's manifest).
+///
+/// A `person_decision` entry is refused here ([`VoterFailure::PersonDecisionUnchecked`]): this caller does
+/// not run the reader rule. A reader that does calls [`verify_commitment_voters_with_person`].
 pub fn verify_commitment_voters(
     explanation: &[ExplanationEntry],
     issuer: &str,
     decision: Option<(&str, &str)>,
+) -> Result<usize, VoterError> {
+    voters(explanation, issuer, decision, false)
+}
+
+/// [`verify_commitment_voters`] that also re-checks a `person_decision` entry's record. The caller **must**
+/// also run [`crate::person::check_person_route`] under the decision id the record is bound to: only that
+/// rebuilds the entry's content digest.
+pub fn verify_commitment_voters_with_person(
+    explanation: &[ExplanationEntry],
+    issuer: &str,
+    decision: Option<(&str, &str)>,
+) -> Result<usize, VoterError> {
+    voters(explanation, issuer, decision, true)
+}
+
+fn voters(
+    explanation: &[ExplanationEntry],
+    issuer: &str,
+    decision: Option<(&str, &str)>,
+    person_reader: bool,
 ) -> Result<usize, VoterError> {
     let pinned = crate::verify::aid_to_key(issuer).ok();
     let mut session: Option<(&str, &str, &str, u64, &str)> = None;
     let mut verified = 0;
     for (index, e) in explanation.iter().enumerate() {
         let fail = |failure| VoterError { index, failure };
+        if !person_reader && e.kind == crate::person::PERSON_DECISION_KIND {
+            return Err(fail(VoterFailure::PersonDecisionUnchecked));
+        }
         let Some(r) = e.voter_verification.as_ref() else {
             if binds_a_voter(&e.kind) {
                 return Err(fail(VoterFailure::Missing));
@@ -307,8 +377,16 @@ pub fn verify_commitment_voters(
         if !binds_a_voter(&e.kind) {
             return Err(fail(VoterFailure::UnexpectedRecord));
         }
+        // A `person_decision` record names its issuer as the runtime compares it, as a STRING
+        // (seam-trust-aitp `voter.rs`): the pinned AID's exact spelling, so the other textual form of the
+        // same key is refused. A vote keeps this crate's key-level compare (pinned by the tamper table).
         let theirs = crate::verify::aid_to_key(&r.issuer).ok();
-        if pinned.is_none() || theirs != pinned {
+        let same_issuer = if e.kind == crate::person::PERSON_DECISION_KIND {
+            r.issuer == issuer
+        } else {
+            theirs == pinned
+        };
+        if pinned.is_none() || !same_issuer {
             return Err(fail(VoterFailure::WrongIssuer));
         }
         let this = (
@@ -555,5 +633,70 @@ mod tests {
         // The pin is compared by key: the untagged spelling of the same key is the same issuer.
         let untagged = iss.replace("aid:pubkey:ed25519:", "aid:pubkey:");
         assert_eq!(verify_commitment_voters(&genuine(), &untagged, None), Ok(2));
+    }
+
+    /// A genuinely signed `person_decision` record addressed to `issuer` (the person signs the issuer
+    /// string, so each spelling is its own signature).
+    fn person(issuer: &str) -> ExplanationEntry {
+        use crate::person::{person_decision_signed, PersonDecisionSigner, PERSON_DECISION_KIND};
+        use ed25519_dalek::Signer;
+        let principal = aid_of([9; 32]);
+        let (issued, expires) = (SEAL_MS - 30_000, SEAL_MS + 300_000);
+        let mut e = vote("reviewer");
+        e.kind = PERSON_DECISION_KIND.into();
+        e.proposal_id = String::new();
+        let signed = person_decision_signed(
+            &PersonDecisionSigner {
+                issuer,
+                audience: "seam-runtime",
+                voter_aid: &principal,
+                participant: &e.participant,
+                issued_at_ms: issued,
+                expires_at_ms: expires,
+                reason: &e.reason,
+            },
+            &[5; 32],
+        );
+        let sig = ed25519_dalek::SigningKey::from_bytes(&[9; 32]).sign(&signed);
+        e.voter_verification = Some(VoterVerification {
+            method: "pop".into(),
+            principal,
+            content_digest: vec![5; 32],
+            issued_at_ms: issued,
+            expires_at_ms: expires,
+            signature: sig.to_bytes().to_vec(),
+            signer_certificate: vec![],
+            tenant: "acme".into(),
+            namespace: "acme/fraud".into(),
+            session_id: SESSION.into(),
+            opened_at_millis: SEAL_MS - 60_000,
+            issuer: issuer.into(),
+            audience: "seam-runtime".into(),
+            accepted_at_ms: SEAL_MS - 1_000,
+        });
+        e
+    }
+
+    #[test]
+    fn a_person_decision_names_the_pinned_issuer_by_its_exact_spelling() {
+        let tagged = issuer();
+        let untagged = tagged.replace("aid:pubkey:ed25519:", "aid:pubkey:");
+        // Same spelling: verifies.
+        assert_eq!(
+            verify_commitment_voters_with_person(&[person(&untagged)], &untagged, None),
+            Ok(1)
+        );
+        // The other spelling of the same key: refused as the runtime refuses it (a string compare),
+        // even though the person signed it genuinely.
+        for (record, pin) in [(&tagged, &untagged), (&untagged, &tagged)] {
+            assert_eq!(
+                verify_commitment_voters_with_person(&[person(record)], pin, None),
+                Err(VoterError {
+                    index: 0,
+                    failure: VoterFailure::WrongIssuer
+                }),
+                "record {record} under pin {pin}"
+            );
+        }
     }
 }

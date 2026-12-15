@@ -6,11 +6,18 @@
 //! `conformance/v7/gate_block_tag02_vectors.json` (hub group `gate_block_tag02_vectors`). An independent
 //! reading: it links none of the runtime's code.
 //!
-//! **Not on the verifier's path.** The record, the digest and the offline verifier never read a Gate block's
-//! payload (seam-gate-block.v2 "What a verifier checks offline"), and `seam-verify` still reports a block's
-//! contents as not checked. These are the reader functions the vectors replay, so this port reads the same
-//! block the other five SDK ports read. The walk stops at `policy_digest`: it neither verifies decision-api's
+//! **Not on the verifier's path**, except [`check_seal_kind`]. The record, the digest and the offline
+//! verifier never read a Gate block's payload (seam-gate-block.v2 "What a verifier checks offline"), and
+//! `seam-verify` still reports a block's contents as not checked. These are the reader functions the vectors
+//! replay, so this port reads the same block the other five SDK ports read. [`check_seal_kind`]
+//! (seam-gate-block.v3) is the runtime's seal-kind rule over a v3 body. The record path reaches it only
+//! through the person route rule (`crate::person`), as the runtime's does. The walk stops at `policy_digest`: it neither verifies decision-api's
 //! signature or anchor nor checks canonical form.
+
+use sha2::{Digest, Sha256};
+
+use crate::gate_v3::{GateSealBody, SealKind};
+use crate::stage_b::DecisionIdV2;
 
 /// Tag `0x02`: decision-api gate-response v2, the payload is its compact answer.
 pub const GATE_BLOCK_TAG_DECISION_API_V2: u8 = 0x02;
@@ -65,7 +72,30 @@ pub struct AnswerFacts {
     pub unit: AnswerUnit,
     pub policy_digest: [u8; 32],
     pub prepare_id: Option<String>,
+    /// `explore` is present (bit 4): `explore_arm.is_some()`.
     pub explore: bool,
+    /// `explore.arm`, or `None` when `explore` is absent (the arm set is closed: 0 explore, 1 control).
+    pub explore_arm: Option<ExploreArm>,
+    /// A revealed draw: action `automate`, authority `exploration` and `explore.arm` = `explore`.
+    pub revealed_draw: bool,
+    /// The signed `instruction.kind` (the compact byte indexes `delegate`, `option`, `escalate`, `refuse`).
+    pub instruction: InstructionKind,
+}
+
+/// An exploration draw's arm (gate-response v2 §2.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExploreArm {
+    Explore,
+    Control,
+}
+
+/// `instruction.kind` (gate-response v2 §2.2). Any other compact byte is unreadable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstructionKind {
+    Delegate,
+    Option,
+    Escalate,
+    Refuse,
 }
 
 /// What a seal binds the answer to.
@@ -151,11 +181,14 @@ impl<'a> Walk<'a> {
         }
         self.take(n)
     }
-    fn sym(&mut self) -> Result<(), AnswerBindingError> {
-        if self.u8()? == 0xFF {
+    /// A `sym`: the table index, or `None` for an out-of-table string (`0xFF ‖ str`).
+    fn sym(&mut self) -> Result<Option<u8>, AnswerBindingError> {
+        let i = self.u8()?;
+        if i == 0xFF {
             self.text()?;
+            return Ok(None);
         }
-        Ok(())
+        Ok(Some(i))
     }
 }
 
@@ -196,7 +229,7 @@ pub fn compact_answer_facts(bytes: &[u8]) -> Result<AnswerFacts, AnswerBindingEr
         }
         _ => return Err(Bad),
     };
-    w.u8()?; // action
+    let automate = w.u8()? == 0; // action: 0 automate
     if bit(1) {
         w.text()?; // outcome
     }
@@ -206,16 +239,30 @@ pub fn compact_answer_facts(bytes: &[u8]) -> Result<AnswerFacts, AnswerBindingEr
     if bit(3) && w.u8()? == 2 {
         w.sym()?; // path: interim rule
     }
-    w.u8()?; // instruction.kind
+    let instruction = match w.u8()? {
+        0 => InstructionKind::Delegate,
+        1 => InstructionKind::Option,
+        2 => InstructionKind::Escalate,
+        3 => InstructionKind::Refuse,
+        _ => return Err(Bad),
+    };
     if bit(11) {
         w.text()?; // instruction.option
     }
-    w.sym()?; // authority
+    let by_exploration = w.sym()? == Some(1); // authority: AUTHORITIES[1] = exploration
     w.sym()?; // status
-    if bit(4) {
-        w.take(3)?; // explore: arm, propensity_bp
+    let explore_arm = if bit(4) {
+        let arm = match w.u8()? {
+            0 => ExploreArm::Explore,
+            1 => ExploreArm::Control,
+            _ => return Err(Bad),
+        };
+        w.take(2)?; // propensity_bp
         w.text()?; // experiment_id
-    }
+        Some(arm)
+    } else {
+        None
+    };
     if bit(5) {
         w.text()?; // score.option
         w.take(8)?; // probability
@@ -245,7 +292,10 @@ pub fn compact_answer_facts(bytes: &[u8]) -> Result<AnswerFacts, AnswerBindingEr
         unit,
         policy_digest,
         prepare_id,
-        explore: bit(4),
+        explore: explore_arm.is_some(),
+        explore_arm,
+        revealed_draw: automate && by_exploration && explore_arm == Some(ExploreArm::Explore),
+        instruction,
     })
 }
 
@@ -272,4 +322,227 @@ pub fn check_answer_binding(
         return Err(AnswerBindingError::ExploreMissing);
     }
     Ok(f)
+}
+
+/// Why a seal kind or `unit_ref` disagrees with the record and its answer (L1-rt-P2 P5a; person-decision.v1).
+/// [`Self::rule`] is the spec's rule name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SealKindError {
+    EmptyAction,
+    PreparedWithAction,
+    PreparedNotDrawn,
+    PreparedWithUnitRef,
+    RefusedWithoutExplore,
+    DisagreesWithExplore,
+    UnitRefSelf,
+    UnitRefTenant,
+    UnitRefMismatch,
+    PersonDecidedNotEscalate,
+    PersonDecidedWithExplore,
+    PersonDecidedWithUnitRef,
+    AnswerOnEscalate,
+}
+
+impl SealKindError {
+    pub fn rule(self) -> &'static str {
+        match self {
+            Self::EmptyAction => "seal_empty_action",
+            Self::PreparedWithAction => "seal_prepared_with_action",
+            Self::PreparedNotDrawn => "seal_prepared_not_drawn",
+            Self::PreparedWithUnitRef => "seal_prepared_with_unit_ref",
+            Self::RefusedWithoutExplore => "seal_refused_without_explore",
+            Self::DisagreesWithExplore => "seal_disagrees_with_explore",
+            Self::UnitRefSelf => "seal_unit_ref_self",
+            Self::UnitRefTenant => "seal_unit_ref_tenant",
+            Self::UnitRefMismatch => "seal_unit_ref_mismatch",
+            Self::PersonDecidedNotEscalate => "seal_person_decided_not_escalate",
+            Self::PersonDecidedWithExplore => "seal_person_decided_with_explore",
+            Self::PersonDecidedWithUnitRef => "gate_v3_person_decided_unit_ref",
+            Self::AnswerOnEscalate => "seal_answer_on_escalate",
+        }
+    }
+}
+
+impl std::fmt::Display for SealKindError {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(self.rule())
+    }
+}
+
+/// The reader's cross-check of a Gate seal kind against its record and answer, in the runtime's order:
+/// only `explore_prepared` has an empty action (over a revealed draw, without a `unit_ref`);
+/// `person_decided` needs an `escalate` instruction, no `explore` and no `unit_ref`; `answer` refuses an
+/// `escalate` instruction; `explore_refused` needs `explore` and `gate_disagrees` needs it absent; a
+/// `unit_ref` is another record of the same tenant whose SHA-256 is a `decision_id` unit's digest.
+pub fn check_seal_kind(
+    kind: SealKind,
+    record_id: &DecisionIdV2,
+    unit_ref: Option<&DecisionIdV2>,
+    sealed_action: &str,
+    answer: &AnswerFacts,
+) -> Result<(), SealKindError> {
+    use SealKindError as E;
+    match (kind, sealed_action.is_empty()) {
+        (SealKind::PersonDecided, true) => return Err(E::EmptyAction),
+        (SealKind::PersonDecided, false) => {
+            if answer.instruction != InstructionKind::Escalate {
+                return Err(E::PersonDecidedNotEscalate);
+            }
+            if answer.explore_arm.is_some() {
+                return Err(E::PersonDecidedWithExplore);
+            }
+            if unit_ref.is_some() {
+                return Err(E::PersonDecidedWithUnitRef);
+            }
+        }
+        (SealKind::Answer, false) if answer.instruction == InstructionKind::Escalate => {
+            return Err(E::AnswerOnEscalate)
+        }
+        (SealKind::ExplorePrepared, false) => return Err(E::PreparedWithAction),
+        (SealKind::ExplorePrepared, true) => {
+            if !answer.revealed_draw {
+                return Err(E::PreparedNotDrawn);
+            }
+            if unit_ref.is_some() {
+                return Err(E::PreparedWithUnitRef);
+            }
+        }
+        (_, true) => return Err(E::EmptyAction),
+        (SealKind::ExploreRefused, false) if answer.explore_arm.is_none() => {
+            return Err(E::RefusedWithoutExplore)
+        }
+        (SealKind::GateDisagrees, false) if answer.explore_arm.is_some() => {
+            return Err(E::DisagreesWithExplore)
+        }
+        _ => {}
+    }
+    if let Some(r) = unit_ref {
+        if r == record_id {
+            return Err(E::UnitRefSelf);
+        }
+        if r.tenant() != record_id.tenant() {
+            return Err(E::UnitRefTenant);
+        }
+        if let AnswerUnit::DecisionId { digest } = &answer.unit {
+            let d: [u8; 32] = Sha256::digest(r.to_string().as_bytes()).into();
+            if d != *digest {
+                return Err(E::UnitRefMismatch);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The answer facts a Gate seal body carries: its block is tag `0x02` with a compact answer that walks.
+/// `None` for an unavailable seal, any other tag, or an unreadable answer.
+pub fn facts_of(gate: &GateSealBody) -> Option<AnswerFacts> {
+    let (tag, payload) = gate.block()?;
+    let compact = sealable_answer(tag, payload).ok()?;
+    compact_answer_facts(compact).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab";
+    const OTHER: &str = "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ac";
+    const FOREIGN: &str = "dec:beta:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ac";
+
+    fn facts(arm: Option<ExploreArm>, revealed: bool, i: InstructionKind) -> AnswerFacts {
+        AnswerFacts {
+            inputs_hash: [0; 32],
+            unit: AnswerUnit::DecisionId {
+                digest: Sha256::digest(OTHER.as_bytes()).into(),
+            },
+            policy_digest: [0; 32],
+            prepare_id: None,
+            explore: arm.is_some(),
+            explore_arm: arm,
+            revealed_draw: revealed,
+            instruction: i,
+        }
+    }
+
+    #[test]
+    fn every_seal_kind_rule() {
+        use ExploreArm::{Control, Explore};
+        use InstructionKind::{Delegate, Escalate};
+        use SealKind as K;
+        let id = DecisionIdV2::parse(ID).unwrap();
+        let other = DecisionIdV2::parse(OTHER).unwrap();
+        let foreign = DecisionIdV2::parse(FOREIGN).unwrap();
+        let r = |k, u: Option<&DecisionIdV2>, a: &str, f: &AnswerFacts| {
+            check_seal_kind(k, &id, u, a, f)
+                .err()
+                .map(SealKindError::rule)
+        };
+        let plain = facts(None, false, Delegate);
+        let drawn = facts(Some(Explore), true, Delegate);
+        let esc = facts(None, false, Escalate);
+        assert_eq!(r(K::Answer, None, "a", &plain), None);
+        assert_eq!(
+            r(K::Answer, None, "a", &esc),
+            Some("seal_answer_on_escalate")
+        );
+        assert_eq!(r(K::Answer, None, "", &plain), Some("seal_empty_action"));
+        assert_eq!(r(K::ExplorePrepared, None, "", &drawn), None);
+        assert_eq!(
+            r(K::ExplorePrepared, None, "a", &drawn),
+            Some("seal_prepared_with_action")
+        );
+        assert_eq!(
+            r(K::ExplorePrepared, None, "", &plain),
+            Some("seal_prepared_not_drawn")
+        );
+        assert_eq!(
+            r(K::ExplorePrepared, Some(&other), "", &drawn),
+            Some("seal_prepared_with_unit_ref")
+        );
+        assert_eq!(
+            r(K::ExploreRefused, None, "a", &plain),
+            Some("seal_refused_without_explore")
+        );
+        assert_eq!(
+            r(K::GateDisagrees, None, "a", &drawn),
+            Some("seal_disagrees_with_explore")
+        );
+        assert_eq!(r(K::PersonDecided, None, "a", &esc), None);
+        assert_eq!(
+            r(K::PersonDecided, None, "", &esc),
+            Some("seal_empty_action")
+        );
+        assert_eq!(
+            r(K::PersonDecided, None, "a", &plain),
+            Some("seal_person_decided_not_escalate")
+        );
+        assert_eq!(
+            r(
+                K::PersonDecided,
+                None,
+                "a",
+                &facts(Some(Control), false, Escalate)
+            ),
+            Some("seal_person_decided_with_explore")
+        );
+        assert_eq!(
+            r(K::PersonDecided, Some(&other), "a", &esc),
+            Some("gate_v3_person_decided_unit_ref")
+        );
+        assert_eq!(r(K::ExploreRefused, Some(&other), "a", &drawn), None);
+        assert_eq!(
+            r(K::ExploreRefused, Some(&id), "a", &drawn),
+            Some("seal_unit_ref_self")
+        );
+        assert_eq!(
+            r(K::ExploreRefused, Some(&foreign), "a", &drawn),
+            Some("seal_unit_ref_tenant")
+        );
+        let mut wrong = drawn.clone();
+        wrong.unit = AnswerUnit::DecisionId { digest: [7; 32] };
+        assert_eq!(
+            r(K::ExploreRefused, Some(&other), "a", &wrong),
+            Some("seal_unit_ref_mismatch")
+        );
+    }
 }
