@@ -39,7 +39,7 @@ Branch `dl-sdk-req` off main `0ba2cc1` (v0.180.0), worktree `/Users/Shared/zer07
 - Go `go/ids/ids.go`, `go/refusal/refusal.go:23-95`; Java `java/src/main/java/com/zer07labs/seam/{SeamIds,Refusals}.java`; Kotlin `kotlin/src/main/kotlin/com/zer07labs/seam/{SeamIds,Refusals}.kt`.
 - Contract gate: `scripts/check-contract.sh` (stubs vs manifest only; already lists PrepareDecision + fields).
 - Runtime sources (read via `git show origin/main:` in seam-runtime, never its working tree): seam.proto (Decision lifecycle section, RunDecisionRequest, CommitRequest, PrepareDecision); seam-traits lib.rs `GateRefusalCode`/`GateRetryClass`/`GateMetaKey`; seam-types ids.rs `DecisionIdV2::new`; docs/specs decision-lifecycle-api.v1.md, error-model.md "Gate refusals".
-- Docs: `COMPATIBILITY.md:171` adapters row; `CHANGELOG.md:17` Unreleased; `DECISIONS.md:3641-3655` "not wired"; `README.md`.
+- Docs: `COMPATIBILITY.md:171` adapters row; `CHANGELOG.md:35` Unreleased; `DECISIONS.md:3641-3655` "not wired"; `README.md`.
 
 ## Checkpoints (l1-sdk-req)
 - 2026-12-03 plan written (2 review rounds).
@@ -4184,7 +4184,7 @@ from the list API the canary queries. Ordering is free and load-bearing: the loo
 first healthy candidate. The constant's comment also lost a false rationale — it justified the age
 spread as a hedge against a **retention** sweep, and no retention sweep has ever run here. The real
 yank predicate is "named in an advisory as unconditionally broken": 27 runs deleted only 0.7.7 and
-0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:3137`).
+0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:3155`).
 
 **Two claims of my own were overturned, and are corrected in place rather than dropped.** I had
 recorded that the `yank.yml` runs could not settle whether the `version:` qualifier is actually
@@ -4671,12 +4671,12 @@ green before any code changed.
   this — "rather than refusing outright" was wrong, fixed before merge). (2) the release's
   `retitle_changelog.sh` run shifted `CHANGELOG.md`'s "No yank" paragraph from line 1054 to 1056
   (a +2 insert right after `## Unreleased`), pushing `COMPATIBILITY.md:190` and
-  `DECISIONS.md:1222`'s `CHANGELOG.md:2605-2622` citations past the citation test's slack
-  tolerance; repointed both to `CHANGELOG.md:2607-2624`. Tested: `check_vendored_spec.py` OK via both
+  `DECISIONS.md:1222`'s `CHANGELOG.md:2623-2640` citations past the citation test's slack
+  tolerance; repointed both to `CHANGELOG.md:2625-2642`. Tested: `check_vendored_spec.py` OK via both
   `--from local` and `--from gh`; `test_compatibility_citations_resolve.py` 489 passed/0 failed
   standalone (was 4 failed). Verifier also flagged two pre-existing, gate-invisible citations
   elsewhere that the same +2 shift widened further — `DECISIONS.md:2035` cites
-  `CHANGELOG.md:2507` and `PROGRESS.md:3981` cites `CHANGELOG.md:2392`, both already ~130-250
+  `CHANGELOG.md:2525` and `PROGRESS.md:3981` cites `CHANGELOG.md:2410`, both already ~130-250
   lines stale before this release — out of scope for this release-unblock hotfix; filed as a
   follow-up issue rather than folded in here.
   **Rebased `feat/verify-anchor-tenant` onto this commit during `/sweep`'s ship pass.** Four
@@ -4686,7 +4686,7 @@ green before any code changed.
   `CHANGELOG.md`/`COMPATIBILITY.md`/`DECISIONS.md`: the feature branch's own new
   `## Unreleased` entry (16 lines) was kept above this hotfix's `## 0.33.3` header, which
   shifted "No yank" from this entry's `1056` to `1072` and recomputed the two citations above
-  (`CHANGELOG.md:2607-2624`) to `CHANGELOG.md:2623-2640` — verified against the exact
+  (`CHANGELOG.md:2625-2642`) to `CHANGELOG.md:2641-2658` — verified against the exact
   paragraph-boundary text at both the old and new line numbers before trusting the new range,
   not just the arithmetic. A dedicated ship-gate verifier independently re-derived this same
   shift from the diff and confirmed it exact.
@@ -5522,7 +5522,7 @@ Branch `feat/384-clearance-391-flake` off `009728f`. One PR.
 - `ts/src/client.ts`: `CredentialedCallOptions` :139-146; `call()` :175; `credentialedCall` :1375-1406; `getDecision` :1940, `replayDecision` :1949, `getCommitmentProof` :2008, `verifyDecision` :2210-2215; clearance docs :507-508, :678-679. `ts/src/admin.ts:116-132`: union/set + InvalidArgumentError precedent. `ts/tests/unit_plumbing.test.ts:88`.
 - `go/routing/routing.go` + `go/routing/routing_test.go:27-75`: metadata helper + raw-invoke test pattern (gen stubs are outside the go module).
 - `java/src/main/java/com/zer07labs/seam/TenantRouting.java:33-90`, `java/src/test/java/com/zer07labs/seam/TenantRoutingTest.java:45-120`; `kotlin/src/main/kotlin/com/zer07labs/seam/TenantRouting.kt:26-60`, `kotlin/src/test/kotlin/com/zer07labs/seam/TenantRoutingTest.kt:62-88`: interceptor + in-process test pattern. `grpc-stub` is test-only.
-- `COMPATIBILITY.md` §4 :345, identity table :367-380 (`x-seam-tenant` row :375). the `DEFERRED.md` #273 Q2 line (removed by P6). `CHANGELOG.md:17` Unreleased.
+- `COMPATIBILITY.md` §4 :345, identity table :367-380 (`x-seam-tenant` row :375). the `DEFERRED.md` #273 Q2 line (removed by P6). `CHANGELOG.md:35` Unreleased.
 - `python/tests/test_compatibility_citations_resolve.py`: checks file:line citations in COMPATIBILITY/DECISIONS/PROGRESS (slack 3), incl. this section; use repo-relative paths.
 - Release: `.github/workflows/release-on-runtime.yml` (version must equal the runtime's), `publish.yml` (v* tag).
 - #391: `scripts/test_release_refire_gate.py` ~:569.
