@@ -407,17 +407,15 @@ def test_management_operator_token_auth(tmp_path):
         assert isinstance(list(preview.would_erase), list)
 
 
-def test_stream_events_drains_decision_sealed(tmp_path):
-    """Sealing a decision emits a DECISION_SEALED event to the seam-event.v1 outbox; drain mode
-    (follow=False) streams the current backlog and closes."""
+def test_stream_events_on_a_cell_without_raft_streams_nothing(tmp_path):
+    """seam-runtime#2821: `StreamEvents` serves sealed events from a Raft cell's read model only. This
+    spawned server is a cell with no Raft node (no Postgres here), so it holds no read model: a drain
+    after a real seal is EMPTY and closes cleanly, never an error and never the old outbox rows. The
+    event bytes themselves are covered offline by the hub goldens (test_streamed_decode.py)."""
     with _spawn(tmp_path) as srv:
         data_port, mgmt_port = srv.data_port, srv.mgmt_port
-        _, decision_id = _seal_one(f"127.0.0.1:{data_port}")
+        _seal_one(f"127.0.0.1:{data_port}")
         admin = _admin(f"127.0.0.1:{mgmt_port}", "audit:read")
 
         events = list(admin.stream_events(stream_id=STREAM_ID, follow=False))
-        assert events, "expected at least the DECISION_SEALED event"
-        sealed = [e for e in events if e.kind == "DECISION_SEALED"]
-        assert sealed, f"kinds seen: {[e.kind for e in events]}"
-        assert any(e.decision_id == decision_id for e in sealed)
-        assert sealed[0].HasField("payload")
+        assert events == [], f"a cell without Raft streamed {[e.kind for e in events]}"
