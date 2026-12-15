@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.242.1 — 2026-12-15
+
 ### `seam-verify` 0.19.0 — a person's decision (Gate seal kind 6) and a `commitment` subcommand
 
 Only `seam-verify` changes here (verify `DECISIONS.md` D-054).
