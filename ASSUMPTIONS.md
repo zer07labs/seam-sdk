@@ -644,7 +644,7 @@ Reconciled 2026-08-16 — see `DECISIONS.md` for the full record.
   decision, and it carries a hazard that runs OPPOSITE to the intuition: both names are also declared
   by the generated module, so adding the *generated* name to the explicit list makes the generated
   type win the root name and silently displace the hand-written DTO. Proven — `tsc --noEmit` exits 0
-  and a `$typeName` probe compiles. The dual-declaration comment at `ts/src/index.ts:28` records it.
+  and a `$typeName` probe compiles. The dual-declaration comment at `ts/src/index.ts:31` records it.
 - **Blast radius if wrong:** low. Adding a named export later is additive; removing one is breaking.
   The failure mode of the current choice is ergonomic (a consumer writes `ReturnType<typeof …>`),
   not correctness.

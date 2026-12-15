@@ -16,6 +16,30 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — a person's decision (Gate seal kind 6) read in Go, Java, Kotlin and TypeScript
+
+The same reader rule 0.242.1 brought to Python and `seam-verify`, in the four other languages. Each one
+replays `conformance/person_decision_v1_vector.json`, `conformance/v7/gate_block_v3_vector.json` and the 15
+runtime-minted records in `conformance/v7/person_decision_records.json`.
+
+- **Gate body v3 and the seal kind.** Each language decodes Gate body v3 (`0x03`, seam-gate-digest:v2) and
+  runs `check_seal_kind` with the runtime's rule names. The compact answer reads `instruction`, `explore_arm`
+  and `revealed_draw`.
+- **The person's record.** A `person_decision` voter record is re-checked: Ed25519 strict or P-256 ES256
+  low-S, chosen by the AID, and the offline window with 60 s skew. The issuer must match the pinned AID by
+  its exact spelling. Java and Kotlin encode every framed string strictly, so a lone surrogate refuses.
+- **The route rule.** `checkPersonRoute` (Go `CheckPersonRoute`) refuses `route_without_person`,
+  `person_decision_without_route`, `seal_answer_on_escalate`, `person_decision_malformed` and
+  `person_decision_content_mismatch`. The content is bound to the record's tenant and session and, when the
+  caller gives one, to the expected namespace. A kind 6 with no bound decision is
+  `seal_person_decided_unchecked`. Go also has `CheckPersonDecisionRecord`, which runs both the voter check
+  and the route rule. In TS, Java and Kotlin the caller runs the person-aware voter check and then
+  `checkPersonRoute`.
+- **The plain voter check refuses a `person_decision` entry, and so does `verifyTct` (v5/v6)**: a person's
+  decision only exists in a v7 record.
+- **Signing.** Go `SignPersonDecision` / `SignPersonDecisionP256` and TS `signPersonDecision`. TS
+  `submitCommit` takes `personDecisions` (at most one, and only with a `prepareId`), checked before any RPC.
+
 ## 0.242.1 — 2026-12-15
 
 ### `seam-verify` 0.19.0 — a person's decision (Gate seal kind 6) and a `commitment` subcommand

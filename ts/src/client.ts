@@ -16,9 +16,11 @@ import {
   type GateCase,
   type GateRequestOptions,
   type GateUnit,
+  InvalidGateRequestError,
   gateFields,
   prepareRequestInit,
 } from "./lifecycle.js";
+import { type PersonDecisionProof } from "./person_decision.js";
 import {
   AllocationAvailability,
   ApprovalRequestRequestSchema,
@@ -52,6 +54,7 @@ import {
   type ContextBinding,
   type DecisionRecordView,
   type DecisionResponse,
+  type PersonDecision,
   type SessionStep,
   type VoterProof,
   type VoterVerificationRecord,
@@ -250,6 +253,12 @@ export interface SubmitCommitOptions extends CredentialedCallOptions, GateReques
    * `INVALID_ENVELOPE` (seam-runtime `docs/specs/seam-commitment-digest.v4.md` §supersedes). Omit it
    * rather than passing `""`: absence and an empty value are different digests under v3. */
   supersedes?: string;
+  /** **A person's decision (person-decision.v1).** At most one: the person's signed decision on the case
+   * the prepared answer routed ({@link signPersonDecision}, or a generated `PersonDecision`); the runtime
+   * seals it as a `person_decided` Gate seal. It travels with `prepareId` only. Refused before any RPC
+   * ({@link InvalidGateRequestError}): `person_decision_without_prepare`, `person_decisions_too_many`.
+   * Absent or empty, the request bytes are unchanged. */
+  personDecisions?: readonly (PersonDecisionProof | PersonDecision)[] | null;
 }
 
 const call = (opts?: UnaryCallOptions) => ({
@@ -1129,6 +1138,42 @@ function resolveCanonical(toolInput: unknown, canonical: Uint8Array | undefined)
         "would digest to something no re-derivation can reproduce.",
     );
   return canonical;
+}
+
+type PersonDecisionInit = { participant: string; proof: VoterProofInit; reason: string };
+
+/** `CommitRequest.person_decisions` (person-decision.v1), checked before any RPC: any without `prepareId`
+ * is `person_decision_without_prepare` (a person decides a case a prepared answer routed), more than one
+ * `person_decisions_too_many` ({@link InvalidGateRequestError}). `undefined`, `null` and `[]` send nothing.
+ * Twin of Python `_lifecycle.person_decisions_pb`. */
+function personDecisionsInit(
+  personDecisions: SubmitCommitOptions["personDecisions"],
+  prepareId: string | null | undefined,
+): PersonDecisionInit[] {
+  if (personDecisions === undefined || personDecisions === null) return [];
+  if (!Array.isArray(personDecisions)) throw new TypeError("personDecisions must be an array of person decisions");
+  if (personDecisions.length === 0) return [];
+  if (prepareId === undefined || prepareId === null)
+    throw new InvalidGateRequestError("person_decision_without_prepare: a person decision travels with prepareId");
+  if (personDecisions.length > 1)
+    throw new InvalidGateRequestError("person_decisions_too_many: at most one person decision per commit");
+  return personDecisions.map((d, i): PersonDecisionInit => {
+    const where = `personDecisions[${i}]`;
+    if (typeof d !== "object" || d === null) throw new TypeError(`${where} must be a PersonDecisionProof or a PersonDecision`);
+    let proof: VoterProofInit | undefined;
+    if ((d as { $typeName?: string }).$typeName === "seam.api.v1.PersonDecision") {
+      proof = voterProofInit((d as PersonDecision).proof, where);
+    } else if ("voterAid" in d && "signature" in d) {
+      proof = voterProofInit(d as PersonDecisionProof, where);
+    } else {
+      throw new TypeError(`${where} must be a PersonDecisionProof (signPersonDecision) or a PersonDecision message`);
+    }
+    if (proof === undefined) throw new TypeError(`${where}: a person decision carries a proof`);
+    if (typeof d.participant !== "string" || d.participant === "")
+      throw new TypeError(`${where}: participant must be a non-empty string`);
+    if (typeof d.reason !== "string") throw new TypeError(`${where}: reason must be a string`);
+    return { participant: d.participant, proof, reason: d.reason };
+  });
 }
 
 /** A voter's `seam-voter-pop-v1` proof as a vote API takes it: a {@link VoterPopProof} from
@@ -2025,6 +2070,10 @@ export class SeamClient {
   /**
    * Submit a MACP commit, sealing `commitmentId`'s decision.
    *
+   * **A person's decision (person-decision.v1).** `opts.personDecisions` (at most one) carries the person's
+   * signed decision on the case the prepared answer routed ({@link signPersonDecision}); it travels with
+   * `prepareId` / `decisionId` only, and is refused before any RPC otherwise ({@link SubmitCommitOptions}).
+   *
    * **Refresh-once (#275).** With a credential (`credential` or a bound agent), a rejected ticket is
    * refreshed once and this SAME request is re-signed under the new ticket and resent once; a second
    * `UNAUTHENTICATED` throws `UnauthenticatedError`. Resending an identical body is safe: the runtime
@@ -2049,6 +2098,8 @@ export class SeamClient {
     usage?: StepUsage,
     opts?: SubmitCommitOptions,
   ) {
+    // person-decision.v1: checked before any RPC, beside the Gate options; none given, none sent.
+    const persons = personDecisionsInit(opts?.personDecisions, opts?.prepareId);
     const init = {
       sessionId,
       commitmentId,
@@ -2059,6 +2110,7 @@ export class SeamClient {
       ...(opts?.supersedes !== undefined ? { supersedes: opts.supersedes } : {}),
       // L0.5c (dark): only the Gate options given, each checked before any RPC; none given, none sent.
       ...gateFields(opts),
+      ...(persons.length > 0 ? { personDecisions: persons } : {}),
     };
     // Refresh-once over the SAME `init` (#275, D-SUBMIT-RETRY); see this verb's doc.
     return this.credentialedCall(
@@ -2541,6 +2593,7 @@ const EXPLANATION_KIND_WORDS: Partial<Record<ExplanationKind, string>> = {
   [ExplanationKind.OBJECTION]: "objection",
   [ExplanationKind.BALLOT]: "ballot",
   [ExplanationKind.PROPOSAL]: "proposal",
+  [ExplanationKind.PERSON_DECISION]: "person_decision",
 };
 
 /**
