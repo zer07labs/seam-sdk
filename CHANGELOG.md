@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.242.2 — 2026-12-15
+
 ### Added — a person's decision (Gate seal kind 6) read in Go, Java, Kotlin and TypeScript
 
 The same reader rule 0.242.1 brought to Python and `seam-verify`, in the four other languages. Each one
