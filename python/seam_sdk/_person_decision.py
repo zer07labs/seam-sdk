@@ -292,9 +292,14 @@ def check_person_route(
     ):
         raise PersonRouteRefused("person_decision_malformed")
     decision_text = str(bound)
-    content = person_decision_content(
-        r["tenant"], r["namespace"], decision_text, facts.inputs_hash, action
-    )
+    try:
+        content = person_decision_content(
+            r["tenant"], r["namespace"], decision_text, facts.inputs_hash, action
+        )
+    except (
+        UnicodeEncodeError
+    ):  # a lone surrogate names no string the person could have signed
+        raise PersonRouteRefused("person_decision_content_mismatch") from None
     # The session fields are outside the person's signature: the record's session must be the bound
     # decision's, whatever voter check the caller runs.
     if (

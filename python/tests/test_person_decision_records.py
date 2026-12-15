@@ -278,3 +278,16 @@ def test_type_confused_json_refuses_never_raises(path, value):
 def test_a_proof_that_is_not_an_object_refuses(proof):
     with pytest.raises(CommitmentProofRefused):
         _verify(proof)
+
+
+@pytest.mark.parametrize("field", ["namespace", "tenant"])
+def test_a_lone_surrogate_in_the_person_content_refuses_as_a_mismatch(field):
+    import copy
+
+    c = copy.deepcopy(_commitment_of(CASES["valid"]["proof"]))
+    entry = c["explanation"][0]
+    record = next(v for v in entry.values() if isinstance(v, dict) and field in v)
+    record[field] = "a\ud800b"
+    with pytest.raises(PersonRouteRefused) as e:
+        check_person_route(c["gate_v2"], c, DECISION)
+    assert e.value.rule == "person_decision_content_mismatch"
