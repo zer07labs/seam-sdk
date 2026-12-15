@@ -45,10 +45,6 @@ class RaftCell(rpc.SeamEventsServicer):
 
     def StreamEvents(self, request, context):  # noqa: N802
         self.streams.append(request)
-        if request.from_seq:
-            context.abort(
-                grpc.StatusCode.FAILED_PRECONDITION, "offset_cursor_on_raft_cell"
-            )
         start = {key(loc): loc.flow_seq for loc in request.from_locators}
         for chain, head in HEADS.items():
             for n in range(start.get(chain, 0), head):
@@ -104,7 +100,7 @@ def test_a_stream_resumes_by_position_with_no_gap_and_no_repeat(cell):
     assert seen == [f"loans-{n}" for n in range(6)] + ["cards-0", "cards-1"]
     resumed = servicer.streams[1]
     assert list(resumed.from_locators) == [wire(replace(A, flow_seq=4))]
-    assert resumed.from_seq == 0 and resumed.stream_id == "s1"
+    assert resumed.stream_id == "s1"
 
 
 def test_follow_and_several_chains_reach_the_wire(cell):
@@ -124,8 +120,6 @@ def test_redrive_by_position_one_and_a_range(cell):
     first, rng = servicer.redrives
     assert first.event_id == "ev-1" and not first.HasField("to_flow_seq")
     assert rng.to_flow_seq == 5 and not rng.HasField("event_id")
-    for req in (first, rng):
-        assert req.from_seq == 0 and not req.HasField("to_seq")
 
 
 def test_a_range_may_end_at_position_zero(cell):
@@ -137,7 +131,6 @@ def test_a_range_may_end_at_position_zero(cell):
 @pytest.mark.parametrize(
     "kwargs, exc",
     [
-        ({"from_locators": [A], "from_seq": 1}, ValueError),  # one cursor, not two
         ({"from_locators": [A], "ack": True}, ValueError),  # a position never acks
         ({"from_locators": [], "ack": True}, ValueError),
         (

@@ -55,7 +55,7 @@ class PartialEventStream(rpc.SeamEventsServicer):
             self.calls += 1
             self.stream_ids.append(request.stream_id)
         for seq in range(1, self.before_abort + 1):
-            yield ev.SeamEvent(seq=seq, event_id=f"evt-{seq}", kind="AUDIT_ENTRY")
+            yield ev.SeamEvent(event_id=f"evt-{seq}", kind="AUDIT_ENTRY")
         if self.abort:
             context.abort(self.abort_with, "stream died mid-drain")
 
@@ -191,7 +191,7 @@ class BlockingTail(rpc.SeamEventsServicer):
         self.release = threading.Event()
 
     def StreamEvents(self, request, context):  # noqa: N802
-        yield ev.SeamEvent(seq=1, event_id="evt-1", kind="AUDIT_ENTRY")
+        yield ev.SeamEvent(event_id="evt-1", kind="AUDIT_ENTRY")
         self.release.wait(timeout=10)
 
 
