@@ -276,13 +276,13 @@ fn the_bare_record_readers_run_the_rule() {
                 "seal_person_decided_unchecked"
             );
         } else {
-            assert_eq!(bare.is_ok(), ok, "{name}: {bare:?}");
+            assert_eq!(bare.is_ok(), ok, "{name}");
         }
         let ms = bound_seal_ms(issuer, &rec, env, now(&v), &decision);
-        assert_eq!(ms.is_ok(), ok, "{name}: {ms:?}");
+        assert_eq!(ms.is_ok(), ok, "{name}");
         let sealed_at = v["seal_ms"].as_u64().unwrap();
         let sealed = verify_record_v7_sealed_for(issuer, &rec, env, now(&v), &decision, sealed_at);
-        assert_eq!(sealed.is_ok(), ok, "{name}: {sealed:?}");
+        assert_eq!(sealed.is_ok(), ok, "{name}");
         if !ok {
             let e = sealed.unwrap_err();
             let any: Vec<&str> = c["expect"]["rule_any_of"]
@@ -291,7 +291,10 @@ fn the_bare_record_readers_run_the_rule() {
                 .iter()
                 .map(|r| r.as_str().unwrap())
                 .collect();
-            assert!(any.iter().any(|r| e.contains(r)), "{name}: {e}");
+            assert!(
+                any.iter().any(|r| e.contains(r)),
+                "{name}: rule not in the refusal"
+            );
         }
     }
 }
