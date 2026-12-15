@@ -656,7 +656,9 @@ export class SeamAdminClient {
    * Resume by position, with `fromLocators` (the outbox `seq` cursor was deleted from the contract). Each
    * entry names a chain and the NEXT `flowSeq` to deliver on it, so keep one per chain and advance it past
    * each event handled: `const at = locatorOf(ev)`, then store `{ ...at, flowSeq: at.flowSeq + 1n }` for
-   * that chain. A chain not listed starts at 0, so an empty cursor reads everything. Only sealed decisions
+   * that chain. A chain not listed starts at 0, so an empty cursor reads everything. Events come from a Raft
+   * cell's sealed read model: a cell with no Raft node holds none and streams NOTHING (a drain ends empty, a
+   * tail waits), never an error. Only sealed decisions
    * are streamed, ordered within a chain and not across chains; dedup by `eventId`. With `follow: false`
    * the stream closes after at most 1000 events, caught up or not: repeat from the advanced cursor until it
    * yields nothing. A position past the chain's end is `FAILED_PRECONDITION` (`locator_ahead_of_chain`).
@@ -716,9 +718,10 @@ export class SeamAdminClient {
    * `fromLocator` is the event's position (`locatorOf`) on one of `tenant`'s decision chains; `toFlowSeq` is
    * an optional inclusive end on the same chain (at most 1000 positions), and `eventId` cross-checks a single
    * position. Resolves to one outcome per position, in order, each with its `locator` and a `status` of
-   * `redriven` | `not_found` | `pruned` | `not_redrivable` | `event_id_mismatch`. A cell with no Raft node
-   * refuses with `FAILED_PRECONDITION` (`locator_cursor_on_outbox_cell`). Another tenant's chain or an end before the start rejects with a
-   * client-side {@link InvalidArgumentError}, and a malformed chain with {@link MalformedLocatorError}.
+   * `redriven` | `not_found` | `not_redrivable` | `event_id_mismatch`. Events are read from a Raft cell's
+   * sealed read model; a cell with no Raft node holds none, so every position answers `not_found` rather
+   * than a refusal. Another tenant's chain or an end before the start rejects with a client-side
+   * {@link InvalidArgumentError}, and a malformed chain with {@link MalformedLocatorError}.
    * Requires the `events:redrive` operator scope.
    */
   async redriveEventsAt(

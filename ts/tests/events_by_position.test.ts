@@ -1,5 +1,6 @@
-// Resume and redrive by position (runtime SB-U1): the per-chain `flowSeq` cursor of a Raft cell, which
-// refuses the old outbox `seq` (`offset_cursor_on_raft_cell`). Server-free, through the real codec.
+// Resume and redrive by position (runtime SB-U1): the per-chain `flowSeq` cursor of a Raft cell. The outbox
+// `seq` forms are gone from the contract (seam-runtime#2821), and a redrive without `fromLocator` is
+// INVALID_ARGUMENT. Server-free, through the real codec.
 // Mirrors python/tests/test_events_by_position.py.
 
 import assert from "node:assert/strict";
@@ -28,7 +29,7 @@ const plain = (l: ChainLocator): ChainLocator => ({
 function raftCell() {
   const streams: StreamEventsRequest[] = [];
   const redrives: RedriveEventsRequest[] = [];
-  const refuse = () => new ConnectError("offset_cursor_on_raft_cell", Code.FailedPrecondition);
+  const refuse = () => new ConnectError("from_locator is required", Code.InvalidArgument);
   const transport = createRouterTransport(({ service }) => {
     service(SeamEvents, {
       async *streamEvents(req) {

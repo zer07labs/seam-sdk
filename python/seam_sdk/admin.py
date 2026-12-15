@@ -901,8 +901,9 @@ class SeamAdminClient:
             ...
             admin.stream_events(stream_id=..., from_locators=cursor.values(), follow=True)
 
-        A chain not listed starts at 0, so an empty cursor reads everything. Only sealed decisions are
-        streamed, ordered within a chain and not across chains; dedup by ``event_id``. With
+        A chain not listed starts at 0, so an empty cursor reads everything. Events come from a Raft cell's
+        sealed read model: a cell with no Raft node holds none and streams NOTHING (a drain ends empty, a
+        tail waits), never an error. Only sealed decisions are streamed, ordered within a chain and not across chains; dedup by ``event_id``. With
         ``follow=False`` the stream closes after at most 1000 events, caught up or not: repeat from the
         advanced cursor until it yields nothing. A position past the chain's end is
         ``FAILED_PRECONDITION`` (``locator_ahead_of_chain``). A malformed or ``_control`` position, or a
@@ -950,10 +951,11 @@ class SeamAdminClient:
         ``from_locator`` is the event's position (:func:`locator_of`) on one of ``tenant``'s decision chains;
         ``to_flow_seq`` is an optional inclusive end on the same chain (at most 1000 positions), and
         ``event_id`` cross-checks a single position. Returns one :class:`pb.RedriveOutcome` per position, in
-        order, each with its ``locator`` and a ``status`` of ``redriven`` | ``not_found`` | ``pruned`` |
-        ``not_redrivable`` | ``event_id_mismatch``. A cell with no Raft node refuses with
-        ``FAILED_PRECONDITION`` (``locator_cursor_on_outbox_cell``). A malformed position, another tenant's chain or an end before the start raises :class:`ValueError`
-        here. Requires the ``events:redrive`` operator scope."""
+        order, each with its ``locator`` and a ``status`` of ``redriven`` | ``not_found`` |
+        ``not_redrivable`` | ``event_id_mismatch``. Events are read from a Raft cell's sealed read model; a
+        cell with no Raft node holds none, so every position answers ``not_found`` rather than a refusal.
+        A malformed position, another tenant's chain or an end before the start raises
+        :class:`ValueError` here. Requires the ``events:redrive`` operator scope."""
         if not tenant:
             raise ValueError("tenant is required: the tenant whose events to re-drive")
         at = _position("from_locator", from_locator)
