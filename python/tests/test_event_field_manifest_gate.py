@@ -443,8 +443,10 @@ def test_the_committed_manifest_is_not_empty_and_names_every_message() -> None:
     # HistoryReset message (epoch, reason, reset_at), carried as passthrough.
     # 211 since G1-RT-B (seam-runtime#2550, 0.235.0): GateSeal.domain/ask_id/prereg_digest (tags 12-14),
     # carried as passthrough.
-    assert len(fields) == 211, (
-        f"expected 211 declared event fields, found {len(fields)}"
+    # 202 since old-engine-gone/sdk-removal: SeamEvent seq/tenant_seq/chain, the five ChainRef fields and
+    # EventRedriven/original_seq were deleted from the contract (their tags reserved).
+    assert len(fields) == 202, (
+        f"expected 202 declared event fields, found {len(fields)}"
     )
     messages = {line.split("/")[0] for line in fields}
     assert messages == {
@@ -458,7 +460,6 @@ def test_the_committed_manifest_is_not_empty_and_names_every_message() -> None:
         "ChainLocator",
         "ChainManifest",
         "ChainManifestEntry",
-        "ChainRef",
         "DecisionSealed",
         "ErasureCertificate",
         "ErasureItem",

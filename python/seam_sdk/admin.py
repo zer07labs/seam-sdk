@@ -413,7 +413,7 @@ def _management_auth(
 class EventStream:
     """One ``StreamEvents`` call: iterable like the generator it replaced, plus deliberate cancellation.
 
-    **Lazy**, exactly as the generator was: nothing is sent — the RPC, and with it any ``ack`` — until
+    **Lazy**, exactly as the generator was: nothing is sent — not even the RPC — until
     the first iteration. Iteration errors surface typed (:class:`~seam_sdk.errors.SeamRpcError`), at
     iteration time, unchanged.
 
@@ -882,23 +882,18 @@ class SeamAdminClient:
         self,
         *,
         stream_id: str,
-        from_seq: int = 0,
         from_locators: Optional[Iterable[Union[ChainLocator, ev.ChainLocator]]] = None,
         follow: bool = False,
-        ack: bool = False,
         timeout: Optional[float] = None,
     ) -> "EventStream":
-        """Server-stream the ``seam-event.v1`` governance outbox. Two modes:
+        """Server-stream sealed ``seam-event.v1`` events. Two modes:
 
-        * **drain** (``follow=False``, default): yield the current unpublished backlog, then stop.
-          ``ack=True`` marks exactly the yielded rows published (the at-least-once relay watermark);
-          ``from_seq`` is advisory in this mode.
-        * **live tail** (``follow=True``): yield the backlog from ``from_seq``, then keep yielding new
-          events as they arrive — cursor-based, never acks. Resume from the last ``seq + 1`` and dedup
-          by ``event_id``. The stream ends cleanly when the server drains on shutdown.
+        * **drain** (``follow=False``, default): yield what is there now, then stop.
+        * **live tail** (``follow=True``): yield the backlog, then keep yielding new events as they
+          arrive. The stream ends cleanly when the server drains on shutdown.
 
-        **On a Raft cell** (runtime 0.217.0) there is no ``seq``: resume by position, with
-        ``from_locators``. Each entry names a chain and the NEXT ``flow_seq`` to deliver on it, so keep one
+        Resume by position, with ``from_locators`` (the outbox ``seq`` cursor was deleted from the
+        contract). Each entry names a chain and the NEXT ``flow_seq`` to deliver on it, so keep one
         per chain and advance it past each event handled::
 
             at = locator_of(event)
@@ -906,14 +901,14 @@ class SeamAdminClient:
             ...
             admin.stream_events(stream_id=..., from_locators=cursor.values(), follow=True)
 
-        A chain not listed starts at 0, so an empty cursor reads everything. Only sealed decisions are
-        streamed, ordered within a chain and not across chains; dedup by ``event_id``. With
+        A chain not listed starts at 0, so an empty cursor reads everything. Events come from a Raft cell's
+        sealed read model: a cell with no Raft node holds none and streams NOTHING (a drain ends empty, a
+        tail waits), never an error. Only sealed decisions are streamed, ordered within a chain and not across chains; dedup by ``event_id``. With
         ``follow=False`` the stream closes after at most 1000 events, caught up or not: repeat from the
-        advanced cursor until it yields nothing. The wrong cursor for the cell is ``FAILED_PRECONDITION``
-        (``offset_cursor_on_raft_cell`` / ``locator_cursor_on_outbox_cell``), as is a position past the
-        chain's end (``locator_ahead_of_chain``). ``from_locators`` with a non-zero ``from_seq`` or with
-        ``ack=True``, a malformed or ``_control`` position, or a chain named twice raises
-        :class:`ValueError` here.
+        advanced cursor until it yields nothing. A position past the chain's end is
+        ``FAILED_PRECONDITION`` (``locator_ahead_of_chain``). A malformed or ``_control`` position, or a
+        chain named twice, raises :class:`ValueError` here. (The outbox drain's ``ack`` was deleted from
+        the contract with ``seq``: the publisher owns delivery, and a stream read marks nothing.)
 
         ``stream_id`` is REQUIRED: the delivery stream this relay is bound to, its configured
         ``SEAM_STREAM_ID`` (k8s P7). The runtime refuses a stream that is not its own, empty included,
@@ -921,11 +916,8 @@ class SeamAdminClient:
         pointed at the wrong cell fails instead of consuming. It is never discovered from the server it
         exists to check; an empty value raises :class:`ValueError` here without a round trip.
 
-        ``ack`` is **drain-only** by contract; ``ack=True`` with ``follow=True`` raises
-        :class:`ValueError` here rather than sending a request the proto declares meaningless.
-
         Returns an :class:`EventStream` of :class:`ev.SeamEvent` — iterable exactly like the generator
-        it replaced, and **lazy** like it too: NOTHING is sent (the ack included) until the first
+        it replaced, and **lazy** like it too: NOTHING is sent until the first
         iteration, so constructing the stream commits to nothing. The handle adds :meth:`EventStream.cancel`
         for deliberately ending a live tail. Iterate in a thread/task for ``follow=True`` (it blocks).
 
@@ -935,91 +927,12 @@ class SeamAdminClient:
         outlives the number. Set it only for a bounded drain (``follow=False``), where "this should
         have finished by now" is a meaningful statement."""
         _require_stream_id(stream_id)
-        if ack and follow:
-            raise ValueError(
-                "ack is drain-only: ack=True cannot be combined with follow=True "
-                "(a live tail is cursor-based and never acks)"
-            )
-        if from_locators is not None:
-            if from_seq:
-                raise ValueError(
-                    "pass from_seq or from_locators, not both: an outbox cell resumes by seq, "
-                    "a Raft cell by position"
-                )
-            if ack:
-                raise ValueError(
-                    "ack=True cannot be combined with from_locators: a Raft cell has no ack drain"
-                )
         req = pb.StreamEventsRequest(
             stream_id=stream_id,
-            from_seq=from_seq,
             from_locators=_stream_cursor(from_locators or ()),
-            ack=ack,
             follow=follow,
         )
         return EventStream(lambda: self._events.StreamEvents(req, timeout=timeout))
-
-    def report_events_consumed(
-        self,
-        consumed_cursor: int,
-        *,
-        stream_id: str,
-        timeout: float = DEFAULT_ADMIN_TIMEOUT_S,
-    ) -> None:
-        """Report the relay's durably-consumed outbox cursor so the runtime can bound its outbox (R1).
-
-        ``consumed_cursor`` is the FIRST outbox offset the relay has NOT yet durably delivered downstream
-        (its contiguous-delivery resume offset). The runtime advances a monotone GC watermark from it and
-        prunes only rows *below* it, so it can never delete a row the relay still needs. A lower re-report
-        is a durable no-op (the watermark is monotone); a value past the outbox head is clamped by the
-        runtime. Requires the destructive ``events:consume`` operator scope.
-
-        ``stream_id`` is REQUIRED: the stream ``consumed_cursor`` is an offset of (k8s P7). Only that
-        stream's watermark advances; a stream that is not the runtime's own, empty included, is
-        ``FAILED_PRECONDITION`` (``stream_id_mismatch``) and advances nothing. Empty raises
-        :class:`ValueError` here."""
-        _require_stream_id(stream_id)
-        try:
-            self._events.ReportEventsConsumed(
-                pb.ReportConsumedRequest(
-                    consumed_cursor=consumed_cursor, stream_id=stream_id
-                ),
-                timeout=timeout,
-            )
-        except grpc.RpcError as e:
-            raise map_rpc_error(e) from e
-
-    def redrive_events(
-        self,
-        tenant: str,
-        from_seq: int,
-        *,
-        to_seq: Optional[int] = None,
-        event_id: Optional[str] = None,
-        timeout: float = DEFAULT_ADMIN_TIMEOUT_S,
-    ) -> Sequence[pb.RedriveOutcome]:
-        """Re-drive existing outbox events by reference (seam-runtime #1176, DLQ retry option C).
-
-        Names events by their coordinates — ``tenant`` plus the global outbox ``from_seq`` (a DLQ letter's
-        ``tenant``/``seq`` headers), optionally a bounded inclusive range up to ``to_seq`` (at most 1000
-        seqs), or a single seq cross-checked by ``event_id``. The runtime re-reads ITS OWN stored row for
-        each and appends one advisory ``EVENT_REDRIVEN`` wrapper carrying it verbatim; a DLQ letter's own
-        bytes never reach the stream. Returns one :class:`pb.RedriveOutcome` per requested seq, in seq
-        order, whose ``status`` is ``redriven`` | ``not_found`` | ``pruned`` | ``not_redrivable`` |
-        ``event_id_mismatch``. Requires the ``events:redrive`` operator scope (not ``events:consume``)."""
-        if not tenant:
-            raise ValueError("tenant is required: the tenant whose events to re-drive")
-        _uint_slot("from_seq", from_seq, 64)
-        req = pb.RedriveEventsRequest(tenant=tenant, from_seq=from_seq)
-        if to_seq is not None:
-            _uint_slot("to_seq", to_seq, 64)
-            req.to_seq = to_seq
-        if event_id is not None:
-            req.event_id = event_id
-        try:
-            return list(self._events.RedriveEvents(req, timeout=timeout).outcomes)
-        except grpc.RpcError as e:
-            raise map_rpc_error(e) from e
 
     def redrive_events_at(
         self,
@@ -1030,16 +943,19 @@ class SeamAdminClient:
         event_id: Optional[str] = None,
         timeout: float = DEFAULT_ADMIN_TIMEOUT_S,
     ) -> Sequence[pb.RedriveOutcome]:
-        """:meth:`redrive_events` for a **Raft cell** (runtime 0.217.0), which has no outbox ``seq``: names
-        sealed events by log position.
+        """Re-drive sealed events by log position (seam-runtime #1176, DLQ retry option C). The runtime
+        re-reads ITS OWN stored event and appends one advisory ``EVENT_REDRIVEN`` wrapper carrying it
+        verbatim; a DLQ letter's own bytes never reach the stream. (The outbox-``seq`` form,
+        ``redrive_events``, was deleted with the contract's ``seq`` fields.)
 
         ``from_locator`` is the event's position (:func:`locator_of`) on one of ``tenant``'s decision chains;
         ``to_flow_seq`` is an optional inclusive end on the same chain (at most 1000 positions), and
         ``event_id`` cross-checks a single position. Returns one :class:`pb.RedriveOutcome` per position, in
-        order, each with its ``locator`` (``seq`` is 0). Each cell refuses the other's form with
-        ``FAILED_PRECONDITION``: ``offset_cursor_on_raft_cell`` / ``locator_cursor_on_outbox_cell``. A
-        malformed position, another tenant's chain or an end before the start raises :class:`ValueError`
-        here. Requires the ``events:redrive`` operator scope."""
+        order, each with its ``locator`` and a ``status`` of ``redriven`` | ``not_found`` |
+        ``not_redrivable`` | ``event_id_mismatch``. Events are read from a Raft cell's sealed read model; a
+        cell with no Raft node holds none, so every position answers ``not_found`` rather than a refusal.
+        A malformed position, another tenant's chain or an end before the start raises
+        :class:`ValueError` here. Requires the ``events:redrive`` operator scope."""
         if not tenant:
             raise ValueError("tenant is required: the tenant whose events to re-drive")
         at = _position("from_locator", from_locator)

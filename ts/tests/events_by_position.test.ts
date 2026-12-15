@@ -1,5 +1,6 @@
-// Resume and redrive by position (runtime SB-U1): the per-chain `flowSeq` cursor of a Raft cell, which
-// refuses the old outbox `seq` (`offset_cursor_on_raft_cell`). Server-free, through the real codec.
+// Resume and redrive by position (runtime SB-U1): the per-chain `flowSeq` cursor of a Raft cell. The outbox
+// `seq` forms are gone from the contract (seam-runtime#2821), and a redrive without `fromLocator` is
+// INVALID_ARGUMENT. Server-free, through the real codec.
 // Mirrors python/tests/test_events_by_position.py.
 
 import assert from "node:assert/strict";
@@ -28,12 +29,11 @@ const plain = (l: ChainLocator): ChainLocator => ({
 function raftCell() {
   const streams: StreamEventsRequest[] = [];
   const redrives: RedriveEventsRequest[] = [];
-  const refuse = () => new ConnectError("offset_cursor_on_raft_cell", Code.FailedPrecondition);
+  const refuse = () => new ConnectError("from_locator is required", Code.InvalidArgument);
   const transport = createRouterTransport(({ service }) => {
     service(SeamEvents, {
       async *streamEvents(req) {
         streams.push(req);
-        if (req.fromSeq > 0n) throw refuse();
         const start = new Map(req.fromLocators.map((l) => [chainOf(l), l.flowSeq]));
         for (const [chain, head] of HEADS) {
           for (let n = start.get(chainOf(chain)) ?? 0n; n < head; n++) {
@@ -75,7 +75,6 @@ test("a stream resumes by position with no gap and no repeat", async () => {
   }
   assert.deepEqual(seen, [...[0, 1, 2, 3, 4, 5].map((n) => `loans-${n}`), "cards-0", "cards-1"]);
   assert.deepEqual(streams[1]!.fromLocators.map(plain), [{ ...A, flowSeq: 4n }]);
-  assert.equal(streams[1]!.fromSeq, 0n);
   assert.equal(streams[1]!.streamId, "s1");
 });
 
@@ -98,10 +97,6 @@ test("redrive by position: one, and a range", async () => {
   assert.equal(redrives[0]!.toFlowSeq, undefined);
   assert.equal(redrives[1]!.toFlowSeq, 5n);
   assert.equal(redrives[1]!.eventId, undefined);
-  for (const req of redrives) {
-    assert.equal(req.fromSeq, 0n);
-    assert.equal(req.toSeq, undefined);
-  }
   await admin.redriveEventsAt("acme", B, { toFlowSeq: 0n });
   assert.equal(redrives[2]!.toFlowSeq, 0n);
 });
@@ -109,9 +104,6 @@ test("redrive by position: one, and a range", async () => {
 test("a bad stream cursor is refused before the wire", () => {
   const { admin, streams } = raftCell();
   const bad: [object, new (...a: never[]) => Error][] = [
-    [{ fromLocators: [A], fromSeq: 1n }, InvalidArgumentError], // one cursor, not two
-    [{ fromLocators: [A], ack: true }, InvalidArgumentError], // a position never acks
-    [{ fromLocators: [], ack: true }, InvalidArgumentError],
     [{ fromLocators: [A, { ...A, flowSeq: 9n }] }, InvalidArgumentError], // same chain twice
     [{ fromLocators: [CONTROL] }, InvalidArgumentError], // carries no sealed decisions
     [{ fromLocators: [{ ...A, env: "prod" }] }, MalformedLocatorError],

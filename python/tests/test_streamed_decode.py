@@ -222,7 +222,7 @@ def test_a_stripped_ciphertext_digest_is_false_not_a_raise():
     assert verify_streamed_record_digest(ev) is False
 
 
-# ── Live: a streamed SESSION_LIFECYCLE carries its payload; a streamed v4 DECISION_SEALED recomputes ──
+# ── Live: a cell without a Raft node streams nothing (seam-runtime#2821) ───────────────────────────
 
 
 @pytest.fixture
@@ -232,7 +232,11 @@ def dual_plane(tmp_path):
         yield srv.data_addr, srv.mgmt_addr
 
 
-def test_streamed_events_carry_a14_payloads_live(dual_plane):
+def test_a_cell_without_raft_streams_nothing_live(dual_plane):
+    """seam-runtime#2821: `StreamEvents` serves sealed events from a Raft cell's read model only, and
+    SESSION_LIFECYCLE is no longer on it at all. The spawned server has no Raft node (no Postgres in this
+    job), so after a real open and a real seal the drain is EMPTY and closes cleanly. What a streamed
+    v4 DECISION_SEALED carries, and that it recomputes, is pinned offline above by the runtime's vectors."""
     from seam_sdk import Agent
 
     data_addr, mgmt_addr = dual_plane
@@ -244,7 +248,6 @@ def test_streamed_events_carry_a14_payloads_live(dual_plane):
     )
     agent = Agent(bytes([42] * 32))
 
-    # An interactive open emits SESSION_LIFECYCLE (CP-09); a one-shot decision seals a v4 DECISION_SEALED.
     data.open_session(agent, sid("p6-live"), ["lead", "peer"])
     dec = data.run_decision(
         agent,
@@ -254,34 +257,5 @@ def test_streamed_events_carry_a14_payloads_live(dual_plane):
     )
     assert dec.outcome == "Resolved"
 
-    lifecycle = None
-    sealed = None
-    kinds_seen = set()
-    for ev in admin.stream_events(stream_id=STREAM_ID, follow=False, ack=False):
-        kinds_seen.add(
-            ev.kind
-        )  # every kind decodes; an unknown one would still iterate, never error
-        if ev.kind == "SESSION_LIFECYCLE":
-            lifecycle = ev
-        elif ev.kind == "DECISION_SEALED" and ev.payload.decision_id == dec.decision_id:
-            sealed = ev
-
-    # Every kind seen is one the SDK knows (no opaque surprises in this stream), and the tolerant loop above
-    # never errored on any of them.
-    assert kinds_seen <= KNOWN_KINDS, f"unexpected kinds: {kinds_seen - KNOWN_KINDS}"
-
-    # CP-09: the SESSION_LIFECYCLE payload (tag 21) is exposed, not kind-only.
-    assert lifecycle is not None, "the interactive open must emit a SESSION_LIFECYCLE"
-    assert lifecycle.session_lifecycle.phase == "opened"
-    assert lifecycle.session_lifecycle.opened_at_millis > 0
-
-    # §A14: the DECISION_SEALED payload carries ciphertext_digest (tag 10), and it recomputes.
-    assert sealed is not None, "the sealed decision must appear on the stream"
-    # The protocol pass (P7) retired v1-v3: the runtime seals v4 and nothing else, and this SDK
-    # recomputes v4 and nothing else. Against a runtime that predates the pass this assertion is the
-    # one that goes red, by design: a v3 record is cannot-verify here, not a guess.
-    assert sealed.payload.schema_version == 4, (
-        f"record schema_version {sealed.payload.schema_version}; this SDK recomputes only v4"
-    )
-    assert len(sealed.payload.ciphertext_digest) == 32
-    assert verify_streamed_record_digest(sealed) is True
+    events = list(admin.stream_events(stream_id=STREAM_ID, follow=False))
+    assert events == [], f"a cell without Raft streamed {[e.kind for e in events]}"

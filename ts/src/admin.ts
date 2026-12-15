@@ -648,33 +648,29 @@ export class SeamAdminClient {
   // ── Governance event stream (seam-event.v1 outbox) ────────────────────────────────────────────
 
   /**
-   * Server-stream the `seam-event.v1` governance outbox. Two modes:
-   *   - **drain** (`follow: false`, default): yield the current unpublished backlog, then end. `ack: true`
-   *     marks exactly the yielded rows published (at-least-once relay watermark); `fromSeq` is advisory.
-   *   - **live tail** (`follow: true`): yield the backlog from `fromSeq`, then keep yielding new events as
-   *     they arrive — cursor-based, never acks. Resume from the last `seq + 1n` and dedup by `eventId`.
+   * Server-stream sealed `seam-event.v1` events. Two modes:
+   *   - **drain** (`follow: false`, default): yield what is there now, then end.
+   *   - **live tail** (`follow: true`): yield the backlog, then keep yielding new events as they arrive.
    *     The stream ends cleanly when the server drains on shutdown.
    *
-   * **On a Raft cell** (runtime 0.217.0) there is no `seq`: resume by position, with `fromLocators`. Each
+   * Resume by position, with `fromLocators` (the outbox `seq` cursor was deleted from the contract). Each
    * entry names a chain and the NEXT `flowSeq` to deliver on it, so keep one per chain and advance it past
    * each event handled: `const at = locatorOf(ev)`, then store `{ ...at, flowSeq: at.flowSeq + 1n }` for
-   * that chain. A chain not listed starts at 0, so an empty cursor reads everything. Only sealed decisions
+   * that chain. A chain not listed starts at 0, so an empty cursor reads everything. Events come from a Raft
+   * cell's sealed read model: a cell with no Raft node holds none and streams NOTHING (a drain ends empty, a
+   * tail waits), never an error. Only sealed decisions
    * are streamed, ordered within a chain and not across chains; dedup by `eventId`. With `follow: false`
    * the stream closes after at most 1000 events, caught up or not: repeat from the advanced cursor until it
-   * yields nothing. The wrong cursor for the cell is `FAILED_PRECONDITION` (`offset_cursor_on_raft_cell` /
-   * `locator_cursor_on_outbox_cell`), as is a position past the chain's end (`locator_ahead_of_chain`).
-   * `fromLocators` with a non-zero `fromSeq` or with `ack: true`, a `_control` position, or a chain named
-   * twice throws {@link InvalidArgumentError} here, and a malformed chain {@link MalformedLocatorError}.
+   * yields nothing. A position past the chain's end is `FAILED_PRECONDITION` (`locator_ahead_of_chain`).
+   * A `_control` position or a chain named twice throws {@link InvalidArgumentError} here, and a malformed
+   * chain {@link MalformedLocatorError}. (The outbox drain's `ack` was deleted from the contract with
+   * `seq`: the publisher owns delivery, and a stream read marks nothing.)
    *
    * `streamId` is REQUIRED: the delivery stream this relay is bound to, its configured `SEAM_STREAM_ID`
    * (k8s P7). The runtime refuses a stream that is not its own, empty included, with
    * `FAILED_PRECONDITION` (`stream_id_mismatch`) before reading any event, so a relay pointed at the
    * wrong cell fails instead of consuming. It is never discovered from the server it exists to check;
    * an empty value throws a client-side {@link InvalidArgumentError} without a round trip.
-   *
-   * `ack` is drain-only (the proto contract): combining `ack: true` with `follow: true` throws a
-   * client-side {@link InvalidArgumentError} eagerly — a live tail never acks, and silently dropping
-   * either flag would corrupt the relay watermark.
    *
    * `signal` cancels the stream (e.g. to terminate a follow-tail): pass an `AbortController`'s signal
    * and `abort()` it; the iteration then rejects with a `Canceled`-coded error.
@@ -687,30 +683,12 @@ export class SeamAdminClient {
    */
   streamEvents(opts: {
     streamId: string;
-    fromSeq?: bigint;
     fromLocators?: Iterable<ChainLocator>;
     follow?: boolean;
-    ack?: boolean;
     signal?: AbortSignal;
     timeoutMs?: number;
   }): AsyncIterable<SeamEvent> {
     requireStreamId("streamEvents", opts.streamId);
-    if (opts.ack && opts.follow) {
-      throw new InvalidArgumentError(
-        "streamEvents: ack is drain-only — a live tail (follow: true) never acks; drop one of the two flags",
-        Code.InvalidArgument,
-      );
-    }
-    if (opts.fromLocators !== undefined) {
-      if (opts.fromSeq) {
-        throw invalid(
-          "streamEvents: pass fromSeq or fromLocators, not both — an outbox cell resumes by seq, a Raft cell by position",
-        );
-      }
-      if (opts.ack) {
-        throw invalid("streamEvents: ack cannot be combined with fromLocators — a Raft cell has no ack drain");
-      }
-    }
     const cursor = opts.fromLocators && { fromLocators: streamCursor(opts.fromLocators) };
     const events = this.events;
     return (async function* () {
@@ -718,10 +696,8 @@ export class SeamAdminClient {
         for await (const ev of events.streamEvents(
           {
             streamId: opts.streamId,
-            fromSeq: opts.fromSeq ?? 0n,
             ...cursor,
             follow: opts.follow ?? false,
-            ack: opts.ack ?? false,
           },
           { signal: opts.signal, timeoutMs: opts.timeoutMs },
         )) {
@@ -734,76 +710,18 @@ export class SeamAdminClient {
   }
 
   /**
-   * Report the relay's durably-consumed outbox cursor so the runtime can bound its outbox (R1).
-   *
-   * `consumedCursor` is the first outbox offset the relay has NOT yet durably delivered downstream (its
-   * contiguous-delivery resume offset). The runtime advances a monotone GC watermark from it and prunes
-   * only rows *below* it, so it can never delete a row the relay still needs. A lower re-report is a
-   * durable no-op (the watermark is monotone); a value past the outbox head is clamped by the runtime.
-   * Requires the destructive `events:consume` operator scope.
-   *
-   * `streamId` is REQUIRED: the stream `consumedCursor` is an offset of (k8s P7). Only that stream's
-   * watermark advances; a stream that is not the runtime's own, empty included, is
-   * `FAILED_PRECONDITION` (`stream_id_mismatch`) and advances nothing. Empty throws here.
-   */
-  async reportEventsConsumed(
-    consumedCursor: bigint,
-    opts: UnaryCallOptions & { streamId: string },
-  ): Promise<void> {
-    requireStreamId("reportEventsConsumed", opts.streamId);
-    try {
-      await this.events.reportEventsConsumed(
-        { consumedCursor, streamId: opts.streamId },
-        call(opts),
-      );
-    } catch (e) {
-      throw toSeamError(e);
-    }
-  }
-
-  /**
-   * Re-drive existing outbox events by reference (seam-runtime #1176, DLQ retry option C).
-   *
-   * Names events by their coordinates — `tenant` plus the global outbox `fromSeq` (a DLQ letter's
-   * `tenant`/`seq` headers), optionally a bounded inclusive range up to `toSeq` (at most 1000 seqs), or a
-   * single seq cross-checked by `eventId`. The runtime re-reads ITS OWN stored row for each and appends one
-   * advisory `EVENT_REDRIVEN` wrapper carrying it verbatim; a DLQ letter's own bytes never reach the
-   * stream. Resolves to one outcome per requested seq, in seq order, whose `status` is `redriven` |
-   * `not_found` | `pruned` | `not_redrivable` | `event_id_mismatch`. Requires the `events:redrive`
-   * operator scope (not `events:consume`).
-   */
-  async redriveEvents(
-    tenant: string,
-    fromSeq: bigint,
-    opts?: UnaryCallOptions & { toSeq?: bigint; eventId?: string },
-  ): Promise<RedriveOutcome[]> {
-    if (!tenant) {
-      throw new InvalidArgumentError(
-        "redriveEvents: tenant is required — the tenant whose events to re-drive",
-        Code.InvalidArgument,
-      );
-    }
-    try {
-      const res = await this.events.redriveEvents(
-        { tenant, fromSeq, toSeq: opts?.toSeq, eventId: opts?.eventId },
-        call(opts),
-      );
-      return res.outcomes;
-    } catch (e) {
-      throw toSeamError(e);
-    }
-  }
-
-  /**
-   * {@link redriveEvents} for a **Raft cell** (runtime 0.217.0), which has no outbox `seq`: names sealed
-   * events by log position.
+   * Re-drive sealed events by log position (seam-runtime #1176, DLQ retry option C). The runtime re-reads
+   * ITS OWN stored event and appends one advisory `EVENT_REDRIVEN` wrapper carrying it verbatim; a DLQ
+   * letter's own bytes never reach the stream. (The outbox-`seq` form, `redriveEvents`, was deleted with
+   * the contract's `seq` fields.)
    *
    * `fromLocator` is the event's position (`locatorOf`) on one of `tenant`'s decision chains; `toFlowSeq` is
    * an optional inclusive end on the same chain (at most 1000 positions), and `eventId` cross-checks a single
-   * position. Resolves to one outcome per position, in order, each with its `locator` (`seq` is 0). Each cell
-   * refuses the other's form with `FAILED_PRECONDITION`: `offset_cursor_on_raft_cell` /
-   * `locator_cursor_on_outbox_cell`. Another tenant's chain or an end before the start rejects with a
-   * client-side {@link InvalidArgumentError}, and a malformed chain with {@link MalformedLocatorError}.
+   * position. Resolves to one outcome per position, in order, each with its `locator` and a `status` of
+   * `redriven` | `not_found` | `not_redrivable` | `event_id_mismatch`. Events are read from a Raft cell's
+   * sealed read model; a cell with no Raft node holds none, so every position answers `not_found` rather
+   * than a refusal. Another tenant's chain or an end before the start rejects with a client-side
+   * {@link InvalidArgumentError}, and a malformed chain with {@link MalformedLocatorError}.
    * Requires the `events:redrive` operator scope.
    */
   async redriveEventsAt(

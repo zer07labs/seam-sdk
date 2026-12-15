@@ -34,10 +34,10 @@ generate-local:
 # Assert the active stubs carry the surface the hand-written clients call, probing the Python and TS
 # stub trees INDEPENDENTLY (one can be stale beside the other). The RPC, Authorize and admin probes are
 # always hard gates, as are the RPC / field / enum / seam.event.v1 manifest comparisons; STREAM=1
-# additionally hard-gates the streamed-payload mirror fields and EVENTS=1 hard-gates
-# SeamEvents.ReportEventsConsumed — CI sets both, since the BSR module carries that surface. Exit codes:
+# additionally hard-gates the streamed-payload mirror fields (CI sets it; EVENTS=1 is a no-op since the
+# ReportEventsConsumed RPC was deleted). Exit codes:
 # 0 OK · 1 RPC/Authorize/admin surface stale · 2 stream fields stale (STREAM=1) · 3 stubs not
-# generated · 4 ReportEventsConsumed stale (EVENTS=1) · 5 RPC surface disagrees with
+# generated · (4 retired) · 5 RPC surface disagrees with
 # contract/rpc-manifest.txt · 6 field or enum-value surface disagrees with contract/field-manifest.txt · 7 a structural
 # precondition the extractors assume failed (a nested enum or message, or an enum/nested message on
 # seam.event.v1) · 8 the seam.event.v1 field surface disagrees with contract/event-field-manifest.txt,

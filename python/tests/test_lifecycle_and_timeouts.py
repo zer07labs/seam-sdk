@@ -23,7 +23,7 @@ from concurrent import futures
 import grpc
 import pytest
 
-from seam_sdk import Agent, SeamClient
+from seam_sdk import Agent, ChainLocator, SeamClient
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 from seam_sdk._gen.seam.api.v1 import seam_pb2_grpc as rpc
 from seam_sdk.admin import DEFAULT_ADMIN_TIMEOUT_S, SeamAdminClient
@@ -152,8 +152,8 @@ ADMIN_CALLS = {
     "release_legal_hold": lambda a: a.release_legal_hold("d", timeout=0.1),
     "enforce_retention": lambda a: a.enforce_retention(1, 2, 3, timeout=0.1),
     "audit_trail": lambda a: a.audit_trail(timeout=0.1),
-    "report_events_consumed": lambda a: a.report_events_consumed(
-        0, stream_id="s1", timeout=0.1
+    "redrive_events_at": lambda a: a.redrive_events_at(
+        "acme", ChainLocator("acme", "loans", "live", 0, 0, 3), timeout=0.1
     ),
 }
 
@@ -163,7 +163,7 @@ def hanging_admin():
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=16))
     servicer = HangingSeam()
     rpc.add_SeamAdminServicer_to_server(servicer, server)
-    # `report_events_consumed` rides the SeamEvents service, on the same management channel.
+    # `redrive_events_at` rides the SeamEvents service, on the same management channel.
     rpc.add_SeamEventsServicer_to_server(servicer, server)
     port = server.add_insecure_port("127.0.0.1:0")
     server.start()

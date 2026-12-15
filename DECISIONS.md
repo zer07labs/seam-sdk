@@ -1072,7 +1072,7 @@ the phase ran, which is itself the finding worth recording first.
   that matters.
 - **Decision.** Mirror the RPC manifest exactly one level down: a committed declaration
   (`contract/field-manifest.txt`), set-compared per language in both directions
-  (`scripts/check-contract.sh:851`), exiting 6 with the field named (`scripts/check-contract.sh:1221`). `STREAM`/`EVENTS` stay as
+  (`scripts/check-contract.sh:845`), exiting 6 with the field named (`scripts/check-contract.sh:1198`). `STREAM`/`EVENTS` stay as
   they are — they gate *event* fields for a different reason (BSR publication lag) and are not what
   this replaces. Scope is `seam.api.v1` only; `seam.event.v1` is already covered by those probes and
   by the vendored-spec gate, and duplicating it would mean two gates failing for different reasons on
@@ -1106,12 +1106,12 @@ the phase ran, which is itself the finding worth recording first.
      emits no type for map entries, which is an accident of this contract rather than an exclusion.
      Pinned by `python/tests/test_field_manifest_gate.py:292`.
 - **The escape names its authoritative side.** `--write-manifest` writes **both** manifests from
-  **Python** (`scripts/check-contract.sh:665`), with TypeScript as the cross-check
-  (`scripts/check-contract.sh:637`) — one command to document, not two. If it wrote from a side that cannot see every field, it
+  **Python** (`scripts/check-contract.sh:666`), with TypeScript as the cross-check
+  (`scripts/check-contract.sh:638`) — one command to document, not two. If it wrote from a side that cannot see every field, it
   would produce failures the documented escape could never clear, which is exactly what `raise` does
   under a `__slots__` extractor.
 - **The refusal deliberately puts the escape second.** It says decide first, then run it
-  (`scripts/check-contract.sh:1150`). A failure message that leads with the fix trains the reader to
+  (`scripts/check-contract.sh:1127`). A failure message that leads with the fix trains the reader to
   run the fix, which turns the gate back into the silent pass it replaced.
 - **What it does NOT check: names only, not tags or types.** A field retagged or retyped is
   wire-breaking and invisible here, exactly as the RPC manifest records names and not signatures.
@@ -1221,7 +1221,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:3103-3130` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:3134-3161` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -2051,7 +2051,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:3137` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:3168` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -3848,3 +3848,25 @@ on that closed issue. It is the same rule: carry as passthrough, do not verify o
 Lasting fix still open: nothing makes a runtime release refresh these pins, so this drifts again on the next
 runtime change that touches either spec or a manifest-tracked message. Tracked in the PR description.
 
+
+## 2026-12-15 — `PersonDecision` lands on the contract; the SDK records it and does not carry it yet (old-engine-gone/sdk-release)
+
+- **Decided by:** Opus, while regenerating #562 against `buf.build/zer07labs/seam` after seam-runtime#2821.
+  The same BSR push carried seam-runtime#2816 ("The runtime's readers check a person's decision from the
+  record"), so `check-contract.sh` refused four fields and two enum values as NOT IN THE MANIFEST:
+  `CommitRequest/person_decisions`, `PersonDecision/{participant,proof,reason}`,
+  `ExplanationKind#EXPLANATION_KIND_PERSON_DECISION`, `SealStatus#SEAL_STATUS_PERSON_DECIDED`.
+- **What it is.** An opt-in Commit input: a routed (`escalate`) case may carry one signed `PersonDecision`, and
+  the runtime then seals it as `person_decided` with one `person_decision` explanation entry.
+- **Why not wire it here.** This PR removes the outbox `seq` surface; a person-decision feature is a third,
+  unrelated change, and its signing input (`seam-person-decision-v1`) needs its own vectors in five
+  languages. Scope is frozen to the removal.
+- **What deferring costs, precisely.** No client can SEND a person decision yet (the capability is just
+  unavailable, the `GetEscalationDelivery` posture above). A READER that recomputes the
+  `seam-explanation-digest:v2` frame of a record carrying a `person_decision` entry fails CLOSED:
+  `EXPLANATION_KINDS` in every language does not list the word, so the digest is refused as an unknown
+  kind, never silently accepted. Nothing verifies wrongly; one new kind of record does not verify offline
+  until the word lands.
+- **Re-open trigger and owner.** Trigger: the first consumer that commits or verifies a person decision.
+  Owner: whoever next touches the explanation digest. Add `person_decision` to `EXPLANATION_KINDS` in
+  every language with the runtime's vectors, and wire `person_decisions` into the Commit builders.

@@ -96,7 +96,7 @@ class _Recorder:
             {
                 "StreamEvents": stream(
                     "/seam.api.v1.SeamEvents/StreamEvents",
-                    [ev.SeamEvent(seq=1).SerializeToString()],
+                    [ev.SeamEvent(event_id="e1").SerializeToString()],
                 )
             },
         )
@@ -158,8 +158,8 @@ def test_list_tenants_empty_message(server) -> None:
 def test_stream_events_is_signed_once_at_call_start(server) -> None:
     rec, addr = server
     with SeamAdminClient.connect(addr, token=BOUND, dpop_key=KEY) as admin:
-        events = list(admin.stream_events(stream_id="s1", from_seq=7))
-    assert [e.seq for e in events] == [1]
+        events = list(admin.stream_events(stream_id="s1"))
+    assert [e.event_id for e in events] == ["e1"]
     ((method, md, request),) = rec.calls
     assert method == "/seam.api.v1.SeamEvents/StreamEvents"
     _check_proof(md, method, request, aud="seam-runtime", token=BOUND)

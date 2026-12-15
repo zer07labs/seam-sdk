@@ -173,15 +173,14 @@ test(
   },
 );
 
-test("streamEvents (drain) yields the DECISION_SEALED event", { skip: SKIP }, async () => {
+// seam-runtime#2821: StreamEvents serves sealed events from a Raft cell's read model only. This spawned
+// server has no Raft node (no Postgres here), so a drain after a real seal is EMPTY and closes cleanly.
+test("streamEvents (drain) on a cell without Raft streams nothing", { skip: SKIP }, async () => {
   await withPlanes(8207, 8208, async (dataAddr, mgmtUrl) => {
-    const { decisionId } = await sealOne(dataAddr);
+    await sealOne(dataAddr);
     const events = [];
     for await (const ev of admin(mgmtUrl, "audit:read").streamEvents({ streamId: STREAM_ID, follow: false })) events.push(ev);
-    assert.ok(events.length > 0, "expected at least the DECISION_SEALED event");
-    const sealed = events.filter((e) => e.kind === "DECISION_SEALED");
-    assert.ok(sealed.length > 0, `kinds seen: ${events.map((e) => e.kind).join(",")}`);
-    assert.ok(sealed.some((e) => e.decisionId === decisionId));
+    assert.deepEqual(events.map((e) => e.kind), [], "a cell without Raft streams nothing");
   });
 });
 
