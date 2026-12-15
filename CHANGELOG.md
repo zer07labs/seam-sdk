@@ -36,10 +36,10 @@ Client changes, with no compatibility path (pin the previous SDK to keep them ag
 
 - `stream_events` / `streamEvents` lose `from_seq` / `fromSeq`: resume with `from_locators` / `fromLocators`.
 - `stream_events` / `streamEvents` lose `ack`: the publisher owns delivery and a stream read marks nothing.
-  Passing it is now a `TypeError` (Python) / a type error (TypeScript).
+  Passing it is a `TypeError` (Python) and a compile error (TypeScript); untyped JS has it ignored.
 - `report_events_consumed` / `reportEventsConsumed` are deleted.
 - The seq-form `redrive_events` / `redriveEvents` are deleted: use `redrive_events_at` / `redriveEventsAt`.
-- `verify/` (seam-verify 0.18.0) drops tags 3, 25 and 29 from its event model.
+- `verify/` (seam-verify) drops tags 3, 25 and 29 in its own PR, seam-sdk#565, which merges after this one.
 - The contract manifests record `PersonDecision` / `CommitRequest.person_decisions` and the
   `PERSON_DECISION` / `PERSON_DECIDED` enum values (seam-runtime#2816) without wiring them: no client sends
   one yet, and an offline explanation digest over a `person_decision` entry is refused as an unknown kind

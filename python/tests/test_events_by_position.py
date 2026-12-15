@@ -1,5 +1,6 @@
-"""Resume and redrive by position (runtime SB-U1): the per-chain ``flow_seq`` cursor of a Raft cell, which
-refuses the old outbox ``seq`` (``offset_cursor_on_raft_cell``). Over a real gRPC round trip, server-free."""
+"""Resume and redrive by position (runtime SB-U1): the per-chain ``flow_seq`` cursor of a Raft cell. The
+outbox ``seq`` forms are gone from the contract (seam-runtime#2821), and a redrive without
+``from_locator`` is ``INVALID_ARGUMENT``. Over a real gRPC round trip, server-free."""
 
 from __future__ import annotations
 
@@ -57,9 +58,7 @@ class RaftCell(rpc.SeamEventsServicer):
     def RedriveEvents(self, request, context):  # noqa: N802
         self.redrives.append(request)
         if not request.HasField("from_locator"):
-            context.abort(
-                grpc.StatusCode.FAILED_PRECONDITION, "offset_cursor_on_raft_cell"
-            )
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "from_locator is required")
         first = request.from_locator.flow_seq
         last = request.to_flow_seq if request.HasField("to_flow_seq") else first
         out = []
