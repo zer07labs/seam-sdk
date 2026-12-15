@@ -495,26 +495,22 @@ Party/grant lifecycle is symmetric: `register_party` has its inverse `remove_par
 grants are managed with `place_grant` / `revoke_grant` / `list_grants`, and `enroll_tenant` has its
 inverse `revoke_tenant` (same wrappers in TS).
 
-`SeamAdminClient` also **streams the governance outbox** (`seam-event.v1`) via `stream_events` /
-`streamEvents`: **drain** mode (`follow=False`) yields the current backlog and closes (`ack=True` marks
-those rows published — `ack` is drain-only and rejected with `follow=True`); **live-tail** mode
-(`follow=True`) yields the backlog from a cursor then keeps yielding new events (never acks; resume from
-`seq + 1`, or on a Raft cell by position, below; dedup by `event_id`; ends cleanly on server shutdown, or deliberately — Python returns an
-`EventStream` handle with `.cancel()`, TS takes an `AbortSignal`). A relay reports its durably-consumed
-cursor with `report_events_consumed` / `reportEventsConsumed` (destructive: advances the runtime's GC
-watermark; needs the `events:consume` scope). For streamed `DECISION_SEALED` events,
+`SeamAdminClient` also **streams sealed events** (`seam-event.v1`) via `stream_events` /
+`streamEvents`: **drain** mode (`follow=False`) yields what is there now and closes; **live-tail** mode
+(`follow=True`) yields the backlog then keeps yielding new events (resume by position, below; dedup by
+`event_id`; ends cleanly on server shutdown, or deliberately — Python returns an `EventStream` handle with
+`.cancel()`, TS takes an `AbortSignal`). For streamed `DECISION_SEALED` events,
 `verify_streamed_record_digest` / `verifyStreamedRecordDigest` recomputes the v2 **or v3** record
 digest client-side (a v3 record stripped of its mandatory `context_digest`/`participation_digest`
 raises `RecordDigestStripError` rather than returning a mismatch — a strip and a rewrite are
 different events); `KNOWN_KINDS` lists the event kinds the SDK types (unknown kinds always pass through
 opaque). Sealing a decision emits a `DECISION_SEALED` event — asserted live in both SDKs.
 
-A **Raft cell** has no outbox `seq`, so there both calls go by **position** (a `ChainLocator`: the chain plus
+Events have no outbox `seq` (deleted from the contract), so both calls go by **position** (a `ChainLocator`: the chain plus
 `flow_seq`, read off an event with `locator_of` / `locatorOf`). Resume with one position per chain, each
 naming the *next* `flow_seq` to deliver: `stream_events(from_locators=...)` / `streamEvents({ fromLocators })`.
 Re-drive with `redrive_events_at(tenant, locator, to_flow_seq=...)` /
-`redriveEventsAt(tenant, locator, { toFlowSeq })`. The `seq` forms stay for a cell that keeps an outbox; each
-cell refuses the other's form.
+`redriveEventsAt(tenant, locator, { toFlowSeq })`.
 
 ### Bound (DPoP) operator tokens
 

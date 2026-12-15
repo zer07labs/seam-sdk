@@ -16,6 +16,24 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Removed (BREAKING) — the outbox `seq` event surface (Python, TypeScript; every language's stubs)
+
+The runtime deleted the global outbox numbering from the public contract (task old-engine-gone/sdk-removal). An
+event's position is its `chain_locator` (chain + `flow_seq`). Each removed tag is `reserved`, never reused:
+
+- `seam.event.v1.SeamEvent`: `seq` (3), `tenant_seq` (25), `chain` (29) and the `ChainRef` message;
+  `EventRedriven.original_seq` (3).
+- `seam.api.v1`: `StreamEventsRequest.from_seq` (1); `RedriveEventsRequest.from_seq` / `to_seq` (2, 3);
+  `RedriveOutcome.seq` / `redrive_seq` (1, 4); the `ReportEventsConsumed` RPC and `ReportConsumedRequest`.
+
+Client changes, with no compatibility path (pin the previous SDK to keep them against an older runtime):
+
+- `stream_events` / `streamEvents` lose `from_seq` / `fromSeq`: resume with `from_locators` / `fromLocators`.
+- `report_events_consumed` / `reportEventsConsumed` are deleted.
+- The seq-form `redrive_events` / `redriveEvents` are deleted: use `redrive_events_at` / `redriveEventsAt`.
+- `scripts/check-contract.sh` retires its `ReportEventsConsumed` probe; exit code 4 is retired and never
+  reused. `EVENTS=1` is accepted and no longer changes anything.
+
 ### Changed — the retry tables read the seal-tier error classes of seam-runtime#2761 (Python, TypeScript)
 
 seam-runtime#2761 (c4e0ab0eb) changed what `IssueChallenge`, `RunDecision` and `OpenSession` answer. The
