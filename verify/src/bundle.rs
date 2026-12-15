@@ -602,8 +602,9 @@ fn check_window(dir: &Path, pinned: &str) -> Result<Window, BundleError> {
     if events.is_empty() {
         return Err(f2("events.jsonl holds no events".into()));
     }
-    let (mut events, duplicates) = verify::dedup(events).map_err(f2)?;
-    events.sort_by_key(|e| e.seq);
+    // Stream order: no event carries an outbox position (tag 3 is reserved), so the window is walked in
+    // the file's order, and one out of its chain's order fails as a BROKEN CHAIN.
+    let (events, duplicates) = verify::dedup(events).map_err(f2)?;
 
     // The anchor seeds exactly the tenant it names — its signed tenant (#835 step 4); an untenanted
     // (v1) anchor seeds only the `""` partition, never a tenant's chain.
@@ -625,15 +626,6 @@ fn check_window(dir: &Path, pinned: &str) -> Result<Window, BundleError> {
     // A bundle's window is one tenant's: the single-tenant view below (`report.heads`) is only
     // meaningful for exactly one chain, so a window spanning more is refused rather than checked
     // against the genesis sentinel.
-    // A chain-keyed (tag 29) entry is outside the single-tenant view below and its authenticity needs
-    // chain_bundle v2 (W5): refused, never silently left unchecked.
-    if !report.chains.is_empty() {
-        return Err(f2(format!(
-            "the window carries {} chain-keyed chain(s) (tag 29); an evidence bundle over a \
-             chain-keyed chain needs chain_bundle v2, which this build does not verify",
-            report.chains.len()
-        )));
-    }
     if report.tenants.len() != 1 {
         return Err(f2(format!(
             "the window's chained events span {} tenants — an evidence bundle's window is exactly \
@@ -711,18 +703,9 @@ fn batch_inclusion(m: &serde_json::Value, sealed: &Event, window: &[Event]) -> R
         ),
         None => return Err(bad("batch_boundary is missing")),
     };
-    // Tag 29 is optional on the wire; when present it must agree.
-    if sealed.chain.as_ref().is_some_and(|c| c.seq != chain_index) {
-        return Err(bad("chain_index is not the decision link's chain position"));
-    }
     // Every link of the decision's chain in the window, the decision's own included, is on its side. The
     // window is a contiguous run of that chain and every chained event is one position (a batch member or
     // a pre-S-3 link), so positions count from the decision's own.
-    let key = |e: &Event| {
-        e.chain
-            .as_ref()
-            .map(|c| (c.kind, c.flow_id.clone(), c.env.clone(), c.version))
-    };
     let same: Vec<&Event> = window
         .iter()
         .filter(|e| {
@@ -730,12 +713,9 @@ fn batch_inclusion(m: &serde_json::Value, sealed: &Event, window: &[Event]) -> R
                 && e.checksum.is_some()
                 && e.tenant == sealed.tenant
                 && e.stream_id == sealed.stream_id
-                && key(e) == key(sealed)
         })
         .collect();
-    // By reference, not by `seq`: `sealed` is borrowed from this same window (`verify_bundle`), and once
-    // tag 3 retires (seam-event.v1 T2) every link reads `seq` 0, so a `seq` match would pick the window's
-    // first link and shift every position below.
+    // By reference: `sealed` is borrowed from this same window (`verify_bundle`).
     let at = same
         .iter()
         .position(|e| std::ptr::eq(*e, sealed))
@@ -1145,12 +1125,10 @@ mod tests {
         );
     }
 
-    /// T2 (seq retired): with tag 3 absent every link reads `seq` 0, and the sealed link must still be
-    /// found as itself. Two pre-S-3 links then the decision as the boundary's first batch member: found by
-    /// `seq`, the decision would be taken to be the window's first link and the boundary would misplace
-    /// every link.
+    /// No event carries an outbox position (tag 3 is reserved): the sealed link is found as itself. Two
+    /// pre-S-3 links then the decision as the boundary's first batch member.
     #[test]
-    fn batch_inclusion_finds_the_sealed_link_without_seq() {
+    fn batch_inclusion_finds_the_sealed_link_as_itself() {
         use base64::Engine as _;
         let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
         let link = |n: u8, batched: bool| {
@@ -1171,7 +1149,6 @@ mod tests {
             Event::parse(&j.to_string()).expect("a well-formed line")
         };
         let window = vec![link(1, false), link(2, false), link(3, true)];
-        assert!(window.iter().all(|e| e.seq == 0), "the post-T2 shape");
         let m = serde_json::json!({"inclusion": {
             "record_digest": b64(&[13; 32]), "leaf_index": 0, "leaf_count": 1, "inclusion_path": [],
             "chain_index": 2, "batch_boundary": 2,

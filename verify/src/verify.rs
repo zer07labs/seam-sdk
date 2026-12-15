@@ -1,16 +1,14 @@
 //! The two things worth verifying, implemented from the published specs alone.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use sha2::{Digest, Sha256};
 
-use crate::chain_key::ChainKey;
 use crate::entry;
 use crate::wire::{Attestation, Cert, Decision, Event};
 
 /// The warning code for a flow-attribution disagreement (client-surfaces A9, spec §Flow attribution):
-/// two copies of one event that differ only in `flow_ref` (tag 28), or an event whose `flow_ref` and
-/// flow-kind `chain` (tag 29) name a different `flow_id`/`env`. A **warning, exit 0**: `flow_ref` is
+/// two copies of one event that differ only in `flow_ref` (tag 28). A **warning, exit 0**: `flow_ref` is
 /// unsealed, so this discloses an attribution disagreement; it is not a seal failure.
 pub const FLOW_REF_CONFLICT: &str = "FLOW_REF_CONFLICT";
 
@@ -30,7 +28,7 @@ pub struct ChainReport {
     pub links: usize,
     pub advisory: usize,
     pub duplicates: usize,
-    /// **Spec §Versioning — unverified CONTENT.** `(seq, kind)` for every verified link whose `kind`
+    /// **Spec §Versioning — unverified CONTENT.** `(event_id, kind)` for every verified link whose `kind`
     /// this build does not model ([`wire::MODELLED_KINDS`]): a kind from a later additive revision of
     /// `seam-event.v1`. Their linkage is fully checked and they advance the head like any other link —
     /// the spec requires exactly that, since the link check needs no payload semantics. What cannot be
@@ -46,7 +44,7 @@ pub struct ChainReport {
     /// reader doing that subtraction cannot tell a kind we model and choose not to recompute from a
     /// kind we could not parse at all, which is the precise distinction the clause asks to be
     /// disclosed. So it is counted here, separately, at the point the link is verified.
-    pub unmodelled: Vec<(u64, String)>,
+    pub unmodelled: Vec<(String, String)>,
     pub head: Vec<u8>,
     /// The running head after each link, in order: `heads[0]` is genesis, `heads[k]` is the head after
     /// `k` chained links. Its length is `links + 1`. This is what an attestation's `(attested_len,
@@ -91,20 +89,6 @@ pub struct ChainReport {
     /// division of labour genesis-vs-anchored validation already has between [`verify_anchor`] and
     /// [`chain_anchored`]). Maps tenant name to the anchor's `attested_len`, for the refusal message.
     pub unconsumed_anchors: BTreeMap<String, u64>,
-    /// **Chain-keyed chains (`chain_bundle` v1, RTC C4).** One entry per [`ChainKey`] for every chained
-    /// event that carries tag 29 — kept apart from [`ChainReport::tenants`], which holds only the
-    /// legacy (`tenant`-scheme, no tag 29) chains. Each starts at `genesis(K)`, never at an anchor: an
-    /// anchored keyed chain needs attestation v3 (`chain_bundle` v2, W5). Empty on every stream written
-    /// today, since no producer emits tag 29 before W4.
-    pub chains: BTreeMap<ChainKey, TenantChain>,
-    /// **`CHAIN_MANIFEST`s (`chain_bundle` v2, D-163)**, `(seq, manifest)` in stream order. Each one here
-    /// passed the walk's manifest checks: well-formed, its entry digest recomputed from its own fields,
-    /// and (v2) sitting on its tenant chain at `tenant_len` right after `tenant_head`; a v1 manifest
-    /// (before D-163) signs no tenant head and never follows a v2 one on its chain, so it does not
-    /// cover the tenant chain: never count one toward tenant-chain coverage. Unless the window was
-    /// verified with [`chain_selected`], each listed chain also has the head the manifest lists (V7).
-    /// The signature is checked only against a pinned issuer ([`crate::manifest::verify_signature`]).
-    pub manifests: Vec<(u64, crate::wire::ChainManifestPb)>,
 }
 
 /// One tenant's independent hash-chain state within a [`ChainReport`] — the per-tenant analogue of
@@ -250,12 +234,6 @@ fn link_rule(
         });
     }
     Ok(())
-}
-
-/// Whether a walked chain agrees with a signed history boundary `claimed` for its first `len` positions:
-/// a first batch at or past `len` is outside the claim, so it is not seen.
-pub fn boundary_agrees(first_batch: Option<u64>, claimed: Option<u64>, len: u64) -> bool {
-    first_batch.filter(|b| *b < len) == claimed
 }
 
 /// The refusal for a batch still open at the end of the window: members are missing.
@@ -422,6 +400,26 @@ pub fn check_locator(e: &Event) -> Result<(), String> {
     Ok(())
 }
 
+/// Refuse what this build can no longer verify, rather than pass it unchecked (seam-runtime audit 50 F1,
+/// spec §Chain artifacts v2): the artifact of the deleted chain-head signing (seam-runtime#2817), a
+/// `CHAIN_MANIFEST`, by its payload (tag 30) or its kind. The runtime no longer emits one, and this build
+/// verifies none. Run first in every walk, so no entry point can pass one.
+pub fn refuse_old_chain_signing(events: &[Event]) -> Result<(), String> {
+    if let Some(e) = events
+        .iter()
+        .find(|e| e.manifest.is_some() || e.kind == "CHAIN_MANIFEST")
+    {
+        return Err(format!(
+            "tenant '{}': {}: OLD CHAIN SIGNING — a CHAIN_MANIFEST event. The runtime no longer emits \
+             these (they are replaced later by a per-tenant signed tick), and this build does not \
+             verify them.",
+            e.tenant,
+            e.at()
+        ));
+    }
+    Ok(())
+}
+
 /// S10-O1 (seam-runtime deep-cleanup) — refuse an event without a valid `stream_id` (tag 27) or whose
 /// `event_id` is not `{stream_id}/{local}`. A bare `event_id` is the pre-#1488 legacy shape, which no runtime
 /// writes any more (seam-event.v1 § stream_id "Required"); there is no history boundary to accept it under.
@@ -429,9 +427,9 @@ pub fn require_streams(events: &[Event]) -> Result<(), String> {
     for e in events {
         if !crate::chain_key::is_valid_stream_id(&e.stream_id) {
             return Err(format!(
-                "{} ({}): no valid stream_id — every seam-event.v1 event names its delivery stream; \
+                "{}: no valid stream_id — every seam-event.v1 event names its delivery stream; \
                  a bare, unstamped event is not accepted",
-                e.at(), e.event_id
+                e.at()
             ));
         }
         let prefixed = e
@@ -440,8 +438,8 @@ pub fn require_streams(events: &[Event]) -> Result<(), String> {
             .is_some_and(|rest| rest.starts_with('/') && rest.len() > 1);
         if !prefixed {
             return Err(format!(
-                "{}: event_id {} is not prefixed by its stream '{}/' — a bare event_id is not accepted",
-                e.at(), e.event_id, e.stream_id
+                "event_id {} is not prefixed by its stream '{}/' — a bare event_id is not accepted",
+                e.event_id, e.stream_id
             ));
         }
     }
@@ -479,10 +477,9 @@ pub struct Dedup {
 /// `flow_ref` (tag 28) is outside the canonical identity, so two copies differing only in it are ONE
 /// event: the copy is collapsed and counted once (as a duplicate), never as a second link and never as
 /// the impostor error. Their stamps are then compared separately, and a difference is a
-/// [`FLOW_REF_CONFLICT`] warning. Identical stamps (both absent included) warn nothing. A kept event
-/// whose `flow_ref` disagrees with its flow-kind `chain` on `flow_id`/`env` warns the same way (the
-/// spec's consistency rule). A copy differing in anything that IS identity — `stream_id`, `chain`, a
-/// payload byte — is untouched by this and still fails as before.
+/// [`FLOW_REF_CONFLICT`] warning. Identical stamps (both absent included) warn nothing. A copy differing
+/// in anything that IS identity — `stream_id`, `chain_locator`, a payload byte — is untouched by this and
+/// still fails as before.
 pub fn dedup_with_warnings(events: Vec<Event>) -> Result<Dedup, String> {
     use std::collections::HashMap;
     let mut seen: HashMap<Vec<u8>, Option<crate::wire::FlowRefPb>> = HashMap::new();
@@ -503,35 +500,15 @@ pub fn dedup_with_warnings(events: Vec<Event>) -> Result<Dedup, String> {
             duplicates += 1;
             if *first != e.flow_ref {
                 warnings.push(format!(
-                    "{FLOW_REF_CONFLICT} — event_id {} ({}) arrived twice with different flow_ref \
-                     stamps: {} then {}. flow_ref is unsealed attribution, so the copy was counted \
-                     once; which flow it belongs to is not established by the seal.",
-                    e.event_id,
+                    "{FLOW_REF_CONFLICT} — {} arrived twice with different flow_ref stamps: {} \
+                     then {}. flow_ref is unsealed attribution, so the copy was counted once; which \
+                     flow it belongs to is not established by the seal.",
                     e.at(),
                     show(first),
                     show(&e.flow_ref)
                 ));
             }
             continue;
-        }
-        if let (Some(f), Some(c)) = (&e.flow_ref, &e.chain) {
-            // The version is compared on sandbox only: a live flow_ref carries the promoted version
-            // (or 0 before Promote) while the live chain key never carries one.
-            let version_differs = f.env == "sandbox" && f.version != c.version;
-            if c.kind == 2 && (f.flow_id != c.flow_id || f.env != c.env || version_differs) {
-                warnings.push(format!(
-                    "{FLOW_REF_CONFLICT} — event_id {} ({}): flow_ref names flow {:?} env {:?} \
-                     version {}, but its flow chain (tag 29) is flow {:?} env {:?} version {}.",
-                    e.event_id,
-                    e.at(),
-                    f.flow_id,
-                    f.env,
-                    f.version,
-                    c.flow_id,
-                    c.env,
-                    c.version
-                ));
-            }
         }
         if e.is_link() {
             if let Some(first) = chained.get(&e.event_id) {
@@ -568,8 +545,9 @@ pub fn dedup_with_warnings(events: Vec<Event>) -> Result<Dedup, String> {
 /// already verified every one against a pinned issuer key before seeding it here ([`verify_anchor`]);
 /// seeding an unverified head is exactly the "bare `(len, head)` pair" shape spec clause (f1) forbids.
 ///
-/// Per `seam-event.v1.md`: for each event **that carries a `digest`**, in `seq` order **within its own
-/// tenant's subsequence**, assert `prev_checksum == running_head` and `checksum == H(prev_checksum ‖
+/// Per `seam-event.v1.md`: for each event **that carries a `digest`**, in stream order **within its own
+/// tenant's subsequence** (no event carries an outbox position: the file's order is the only one, and a
+/// file whose events are out of their chain's order fails as a BROKEN CHAIN), assert `prev_checksum == running_head` and `checksum == H(prev_checksum ‖
 /// digest)`, then advance that tenant's head. A consumer walking the raw interleaved stream with one
 /// shared head across tenants would see spurious chain breaks the moment two tenants both have chain
 /// activity — this function walks the stream once but keeps the heads apart.
@@ -593,22 +571,7 @@ pub fn chain_by_tenant(
     events: &[Event],
     anchors: &BTreeMap<String, (u64, Vec<u8>)>,
 ) -> Result<ChainReport, String> {
-    walk(events, anchors, true)
-}
-
-/// [`chain`] over a window holding **one selected chain** (`seam-verify chain --chain`): every check runs
-/// except V7, a manifest's listed heads, because the chains a tenant manifest lists are outside the
-/// selection by construction. A manifest in the window is still well-formed, recomputed and at its signed
-/// tenant head (D-163).
-pub fn chain_selected(events: &[Event]) -> Result<ChainReport, String> {
-    walk(events, &BTreeMap::new(), false)
-}
-
-fn walk(
-    events: &[Event],
-    anchors: &BTreeMap<String, (u64, Vec<u8>)>,
-    manifest_heads: bool,
-) -> Result<ChainReport, String> {
+    refuse_old_chain_signing(events)?;
     let mut tenants: BTreeMap<String, TenantChain> = BTreeMap::new();
     let mut unconsumed_anchors: BTreeMap<String, u64> = anchors
         .iter()
@@ -627,14 +590,7 @@ fn walk(
         base_len: 0,
         tenants: BTreeMap::new(),
         unconsumed_anchors: BTreeMap::new(),
-        chains: BTreeMap::new(),
-        manifests: Vec::new(),
     };
-    let mut keyed: BTreeMap<ChainKey, TenantChain> = BTreeMap::new();
-    // `(stream_id, tenant)` chains that already hold a v2 (D-163) manifest: a v1 one cannot follow.
-    let mut covering_tenants: BTreeSet<(String, String)> = BTreeSet::new();
-    // `(stream_id, tenant)` chains that already hold a v3 (S-3 history boundary) manifest.
-    let mut v3_tenants: BTreeSet<(String, String)> = BTreeSet::new();
 
     for e in events {
         // First, before the link/advisory split and before the unchained refusal — as the runtime
@@ -658,101 +614,6 @@ fn walk(
             continue;
         };
 
-        // `chain_bundle` v1 (RTC C4): a chained event carrying tag 29 is on the chain its key names, from
-        // `genesis(K)`. Without tag 29 it is `tenant`-scheme and falls through to the legacy walk below.
-        if let Some(cref) = &e.chain {
-            let key =
-                ChainKey::new(
-                    cref.kind,
-                    &e.stream_id,
-                    &e.tenant,
-                    &cref.flow_id,
-                    &cref.env,
-                    cref.version,
-                )
-                .map_err(|rule| {
-                    format!(
-                    "{}: INVALID CHAIN KEY — tag 29 (kind {}, flow {:?}, env {:?}, version {}) \
-                     with stream_id {:?} and tenant {:?} names no chain ({rule}).",
-                    e.at(), cref.kind, cref.flow_id, cref.env, cref.version, e.stream_id, e.tenant
-                )
-                })?;
-            let genesis = key.genesis().to_vec();
-            let chain = keyed.entry(key.clone()).or_insert_with(|| TenantChain {
-                head: genesis.clone(),
-                links: 0,
-                heads: vec![genesis],
-                max_schema_by_link: vec![0],
-                base_len: 0,
-                open: None,
-                first_batch: None,
-            });
-            if cref.seq != chain.links as u64 {
-                return Err(format!(
-                    "{}: CHAIN POSITION MISMATCH — tag 29 says position {} on {key}, but it is \
-                     entry {} of that chain in this window.",
-                    e.at(),
-                    cref.seq,
-                    chain.links
-                ));
-            }
-            if chain.open.is_none() && e.prev_checksum != chain.head {
-                let what = if chain.links == 0 {
-                    "NOT GENESIS — the first entry of a chain-keyed chain must link to genesis(K)"
-                } else {
-                    "BROKEN CHAIN — prev_checksum does not match the chain's running head"
-                };
-                return Err(format!(
-                    "{}: {what} on {key}.\n  expected {}\n  got      {}\n  \
-                     An entry relabelled into a sibling chain, re-stamped onto another stream, \
-                     forged, inserted, reordered or dropped fails here.",
-                    e.at(),
-                    hex(&chain.head),
-                    hex(&e.prev_checksum)
-                ));
-            }
-            link_rule(
-                chain,
-                e,
-                digest,
-                checksum,
-                chain.links as u64,
-                &format!("on {key}"),
-            )?;
-            if let Some(m) = &e.manifest {
-                check_manifest_entry(
-                    e,
-                    m,
-                    cref,
-                    digest,
-                    chain.first_batch,
-                    &mut covering_tenants,
-                    &mut v3_tenants,
-                )?;
-                r.manifests.push((e.seq, m.clone()));
-            }
-            chain.head = checksum.clone();
-            chain.links += 1;
-            chain.heads.push(chain.head.clone());
-            if !e.is_modelled() {
-                r.unmodelled.push((e.seq, e.kind.clone()));
-            }
-            let prev = *chain.max_schema_by_link.last().unwrap_or(&0);
-            chain.max_schema_by_link.push(
-                e.decision
-                    .as_ref()
-                    .map_or(prev, |d| prev.max(d.schema_version)),
-            );
-            continue;
-        }
-
-        if e.manifest.is_some() {
-            return Err(format!(
-                "tenant '{}': {}: MANIFEST_TENANT_HEAD_MISMATCH — a CHAIN_MANIFEST with no ChainRef \
-                 (tag 29): it belongs on its tenant's chain-keyed chain at the position it signs.",
-                e.tenant, e.at()
-            ));
-        }
         let is_fresh_partition = !tenants.contains_key(&e.tenant);
         let chain = tenants.entry(e.tenant.clone()).or_insert_with(|| {
             let (base_len, base_head) = anchors
@@ -815,7 +676,7 @@ fn walk(
         // inferred downstream, because by the time the report is printed the kind is gone. GLOBAL,
         // like `advisory` — not scoped per tenant.
         if !e.is_modelled() {
-            r.unmodelled.push((e.seq, e.kind.clone()));
+            r.unmodelled.push((e.event_id.clone(), e.kind.clone()));
         }
         // Clause (e): track the running max over the SAME span this tenant's `heads` indexes. Taken
         // from the decision this link actually carries — an event with no decision leaves the max
@@ -833,25 +694,16 @@ fn walk(
             c.open.as_ref().unwrap(),
         ));
     }
-    if let Some((k, c)) = keyed.iter().find(|(_, c)| c.open.is_some()) {
-        return Err(incomplete(&format!("on {k}"), c.open.as_ref().unwrap()));
-    }
     r.tenants = tenants;
     r.unconsumed_anchors = unconsumed_anchors;
-    r.chains = keyed;
-    if manifest_heads {
-        check_manifest_heads(&r)?;
-    }
     // Single-tenant mirror (§0): every window this crate verified before U-RT-1/U-RT-3, and any
     // genuinely single-tenant window today, hits exactly one entry here — and the top-level scalar
     // fields below reproduce that one entry's values byte-for-byte, so this is NOT a behaviour change
     // for any existing caller. A window spanning more than one tenant has no single honest value for
     // these fields; they fall back to the genesis sentinel and the caller is expected to read
     // `r.tenants` instead.
-    // A window whose only chain is one chain-keyed chain mirrors it the same way.
-    let sole = match (r.tenants.len(), r.chains.len()) {
-        (1, 0) => r.tenants.values().next(),
-        (0, 1) => r.chains.values().next(),
+    let sole = match r.tenants.len() {
+        1 => r.tenants.values().next(),
         _ => None,
     };
     if let Some(only) = sole {
@@ -862,166 +714,6 @@ fn walk(
         r.base_len = only.base_len;
     }
     Ok(r)
-}
-
-/// The per-entry `CHAIN_MANIFEST` checks, on a link that has already verified (spec §CHAIN_MANIFEST):
-///
-/// 1. the structural rules ([`crate::manifest::check_structure`]);
-/// 2. the envelope `classification` is `Internal`, the signed `tenant` is the envelope's, and the stored digest is the manifest's entry digest
-///    recomputed from its own fields — so the fields the next two checks read are the ones the chain
-///    commits to (a rewritten manifest with its old digest left in place is refused here, not trusted);
-/// 3. D-163, a v2 manifest: it sits on the tenant chain (`kind = 1`) at `tenant_len`, its `prev_checksum`
-///    the signed `tenant_head` (`MANIFEST_TENANT_HEAD_MISMATCH`). A v1 manifest (sealed before D-163,
-///    [`crate::manifest::is_v1`]) signs no tenant head, so it gets no tenant-head check, but once a v2
-///    manifest is on its `(stream_id, tenant)` chain a v1 one is `MANIFEST_DOWNGRADE` (the runtime never
-///    goes back, so it is a forgery or a rollback). As seam-runtime `crates/seam-verify/src/chains.rs`
-///    checks it @ `253f4995`.
-fn check_manifest_entry(
-    e: &Event,
-    m: &crate::wire::ChainManifestPb,
-    cref: &crate::wire::ChainRefPb,
-    digest: &[u8],
-    first_batch: Option<u64>,
-    covering_tenants: &mut BTreeSet<(String, String)>,
-    v3_tenants: &mut BTreeSet<(String, String)>,
-) -> Result<(), String> {
-    crate::manifest::check_version(m)
-        .map_err(|why| format!("tenant '{}': {}: {why}", e.tenant, e.at()))?;
-    crate::manifest::check_structure(m).map_err(|rule| {
-        format!(
-            "tenant '{}': {}: MALFORMED MANIFEST ({rule}) — the CHAIN_MANIFEST's chain list breaks \
-             §CHAIN_MANIFEST.",
-            e.tenant, e.at()
-        )
-    })?;
-    if e.classification != "Internal" {
-        return Err(format!(
-            "tenant '{}': {}: ENTRY REWRITE — a CHAIN_MANIFEST's envelope classification is {:?}, \
-             not \"Internal\".",
-            e.tenant,
-            e.at(),
-            e.classification
-        ));
-    }
-    // The signed tenant is the envelope's (seam-runtime `crates/seam-verify/src/entry.rs` @ `253f4995`). A
-    // v1 manifest signs no tenant head, so this is its only binding to the chain it sits on.
-    if m.tenant != e.tenant {
-        return Err(format!(
-            "tenant '{}': {}: ENTRY REWRITE — the CHAIN_MANIFEST signs tenant {:?}, not its \
-             envelope's.",
-            e.tenant,
-            e.at(),
-            m.tenant
-        ));
-    }
-    let expect = crate::manifest::entry_digest(m);
-    if digest != expect.as_slice() {
-        return Err(format!(
-            "tenant '{}': {}: ENTRY REWRITE — the CHAIN_MANIFEST's fields do not recompute its \
-             digest (seam.audit.chain-manifest-entry.v1 over the {} preimage and signature).\n  \
-             expected {}\n  got      {}",
-            e.tenant,
-            e.at(),
-            if crate::manifest::is_v1(m) {
-                "v1"
-            } else if crate::manifest::is_v3(m) {
-                "v3"
-            } else {
-                "v2"
-            },
-            hex(&expect),
-            hex(digest)
-        ));
-    }
-    let tenant = (e.stream_id.clone(), e.tenant.clone());
-    // S-3: once a v3 manifest (signed history boundaries) is on the tenant chain, an older one cannot follow.
-    if crate::manifest::is_v3(m) {
-        v3_tenants.insert(tenant.clone());
-    } else if v3_tenants.contains(&tenant) {
-        return Err(format!(
-            "tenant '{}': {}: MANIFEST_DOWNGRADE — a pre-v3 manifest (no signed S-3 history boundary) \
-             after a v3 manifest on the same tenant chain.",
-            e.tenant, e.at()
-        ));
-    }
-    if crate::manifest::is_v1(m) {
-        if covering_tenants.contains(&tenant) {
-            return Err(format!(
-                "tenant '{}': {}: MANIFEST_DOWNGRADE — a v1 manifest (no signed tenant head) after a \
-                 v2 manifest on the same tenant chain.",
-                e.tenant, e.at()
-            ));
-        }
-        return Ok(());
-    }
-    if cref.kind != 1 || m.tenant_len != cref.seq || m.tenant_head != e.prev_checksum {
-        return Err(format!(
-            "tenant '{}': {}: MANIFEST_TENANT_HEAD_MISMATCH — the manifest signs tenant chain length \
-             {}, but it sits at chain kind {} position {} or after another head.",
-            e.tenant, e.at(), m.tenant_len, cref.kind, cref.seq
-        ));
-    }
-    // S-3: a v3 manifest signs where the tenant chain switched to batches below `tenant_len`; the walk
-    // stands at exactly `tenant_len` positions here.
-    if crate::manifest::is_v3(m)
-        && !boundary_agrees(first_batch, m.tenant_batch_boundary, m.tenant_len)
-    {
-        return Err(format!(
-            "tenant '{}': {}: MANIFEST_BOUNDARY_MISMATCH — the tenant chain does not switch to Merkle \
-             batches at the S-3 history boundary {:?} the manifest signs (walked: {:?}).",
-            e.tenant,
-            e.at(),
-            m.tenant_batch_boundary,
-            first_batch.filter(|b| *b < m.tenant_len)
-        ));
-    }
-    covering_tenants.insert(tenant);
-    Ok(())
-}
-
-/// V7 over a walked window: each chain a manifest lists has at least `len` links and its head at `len`
-/// (`genesis(K)` at 0) — `MANIFEST_HEAD_MISMATCH`; a listed non-empty chain with no link in the window is
-/// `CHAIN_MISSING`. Chain-keyed chains always start at genesis, so `heads[len]` is the head at `len`.
-fn check_manifest_heads(r: &ChainReport) -> Result<(), String> {
-    for (seq, m) in &r.manifests {
-        for c in &m.chains {
-            let key = ChainKey::new(2, &m.stream_id, &m.tenant, &c.flow_id, &c.env, c.version)
-                .map_err(|rule| format!("seq {seq}: MALFORMED MANIFEST ({rule})"))?;
-            let at = match r.chains.get(&key) {
-                Some(tc) => usize::try_from(c.len)
-                    .ok()
-                    .and_then(|n| tc.heads.get(n))
-                    .cloned(),
-                None if c.len == 0 => Some(key.genesis().to_vec()),
-                None => {
-                    return Err(format!(
-                        "tenant '{}': seq {seq}: CHAIN_MISSING — the manifest lists chain {:?} {:?} v{} at \
-                         length {}, but the stream holds none of it.",
-                        m.tenant, c.flow_id, c.env, c.version, c.len
-                    ))
-                }
-            };
-            if at.as_deref() != Some(c.head.as_slice()) {
-                return Err(format!(
-                    "tenant '{}': seq {seq}: MANIFEST_HEAD_MISMATCH — chain {:?} {:?} v{} at length {} does \
-                     not have the head the manifest lists.",
-                    m.tenant, c.flow_id, c.env, c.version, c.len
-                ));
-            }
-            // S-3: a v3 manifest signs where each chain switched to batches below `len`; the walk must agree.
-            if crate::manifest::is_v3(m) {
-                let walked = r.chains.get(&key).and_then(|tc| tc.first_batch);
-                if !boundary_agrees(walked, c.batch_boundary, c.len) {
-                    return Err(format!(
-                        "tenant '{}': seq {seq}: MANIFEST_BOUNDARY_MISMATCH — chain {:?} {:?} v{} does not \
-                         switch to Merkle batches at the S-3 history boundary {:?} the manifest signs.",
-                        m.tenant, c.flow_id, c.env, c.version, c.batch_boundary
-                    ));
-                }
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Verify the hash chain from the stream alone, from an **anchored start** (spec clause (f)):
@@ -1309,7 +1001,8 @@ fn uncovered_refusal<'a>(entries: impl IntoIterator<Item = &'a Uncovered>) -> St
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Uncovered {
-    pub seq: u64,
+    /// The event's id: no event carries an outbox position (tag 3 is reserved).
+    pub event_id: String,
     /// The envelope tenant.
     pub tenant: String,
     pub kind: String,
@@ -1318,12 +1011,12 @@ pub struct Uncovered {
 }
 
 impl Uncovered {
-    /// `seq S, tenant "t", kind "K", action "a"` — every wire string `Debug`-quoted, since each is
+    /// `event E, tenant "t", kind "K", action "a"` — every wire string `Debug`-quoted, since each is
     /// whatever the stream carried.
     pub fn describe(&self) -> String {
         format!(
-            "seq {}, tenant {:?}, kind {:?}, action {}",
-            self.seq,
+            "event {:?}, tenant {:?}, kind {:?}, action {}",
+            self.event_id,
             self.tenant,
             self.kind,
             match &self.action {
@@ -1618,7 +1311,7 @@ pub fn verify_authenticity_anchored_with(
             match entry::recompute(e) {
                 entry::Body::Recomputed => entries_recomputed += 1,
                 entry::Body::Uncovered => uncovered.push(Uncovered {
-                    seq: e.seq,
+                    event_id: e.event_id.clone(),
                     tenant: e.tenant.clone(),
                     kind: e.kind.clone(),
                     action: e.audit.as_ref().map(|a| a.action.clone()),
@@ -1979,8 +1672,7 @@ pub fn verify_authenticity_by_tenant_with(
         out.insert(tenant.clone(), ir);
     }
     if !opts.allow_uncovered && out.values().any(|ir| !ir.uncovered.is_empty()) {
-        let mut all: Vec<&Uncovered> = out.values().flat_map(|ir| &ir.uncovered).collect();
-        all.sort_by_key(|u| u.seq);
+        let all: Vec<&Uncovered> = out.values().flat_map(|ir| &ir.uncovered).collect();
         return Err(uncovered_refusal(all));
     }
     Ok(out)
@@ -2139,123 +1831,6 @@ pub fn hex(b: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// V7 over a synthetic report: one walked flow chain of two links, and a manifest listing it.
-    fn v7(
-        len: u64,
-        head: Vec<u8>,
-        extra: Option<crate::wire::ChainManifestEntryPb>,
-    ) -> Result<(), String> {
-        v7_bounded(len, head, extra, None)
-    }
-
-    /// [`v7`] with S-3: `Some((walked first batch, signed boundary))` makes the manifest v3.
-    fn v7_bounded(
-        len: u64,
-        head: Vec<u8>,
-        extra: Option<crate::wire::ChainManifestEntryPb>,
-        boundary: Option<(Option<u64>, Option<u64>)>,
-    ) -> Result<(), String> {
-        use crate::wire::{ChainManifestEntryPb, ChainManifestPb};
-        let key = ChainKey::new(2, "cell-a", "acme", "f", "live", 0).unwrap();
-        let g = key.genesis().to_vec();
-        let h1 = link(&g, &[1; 32]);
-        let h2 = link(&h1, &[2; 32]);
-        let mut r = chain(&[]).unwrap();
-        r.chains.insert(
-            key,
-            TenantChain {
-                head: h2.clone(),
-                links: 2,
-                heads: vec![g, h1, h2],
-                max_schema_by_link: vec![0, 0, 0],
-                base_len: 0,
-                open: None,
-                first_batch: boundary.and_then(|(walked, _)| walked),
-            },
-        );
-        let mut chains = vec![ChainManifestEntryPb {
-            flow_id: "f".into(),
-            env: "live".into(),
-            len,
-            head,
-            state: 1,
-            version: 0,
-            batch_boundary: boundary.and_then(|(_, signed)| signed),
-        }];
-        chains.extend(extra);
-        r.manifests.push((
-            9,
-            ChainManifestPb {
-                stream_id: "cell-a".into(),
-                tenant: "acme".into(),
-                chains,
-                manifest_version: if boundary.is_some() { 3 } else { 0 },
-                ..Default::default()
-            },
-        ));
-        check_manifest_heads(&r)
-    }
-
-    /// V7 under a v3 manifest: each listed chain's signed S-3 boundary must be where the walk switched.
-    #[test]
-    fn v7_checks_each_listed_boundary() {
-        let key = ChainKey::new(2, "cell-a", "acme", "f", "live", 0).unwrap();
-        let h1 = link(&key.genesis(), &[1; 32]);
-        let h2 = link(&h1, &[2; 32]);
-        v7_bounded(2, h2.clone(), None, Some((Some(1), Some(1)))).unwrap();
-        v7_bounded(2, h2.clone(), None, Some((None, None))).unwrap();
-        // A first batch at or past the listed length is outside the claim.
-        v7_bounded(1, h1.clone(), None, Some((Some(1), None))).unwrap();
-        for (walked, signed) in [(Some(1), None), (None, Some(1)), (Some(1), Some(0))] {
-            assert!(
-                v7_bounded(2, h2.clone(), None, Some((walked, signed)))
-                    .unwrap_err()
-                    .contains("MANIFEST_BOUNDARY_MISMATCH"),
-                "{walked:?} vs {signed:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn v7_checks_each_listed_head_at_its_length() {
-        let key = ChainKey::new(2, "cell-a", "acme", "f", "live", 0).unwrap();
-        let g = key.genesis().to_vec();
-        let h1 = link(&g, &[1; 32]);
-        let h2 = link(&h1, &[2; 32]);
-        // A manifest may list a chain at any length the walk reached, genesis at 0 included.
-        v7(2, h2.clone(), None).unwrap();
-        v7(1, h1.clone(), None).unwrap();
-        v7(0, g, None).unwrap();
-        // Another head at that length, or a length past the walk, mismatches.
-        assert!(v7(1, h2.clone(), None)
-            .unwrap_err()
-            .contains("MANIFEST_HEAD_MISMATCH"));
-        assert!(v7(3, h2.clone(), None)
-            .unwrap_err()
-            .contains("MANIFEST_HEAD_MISMATCH"));
-        // A listed chain with no link in the window: missing when non-empty, its genesis when empty.
-        let sandbox = |len: u64, head: Vec<u8>| crate::wire::ChainManifestEntryPb {
-            flow_id: "f".into(),
-            env: "sandbox".into(),
-            len,
-            head,
-            state: 1,
-            version: 1,
-            batch_boundary: None,
-        };
-        let sg = ChainKey::new(2, "cell-a", "acme", "f", "sandbox", 1)
-            .unwrap()
-            .genesis()
-            .to_vec();
-        v7(2, h2.clone(), Some(sandbox(0, sg))).unwrap();
-        assert!(v7(2, h2.clone(), Some(sandbox(0, vec![0; 32])))
-            .unwrap_err()
-            .contains("MANIFEST_HEAD_MISMATCH"));
-        assert!(v7(2, h2, Some(sandbox(1, vec![0; 32])))
-            .unwrap_err()
-            .contains("CHAIN_MISSING"));
-    }
 
     /// Pin `chain_head_attestation_payload`'s framing byte-for-byte against the runtime's committed
     /// `chain_head_attestation` KAT (seam-client/tests/conformance_vectors.json): the precomputed signature
@@ -2759,20 +2334,20 @@ mod tests {
         base64::engine::general_purpose::STANDARD.encode(b)
     }
 
-    /// One `AUDIT_ENTRY` link of tenant `acme` at `seq`, with an optional batch proof.
+    /// One `AUDIT_ENTRY` link of tenant `acme`, numbered `n` in its `event_id`, with an optional batch proof.
     fn audit(
-        seq: u64,
+        n: u64,
         prev: &[u8],
         digest: &[u8],
         checksum: &[u8],
         proof: Option<(u32, u32, &[crate::merkle::Hash])>,
     ) -> Event {
         let mut j = serde_json::json!({
-            "schema_version": "seam-event.v1", "event_id": format!("e{seq}"), "seq": seq,
-            "occurred_at": 1_700_000_000_000u64 + seq, "tenant": "acme", "namespace": "ns",
+            "schema_version": "seam-event.v1", "event_id": format!("e{n}"),
+            "occurred_at": 1_700_000_000_000u64 + n, "tenant": "acme", "namespace": "ns",
             "classification": "Internal", "kind": "AUDIT_ENTRY",
             "prev_checksum": b64(prev), "digest": b64(digest), "checksum": b64(checksum),
-            "audit_entry": {"action": "config_install", "subject": format!("s{seq}"), "reason": "r"},
+            "audit_entry": {"action": "config_install", "subject": format!("s{n}"), "reason": "r"},
         });
         if let Some((i, n, path)) = proof {
             j["leaf_index"] = i.into();
@@ -2947,20 +2522,6 @@ mod tests {
         assert!(err.contains("BAD INCLUSION PROOF"), "{err}");
     }
 
-    #[test]
-    fn a_signed_boundary_must_match_the_walk() {
-        assert!(boundary_agrees(Some(2), Some(2), 6));
-        assert!(
-            boundary_agrees(Some(6), None, 6),
-            "a first batch at len is outside the claim"
-        );
-        assert!(boundary_agrees(None, None, 6));
-        assert!(!boundary_agrees(Some(2), Some(3), 6), "moved up");
-        assert!(!boundary_agrees(Some(2), Some(1), 6), "moved down");
-        assert!(!boundary_agrees(Some(2), None, 6), "dropped");
-        assert!(!boundary_agrees(None, Some(2), 6), "invented");
-    }
-
     // ---- SB-F1: tag 34 (`chain_locator`) — identity and the three reader refusals ----------------------
 
     fn loc(
@@ -2975,7 +2536,7 @@ mod tests {
                            "stripe": stripe, "flow_seq": flow_seq})
     }
 
-    /// An `acme` event of `kind` carrying `locator`, with no `seq` and no `tenant_seq` (the post-T2 shape).
+    /// An `acme` event of `kind` carrying `locator`.
     fn located(kind: &str, locator: serde_json::Value) -> Event {
         let j = serde_json::json!({
             "schema_version": "seam-event.v1", "event_id": "dev/x1", "stream_id": "dev",
@@ -3108,29 +2669,25 @@ mod tests {
         assert_eq!((kept.len(), dups), (1, 1));
     }
 
-    /// P3: a refusal names the Stage B position when `seq` is gone, and is byte-for-byte today's text
-    /// when it is not.
+    /// A refusal names the event by its id, and its Stage B position when it carries one (tag 34).
     #[test]
-    fn a_refusal_names_the_stage_b_position_without_seq() {
+    fn a_refusal_names_the_event_and_its_stage_b_position() {
         // A DECISION_SEALED with no decision payload: refused by the kind/payload rule.
         let e = located("DECISION_SEALED", loc("acme", "payments", "live", 0, 3, 41));
         let err = check_kind_payload(&e).expect_err("no payload");
         assert!(
             err.starts_with(
-                "tenant 'acme': seq 0 (flow_seq 41 on acme/payments/live/v0/s3): KIND/PAYLOAD"
+                "tenant 'acme': event dev/x1 (flow_seq 41 on acme/payments/live/v0/s3): KIND/PAYLOAD"
             ),
             "{err}"
         );
 
         let mut legacy = e.clone();
         legacy.chain_locator = None;
-        assert_eq!(legacy.at().to_string(), "seq 0", "no locator: today's text");
-        let mut both = e.clone();
-        both.seq = 7;
         assert_eq!(
-            both.at().to_string(),
-            "seq 7",
-            "seq present: today's text, locator or not"
+            legacy.at().to_string(),
+            "event dev/x1",
+            "no locator: the id alone"
         );
     }
 }

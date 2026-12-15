@@ -14,8 +14,8 @@
 //
 // CONVENTIONS (R4 — keep this file, the hand-written `seam_store::event::canonical::SeamEventPb`, and the
 // seam-connectors contract copy convergent):
-//   - `optional` is used ONLY on scalar fields (string/bytes/double, and `tenant_seq` uint64 — 0 is a valid
-//     value there and absence means "predates the counter") that need presence. MESSAGE-typed
+//   - `optional` is used ONLY on scalar fields (string/bytes/double, the uint64 times — and, from L0.5c, the int32 closed
+//     sets and uint32 day of `LearningOutcome` tags 8-14) that need presence. MESSAGE-typed
 //     fields are ALWAYS presence-tracked in proto3 (prost emits `Option<M>` regardless), so `optional` on a
 //     message field is redundant and is NOT written here.
 //   - `DecisionSealed` cardinality is DERIVED, not stylistic: a scalar is `optional` iff its
@@ -111,6 +111,57 @@ message DecisionSealed {
   // otherwise, and on every row sealed before 0.91.0. The runtime never dereferences or verifies
   // the certificate. Typed refs are accepted only under the CP flag `cert_ref`, pinned at open.
   CertificateRef certificate = 19;
+  // L0.5c / G1-RT-B — what the Gate sealed for this record: SET on every seal admitted with a Gate body
+  // v2/v3 (a v7 record under `seam-gate-digest:v2`), ABSENT on every ungated seal. Advisory: copied from the
+  // re-verified answer (or the outage) at the seal site, OUTSIDE every record and commitment digest, so a
+  // consumer MUST NOT treat it as evidence (the sealed v7 record is). See docs/specs/seam-event.v1.md,
+  // "GateSeal".
+  GateSeal gate = 20;
+  // L0.5c — the case's data subjects as keyed commitments, `hmac-sha256:<kid>:<64 lowercase hex>` over
+  // `put("seam-case-subject-v1") ‖ put(tenant) ‖ put(value)` under the tenant commitment key: at most
+  // 64, sorted by bytes, distinct; raw subject values never ride the outbox. CONTRACT ONLY: empty on
+  // every row in this release (spec, "GateSeal").
+  repeated string subject_commitments = 21;
+}
+
+// L0.5c — the Gate facts named on `DecisionSealed.gate` (tag 20). Closed sets are `int32`, as on
+// `CertificateRef.provenance` (no enum form in this file); a value a reader does not know reads as 0.
+message GateSeal {
+  // The runtime's seal status, numbered as `seam.api.v1.SealStatus`: 0 UNSPECIFIED, 1 ANSWER,
+  // 2 GATE_UNAVAILABLE, 3 EXPLORE_REFUSED, 4 EXPLORE_PREPARED, 5 GATE_DISAGREES.
+  int32 seal_status = 1;
+  // decision-api's answer status, copied from the sealed answer. An OPEN string.
+  optional string answer_status = 2;
+  // `sha256:` + 64 lowercase hex — the v2 `inputs_hash`, SHA-256 of JCS({case, domain}). Case bytes
+  // never ride the outbox.
+  string case_digest = 3;
+  // decision-api's unit digest and its key id, as sealed. Lowercase hex, no prefix: HMAC-SHA-256 under
+  // the tenant unit key for a `business_event_id` unit (`unit_key_id` set); SHA-256 of the unit's first
+  // decision id for a `decision_id` unit (`unit_key_id` absent).
+  optional string unit_digest = 4;
+  optional string unit_key_id = 5;
+  // The decision id of the unit's first record.
+  optional string unit_ref = 6;
+  // The seal's admission time (ms since the Unix epoch); act-by is judged on it.
+  optional uint64 admitted_at_ms = 7;
+  // 0 none, 1 explore, 2 control.
+  int32 gate_arm = 8;
+  // The PrepareDecision the seal presented.
+  optional string prepare_id = 9;
+  // The deadline to comply by (ms since the Unix epoch): the unit's first record + the window W.
+  optional uint64 respond_by_ms = 10;
+  // The UTC day (days since 1970-01-01) of the decision id's UUIDv7 timestamp.
+  uint32 decided_day = 11;
+  // G1-RT-B (#2463) — the decision-api domain the flow binding names, verbatim; on an answered seal it equals
+  // the answer's `domain`. PRESENT on every GateSeal the runtime emits, whatever `seal_status`.
+  optional string domain = 12;
+  // G1-RT-B (#2463) — the runtime-minted `ask_id` of the request that produced this seal: the answer's for
+  // statuses 1, 3, 4 and 5; the request's for status 2 (GATE_UNAVAILABLE). Present whenever an ask id was
+  // minted, so a timeout seal joins decision-api's orphan row.
+  optional string ask_id = 13;
+  // G1-RT-B (#2463) — the answer's `prereg_digest`, copied verbatim: present exactly when the sealed answer
+  // carries one (decision-api lifecycle `settling`); ABSENT on status 2.
+  optional string prereg_digest = 14;
 }
 
 // cert-ref — the certificate named on `DecisionSealed.certificate` (tag 19).
@@ -121,9 +172,10 @@ message CertificateRef {
   // Who vouches for the reference — a CLOSED set, carried as `int32` (this file's descriptor encoding
   // has no enum form; the wire bytes are those of a proto3 enum):
   //   0 = UNSPECIFIED     unknown or unset: the least trusted reading;
-  //   1 = AGENT_ASSERTED  the evaluating agent asserted it; the runtime checked only its shape.
-  // Any other value MUST read as UNSPECIFIED. Additive values may follow (a runtime-evaluated
-  // provenance arrives with Gate).
+  //   1 = AGENT_ASSERTED  the evaluating agent asserted it; the runtime checked only its shape;
+  //   2 = GATE_SEALED     L0.5c, allocated now, produced from L1: the reference came from the answer
+  //                       the runtime's Gate verified and sealed.
+  // Any other value MUST read as UNSPECIFIED. Additive values may follow.
   int32 provenance = 2;
 }
 
@@ -140,9 +192,11 @@ message GoverningConfig {
 message SeamEvent {
   string schema_version = 1;
   string event_id = 2;
-  // The global outbox seq. RETIRED at T2 (SB-F7): no new reader. The replacement is `chain_locator`
-  // (tag 34: the chain + `flow_seq`). The tag is `reserved` when T2 deletes the field.
-  uint64 seq = 3;
+  // Tags 3 (`seq`, the global outbox seq), 25 (`tenant_seq`, the per-tenant outbox counter) and 29 (`chain`,
+  // the W4 `ChainRef`) were deleted at T2 (SB-F7, old-engine-gone): an event's position is `chain_locator`
+  // (tag 34: the chain + `flow_seq`). Reserved so no later field reuses them with another meaning.
+  reserved 3, 25, 29;
+  reserved "seq", "tenant_seq", "chain";
   uint64 occurred_at = 4;
   string tenant = 5;
   string namespace = 6;
@@ -180,36 +234,21 @@ message SeamEvent {
   // `audit_entry` (16). Reserved so it can never be reassigned.
   reserved 24;
   reserved "policy_denied";
-  // Per-tenant outbox counter (#973): gap-free per `tenant`, starting at 0, counting EVERY event of that tenant
-  // (chained and advisory). `optional` because 0 is a valid value and absence means "this event predates the
-  // counter": singular would alias them. Additive: absent on every event written before the producer change, so
-  // existing events' bytes — and every digest — are unchanged. UNSEALED: in no digest, checksum or signature, so
-  // it detects loss/duplication in the stream, not adversarial suppression (see CHAIN_HEAD_ATTESTATION). NOT the
-  // audit chain's `audit_entry.tenant_seq` (chained entries only) nor `GET /v1/audit` `chain_index`.
-  // RETIRED at T2 (SB-F7): no new reader. The replacement is `chain_locator` (tag 34: the chain + `flow_seq`).
-  // The tag is `reserved` when T2 deletes the field.
-  optional uint64 tenant_seq = 25;
   // The advisory EVENT_REDRIVEN wrapper (tag 26, #1176) — an operator re-drove an existing outbox event
   // by reference (`SeamEvents.RedriveEvents`). Additive: absent on every other kind, so existing events'
   // bytes are unchanged.
   EventRedriven event_redriven = 26;
   // k8s P7 — the delivery stream (one per cell; today exactly one per deployment) this event was appended to:
-  // a lowercase DNS label of at most 32 chars, the producer's `SEAM_STREAM_ID`. `seq` is monotonic and
-  // gap-free WITHIN a stream_id, and `event_id` starts with `{stream_id}/`. MANDATORY on every event a
+  // a lowercase DNS label of at most 32 chars, the producer's `SEAM_STREAM_ID`;
+  // the event's `event_id` starts with `{stream_id}/`. MANDATORY on every event a
   // producer at or above this field writes; absent only on events written before it (the history boundary).
-  // UNSEALED like `tenant_seq` (tag 25): in no digest, checksum or signature. A relay binds to one stream
+  // UNSEALED: in no digest, checksum or signature. A relay binds to one stream
   // by `StreamEventsRequest.stream_id`, which is where a wrong-cell relay is refused.
   string stream_id = 27;
   // Flows W1 (tag 28) — attribution: the flow this event's session (or namespace) belongs to. UNSEALED like
-  // tags 25/27: in no digest, checksum or signature; `rev` never enters any byte. NO WRITER YET: no producer
+  // tag 27: in no digest, checksum or signature; `rev` never enters any byte. NO WRITER YET: no producer
   // sets it in W1, so it is absent on every emitted event; readers decode it. Absent = unattributed.
   FlowRef flow_ref = 28;
-  // Flows W1 (tag 29) — the chain this CHAINED event belongs to (`chain_bundle` v2). UNSEALED, but bound
-  // transitively through the chain genesis. Written since W4 R4c-a on every chained event the Postgres writer
-  // appends, with `seq` = the event's `tenant_seq` (the tenant chain position); absent on advisory kinds.
-  // It is the W4 audit chain, not the Stage B chain: that is `chain_locator` (tag 34). If an event carries both 28 and a flow-kind 29, their `flow_id` and `env` must agree,
-  // and on `sandbox` their `version` too.
-  ChainRef chain = 29;
   // Flows train 1 (tag 30, `chain_bundle` v2) — the CHAIN_MANIFEST payload: the signed, tenant-chained list
   // of every flow chain this cell holds for the tenant (completeness evidence). NO WRITER YET (the attest
   // worker, W4). Signed and chained.
@@ -221,16 +260,26 @@ message SeamEvent {
   // shared by every member: checksum = H(prev_checksum || batch_digest), batch_digest =
   // H("seam.audit.batch.v1" || root || u64be(leaf_count)), root folded from
   // leaf = H(0x00 || "seam.audit.leaf.v1" || digest) along `inclusion_path` with node = H(0x01 || l || r).
-  // The entry covers leaf_count chain positions; member i's `chain.seq` is the entry's first + i.
-  // UNSEALED like tags 25/27-29: bound through `checksum`. Absent (leaf_count 0) on advisory kinds.
+  // The entry covers leaf_count chain positions; member i's `chain_locator.flow_seq` is the entry's first + i.
+  // UNSEALED like tags 27-28: bound through `checksum`. Absent (leaf_count 0) on advisory kinds.
   uint32 leaf_index = 31;
   uint32 leaf_count = 32;
   repeated bytes inclusion_path = 33;
   // SB-F1 (tag 34) — the Stage B position of this event: its chain `(tenant, flow_id, env, version, stripe)`
   // and its `flow_seq` in that chain (`docs/specs/seam-entry.v1.md`). NO WRITER until SB-F3: absent on every
-  // event emitted before it. It replaces `seq` (tag 3) and `tenant_seq` (tag 25), which retire at T2 (SB-F7).
+  // event emitted before it. It replaced `seq` (tag 3) and `tenant_seq` (tag 25), deleted at T2 (SB-F7).
   // UNSEALED on the event; the position is bound by the chain link over the entry.
   ChainLocator chain_locator = 34;
+  // SB-F3 (tag 35, D-F3-15) — the advisory, UNCHAINED, unsigned HISTORY_RESET payload. Absent on every
+  // other kind. See docs/specs/seam-event.v1.md §History reset.
+  HistoryReset history_reset = 35;
+}
+
+// HISTORY_RESET payload (advisory, UNCHAINED, tag 35). The envelope `tenant` names the reset tenant.
+message HistoryReset {
+  uint64 epoch = 1;       // the tenant's reset epoch: 1, then +1 per reset; never lowered
+  string reason = 2;      // closed set: "seal_store_v1"
+  uint64 reset_at = 3;    // ms, the deletion time
 }
 
 // Flows W1 — the flow attribution on `SeamEvent.flow_ref` (tag 28). UNSEALED. Mirrors `FlowRefPb`.
@@ -239,17 +288,6 @@ message FlowRef {
   uint64 rev = 2;      // the published flow revision; attribution only, never in any byte
   string env = 3;      // "sandbox" | "live"
   uint32 version = 4;  // the CP flow version the session ran on: >= 1 exactly when env = "sandbox"; on live 0 (before Promote) or >= 1; attribution only, never in any byte
-}
-
-// Flows W1 — the chain key position on `SeamEvent.chain` (tag 29). UNSEALED; the presence of the message
-// is the signal (kind 0 = cell is the proto3 default, so a cell `ChainRef` may carry no field bytes).
-// Mirrors `ChainRefPb`.
-message ChainRef {
-  string flow_id = 1;  // empty unless kind = 2 (flow)
-  string env = 2;      // empty unless kind = 2 (flow): "sandbox" | "live"
-  uint64 seq = 3;      // the 0-based position in its chain (convenience; verifiers recompute it)
-  uint32 kind = 4;     // 0 = cell, 1 = tenant, 2 = flow
-  uint32 version = 5;  // the chain key's version part: >= 1 exactly when kind = 2 and env = "sandbox", else 0
 }
 
 // SB-F1 — a Stage B log position: one chain and the entry's `flow_seq` in it. Carried on
@@ -333,10 +371,10 @@ message ErasureItem {
 // seam-event.v1 bytes VERBATIM, read from the runtime's own outbox — never bytes a caller supplied, and
 // never re-encoded, so every digest/checksum/signature inside still verifies.
 //
-// A WRAPPER, not a re-append of the original row: a verbatim copy at a fresh offset would carry a `seq`
-// and (for a chained kind) a `prev_checksum` that no longer fit the stream, and a chain-verifying reader
-// would read it as a replay. The envelope therefore has its own fresh `seq`/`tenant_seq`/`event_id`
-// (`{original_event_id}#rd#{seq}`), copies the original's tenant/namespace/classification/session_id/
+// A WRAPPER, not a re-append of the original row: a verbatim copy would carry (for a chained kind) a
+// `prev_checksum` that no longer fits the stream, and a chain-verifying reader would read it as a replay.
+// The envelope therefore has its own fresh `event_id` (`{original_event_id}#rd#{suffix}`; the suffix is
+// producer-chosen, unique per re-drive and opaque to readers), copies the original's tenant/namespace/classification/session_id/
 // decision_id, and carries no chain fields. A consumer (the relay) that re-delivers the inner event
 // dedups on ITS `event_id`, so re-driving twice is harmless downstream.
 //
@@ -345,9 +383,8 @@ message ErasureItem {
 message EventRedriven {
   bytes event = 1;               // the original outbox row, verbatim seam-event.v1 protobuf
   string original_event_id = 2;  // the inner event's event_id (the consumers' dedup key)
-  // The inner event's global outbox seq (a DLQ letter's `seq` header). RETIRED at T2 (SB-F7): no new reader.
-  // The replacement is the inner event's `chain_locator` (chain + `flow_seq`).
-  uint64 original_seq = 3;
+  reserved 3;                    // `original_seq`, the inner event's outbox seq: deleted at T2 (SB-F7)
+  reserved "original_seq";
   string original_kind = 4;      // the inner event's kind
 }
 
@@ -462,6 +499,24 @@ message LearningOutcome {
   // never client-asserted. Closed set: `agent` | `outcome_connector` | `operator`.
   // Absent when subject enforcement is off (there is no authenticated identity to classify).
   optional string reporter_class = 7;
+  // L0.5c (decision lifecycle) tags 8-14. CONTRACT ONLY: no runtime in this release emits them; a
+  // LearningOutcome without them is a legacy outcome and never certification evidence.
+  // The label, one of the domain's options. Absent for an execution confirmation.
+  optional string label = 8;
+  // As `seam.api.v1.LabelClass`: 1 SETTLED, 2 PROVISIONAL, 3 EXECUTION, 4 ADJUDICATION; an unknown value
+  // reads as 0 (UNSPECIFIED).
+  optional int32 label_class = 9;
+  // The reporter's id for the observation; with the tenant and `decision_id`, the logical label.
+  optional string source_event_id = 10;
+  // As `seam.api.v1.LabelProvenance`: 1 GROUND_TRUTH, 2 DECIDER_CHOICE, 3 ACTION_CONDITIONAL; runtime-derived
+  // from the reporter's enrolment and the domain's gate_policy, never asserted.
+  optional int32 label_provenance = 11;
+  // The authenticated receipt time (ms since the Unix epoch) — the outcome's only time.
+  optional uint64 received_at_ms = 12;
+  // The UTC day of the decision id's UUIDv7 timestamp, runtime-stamped.
+  optional uint32 decided_day = 13;
+  // The decision's Gate arm: 0 none, 1 explore, 2 control.
+  optional int32 gate_arm = 14;
 }
 
 // AUDIT_ENTRY payload — a chained audit event with no sealed decision (enterprise 6.2/2.4/2.6).

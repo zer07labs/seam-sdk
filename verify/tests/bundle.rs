@@ -722,7 +722,6 @@ fn genesis_link(seq: u64, tenant: &str) -> String {
     serde_json::json!({
         "schema_version": "seam-event.v1",
         "event_id": format!("other#{seq}"),
-        "seq": seq,
         "tenant": tenant,
         "kind": "DECISION_SEALED",
         "prev_checksum": b64.encode(genesis),

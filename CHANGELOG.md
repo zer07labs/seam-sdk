@@ -18,7 +18,7 @@ than trusting a summary here.
 
 ### `seam-verify` 0.19.0 — a person's decision (Gate seal kind 6) and a `commitment` subcommand
 
-Only `seam-verify` changes here (verify `DECISIONS.md` D-053).
+Only `seam-verify` changes here (verify `DECISIONS.md` D-054).
 
 - **Gate body v3 decoded** (`gate_v3`, `0x03`): seal kind and unit reference, with the runtime's refusal rules. A
   record v7 `0x05` trailer reads v2 or v3. `gate_answer::check_seal_kind` is the runtime's seal-kind rule.
@@ -92,6 +92,29 @@ Client changes, with no compatibility path (pin the previous SDK to keep them ag
   (DECISIONS.md, 2026-12-15).
 - `scripts/check-contract.sh` retires its `ReportEventsConsumed` probe; exit code 4 is retired and never
   reused. `EVENTS=1` is accepted and no longer changes anything.
+
+### `seam-verify` 0.18.0 — reads seam-event.v1 without `seq`, `tenant_seq` and `chain`, and refuses a `CHAIN_MANIFEST`
+
+seam-verify follows the runtime's own verifier in seam-runtime#2821 (1a98cc4e0), against the spec re-pinned
+there. 0.18.0 was never published (the last Cloudsmith publish is 0.15.0), so the 0.200.0 entry's changes
+and these ship together. No compatibility path: pin an earlier crate to read the old shape.
+
+- **Tags 3, 25 and 29 are gone from the event model**, on both transports and in the dedup identity. A
+  stray one is an unknown field, ignored: a copy that still carries one is the same event. Identity is
+  `event_id` and `chain_locator` plus the rest of the content.
+- **No sorting.** `chain` and `bundle` walk the file's order. A file whose links are out of their chain's
+  order fails as `BROKEN CHAIN` (exit 2).
+- **The chain-keyed walk is gone**, with `--chain <SELECTOR>`, `ChainSelector`, `chain_selected`,
+  `ChainReport::chains` and the `FLOW_REF_CONFLICT` check against tag 29. Every chained event is on its
+  tenant's chain, from the zero genesis.
+- **A `CHAIN_MANIFEST` event is refused** (`OLD CHAIN SIGNING`, exit 2), by its payload or its kind, as the
+  spec says: the old chain signing is deleted (seam-runtime#2817). The manifest walk goes with it
+  (`ChainReport::manifests`, `boundary_agrees`); the format stays in `seam_verify::manifest`.
+- **Refusals name `event <event_id>`**, plus `(flow_seq F on …)` when the event has a locator.
+  `Uncovered` carries `event_id` instead of `seq`.
+- Goldens: the four runtime chain goldens and `authorize_evaluated.{json,pb}` are re-copied from
+  1a98cc4e0 and pinned by sha256. `entry_domains.*` and `session_cancelled_chain.jsonl` keep their bytes:
+  their `seq`/`tenant_seq` keys are now ignored, and they still verify.
 
 ### Changed — the retry tables read the seal-tier error classes of seam-runtime#2761 (Python, TypeScript)
 

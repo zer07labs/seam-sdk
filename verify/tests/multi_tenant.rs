@@ -239,11 +239,10 @@ fn a_cutover_spanning_tenant_reports_non_genesis_first_link() {
 #[test]
 fn chain_by_tenant_reports_an_anchor_for_a_tenant_absent_from_the_window() {
     let body = golden("two_tenant_chain.jsonl");
-    let mut events: Vec<seam_verify::wire::Event> = body
+    let events: Vec<seam_verify::wire::Event> = body
         .lines()
         .map(|l| seam_verify::wire::Event::parse(l).unwrap())
         .collect();
-    events.sort_by_key(|e| e.seq);
 
     let mut anchors: BTreeMap<String, (u64, Vec<u8>)> = BTreeMap::new();
     anchors.insert("nobody".to_string(), (3, vec![0xab; 32]));
@@ -334,7 +333,6 @@ fn sealed_link(seq: u64, prev: &[u8], tenant: &str) -> (String, Vec<u8>) {
     let line = serde_json::json!({
         "schema_version": "seam-event.v1",
         "stream_id": "dev", "event_id": format!("dev/d{seq}#{seq}"),
-        "seq": seq,
         "tenant": tenant,
         "kind": "DECISION_SEALED",
         "prev_checksum": b64e(prev),
@@ -441,7 +439,6 @@ fn attestation_event_signed(
     serde_json::json!({
         "schema_version": "seam-event.v1",
         "stream_id": "dev", "event_id": format!("dev/att#{seq}"),
-        "seq": seq,
         "tenant": tenant,
         "occurred_at": at,
         "classification": "Internal",
@@ -601,7 +598,6 @@ fn an_uncovered_entry_in_one_tenant_of_an_anchored_window_refuses_the_whole_call
     let unknown = serde_json::json!({
         "schema_version": "seam-event.v1",
         "stream_id": "dev", "event_id": "dev/u#12",
-        "seq": 12,
         "tenant": "globex",
         "kind": "FUTURE_ENTRY",
         "prev_checksum": b64e(&gh1),
@@ -644,7 +640,7 @@ fn an_uncovered_entry_in_one_tenant_of_an_anchored_window_refuses_the_whole_call
         "{out}"
     );
     assert!(
-        out.contains(r#"seq 12, tenant "globex", kind "FUTURE_ENTRY", action (none)"#),
+        out.contains(r#"event "dev/u#12", tenant "globex", kind "FUTURE_ENTRY", action (none)"#),
         "{out}"
     );
     assert!(out.contains("entries recomputed 1, uncovered 1"), "{out}");

@@ -358,11 +358,9 @@ mod tests {
             .collect()
     }
 
-    fn row(rel: &str, seq: u64) -> Event {
-        rows(rel)
-            .into_iter()
-            .find(|e| e.seq == seq)
-            .expect("that seq")
+    /// The event on 0-based `line` of `rel`.
+    fn row(rel: &str, line: usize) -> Event {
+        rows(rel).into_iter().nth(line).expect("that line")
     }
 
     /// KAT: a runtime-written attestation row's wire `digest` is what [`chain_attest_digest`] computes.
@@ -372,7 +370,7 @@ mod tests {
         let a = e
             .attestation
             .as_ref()
-            .expect("seq 22 is acme's attestation");
+            .expect("line 22 is acme's attestation");
         assert_eq!(
             chain_attest_digest(a).as_slice(),
             e.digest.as_deref().unwrap()
@@ -383,7 +381,7 @@ mod tests {
     #[test]
     fn erasure_cert_digest_matches_the_runtime_row() {
         let e = row("tests/goldens/entry_domains.jsonl", 14);
-        let c = e.cert.as_ref().expect("seq 14 is the certificate");
+        let c = e.cert.as_ref().expect("line 14 is the certificate");
         assert_eq!(
             erasure_cert_digest(c).as_slice(),
             e.digest.as_deref().unwrap()
@@ -414,7 +412,7 @@ mod tests {
                         "CHAIN_HEAD_ATTESTATION" | "ERASURE_CERTIFICATE"
                     )
                 {
-                    assert_eq!(recompute(&e), Body::Recomputed, "{rel} seq {}", e.seq);
+                    assert_eq!(recompute(&e), Body::Recomputed, "{rel} {}", e.at());
                     total += 1;
                 }
             }

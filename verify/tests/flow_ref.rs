@@ -157,7 +157,6 @@ fn flow_ref_decodes_from_both_projections_and_json_requires_every_member() {
     );
     // Unstamped identity: tag 28 is not part of it.
     assert_eq!(e.bytes, Event::parse(&g[0].to_string()).unwrap().bytes);
-    assert!(e.chain.is_none(), "no tag 29 → legacy tenant rule");
 
     for missing in ["flow_id", "rev", "env", "version"] {
         let mut v = stamp(&g[0], "flow-fraud", 7, "live");
@@ -191,22 +190,20 @@ fn flow_ref_decodes_from_both_projections_and_json_requires_every_member() {
     assert_eq!(p.bytes, e.bytes);
 }
 
+/// Tag 29 (`chain`) is deleted (seam-runtime#2821): an empty one on the wire, or a partial `chain` key
+/// in JSON, is an unknown field. It neither fails the decode nor reaches the identity.
 #[test]
-fn an_empty_tag_29_is_a_cell_chain_ref_not_absent() {
+fn a_deleted_tag_29_is_ignored() {
     use base64::Engine;
     let g = golden();
-    let mut raw = Event::parse(&g[0].to_string()).unwrap().bytes;
+    let plain = Event::parse(&g[0].to_string()).unwrap().bytes;
+    let mut raw = plain.clone();
     raw.extend_from_slice(&[0xea, 0x01, 0x00]);
     let p = Event::parse(&base64::engine::general_purpose::STANDARD.encode(&raw)).unwrap();
-    let c = p.chain.expect("present-but-empty is present");
-    assert_eq!(
-        (c.kind, c.seq, c.flow_id.as_str(), c.env.as_str()),
-        (0, 0, "", "")
-    );
-    // JSON: every member is required, `kind` included, so a missing one cannot alias the cell chain.
+    assert_eq!(p.bytes, plain);
     let mut v = g[0].clone();
     v["chain"] = json!({"flow_id": "", "env": "", "seq": 0});
-    assert!(Event::parse(&v.to_string()).is_err());
+    assert_eq!(Event::parse(&v.to_string()).unwrap().bytes, plain);
 }
 
 #[test]
