@@ -175,6 +175,33 @@ test("checkPersonRoute directly", () => {
   assert.throws(() => checkPersonRoute(null, r, DECISION), PersonRouteRefusedError);
 });
 
+test("the Gate body is read in every byte form, and nothing else reads as an ungated record", () => {
+  // kind_6_without_an_entry: a person_decided seal with no entry, so a gate that is read refuses and a
+  // gate that is dropped would pass as ungated (`null`).
+  const proof = CASES.kind_6_without_an_entry!.proof;
+  const r = recordOf(proof);
+  const bytes: number[] = proof.gate_v2;
+  for (const [name, g] of [
+    ["Uint8Array", r.gate],
+    ["Buffer", Buffer.from(bytes)],
+    ["number[]", bytes],
+    ["ArrayBuffer", Uint8Array.from(bytes).buffer],
+    ["decoded", decodeGateSealBody(r.gate)],
+  ] as const)
+    assert.equal(ruleOf(() => checkPersonRoute(g as never, r, DECISION)), "route_without_person", name);
+  const decoded = decodeGateSealBody(r.gate);
+  for (const [name, g] of [
+    ["hex string", Buffer.from(bytes).toString("hex")],
+    ["base64 string", Buffer.from(bytes).toString("base64")],
+    ["{}", {}],
+    ["a number", 6],
+    ["a list that is not bytes", [...bytes.slice(0, -1), 256]],
+    ["raw that is not bytes", { ...decoded, raw: bytes }],
+    ["a decoded body claiming another kind", { ...decoded, seal_kind: "answer" }],
+  ] as const)
+    assert.throws(() => checkPersonRoute(g as never, r, DECISION), TypeError, name);
+});
+
 for (const [name, edit, rule] of [
   ["proposal_id", { proposal_id: "p1" }, "person_decision_malformed"],
   ["confidence", { confidence: 0.5 }, "person_decision_malformed"],

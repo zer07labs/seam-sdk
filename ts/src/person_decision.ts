@@ -202,10 +202,38 @@ function factsOf(gate: GateSealBody): GateAnswerFacts | null {
   }
 }
 
-function gateOf(gateBody: Uint8Array | GateSealBody | null | undefined): GateSealBody | null {
+/** What {@link checkPersonRoute} reads as a record's Gate seal body: the exact bytes (a `Uint8Array`, an
+ * `ArrayBuffer`, or a list of byte values, the form a JSON fixture carries) or a body
+ * {@link decodeGateSealBody} decoded. */
+export type GateSealBodyInput = Uint8Array | ArrayBuffer | readonly number[] | GateSealBody;
+
+const NOT_A_GATE_BODY =
+  "gateBody must be the Gate seal body bytes (Uint8Array, ArrayBuffer or number[]) or a decoded GateSealBody";
+
+/** The record's Gate seal body, strictly decoded. Bytes in any accepted form are decoded; a decoded body is
+ * re-decoded from its own `raw` (the bytes the TCT binds) and must agree with it, so a hand-built object
+ * cannot claim another seal kind. Anything else throws: a value this reader cannot read is never read as an
+ * ungated record (`null`), which would leave a `person_decided` seal unchecked. */
+function gateOf(gateBody: GateSealBodyInput | null | undefined): GateSealBody | null {
   if (gateBody === null || gateBody === undefined) return null;
   if (gateBody instanceof Uint8Array) return decodeGateSealBody(gateBody);
-  return gateBody;
+  if (gateBody instanceof ArrayBuffer) return decodeGateSealBody(new Uint8Array(gateBody));
+  if (Array.isArray(gateBody)) {
+    if (!gateBody.every((x) => typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 255))
+      throw new TypeError(NOT_A_GATE_BODY);
+    return decodeGateSealBody(Uint8Array.from(gateBody));
+  }
+  const claimed = gateBody as Partial<GateSealBody>;
+  if (typeof claimed !== "object" || !(claimed.raw instanceof Uint8Array)) throw new TypeError(NOT_A_GATE_BODY);
+  const gate = decodeGateSealBody(claimed.raw);
+  if (
+    claimed.version !== gate.version ||
+    claimed.seal_kind !== gate.seal_kind ||
+    claimed.unit_ref !== gate.unit_ref ||
+    claimed.answered !== gate.answered
+  )
+    throw new TypeError("gateBody disagrees with its own raw bytes: not a decoded GateSealBody");
+  return gate;
 }
 
 function recordBytes(v: unknown): Uint8Array | null {
@@ -224,8 +252,9 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
  * rules, same order). Returns `"person_decided"` for a valid kind 6, `null` for any other record; throws
  * {@link PersonRouteRefusedError} naming the first rule broken.
  *
- * `gateBody` is the record's Gate seal body (v2/v3 bytes or a decoded {@link GateSealBody}; `null` for an
- * ungated record; undecodable bytes throw {@link GateBlockRefusedError}). `commitment` is the sealed
+ * `gateBody` is the record's Gate seal body (v2/v3 bytes as a `Uint8Array`, `ArrayBuffer` or `number[]`, or
+ * a decoded {@link GateSealBody}, re-decoded from its `raw`; `null` for an ungated record). Undecodable bytes
+ * throw {@link GateBlockRefusedError}; any other value throws `TypeError`, never reads as ungated. `commitment` is the sealed
  * commitment (`action` and the `explanation` entries). `decisionId` is the decision id the record is BOUND
  * to (a verified TCT's `jti` names it), never `Commitment.id`; `null` when there is none, and then every
  * kind 6 is `seal_person_decided_unchecked`.
@@ -238,7 +267,7 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
  * ({@link commitmentVotersFailure} / {@link verifyCommitmentVoters} with `personReader: true`); run both.
  * Twin of Python `check_person_route`. */
 export function checkPersonRoute(
-  gateBody: Uint8Array | GateSealBody | null | undefined,
+  gateBody: GateSealBodyInput | null | undefined,
   commitment: PersonRouteCommitment,
   decisionId: string | null | undefined,
   opts: { namespace?: string | null } = {},

@@ -9,6 +9,9 @@ import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -87,8 +90,30 @@ public final class PersonDecision {
     out.writeBytes(x);
   }
 
+  /**
+   * The strict UTF-8 of a framed field. {@code String.getBytes(UTF_8)} would turn a lone surrogate into
+   * {@code '?'}, so {@code "a\uD800b"} would frame as {@code "a?b"} and verify against a signature or
+   * a content digest over that other string; a string with no UTF-8 form refuses instead (Python
+   * raises {@code UnicodeEncodeError}, and a Rust {@code String} cannot hold one).
+   *
+   * @throws IllegalArgumentException when {@code s} is not well-formed UTF-16.
+   */
   private static byte[] utf8(String s, String name) {
-    return Objects.requireNonNull(s, name).getBytes(StandardCharsets.UTF_8);
+    Objects.requireNonNull(s, name);
+    try {
+      ByteBuffer b =
+          StandardCharsets.UTF_8
+              .newEncoder()
+              .onMalformedInput(CodingErrorAction.REPORT)
+              .onUnmappableCharacter(CodingErrorAction.REPORT)
+              .encode(CharBuffer.wrap(s));
+      byte[] out = new byte[b.remaining()];
+      b.get(out);
+      return out;
+    } catch (CharacterCodingException e) {
+      throw new IllegalArgumentException(
+          name + " is not well-formed UTF-16 (a lone surrogate): it has no UTF-8 form", e);
+    }
   }
 
   private static byte[] sha256(byte[] b) {
@@ -120,7 +145,8 @@ public final class PersonDecision {
    * {@code content} (32 raw bytes): what the person decided. {@code caseDigest} is the answer's
    * {@code inputs_hash} as 32 raw bytes; it is hashed raw, never framed.
    *
-   * @throws IllegalArgumentException if {@code caseDigest} is not 32 bytes.
+   * @throws IllegalArgumentException if {@code caseDigest} is not 32 bytes, or a string is not
+   *     well-formed UTF-16 (a lone surrogate has no UTF-8 form).
    */
   public static byte[] content(
       String tenant, String namespace, String decisionId, byte[] caseDigest, String action) {
@@ -147,7 +173,8 @@ public final class PersonDecision {
    * {@code signed}: the exact bytes the person's key signs. {@code content} is {@link #content} (32
    * raw bytes, never framed); the times are unsigned {@code be64}; a {@code null} reason is {@code ""}.
    *
-   * @throws IllegalArgumentException if {@code content} is not 32 bytes.
+   * @throws IllegalArgumentException if {@code content} is not 32 bytes, or a string is not
+   *     well-formed UTF-16 (a lone surrogate has no UTF-8 form).
    */
   public static byte[] signed(
       String issuer,
@@ -237,7 +264,9 @@ public final class PersonDecision {
    * null} when it does (the runtime's {@code VoterRecordFailure} names): {@code Missing}, {@code
    * UnsupportedMethod}, {@code Malformed} (a signer certificate, or the offline window does not hold
    * at {@code accepted_at_ms}) or {@code BadSignature}. Signed over the participant and reason as
-   * sealed; whether {@code content_digest} is this record's is {@link #checkPersonRoute}'s.
+   * sealed; whether {@code content_digest} is this record's is {@link #checkPersonRoute}'s. A signed
+   * field with no UTF-8 form (a lone surrogate) was signed by no one: {@code BadSignature}, as
+   * Python's reader reports it.
    */
   static String recordFailure(ExplanationEntry entry) {
     VoterVerification vv = entry.voterVerification();
@@ -402,7 +431,13 @@ public final class PersonDecision {
         || (namespace != null && !namespace.equals(r.namespace()))) {
       throw new PersonRouteRefused("person_decision_content_mismatch");
     }
-    byte[] content = content(r.tenant(), r.namespace(), decisionText, facts.inputsHash(), act);
+    byte[] content;
+    try {
+      content = content(r.tenant(), r.namespace(), decisionText, facts.inputsHash(), act);
+    } catch (IllegalArgumentException noUtf8) {
+      // A field with no UTF-8 form (a lone surrogate) has no content to match.
+      throw new PersonRouteRefused("person_decision_content_mismatch");
+    }
     if (r.contentDigest() == null || !MessageDigest.isEqual(r.contentDigest(), content)) {
       throw new PersonRouteRefused("person_decision_content_mismatch");
     }

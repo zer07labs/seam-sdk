@@ -204,4 +204,108 @@ class PersonDecisionRecordsTest {
             assertEquals("person_decision_malformed", x.rule, why)
         }
     }
+
+    // ── a lone surrogate has no UTF-8 form ───────────────────────────────────────────────────────────────
+
+    private val lone = "a\uD800b"
+
+    /** What `toByteArray(UTF_8)` makes of [lone]: its replacement byte. */
+    private val replaced = "a?b"
+
+    /** An entry whose record a fresh person key signed over [signedFields] (issuer, audience, participant,
+     * reason), carrying [carried] instead. */
+    private fun signedEntry(signedFields: List<String>, carried: List<String>): ExplanationEntry {
+        val seed = ByteArray(32) { 0x42 }
+        val aid = "aid:pubkey:ed25519:" + SealKeyTokens.b64(SealKeyTokens.pub(seed))
+        val content = ByteArray(32)
+        val issued = 1_795_262_400_000uL
+        val expires = issued + 600_000uL
+        val msg = PersonDecision.signed(
+            signedFields[0], signedFields[1], aid, signedFields[2], content, issued, expires, signedFields[3],
+        )
+        val vv = VoterVerification(
+            method = "pop", principal = aid, contentDigest = content, issuedAtMs = issued, expiresAtMs = expires,
+            signature = SealKeyTokens.sign(seed, msg), signerCertificate = ByteArray(0), tenant = "acme",
+            namespace = "default", sessionId = "019b0c4e-8f00-7abc-8def-0123456789ab", openedAtMillis = 1uL,
+            issuer = carried[0], audience = carried[1], acceptedAtMs = issued + 1000uL,
+        )
+        return ExplanationEntry(
+            kind = PersonDecision.KIND, participant = carried[2], proposalId = "", value = "loan.approved",
+            reason = carried[3], confidence = null, rationaleRef = null, voterVerification = vv,
+        )
+    }
+
+    @Test
+    fun aLoneSurrogateInASignedFieldIsNotTheReplacedString() {
+        val base = listOf("aid:pubkey:issuer", "seam-runtime", "reviewer", "income verified")
+        assertNull(SeamCrypto.voterRecordFailure(signedEntry(base, base)), "control")
+        for (i in base.indices) {
+            val signed = base.toMutableList().also { it[i] = replaced }
+            val carried = base.toMutableList().also { it[i] = lone }
+            // The replaced string is what the key signed, and it verifies as itself ...
+            assertNull(SeamCrypto.voterRecordFailure(signedEntry(signed, signed)), "field $i")
+            // ... but the record carrying the lone surrogate was signed by no one.
+            assertEquals("BadSignature", SeamCrypto.voterRecordFailure(signedEntry(signed, carried)), "field $i")
+        }
+        val c = ByteArray(32)
+        assertThrows(IllegalArgumentException::class.java) { PersonDecision.signed(lone, "a", "v", "p", c, 0uL, 0uL) }
+        assertThrows(IllegalArgumentException::class.java) { PersonDecision.signed("i", "a", lone, "p", c, 0uL, 0uL) }
+        for (i in 0 until 4) {
+            val f = mutableListOf("t", "n", "dec:x", "act").also { it[i] = lone }
+            assertThrows(IllegalArgumentException::class.java, { PersonDecision.content(f[0], f[1], f[2], c, f[3]) }, "content field $i")
+        }
+    }
+
+    @Test
+    fun aLoneSurrogateInTheRecordNamespaceIsAContentMismatch() {
+        val r = record("valid")
+        val e = r.entries[0]
+        val vv = e.voterVerification!!
+        val caseDigest = GateBlockV3.answerFactsOf(r.gate)!!.inputsHash
+        // The content over the replaced namespace, carried beside the lone-surrogate one.
+        val content = PersonDecision.content(vv.tenant, replaced, bound.toString(), caseDigest, r.action)
+        val asReplaced = e.copy(voterVerification = vv.copy(namespace = replaced, contentDigest = content))
+        assertEquals("person_decided", PersonDecision.checkPersonRoute(r.gate, r.action, listOf(asReplaced), decision))
+        val asLone = e.copy(voterVerification = vv.copy(namespace = lone, contentDigest = content))
+        val x = assertThrows(PersonRouteRefusal::class.java) {
+            PersonDecision.checkPersonRoute(r.gate, r.action, listOf(asLone), decision)
+        }
+        assertEquals("person_decision_content_mismatch", x.rule)
+    }
+
+    // ── verifyTct reads v5/v6, where a person decision does not exist ────────────────────────────────────
+
+    private val issuerSeed = ByteArray(32) { 0x07 }
+    private val issuerAid = SeamCrypto.aidFromPubkey(SealKeyTokens.pub(issuerSeed))
+
+    private fun tct(c: Commitment, version: CommitmentVersion): String {
+        val stmt = linkedMapOf<String, Any?>(
+            "type" to SeamCrypto.COMMITMENT_STATEMENT,
+            "commitment_digest" to SeamCrypto.commitmentDigest(version, c, CommitmentDigestFields()),
+        )
+        if (version == CommitmentVersion.V6) stmt["commitment_digest_domain"] = "seam-commitment-digest:v6"
+        val p = SealKeyTokens.claims(SealKeyTokens.SEAL_SEED, SealKeyTokens.IAT).apply {
+            this["exp"] = 9_999_999_999L
+            this["grants"] = listOf(SeamCrypto.ATTESTATION_GRANT)
+            this["ext"] = linkedMapOf(
+                SeamCrypto.COMMITMENT_EXT_NAMESPACE to stmt,
+                SeamCrypto.SEAL_KEY_CERT_EXT_KEY to SealKeyTokens.member(issuerSeed, issuerAid),
+            )
+        }
+        return SealKeyTokens.jws(SealKeyTokens.SEAL_SEED, com.google.gson.Gson().toJson(p))
+    }
+
+    @Test
+    fun verifyTctRefusesAPersonDecisionUnderV5AndV6() {
+        val r = record("valid")
+        val person = r.entries[0]
+        val evaluation = person.copy(kind = "evaluation", voterVerification = null)
+        for (version in CommitmentVersion.values()) {
+            for (e in listOf(evaluation, person)) {
+                val c = Commitment("c-1", r.action, "gate", null, "aitp", "verified", "committer", explanation = listOf(e))
+                // The control (an evaluation) verifies; the issuer-signed person decision does not.
+                assertEquals(e === evaluation, SeamCrypto.verifyTct(issuerAid, tct(c, version), c, SealKeyTokens.IAT + 1), "$version ${e.kind}")
+            }
+        }
+    }
 }

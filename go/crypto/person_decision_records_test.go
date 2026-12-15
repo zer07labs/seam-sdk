@@ -12,6 +12,7 @@ package crypto
 // session are the reader rule's person_decision_content_mismatch.
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 )
@@ -236,5 +237,67 @@ func TestCheckPersonRouteDirectly(t *testing.T) {
 		edit(&e)
 		_, err := CheckPersonRoute(&gate, p.Action, []ExplanationEntry{e}, v.DecisionID, nil)
 		assertRule(t, err, "person_decision_malformed", name)
+	}
+}
+
+// signV6TCT is signTCT under a v6 statement: the digest is recomputed under seam-commitment-digest:v6 and
+// the statement carries that domain, so SelectCommitmentVersion picks v6.
+func signV6TCT(t *testing.T, seedHex string, c Commitment) (issuerAID, jws string) {
+	t.Helper()
+	issuerAID = issuerFromSeed(t, seedHex)
+	payload := attestationPayload(t, seedHex, c)
+	digest, err := expectedCommitmentDigest(CommitmentV6, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload["ext"].(map[string]any)[CommitmentExtNamespace] = map[string]any{
+		"type": CommitmentStatement, "commitment_digest": digest, "commitment_digest_domain": CommitmentDigestDomainV6,
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return issuerAID, signRawTCT(t, seedHex, raw)
+}
+
+// A person's decision exists only in a v7 record. VerifyTCT reads v5/v6, where nothing re-checks the
+// entry's record, so an issuer-signed v5 or v6 statement over an explanation carrying one is refused
+// (Python and TypeScript verify_tct: PersonDecisionUnchecked). The control is the same commitment with the
+// entry as an evaluation: the token machinery itself verifies.
+func TestVerifyTCTRefusesAPersonDecisionUnderV5AndV6(t *testing.T) {
+	_, m := loadPersonRecords(t)
+	p := m["valid"].Proof
+	person := p.Explanation[0]
+	if person.Kind != PersonDecisionKind || person.VoterVerification == nil {
+		t.Fatalf("the valid record's first entry is %q", person.Kind)
+	}
+	const seed = "0101010101010101010101010101010101010101010101010101010101010101"
+	commit := func(e ExplanationEntry) Commitment {
+		return Commitment{
+			ID: "c1", Action: p.Action, Authority: "gate", AuthMethod: "aitp", TrustBasis: "verified",
+			Committer: "aid:pubkey:committer", Explanation: []ExplanationEntry{e},
+		}
+	}
+	control := person
+	control.Kind = "evaluation"
+	control.VoterVerification = nil
+	now := testIat + 1
+	for _, tc := range []struct {
+		name string
+		sign func(Commitment) (string, string)
+	}{
+		{"v5", func(c Commitment) (string, string) { return signTCT(t, seed, c, 4853600000) }},
+		{"v6", func(c Commitment) (string, string) { return signV6TCT(t, seed, c) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			iss, jws := tc.sign(commit(control))
+			if !VerifyTCT(iss, jws, commit(control), now) {
+				t.Fatal("control: the same commitment with an evaluation must verify")
+			}
+			iss, jws = tc.sign(commit(person))
+			if VerifyTCT(iss, jws, commit(person), now) {
+				t.Fatal("an issuer-signed statement over a person_decision entry verified outside v7")
+			}
+		})
 	}
 }

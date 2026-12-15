@@ -4,6 +4,9 @@ import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
 import org.bouncycastle.crypto.ec.CustomNamedCurves
 import org.bouncycastle.crypto.params.ECDomainParameters
@@ -63,7 +66,23 @@ object PersonDecision {
         writeBytes(x)
     }
 
-    private fun utf8(s: String) = s.toByteArray(Charsets.UTF_8)
+    /**
+     * The strict UTF-8 of a framed field. `toByteArray(UTF_8)` would turn a lone surrogate into `'?'`, so
+     * `"a\uD800b"` would frame as `"a?b"` and verify against a signature or a content digest over that other
+     * string; a string with no UTF-8 form refuses instead (`IllegalArgumentException`; Python raises
+     * `UnicodeEncodeError`, and a Rust `String` cannot hold one).
+     */
+    private fun utf8(s: String): ByteArray {
+        val b = try {
+            Charsets.UTF_8.newEncoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .encode(CharBuffer.wrap(s))
+        } catch (e: CharacterCodingException) {
+            throw IllegalArgumentException("not well-formed UTF-16 (a lone surrogate): it has no UTF-8 form", e)
+        }
+        return ByteArray(b.remaining()).also { b.get(it) }
+    }
 
     /** `sha256:<64 lowercase hex>` (an answer's `inputs_hash`) as its 32 raw bytes. */
     fun caseDigestBytes(caseDigest: String): ByteArray {
@@ -76,7 +95,8 @@ object PersonDecision {
 
     /**
      * `content` (32 raw bytes): what the person decided. [caseDigest] is the answer's `inputs_hash` as 32 raw
-     * bytes; it is hashed raw, never framed.
+     * bytes; it is hashed raw, never framed. A string that is not well-formed UTF-16 (a lone surrogate) has no
+     * UTF-8 form and throws `IllegalArgumentException`.
      */
     fun content(tenant: String, namespace: String, decisionId: String, caseDigest: ByteArray, action: String): ByteArray {
         require(caseDigest.size == 32) { "case_digest must be 32 bytes, got ${caseDigest.size}" }
@@ -96,7 +116,8 @@ object PersonDecision {
 
     /**
      * `signed`: the exact bytes the person's key signs. [content] is [PersonDecision.content] (32 raw bytes,
-     * never framed); the times are unsigned `be64`.
+     * never framed); the times are unsigned `be64`. A string that is not well-formed UTF-16 (a lone surrogate)
+     * has no UTF-8 form and throws `IllegalArgumentException`.
      */
     fun signed(
         issuer: String,
@@ -238,7 +259,12 @@ object PersonDecision {
         if (e.value != action || e.proposalId.isNotEmpty() || e.confidence != null || e.rationaleRef != null) {
             throw PersonRouteRefusal("person_decision_malformed")
         }
-        val content = content(r.tenant, r.namespace, decisionText, facts.inputsHash, action)
+        // A field with no UTF-8 form (a lone surrogate) has no content to match.
+        val content = try {
+            content(r.tenant, r.namespace, decisionText, facts.inputsHash, action)
+        } catch (e: IllegalArgumentException) {
+            throw PersonRouteRefusal("person_decision_content_mismatch")
+        }
         // The session fields are outside the person's signature: the record's session must be the bound
         // decision's, whatever voter check the caller runs.
         if (r.tenant != bound.tenant ||

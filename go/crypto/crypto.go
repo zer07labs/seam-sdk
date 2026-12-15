@@ -571,7 +571,8 @@ func hasDuplicateKey(raw []byte) bool {
 // and the digest is recomputed under v6 only, with fields 10-12 from c.Trailers. A repeated JSON key anywhere in the header or payload
 // refuses the token, and a digest carried in `grants` (the retired v2 shape) does not verify.
 // Explanation entries that disagree with a published ExplanationDigest, an unknown kind, or a
-// non-canonical confidence verify false. When c.Selection is set, the winner is recomputed from
+// non-canonical confidence verify false, and so does an explanation carrying a person_decision entry (a
+// person's decision exists only in a v7 record, which VerifyTCT does not read). When c.Selection is set, the winner is recomputed from
 // c.Explanation (VerifySelection) and must verify; a block with nil Explanation fails closed. Any
 // malformed/forged input fails closed (returns false), never panics.
 func VerifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64) bool {
@@ -727,6 +728,14 @@ func verifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64, sealed *seale
 	version, got, err := selectFromExt(rawClaims["ext"])
 	if err != nil {
 		return false
+	}
+	// A person's decision (person-decision.v1, explanation kind 6) exists only in a v7 record, read under
+	// its reader rule (CheckPersonDecisionRecord). Under v5/v6 nothing re-checks its record, so an entry
+	// of that kind refuses the token, as Python's and TypeScript's verify_tct do (PersonDecisionUnchecked).
+	for _, e := range c.Explanation {
+		if e.Kind == PersonDecisionKind {
+			return false
+		}
 	}
 	digest, err := expectedCommitmentDigest(version, c)
 	if err != nil || got != digest {

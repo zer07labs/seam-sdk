@@ -1221,7 +1221,8 @@ public final class SeamCrypto {
    * §Verifiers). A v5 statement with no trailers verifies exactly as before. A header or payload whose JSON repeats an object key at any
    * depth is refused: Gson would keep one of the two, and another parser might keep the other. Any malformed/forged input fails closed (returns {@code false}), never throws
    * — including explanation entries that disagree with the published digest, an unknown kind, or a
-   * non-canonical confidence.
+   * non-canonical confidence, and an explanation carrying a {@code person_decision} entry (a person's
+   * decision exists only in a v7 record, which this method does not read).
    */
   public static boolean verifyTct(String issuerAid, String tctJws, Commitment c, long nowS) {
     return verifyTctAt(issuerAid, tctJws, c, nowS, null);
@@ -1344,6 +1345,15 @@ public final class SeamCrypto {
       // over the raw payload above, so it covers every depth of ext). Recompute under that version
       // only: never both, never a fallback.
       CommitmentVersion version = selectFromExtObject(ext);
+      // A person's decision (person-decision.v1, explanation kind 6) exists only in a v7 record, read
+      // under its reader rule (PersonDecision#checkPersonRoute). Under v5/v6 nothing re-checks its
+      // record, so an entry of that kind refuses the token, as Python's and TypeScript's verify_tct do
+      // (PersonDecisionUnchecked).
+      if (c.explanation() != null) {
+        for (ExplanationEntry e : c.explanation()) {
+          if (e != null && PersonDecision.KIND.equals(e.kind())) return false;
+        }
+      }
       Object digest = ((Map<?, ?>) ext.get(COMMITMENT_EXT_NAMESPACE)).get("commitment_digest");
       return digest.equals(recomputeCommitmentDigest(version, c));
     } catch (RuntimeException e) {
@@ -2979,6 +2989,22 @@ public final class SeamCrypto {
       String issuer,
       VoterDecisionRef decision,
       boolean personReader) {
+    return commitmentVotersFailure(entries, issuer, decision, personReader, true);
+  }
+
+  /**
+   * {@link #commitmentVotersFailure(List, String, VoterDecisionRef, boolean)}; {@code
+   * bindPersonToDecision = false} leaves a {@code person_decision} record's decision check to the
+   * reader rule ({@link PersonDecision#checkPersonRoute}), which names it {@code
+   * person_decision_content_mismatch}. Twin of Python {@code _commitment_voters_failure} and Kotlin's
+   * {@code bindPersonToDecision}.
+   */
+  public static String commitmentVotersFailure(
+      List<ExplanationEntry> entries,
+      String issuer,
+      VoterDecisionRef decision,
+      boolean personReader,
+      boolean bindPersonToDecision) {
     Objects.requireNonNull(entries, "entries");
     Objects.requireNonNull(issuer, "issuer");
     List<Object> addressing = null;
@@ -3004,6 +3030,7 @@ public final class SeamCrypto {
       if (addressing == null) addressing = a;
       else if (!a.equals(addressing)) return "MixedSession";
       if (decision != null
+          && (!person || bindPersonToDecision)
           && (!Objects.equals(vv.tenant(), decision.tenant())
               || !Objects.equals(vv.sessionId(), decision.sessionId()))) {
         return "WrongDecision";

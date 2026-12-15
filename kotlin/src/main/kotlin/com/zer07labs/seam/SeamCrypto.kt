@@ -971,7 +971,8 @@ object SeamCrypto {
      * exactly as before. A header or payload whose JSON repeats an object key at
      * any depth is refused: Gson would keep one of the two, and another parser might keep the other. Any malformed/forged input fails closed (returns false),
      * never throws — including explanation entries that disagree with the published
-     * `explanationDigest`, an unknown kind, or a non-canonical confidence.
+     * `explanationDigest`, an unknown kind, or a non-canonical confidence, and an explanation carrying a
+     * `person_decision` entry (a person's decision exists only in a v7 record, which this does not read).
      */
     fun verifyTct(issuerAid: String, tctJws: String, commitment: Commitment, nowS: Long): Boolean =
         verifyTctAt(issuerAid, tctJws, commitment, nowS, null)
@@ -1062,6 +1063,11 @@ object SeamCrypto {
             // ran over the raw payload above, so it covers every depth of ext). Recompute under that
             // version only: never both, never a fallback.
             val version = selectFromExtObject(ext)
+            // A person's decision (person-decision.v1, explanation kind 6) exists only in a v7 record, read
+            // under its reader rule (PersonDecision.checkPersonRoute). Under v5/v6 nothing re-checks its record,
+            // so an entry of that kind refuses the token, as Python's and TypeScript's verify_tct do
+            // (PersonDecisionUnchecked).
+            if (commitment.explanation.orEmpty().any { it.kind == PersonDecision.KIND }) return false
             val digest = (ext[COMMITMENT_EXT_NAMESPACE] as Map<*, *>)["commitment_digest"]
             if (digest != recomputeCommitmentDigest(version, commitment)) return false
             // Option selection (selection-rule.v1 §5 steps 6-9). No block means "not a selection
@@ -2003,7 +2009,9 @@ object SeamCrypto {
      * The kind branch (person-decision.v1): a `person_decision` entry is signed under `seam-person-decision-v1`
      * (its own framing, over the participant and reason as sealed) and holds under the frozen offline rule with
      * no maximum lifetime ([PersonDecision.offlineWindowHolds]); `vote`, `ballot` and `objection` keep
-     * `seam-voter-pop-v1` and its 15-minute window. Twin of Python `_voter_record_failure`.
+     * `seam-voter-pop-v1` and its 15-minute window. A person decision's signed field with no UTF-8 form (a lone
+     * surrogate) was signed by no one: `BadSignature`, as Python reports it. Twin of Python
+     * `_voter_record_failure`.
      */
     fun voterRecordFailure(entry: ExplanationEntry): String? {
         val vv = entry.voterVerification ?: return "Missing"
