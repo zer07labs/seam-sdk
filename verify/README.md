@@ -598,16 +598,22 @@ the library, and since 0.19.0 the `commitment` subcommand for one record (sectio
 - `record_v7::verify_record_v7` — the TCT verified against a pinned AID, the statement selecting the
   version, and the digest recomputed under it only: `seam-commitment-digest:v7` with the **chain's** env
   (a v7 record verifies under its own env and under no other), v5/v6 as before for a v6 record
-  re-expressed in format v7.
+  re-expressed in format v7. Then person-decision.v1's route rule (`record_v7::check_record_person_rule`)
+  with no bound decision: a bare record names none, so a `person_decided` seal (kind 6) is refused
+  (`seal_person_decided_unchecked`), as are a `person_decision` entry on any other kind and an `answer`
+  seal over `escalate`. `verify_record_v7_sealed_for` and `bound_seal_ms` run it under their decision id.
 - `stage_b` — UUIDv7 session ids and their open window and UTC day, decision id v2
   (`dec:{tenant}:{flow_id}:{l|s<version>}:{uuidv7}`), the reserved flow ids, the Stage B chain key and
   placement, the entry envelope v1 and its `seam-entry:v1` digest, and the Record / Control entry
   payloads v1 (their refusal codes are the runtime's).
 - `stage_b::verify_record_entry_v7` — one exported record from the issuer AID alone: the Record entry
   payload and its Control kind 7 (seal-key certificate) entry decoded strictly, the TCT verified under the
-  env of the header's decision-id placement, and the header's decision id bound to the TCT's `jti`. Not
-  checked: the entry's inclusion under its chain head (so `admitted_at_ms` is unauthenticated) and
-  anything inside a Gate block.
+  env of the header's decision-id placement, and the header's decision id bound to the TCT's `jti`. Then,
+  as the runtime's `verify_opened_record_entry_v7`, the route rule under that decision id and, for a record
+  carrying a `person_decision` entry, its voter records from the decision's session
+  (`RecordEntryV7Refusal::PersonRoute` / `PersonVoter`). Not checked: the entry's inclusion under its chain
+  head (so `admitted_at_ms` is unauthenticated), the Gate block beyond its seal kind, unit reference and
+  answer facts, and the voter records of a record without a person's decision.
 
 Pinned by the hub-vendored vectors in `../conformance/v7/` (`tests/record_v7_vectors.rs`,
 `tests/stage_b_vectors.rs`, not shipped in the crate package) and by unit tests in `src/record_v7.rs` and
@@ -630,13 +636,16 @@ re-checked, and option selection checked when there is one.
   Ed25519 `verify_strict` or P-256 ES256 low-S (chosen by the voter AID), and the offline window. Its content
   digest must rebuild from the tenant, namespace, decision id, case digest and action. The route rule
   (`person::check_person_route`) uses the runtime's rule names and order. `--namespace` also requires the
-  record's namespace, and a mismatch is `person_decision_content_mismatch`.
+  record's namespace, and a mismatch is `person_decision_content_mismatch`. A `person_decision` record's
+  `issuer` must be the pinned AID's exact spelling, as the runtime compares it (votes compare the key).
 - **`--json`** prints `verified`, `input` (`proof`|`record_export`), `route` (`person_decided` or `null`),
   `gate_v2` (`bound_not_inspected`: the Gate body is bound by the digest, and only its seal kind and unit
   reference are read), `decision_id`, `sealed_at_ms` and the counts. A failure prints
   `{"verified":false,"error":"<rule>: ..."}` and exits 2.
 
-Not checked: the record's inclusion under its chain head, and the Gate block's payload. An evidence bundle's
+Not checked: the record's inclusion under its chain head, and the Gate block's payload beyond the seal kind,
+unit reference and the answer facts the route rule reads. The library readers above run the same route rule
+as this subcommand. An evidence bundle's
 `commitment.json` carries no Gate body, so a `person_decision` entry in a bundle is refused as
 `person_decision_without_route`. Pinned by `tests/person_decision_records.rs`,
 `tests/person_decision_v1_vectors.rs` and `tests/gate_block_v3_vectors.rs` (not shipped in the crate

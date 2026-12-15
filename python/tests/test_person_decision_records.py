@@ -184,3 +184,97 @@ def test_a_malformed_person_entry(edit, rule):
     with pytest.raises(PersonRouteRefused) as e:
         check_person_route(c["gate_v2"], c, DECISION)
     assert e.value.rule == rule
+
+
+# ── adversarial review: v7 through verify_tct, stripped entries, type-confused JSON ──────────────────
+
+
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_verify_tct_does_not_read_a_v7_record(name):
+    """``verify_tct`` runs neither the seal-kind cross-check nor the person-decision reader rule, so a v7
+    statement verifies ``False`` there (``kind_1_on_escalate`` used to verify ``True``); v7 records are read
+    by ``verify_commitment_proof``. ``select_commitment_version`` still names the version."""
+    import base64
+
+    from seam_sdk import select_commitment_version, verify_tct
+
+    proof = CASES[name]["proof"]
+    jws = bytes(proof["signed_artifact"]).decode()
+    payload = json.loads(base64.urlsafe_b64decode(jws.split(".")[1] + "=="))
+    assert select_commitment_version(json.dumps(payload["ext"])) == "v7"
+    assert verify_tct(ISSUER, jws, _commitment_of(proof), now_s=NOW_S) is False
+
+
+@pytest.mark.parametrize(
+    "name", ["entry_on_gate_disagrees", "entry_on_a_delegate_answer", "valid"]
+)
+@pytest.mark.parametrize("strip", ["absent", "null"])
+def test_stripped_entries_never_hide_a_person_decision(name, strip):
+    """The entries are mandatory: without them the published ``explanation_digest`` is compared with the
+    EMPTY explanation's (as seam-verify reads it), never trusted alone, so a ``person_decision`` entry on a
+    non-kind-6 record cannot be dropped to pass."""
+    proof = copy.deepcopy(CASES[name]["proof"])
+    if strip == "absent":
+        del proof["explanation"]
+    else:
+        proof["explanation"] = None
+    with pytest.raises(CommitmentProofRefused) as e:
+        _verify(proof)
+    assert e.value.rule == "explanation_digest_mismatch"
+
+
+def _set(path, value):
+    def edit(p):
+        o = p
+        for k in path[:-1]:
+            o = o[k]
+        o[path[-1]] = value
+
+    return edit
+
+
+@pytest.mark.parametrize(
+    "path,value",
+    [
+        (("action",), None),
+        (("action",), 7),
+        (("id",), ["x"]),
+        (("supersedes",), 0),
+        (("committer",), 1),
+        (("env",), 2**64),
+        (("env",), True),
+        (("selection",), 0),
+        (("explanation",), "x"),
+        (("explanation",), {}),
+        (("explanation", 0), "x"),
+        (("explanation", 0, "kind"), 1),
+        (("explanation", 0, "participant"), 5),
+        (("explanation", 0, "confidence"), "0.5"),
+        (("explanation", 0, "confidence"), True),
+        (("explanation", 0, "rationale_ref"), 1),
+        (("explanation", 0, "voter_verification"), "x"),
+        (("explanation", 0, "voter_verification", "method"), None),
+        (("explanation", 0, "voter_verification", "issued_at_ms"), [0]),
+        (("explanation", 0, "voter_verification", "issued_at_ms"), "1"),
+        (("explanation", 0, "voter_verification", "issued_at_ms"), 1.0),
+        (("explanation", 0, "voter_verification", "issued_at_ms"), True),
+        (("explanation", 0, "voter_verification", "accepted_at_ms"), 2**64),
+        (("explanation", 0, "voter_verification", "accepted_at_ms"), -1),
+        (("explanation", 0, "voter_verification", "issuer"), 0),
+        (("explanation", 0, "voter_verification", "content_digest"), {}),
+        (("gate_v2",), {"body": []}),
+        (("gate_v2",), 3),
+        (("signed_artifact",), 0),
+    ],
+)
+def test_type_confused_json_refuses_never_raises(path, value):
+    proof = copy.deepcopy(CASES["valid"]["proof"])
+    _set(path, value)(proof)
+    with pytest.raises(CommitmentProofRefused):
+        _verify(proof)
+
+
+@pytest.mark.parametrize("proof", [None, [], "x", 0, {"commitment": {"id": 1}}])
+def test_a_proof_that_is_not_an_object_refuses(proof):
+    with pytest.raises(CommitmentProofRefused):
+        _verify(proof)

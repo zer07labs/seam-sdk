@@ -27,7 +27,12 @@ Only `seam-verify` changes here (verify `DECISIONS.md` D-053).
   rule (`person::check_person_route`) uses the runtime's rule names and order.
 - **New subcommand: `commitment <FILE> --issuer <AID> [--decision <DEC>] [--namespace <NS>] [--json]`** verifies
   one record, from seamd's REST proof or a `{"record_export":{...}}`. Exit 0 verified, 2 failed, 1 usage.
-- An API change: `RecordV7::gate_v2` is now a `GateSealBody`, and `AnswerFacts` and `VoterFailure` gain members.
+- **Every library reader of a v7 record runs the route rule**, as the runtime's `verify_opened_record_entry_v7`:
+  `stage_b::verify_record_entry_v7` under the header's decision, `record_v7::verify_record_v7` under none (a kind
+  6 seal is `seal_person_decided_unchecked`), `verify_record_v7_sealed_for` and `bound_seal_ms` under theirs. A
+  `person_decision` record's `issuer` must be the pinned AID's exact spelling (`WrongIssuer`, as the runtime).
+- An API change: `RecordV7::gate_v2` is now a `GateSealBody`, and `AnswerFacts`, `VoterFailure` and
+  `RecordEntryV7Refusal` (`PersonRoute`, `PersonVoter`) gain members.
 
 ### Added — a person's decision and record format v7 readers (Python)
 
@@ -44,12 +49,14 @@ Only `seam-verify` changes here (verify `DECISIONS.md` D-053).
 - **`submit_commit(..., person_decisions=[...])`** (sync and aio) sets `CommitRequest.person_decisions`. It is
   refused before any RPC without `prepare_id` (`person_decision_without_prepare`) or with more than one
   (`person_decisions_too_many`).
-- **`seam-commitment-digest:v7`:** `commitment_digest_v7`. The statement with domain `:v7` now selects v7
-  (it was refused `statement_domain_not_v6`). `verify_tct` reads a v7 record from `gate_v2` and `env`, and
-  `commitment_view` now carries `gate_v2`.
+- **`seam-commitment-digest:v7`:** `commitment_digest_v7`. The statement with domain `:v7` now selects v7 in
+  `select_commitment_version` (it was refused `statement_domain_not_v6`), and `commitment_view` carries `gate_v2`.
+  `verify_tct` still verifies `False` on a v7 statement (it runs no reader rule): `verify_commitment_proof` reads v7.
 - **`verify_commitment_proof(issuer_aid, proof, *, decision_id=None, namespace=None, now_s=None)`** verifies
   seamd's REST proof JSON. It returns a report with `route` (`"person_decided"` or `None`), `participant` and
-  `person_action`. A failure raises `CommitmentProofRefused` with `.rule`.
+  `person_action`. A failure raises `CommitmentProofRefused` with `.rule`; a member of the wrong JSON type is
+  `proof_malformed`, never a raw exception. An absent or `null` `explanation` is the empty one, so the published
+  `explanation_digest` is never trusted alone.
 - **Fails closed:** `verify_commitment_voters` and `verify_tct` refuse a `person_decision` entry and a
   `person_decided` seal. Only `verify_commitment_voters(..., person_reader=True)` (together with
   `check_person_route`) or `verify_commitment_proof` reads them. A `gate_v2` under a v5 or v6 statement is

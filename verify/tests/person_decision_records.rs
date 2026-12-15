@@ -180,3 +180,118 @@ fn a_wrong_pin_or_a_missing_file_is_not_a_pass() {
         .unwrap();
     assert_eq!(out.status.code(), Some(1));
 }
+
+// ── the library entry points, not only the CLI ──────────────────────────────────────────────────────
+
+/// Fixed clock for the library calls: the fixture's seal second (its TCTs expire in 2125).
+fn now(v: &Value) -> u64 {
+    v["seal_ms"].as_u64().unwrap() / 1000
+}
+
+fn export_bytes(c: &Value) -> (Vec<u8>, Vec<u8>) {
+    let x = &c["record_export"];
+    let x = x.get("record_export").unwrap_or(x);
+    let hex = |k: &str| {
+        let s = x[k].as_str().unwrap();
+        (0..s.len() / 2)
+            .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+            .collect::<Vec<u8>>()
+    };
+    (hex("entry"), hex("seal_key_cert"))
+}
+
+/// The record an export carries, decoded without verifying anything.
+fn bare_record(c: &Value) -> (seam_verify::record_v7::RecordV7, String) {
+    use seam_verify::record_v7::{RecordV7, SealKeyCertBody};
+    use seam_verify::stage_b::{ControlV1, RecordV1};
+    let (entry, cert) = export_bytes(c);
+    let entry = RecordV1::decode(&entry).unwrap();
+    let cert = SealKeyCertBody::decode(&ControlV1::decode(&cert).unwrap().body).unwrap();
+    let r = cert.cert_ref();
+    let rec = RecordV7::decode(&entry.body, &|x| (*x == r).then(|| cert.clone())).unwrap();
+    (rec, entry.header.decision_id.to_string())
+}
+
+/// `verify_record_entry_v7` runs the reader rule under the header's decision id, as the runtime's
+/// `verify_opened_record_entry_v7`: every refusal fixture's export is refused by the LIBRARY, naming the
+/// fixture's rule (a voter failure as `person_decision_voter_record` carrying it). It used to return `Ok`.
+#[test]
+fn the_library_entry_reader_refuses_what_the_runtime_refuses() {
+    use seam_verify::stage_b::{verify_record_entry_v7, RecordEntryV7Refusal};
+    let v = load();
+    let issuer = v["issuer_aid"].as_str().unwrap();
+    for c in v["cases"].as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        let (entry, cert) = export_bytes(c);
+        let got = verify_record_entry_v7(issuer, &entry, &cert, now(&v));
+        if c["expect"]["verified"] == true {
+            assert!(got.is_ok(), "{name}: {got:?}");
+            continue;
+        }
+        let e = got.expect_err(name);
+        let rule = c["expect"]["rule"].as_str().unwrap();
+        match &e {
+            RecordEntryV7Refusal::PersonRoute(r) => assert_eq!(r.rule(), rule, "{name}"),
+            RecordEntryV7Refusal::PersonVoter(f) => {
+                assert_eq!(e.code(), "person_decision_voter_record", "{name}");
+                assert_eq!(format!("{f:?}"), rule, "{name}");
+            }
+            other => panic!("{name}: {other:?} is not the reader rule's refusal"),
+        }
+    }
+}
+
+/// `verify_record_v7` over a bare record binds no decision: a kind 6 seal is
+/// `seal_person_decided_unchecked`, and every other refusal fixture is refused too. With the header's
+/// decision, `verify_record_v7_sealed_for` reads the valid kind 6 and refuses the rest.
+#[test]
+fn the_bare_record_readers_run_the_rule() {
+    use seam_verify::record_v7::{
+        bound_seal_ms, check_record_person_rule, verify_record_v7, verify_record_v7_sealed_for,
+    };
+    let v = load();
+    let issuer = v["issuer_aid"].as_str().unwrap();
+    let env = Some("live");
+    for c in v["cases"].as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        let (rec, decision) = bare_record(c);
+        let ok = c["expect"]["verified"] == true;
+        let kind6 = rec
+            .gate_v2
+            .as_ref()
+            .and_then(|(g, _)| g.seal_kind())
+            .map(|k| k.as_str())
+            == Some("person_decided");
+        let bare = verify_record_v7(issuer, &rec, env, now(&v));
+        if kind6 {
+            let e = bare.expect_err(name);
+            assert!(
+                e.starts_with("seal_person_decided_unchecked"),
+                "{name}: {e}"
+            );
+            assert_eq!(
+                check_record_person_rule(issuer, &rec, None)
+                    .unwrap_err()
+                    .rule(),
+                "seal_person_decided_unchecked"
+            );
+        } else {
+            assert_eq!(bare.is_ok(), ok, "{name}: {bare:?}");
+        }
+        let ms = bound_seal_ms(issuer, &rec, env, now(&v), &decision);
+        assert_eq!(ms.is_ok(), ok, "{name}: {ms:?}");
+        let sealed_at = v["seal_ms"].as_u64().unwrap();
+        let sealed = verify_record_v7_sealed_for(issuer, &rec, env, now(&v), &decision, sealed_at);
+        assert_eq!(sealed.is_ok(), ok, "{name}: {sealed:?}");
+        if !ok {
+            let e = sealed.unwrap_err();
+            let any: Vec<&str> = c["expect"]["rule_any_of"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r.as_str().unwrap())
+                .collect();
+            assert!(any.iter().any(|r| e.contains(r)), "{name}: {e}");
+        }
+    }
+}

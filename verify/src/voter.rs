@@ -327,8 +327,10 @@ pub fn verify_record(e: &ExplanationEntry) -> Result<(), VoterFailure> {
 /// The commitment-level check every verifier runs (spec § The sealed record, 1-5). Returns how many
 /// records verified.
 ///
-/// `issuer` is the pinned issuer AID, compared at the KEY level (the two textual AID forms name one key,
-/// as everywhere else in this crate); an unparseable record issuer is [`VoterFailure::WrongIssuer`].
+/// `issuer` is the pinned issuer AID, compared at the KEY level for a vote, ballot or objection (the two
+/// textual AID forms name one key, as everywhere else in this crate) and as the exact string for a
+/// `person_decision` record, as the runtime compares it; an unparseable record issuer is
+/// [`VoterFailure::WrongIssuer`].
 /// `decision` is `(tenant, session_id)` where the caller knows it (the bundle's manifest).
 ///
 /// A `person_decision` entry is refused here ([`VoterFailure::PersonDecisionUnchecked`]): this caller does
@@ -375,8 +377,16 @@ fn voters(
         if !binds_a_voter(&e.kind) {
             return Err(fail(VoterFailure::UnexpectedRecord));
         }
+        // A `person_decision` record names its issuer as the runtime compares it, as a STRING
+        // (seam-trust-aitp `voter.rs`): the pinned AID's exact spelling, so the other textual form of the
+        // same key is refused. A vote keeps this crate's key-level compare (pinned by the tamper table).
         let theirs = crate::verify::aid_to_key(&r.issuer).ok();
-        if pinned.is_none() || theirs != pinned {
+        let same_issuer = if e.kind == crate::person::PERSON_DECISION_KIND {
+            r.issuer == issuer
+        } else {
+            theirs == pinned
+        };
+        if pinned.is_none() || !same_issuer {
             return Err(fail(VoterFailure::WrongIssuer));
         }
         let this = (
@@ -623,5 +633,70 @@ mod tests {
         // The pin is compared by key: the untagged spelling of the same key is the same issuer.
         let untagged = iss.replace("aid:pubkey:ed25519:", "aid:pubkey:");
         assert_eq!(verify_commitment_voters(&genuine(), &untagged, None), Ok(2));
+    }
+
+    /// A genuinely signed `person_decision` record addressed to `issuer` (the person signs the issuer
+    /// string, so each spelling is its own signature).
+    fn person(issuer: &str) -> ExplanationEntry {
+        use crate::person::{person_decision_signed, PersonDecisionSigner, PERSON_DECISION_KIND};
+        use ed25519_dalek::Signer;
+        let principal = aid_of([9; 32]);
+        let (issued, expires) = (SEAL_MS - 30_000, SEAL_MS + 300_000);
+        let mut e = vote("reviewer");
+        e.kind = PERSON_DECISION_KIND.into();
+        e.proposal_id = String::new();
+        let signed = person_decision_signed(
+            &PersonDecisionSigner {
+                issuer,
+                audience: "seam-runtime",
+                voter_aid: &principal,
+                participant: &e.participant,
+                issued_at_ms: issued,
+                expires_at_ms: expires,
+                reason: &e.reason,
+            },
+            &[5; 32],
+        );
+        let sig = ed25519_dalek::SigningKey::from_bytes(&[9; 32]).sign(&signed);
+        e.voter_verification = Some(VoterVerification {
+            method: "pop".into(),
+            principal,
+            content_digest: vec![5; 32],
+            issued_at_ms: issued,
+            expires_at_ms: expires,
+            signature: sig.to_bytes().to_vec(),
+            signer_certificate: vec![],
+            tenant: "acme".into(),
+            namespace: "acme/fraud".into(),
+            session_id: SESSION.into(),
+            opened_at_millis: SEAL_MS - 60_000,
+            issuer: issuer.into(),
+            audience: "seam-runtime".into(),
+            accepted_at_ms: SEAL_MS - 1_000,
+        });
+        e
+    }
+
+    #[test]
+    fn a_person_decision_names_the_pinned_issuer_by_its_exact_spelling() {
+        let tagged = issuer();
+        let untagged = tagged.replace("aid:pubkey:ed25519:", "aid:pubkey:");
+        // Same spelling: verifies.
+        assert_eq!(
+            verify_commitment_voters_with_person(&[person(&untagged)], &untagged, None),
+            Ok(1)
+        );
+        // The other spelling of the same key: refused as the runtime refuses it (a string compare),
+        // even though the person signed it genuinely.
+        for (record, pin) in [(&tagged, &untagged), (&untagged, &tagged)] {
+            assert_eq!(
+                verify_commitment_voters_with_person(&[person(record)], pin, None),
+                Err(VoterError {
+                    index: 0,
+                    failure: VoterFailure::WrongIssuer
+                }),
+                "record {record} under pin {pin}"
+            );
+        }
     }
 }

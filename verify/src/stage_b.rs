@@ -25,7 +25,10 @@ use std::fmt;
 
 use sha2::{Digest, Sha256};
 
-use crate::record_v7::{bound_seal_ms, verify_record_v7, RecordV7, RecordV7Error, SealKeyCertBody};
+use crate::record_v7::{
+    bound_seal_ms_tct, check_record_person_rule, verify_record_v7_tct, RecordPersonRefusal,
+    RecordV7, RecordV7Error, SealKeyCertBody,
+};
 
 /// How far a session id's v7 time may be from the chain leader's clock at open, either way: 5 minutes.
 pub const OPEN_WINDOW_MS: u64 = 300_000;
@@ -1381,6 +1384,11 @@ pub enum RecordEntryV7Refusal {
     Signature,
     /// The TCT's `jti` does not bind the header's decision id.
     DecisionBinding,
+    /// person-decision.v1's reader rule, under the header's decision id (its own rule name).
+    PersonRoute(crate::person::PersonRouteError),
+    /// A record carrying a `person_decision` entry whose voter records do not re-verify from the header's
+    /// decision's session (`person_decision_voter_record`).
+    PersonVoter(crate::voter::VoterFailure),
 }
 
 impl RecordEntryV7Refusal {
@@ -1392,6 +1400,8 @@ impl RecordEntryV7Refusal {
             Self::Record(e) => e.code(),
             Self::Signature => "record_v7_signature",
             Self::DecisionBinding => "record_v7_decision_binding",
+            Self::PersonRoute(e) => e.rule(),
+            Self::PersonVoter(_) => "person_decision_voter_record",
         }
     }
 }
@@ -1420,7 +1430,12 @@ pub struct VerifiedRecordEntryV7 {
 /// `verify_record_entry_v7` (seam-trust-aitp `lib.rs` :2847): decode the Record entry payload and the
 /// Control kind 7 entry strictly, resolve the record's certificate reference against it, verify the TCT
 /// under the env of the header's decision-id placement, and bind the header's decision id to the `jti`.
-/// Not checked: the entry's inclusion under its chain head, and anything inside a Gate block.
+/// Then, as the runtime's `verify_opened_record_entry_v7`, person-decision.v1's reader rule under that
+/// decision id ([`check_record_person_rule`]): a `person_decided` seal (kind 6) rebuilds its person's
+/// decision, a `person_decision` entry on any other kind and an `answer` seal over `escalate` are refused,
+/// and a record carrying a `person_decision` entry has its voter records re-verified from the decision's
+/// session. Not checked: the entry's inclusion under its chain head, anything else inside a Gate block, and
+/// the voter records of a record without a person's decision (callers run them on `record.commitment`).
 pub fn verify_record_entry_v7(
     pinned_aid: &str,
     entry_payload: &[u8],
@@ -1442,9 +1457,9 @@ pub fn verify_record_entry_v7(
     if record.signed_artifact.is_empty() {
         return Err(RecordEntryV7Refusal::Signature);
     }
-    verify_record_v7(pinned_aid, &record, Some(env), now_secs)
+    verify_record_v7_tct(pinned_aid, &record, Some(env), now_secs)
         .map_err(|_| RecordEntryV7Refusal::Signature)?;
-    let sealed_at_ms = bound_seal_ms(
+    let sealed_at_ms = bound_seal_ms_tct(
         pinned_aid,
         &record,
         Some(env),
@@ -1453,6 +1468,12 @@ pub fn verify_record_entry_v7(
     )
     .map_err(|_| RecordEntryV7Refusal::Signature)?
     .ok_or(RecordEntryV7Refusal::DecisionBinding)?;
+    check_record_person_rule(pinned_aid, &record, Some(&decision_id.to_string())).map_err(|e| {
+        match e {
+            RecordPersonRefusal::Route(r) => RecordEntryV7Refusal::PersonRoute(r),
+            RecordPersonRefusal::Voter(v) => RecordEntryV7Refusal::PersonVoter(v.failure),
+        }
+    })?;
     Ok(VerifiedRecordEntryV7 {
         record,
         decision_id,

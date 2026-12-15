@@ -30,6 +30,10 @@
 
 use sha2::{Digest, Sha256};
 
+use crate::person::{check_person_route, PersonRoute, PersonRouteError, PERSON_DECISION_KIND};
+use crate::stage_b::DecisionIdV2;
+use crate::voter::{verify_commitment_voters_with_person, VoterError};
+
 use crate::commitment::{
     check_seals_record, commitment_digest_under, decode_commitment_trailers, decode_governing_body,
     explanation_digest, select_from_ext, sole_seam_statement, tct_jti,
@@ -1037,12 +1041,82 @@ fn verify_record_v7_claims(
     }
 }
 
-/// Verify a decoded record against a **pinned** issuer AID on a chain whose env is `chain_env`: every
-/// envelope check of [`crate::commitment::verify_commitment_tct`], then the statement selects the
-/// version and the digest is recomputed under it only — v7 over the record with the chain env
-/// ([`commitment_digest_v7_record`]), v5/v6 exactly as [`crate::commitment::verify_commitment_tct`]
-/// does over the record's own `0x05`/`0x06` run (a Gate body v2 there is refused). Returns the version.
-pub fn verify_record_v7(
+/// Why a verified v7 record fails the reader rule for a person's decision ([`check_record_person_rule`]):
+/// the rule itself, or (for a `person_decision` entry it accepted) the entry's voter record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecordPersonRefusal {
+    /// person-decision.v1's reader rule ([`check_person_route`]).
+    Route(PersonRouteError),
+    /// The voter records, re-verified from the bound decision's session, with a person decision's own
+    /// framing ([`crate::voter::verify_commitment_voters_with_person`]).
+    Voter(VoterError),
+}
+
+impl RecordPersonRefusal {
+    /// The rule name (the runtime's `RecordEntryV7Refusal::PersonRoute` / `PersonVoter` codes).
+    pub fn rule(&self) -> &'static str {
+        match self {
+            Self::Route(e) => e.rule(),
+            Self::Voter(_) => "person_decision_voter_record",
+        }
+    }
+}
+
+impl std::fmt::Display for RecordPersonRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Route(e) => f.write_str(&e.explain()),
+            Self::Voter(e) => write!(f, "{}: {:?}: {e}", self.rule(), e.failure),
+        }
+    }
+}
+
+impl std::error::Error for RecordPersonRefusal {}
+
+/// The reader rule for a person's decision over a v7 record whose TCT verified, as the runtime's
+/// `verify_opened_record_entry_v7` (seam-trust-aitp `lib.rs`) runs it: [`check_person_route`] under
+/// `bound`, the decision the record is **bound** to (an export header's decision id, or one the TCT's `jti`
+/// names; never the Commitment's id). With `None` a `person_decided` seal (kind 6) is
+/// `seal_person_decided_unchecked`, and a `person_decision` entry on any other kind is
+/// `person_decision_without_route`. When the record carries a `person_decision` entry, the voter records
+/// are then re-verified from the bound decision's session. Records without one keep their callers' voter
+/// checks.
+pub fn check_record_person_rule(
+    pinned_aid: &str,
+    rec: &RecordV7,
+    bound: Option<&str>,
+) -> Result<PersonRoute, RecordPersonRefusal> {
+    let gate = rec.gate_v2.as_ref().map(|(g, _)| g);
+    let route = check_person_route(gate, &rec.commitment, bound, None)
+        .map_err(RecordPersonRefusal::Route)?;
+    if rec
+        .commitment
+        .explanation
+        .iter()
+        .any(|e| e.kind == PERSON_DECISION_KIND)
+    {
+        let session = bound
+            .and_then(|d| DecisionIdV2::parse(d).ok())
+            .map(|d| (d.tenant().to_owned(), d.session().to_string()));
+        verify_commitment_voters_with_person(
+            &rec.commitment.explanation,
+            pinned_aid,
+            session.as_ref().map(|(t, s)| (t.as_str(), s.as_str())),
+        )
+        .map_err(RecordPersonRefusal::Voter)?;
+    }
+    Ok(route)
+}
+
+fn person_rule(pinned_aid: &str, rec: &RecordV7, bound: Option<&str>) -> Result<(), String> {
+    check_record_person_rule(pinned_aid, rec, bound)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// The TCT half of [`verify_record_v7`], without the reader rule: for a caller that runs
+/// [`check_record_person_rule`] itself, under the decision it binds.
+pub(crate) fn verify_record_v7_tct(
     pinned_aid: &str,
     rec: &RecordV7,
     chain_env: Option<&str>,
@@ -1051,8 +1125,31 @@ pub fn verify_record_v7(
     verify_record_v7_claims(pinned_aid, rec, chain_env, now_secs).map(|(v, _, _)| v)
 }
 
+/// Verify a decoded record against a **pinned** issuer AID on a chain whose env is `chain_env`: every
+/// envelope check of [`crate::commitment::verify_commitment_tct`], then the statement selects the
+/// version and the digest is recomputed under it only — v7 over the record with the chain env
+/// ([`commitment_digest_v7_record`]), v5/v6 exactly as [`crate::commitment::verify_commitment_tct`]
+/// does over the record's own `0x05`/`0x06` run (a Gate body v2 there is refused). Returns the version.
+///
+/// Then the reader rule for a person's decision ([`check_record_person_rule`]) with **no** bound decision:
+/// a bare record names none, so a `person_decided` seal (kind 6) is refused
+/// (`seal_person_decided_unchecked`; read it with [`verify_record_v7_sealed_for`] or
+/// [`crate::stage_b::verify_record_entry_v7`]), as are a `person_decision` entry on any other kind and an
+/// `answer` seal over an `escalate` answer.
+pub fn verify_record_v7(
+    pinned_aid: &str,
+    rec: &RecordV7,
+    chain_env: Option<&str>,
+    now_secs: u64,
+) -> Result<CommitmentDigestVersion, String> {
+    let v = verify_record_v7_tct(pinned_aid, rec, chain_env, now_secs)?;
+    person_rule(pinned_aid, rec, None)?;
+    Ok(v)
+}
+
 /// [`verify_record_v7`] bound to the record it seals: `iat == floor(sealed_at_ms / 1000)` and
 /// `jti == tct_jti(decision_id, sealed_at_ms)`, as [`crate::commitment::verify_commitment_tct_sealed_at`].
+/// The reader rule ([`check_record_person_rule`]) then runs under `decision_id`.
 pub fn verify_record_v7_sealed_for(
     pinned_aid: &str,
     rec: &RecordV7,
@@ -1063,12 +1160,14 @@ pub fn verify_record_v7_sealed_for(
 ) -> Result<CommitmentDigestVersion, String> {
     let (v, claims, iat) = verify_record_v7_claims(pinned_aid, rec, chain_env, now_secs)?;
     check_seals_record(&claims, iat, decision_id, sealed_at_ms)?;
+    person_rule(pinned_aid, rec, Some(decision_id))?;
     Ok(v)
 }
 
-/// The seal millisecond a verified record binds: the one `ms` in `iat·1000 ..= iat·1000 + 999` whose
-/// `tct_jti(decision_id, ms)` is the token's `jti`, or `None` (the token seals another record).
-pub fn bound_seal_ms(
+/// The seal millisecond a record's verified TCT binds: the one `ms` in `iat·1000 ..= iat·1000 + 999` whose
+/// `tct_jti(decision_id, ms)` is the token's `jti`, or `None` (the token seals another record). The TCT
+/// only: no reader rule (its caller runs [`check_record_person_rule`] under the decision it binds).
+pub(crate) fn bound_seal_ms_tct(
     pinned_aid: &str,
     rec: &RecordV7,
     chain_env: Option<&str>,
@@ -1087,6 +1186,23 @@ pub fn bound_seal_ms(
         }
     }
     Ok(None)
+}
+
+/// The seal millisecond a verified record binds: the one `ms` in `iat·1000 ..= iat·1000 + 999` whose
+/// `tct_jti(decision_id, ms)` is the token's `jti`, or `None` (the token seals another record). When it
+/// binds, the record must also pass the reader rule ([`check_record_person_rule`]) under `decision_id`.
+pub fn bound_seal_ms(
+    pinned_aid: &str,
+    rec: &RecordV7,
+    chain_env: Option<&str>,
+    now_secs: u64,
+    decision_id: &str,
+) -> Result<Option<u64>, String> {
+    let ms = bound_seal_ms_tct(pinned_aid, rec, chain_env, now_secs, decision_id)?;
+    if ms.is_some() {
+        person_rule(pinned_aid, rec, Some(decision_id))?;
+    }
+    Ok(ms)
 }
 
 /// v6 digest of a re-expressed record, for a caller that holds only the record and not its TCT: the

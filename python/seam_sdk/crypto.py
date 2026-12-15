@@ -543,7 +543,9 @@ def verify_tct(
     thumbprint, and an integer ``iat`` with ``not_before_ms <= iat*1000 <= not_after_ms`` (no grace).
     There is no backward compatibility: a TCT the issuer signed directly (every TCT before runtime
     0.123.0) verifies ``False``. Also checked: `typ`/`alg`, `exp`, and that `grants` is exactly
-    `["aitp.attestation"]`. The statement's exact member set picks v5 or v6 (:func:`select_commitment_version`)
+    `["aitp.attestation"]`. The statement's exact member set picks v5 or v6 (:func:`select_commitment_version`;
+    a ``seam-commitment-digest:v7`` statement verifies ``False`` here: v7 records are read by
+    :func:`seam_sdk.verify_commitment_proof`, which runs the seal-kind and person-decision reader rule)
     and the digest is recomputed under that version only, over this exact commitment (a v6 one carries
     its raw ``trailers``; :func:`commitment_digest_v6`). A duplicate JSON key anywhere in the header or
     payload, a statement carried in `grants` (the retired v2 shape), or an extra grant verifies
@@ -674,9 +676,11 @@ def verify_tct(
         }:
             return False
         stmt = ext[COMMITMENT_EXT_KEY]
-        # v6 statement selection: the exact member set picks v5 or v6 (or refuses, raising), then the
-        # digest is recomputed under that version only, with its trailer rules; never both, no fallback.
+        # Statement selection picks v5 or v6 (v7 is verify_commitment_proof's: it runs the kind-6 reader
+        # rule), then the digest is recomputed under that version only; never both, no fallback.
         version = _select_statement_version(stmt)
+        if version == "v7":
+            return False
         expected = _tct_commitment_digest(version, commitment)
         # Exact string compare: the runtime emits lowercase hex, and an uppercase spelling is a
         # different statement, not a normalization opportunity.
@@ -3247,7 +3251,8 @@ def select_commitment_version(ext_raw) -> str:
     v6 §Verifiers, by exact member set of the ``com.zer07labs.seam`` statement: ``{type,
     commitment_digest}`` is ``"v5"``; ``{type, commitment_digest, commitment_digest_domain}`` with the
     domain exactly ``"seam-commitment-digest:v6"`` is ``"v6"``, and exactly
-    ``"seam-commitment-digest:v7"`` is ``"v7"`` (v7 §1). Member order is not significant.
+    ``"seam-commitment-digest:v7"`` is ``"v7"`` (v7 §1; a v7 record is verified by
+    :func:`seam_sdk.verify_commitment_proof`, never :func:`verify_tct`). Member order is not significant.
     Everything else raises :class:`CommitmentRefused`: not JSON, not an object, no statement, a
     duplicate member name ANYWHERE in ``ext`` (compared after JSON unescaping, detected before any map
     keeps one of the two), another member set, another domain value (``:v5``, ``:v8``, a non-string),

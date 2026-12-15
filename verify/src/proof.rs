@@ -27,8 +27,8 @@ use crate::commitment::{
 };
 use crate::gate_v3::GateSealBody;
 use crate::person::{check_person_route, PersonRoute};
-use crate::record_v7::{bound_seal_ms, verify_record_v7, RecordV7};
-use crate::stage_b::{verify_record_entry_v7, DecisionIdV2};
+use crate::record_v7::{bound_seal_ms_tct, verify_record_v7_tct, RecordV7};
+use crate::stage_b::{verify_record_entry_v7, DecisionIdV2, RecordEntryV7Refusal};
 use serde_json::Value;
 
 /// Why a record did not verify. The split is the CLI's exit code: `Usage` is 1, `Failed` is 2.
@@ -195,8 +195,13 @@ fn verify_export(
     };
     let entry = hex("entry")?;
     let cert = hex("seal_key_cert")?;
-    let v = verify_record_entry_v7(pinned, &entry, &cert, now_secs)
-        .map_err(|e| failed(format!("{}: {e:?}", e.code())))?;
+    let v = verify_record_entry_v7(pinned, &entry, &cert, now_secs).map_err(|e| match e {
+        RecordEntryV7Refusal::PersonRoute(r) => failed(r.explain()),
+        RecordEntryV7Refusal::PersonVoter(ref f) => {
+            failed(format!("{}: voter verification: {f:?}: {f}", e.code()))
+        }
+        _ => failed(format!("{}: {e:?}", e.code())),
+    })?;
     let decision_id = v.decision_id.to_string();
     if let Some(d) = decision {
         if d != decision_id {
@@ -207,7 +212,7 @@ fn verify_export(
         }
     }
     let rec = v.record;
-    let version = verify_record_v7(
+    let version = verify_record_v7_tct(
         pinned,
         &rec,
         Some(v.decision_id.placement().env().as_str()),
@@ -516,7 +521,7 @@ fn verify_proof(
         v6_trailers: Vec::new(),
         gate_governing_run,
     };
-    verify_record_v7(pinned, &rec, chain_env, now_secs).map_err(|e| {
+    verify_record_v7_tct(pinned, &rec, chain_env, now_secs).map_err(|e| {
         failed(format!(
             "the TCT does not verify against the pinned issuer, or it binds a different commitment: {e}"
         ))
@@ -524,7 +529,7 @@ fn verify_proof(
     // The decision the record is bound to: `--decision`, once the verified TCT's `jti` names it.
     let (bound, sealed_at_ms) = match decision {
         None => (None, None),
-        Some(d) => match bound_seal_ms(pinned, &rec, chain_env, now_secs, d).map_err(failed)? {
+        Some(d) => match bound_seal_ms_tct(pinned, &rec, chain_env, now_secs, d).map_err(failed)? {
             Some(ms) => (Some(d), Some(ms)),
             None => {
                 return Err(failed(format!(
