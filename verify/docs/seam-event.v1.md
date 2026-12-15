@@ -1,4 +1,9 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 21c1f5e47 on runtime main (refreshed 2026-12-14).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 1a98cc4e0 on runtime main (refreshed 2026-12-15).
+     seam-runtime#2821 merged: the outbox `seq` (3), `tenant_seq` (25), `chain` (29, `ChainRef`) and
+     `EventRedriven.original_seq` (3) are deleted from the event wire and reserved; a consumer positions and
+     dedups by `chain_locator` (34) and `event_id`. seam-verify drops them in the same PR (0.18.0).
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 21c1f5e47 on runtime main (refreshed 2026-12-14).
      seam-runtime#2717 merged (burst/drop-global-lock): on a Raft cell `seq` and `tenant_seq` are one value of the
      outbox id sequence taken with no lock, so they have gaps, `tenant_seq` equals `seq`, and rows need not commit in
      number order; a consumer must not gap-detect or order on them. Text only for this repo's clients (no
@@ -256,7 +261,7 @@ bytes are. The kernel never names a connector; connectors never link the kernel.
 SeamEvent {
   schema_version:  string   // "seam-event.v1"
   event_id:        string   // unique, stable per event (idempotency key for consumers); `{stream_id}/{local}` since k8s P7 — see §Delivery stream
-  seq:             u64       // monotonic over ONE stream's single ordered outbox — the ordering key WITHIN a stream; `(stream_id, seq)` across streams; RETIRED at T2 (SB-F7), see §Retirement (T2)
+  // tag 3 reserved (was `seq`): deleted at T2 (SB-F7); no event carries the outbox row id — see §Retirement (T2)
   occurred_at:     u64       // millis; injected at emit, never wall-clock-read on the binding path
   tenant:          string    // tenant_id (every event is tenant-tagged — invariant 10)
   namespace:       string    // namespace_id
@@ -268,11 +273,11 @@ SeamEvent {
   prev_checksum:   bytes     // hash-chain link → the head this event's chain extends (tag 12)
   digest:          bytes?    // §A — this member's record/action digest; CHAINED kinds only (tag 19)
   checksum:        bytes?    // §A — the head its batch entry produces = H(prev_checksum ‖ entry_digest), §Merkle batch link (tag 20)
-  tenant_seq:      u64?      // #973 — per-tenant outbox counter, gap-free per `tenant`, UNSEALED; see §Per-tenant `tenant_seq` (tag 25); RETIRED at T2 (SB-F7)
+  // tag 25 reserved (was `tenant_seq`): deleted at T2 (SB-F7) — see §Retirement (T2)
   payload:         bytes     // kind-specific body (central seam-guard redaction on the outbox is NOT YET WIRED — see the Redaction note below)
   stream_id:       string    // k8s P7 — the runtime cell's delivery stream (`SEAM_STREAM_ID`); REQUIRED — never empty; UNSEALED; see §Delivery stream (tag 27)
-  flow_ref:        FlowRef?  // Flows W1 — flow attribution; UNSEALED; NO WRITER YET; see §Flow attribution `flow_ref` and chain key `chain` (tag 28)
-  chain:           ChainRef? // Flows W1 — chain key position, CHAINED kinds only; UNSEALED; written since W4 R4c-a with `seq` = `tenant_seq` (tag 29)
+  flow_ref:        FlowRef?  // Flows W1 — flow attribution; UNSEALED; NO WRITER YET; see §Flow attribution `flow_ref` (tag 28)
+  // tag 29 reserved (was `chain`, message `ChainRef`): deleted at T2 (SB-F7); chain position is `chain_locator` (tag 34) — see §Retirement (T2)
   chain_manifest:  ChainManifest? // Flows train 1 — the signed per-tenant chain manifest; payload of CHAIN_MANIFEST; NO WRITER YET; see §`CHAIN_MANIFEST` (tag 30)
   leaf_index:      u32       // S-3 — this member's 0-based place in its batch; CHAINED kinds only; see §Merkle batch link (tag 31)
   leaf_count:      u32       // S-3 — the batch's member count (>= 1); CHAINED kinds only (tag 32)
@@ -343,15 +348,15 @@ destroy and GDPR entries are still chained `AUDIT_ENTRY` events as described abo
 
 - **Not a chain link.** A derived event carries `chain_locator` (tag 34) = `(tenant, "_control", "", 0, 0,
   flow_seq)`, the position of the kind-8 entry it was derived from, and **none** of `prev_checksum` (12),
-  `digest` (19), `checksum` (20), `chain` (29), `chain_manifest` (30) or the Merkle batch link (31-33). It is not a
+  `digest` (19), `checksum` (20), `chain_manifest` (30) or the Merkle batch link (31-33). It is not a
   link of the per-tenant hash chain; its integrity is the `_control` entry it names, checked on that chain
   (`seam-chain-link:v1`). `seam-verify` treats it as advisory (like the chain anchor) and refuses it if it carries
   any of those fields; a `_control` locator on any other kind, or naming another tenant's chain, is refused.
 - **Identity.** `event_id` is `{stream_id}/{tenant}:{entry_id}#{flow_seq}`, `decision_id` is the entry id: fixed by
   the chain position (the Stage B publisher's convention), so a re-derivation carries the same id. Tenant-prefixed
   like the lifecycle events: an entry id such as `resume:<millis>:<session_id>` carries no tenant or nonce, and two
-  tenants at the same `_control` position would otherwise collide under a global `event_id` dedup. `seq` and
-  `tenant_seq` are the outbox's transport numbering, not identity. Consumers dedup on `event_id`, as for every
+  tenants at the same `_control` position would otherwise collide under a global `event_id` dedup. No outbox row id
+  is on the wire (`seq` and `tenant_seq` were deleted at T2). Consumers dedup on `event_id`, as for every
   event. Note that `#{flow_seq}` is a `_control` position here, not a decision chain's.
 - **Fields.** `tenant` is always the entry's tenant. `namespace` is `""`: the `_control` body carries no namespace,
   so a derived event is **tenant-scoped**, and a namespace-filtered read (a connector route, `/v1/threat-signals`
@@ -380,8 +385,7 @@ destroy and GDPR entries are still chained `AUDIT_ENTRY` events as described abo
   `created_at`, are their original times.
 - **On a Raft cell (PUBLISH-CONTROL-MAP).** The deriver does nothing while a seal node is attached; the Stage B
   publisher emits the same event from the committed `_control` log instead
-  ([Stage B publisher](#stage-b-publisher-sb-p5b--the-raft-cells-wire)), with no outbox in between: `seq` is 0
-  (absent) and `tenant_seq` absent, every other field as above. Its `event_publisher_cursor` row for the
+  ([Stage B publisher](#stage-b-publisher-sb-p5b--the-raft-cells-wire)), with no outbox in between, every other field as above. Its `event_publisher_cursor` row for the
   `_control` chain means "acknowledged by the transport", as for a decision chain. A cell that moves to Raft
   starts from wiped data, so no row carries the outbox meaning across.
 
@@ -463,6 +467,11 @@ Fields 8-11 are the v2 certificate and 12-14 (`request_locator`, `pinned_items`,
 certificate: see [erasure certificate v3](#erasure-certificate-v3-sb-p65--normative-no-writer-yet).
 
 ### `CHAIN_HEAD_ATTESTATION` (additive, tag 22 — chained) — A14
+
+> **Not emitted; replaced later by a per-tenant signed tick.** The runtime's chain-head attestation worker,
+> its boot check and its anchors are deleted (old-engine-gone/offline-check-delete). The kind stays defined
+> so the wire and the goldens do not move. One writer remains until moves go: a tenant move's seal still
+> signs a v1 attestation (moves are refused on Raft cells).
 
 The audit chain's `(len, head)` **signed by the runtime issuer key** — the keyed root that closes the
 fabricated-chain gap. An unkeyed SHA-256 chain with a public genesis lets a transport-controlling adversary
@@ -996,8 +1005,7 @@ rule (D-030, #542 redaction) and the "never split `reason`" rule carry over unch
 
 An operator **re-drove** an existing outbox event by reference (DLQ retry option C,
 `SeamEvents.RedriveEvents` / `POST /v1/events/redrive`, scope `events:redrive`). The operator names the
-event by its coordinates — on an outbox cell tenant + global `seq` (a DLQ letter's `tenant`/`seq` headers) or a
-bounded `seq` range; on a Raft cell a chain locator and a bounded `flow_seq` range (§Raft-cell readers) — optionally
+event by its coordinates — a chain locator and a bounded `flow_seq` range (§Raft-cell readers) — optionally
 cross-checked by `event_id`, and the runtime reads **its own stored row** and appends this wrapper. A DLQ letter's bytes never reach the main stream, so a forged letter (any consumer
 or tenant can write a DLQ) cannot be laundered into `seam.events.v1` by a retry.
 
@@ -1005,18 +1013,17 @@ or tenant can write a DLQ) cannot be laundered into `seam.events.v1` by a retry.
 message EventRedriven {                // envelope tag 26
   bytes event = 1;                     // the original outbox row, VERBATIM seam-event.v1 protobuf
   string original_event_id = 2;        // copy of the inner event_id — the consumers' dedup key
-  uint64 original_seq = 3;             // copy of the inner global seq
+  reserved 3;                          // `original_seq`: deleted at T2 (SB-F7)
   string original_kind = 4;            // copy of the inner kind
 }
 ```
 
 **A wrapper, not a re-append.** A verbatim copy of the original row at a fresh offset would carry a
-`seq` (and, for a chained kind, a `prev_checksum`) that no longer fits the stream: every chain-verifying
-reader — the relay first — would read it as a replay. So the wrapper is an ordinary advisory event with
-its own fresh `seq`/`tenant_seq`, and the original travels inside it untouched (every digest, checksum
+`prev_checksum` (for a chained kind) that no longer fits the stream: every chain-verifying
+reader — the relay first — would read it as a replay. So the wrapper is an ordinary advisory event, and the original travels inside it untouched (every digest, checksum
 and signature in it still verifies; it is never re-encoded).
 
-Envelope: `event_id = "{original_event_id}#rd#{seq}"` (unique per re-drive; since k8s P7 `{stream_id}/{original_local}#rd#{seq}` — one prefix, never two, see §Delivery stream); `tenant`, `namespace`,
+Envelope: `event_id = "{original_event_id}#rd#{suffix}"` (unique per re-drive; since k8s P7 `{stream_id}/{original_local}#rd#{suffix}` — one prefix, never two, see §Delivery stream); `tenant`, `namespace`,
 `classification`, `session_id` and `decision_id` are **copied from the inner event**, so tenant
 partitioning and classification-gated redaction treat the wrapper exactly as they treat what it carries
 (`classification` therefore **varies** — a re-driven `ERASURE_CERTIFICATE` is `Pii`). **Advisory**: no
@@ -1024,16 +1031,16 @@ partitioning and classification-gated redaction treat the wrapper exactly as the
 
 **Consumers.** A consumer that re-delivers the inner event (the relay, for a DLQ retry) dedups it on the
 inner `event_id`, exactly as it dedups any at-least-once duplicate, so re-driving twice is harmless. The
-three scalar copies let a router act without decoding `event`; a consumer that needs certainty decodes it.
+scalar copies let a router act without decoding `event`; a consumer that needs certainty decodes it.
 An `EVENT_REDRIVEN` is itself never re-drivable (the operation answers `not_redrivable`; re-drive the
-original seq).
+original).
 
 **Audit.** Each call that re-drives anything first chains an `AUDIT_ENTRY` with action `events_redriven`
 under the re-driven tenant; if that append fails, nothing is re-driven.
 
 **Retention.** A re-drive needs the original row, so the outbox retention window has an 8-day floor (the
-DLQ topic's 7-day retention plus a day of delivery lag; see §Retention). A seq retention removed anyway
-answers `pruned` — never a silent no-op.
+DLQ topic's 7-day retention plus a day of delivery lag; see §Retention). A position the read model does not have
+answers `not_found` — never a silent no-op.
 
 ### `BUDGET_BREACH` (additive, tag 17 — advisory, not chained)
 
@@ -1213,18 +1220,14 @@ The decision being scored is identified by the **envelope `decision_id`**, not a
 
 ## Ordering & integrity
 
-- **Ordering** is by `seq`, monotonic over the runtime's **single ordered outbox stream** — delivery
-  and cursoring stay global *within one delivery stream* (one runtime cell, one database). Across cells
-  `seq` restarts and is not comparable: key on `(stream_id, seq)` — see
-  [Delivery stream](#delivery-stream-stream_id-additive-tag-27--every-kind-unsealed--k8s-p7). `tenant`/`namespace` are tags consumers **filter** on, not separate
-  *delivery* streams in v1. Consumers track one cursor (at-least-once delivery; `event_id` dedups).
-  _Per-`(tenant,namespace)` sub-streams with independent cursors are a forward-compatible v2
-  enhancement._ **The hash chain itself is a different axis and is per-`tenant` since U-RT-1** — see
-  the Chain bullet below; delivery being one global `seq`-ordered stream does not mean the chained
-  events riding it form one global chain.
-- **Ordering moves to `(chain, flow_seq)` at T2 (SB-F1, normative from SB-F7).** Stage B orders events per
-  chain, by `chain_locator.flow_seq` (tag 34), and gives no order across chains. When T2 deletes `seq` and
-  `tenant_seq`, the global and per-tenant orders above go with them, and a consumer orders and checks
+- **Ordering.** There is no global order on the wire. Order within a chain is `chain_locator.flow_seq`
+  (tag 34); no order is promised across chains. Delivery is at-least-once and consumers dedup on `event_id`.
+  `tenant`/`namespace` are tags consumers **filter** on, not separate *delivery* streams in v1. Events are
+  keyed by `stream_id` across cells — see
+  [Delivery stream](#delivery-stream-stream_id-additive-tag-27--every-kind-unsealed--k8s-p7). The global and
+  per-tenant outbox orders (`seq`, `tenant_seq`) were deleted at T2 (SB-F7). **The hash chain itself is a
+  different axis and is per-`tenant` since U-RT-1** — see the Chain bullet below.
+- **Ordering is per `(chain, flow_seq)` (SB-F1, normative from SB-F7).** A consumer orders and checks
   completeness per chain. See [Stage B position](#stage-b-position-chain_locator-additive-tag-34--unsealed--sb-f1)
   and [Retirement (T2)](#retirement-t2-seq-tenant_seq-and-the-seq-cursors--sb-f1).
 - **Chain:** a **chained** event carries three fields — `prev_checksum` (the head it extends), `digest`
@@ -1243,13 +1246,12 @@ The decision being scored is identified by the **envelope `decision_id`**, not a
   still count as a link. **Since U-RT-1 (tenant
   partitioning), a chained `AUDIT_ENTRY`'s `prev_checksum`/`checksum` are computed per-`tenant`, not
   over the whole database** — each tenant has its own chain from its own genesis, the same way each
-  tenant gets its own `chain_anchor` per attestation tick (`audit-anchor.md`). The wire `seq` itself is
-  unaffected (still the single global `outbox.seq`, §Ordering above) — only the chain link a chained
+  tenant gets its own `chain_anchor` per attestation tick (`audit-anchor.md`). The chain link a chained
   event's `prev_checksum`/`checksum` participates in is now scoped by `tenant`. **A consumer therefore
   verifies one running chain per `tenant`, not one running chain over the whole interleaved stream**:
   for each distinct `tenant` value seen, track its own `running_head`, initialized to 32 zero bytes
   (genesis) the first time that tenant's `AUDIT_ENTRY` is observed; for each event **that has a
-  `digest`**, in `seq` order **within that tenant's own subsequence**, assert `prev_checksum ==
+  `digest`**, in delivery order **within that tenant's own subsequence**, assert `prev_checksum ==
   running_head`, assert `checksum == H(prev_checksum ‖ entry_digest)` (**this link is now cryptographically
   checkable** — the `digest` input and its batch proof are on the wire, §A), then advance that tenant's
   `running_head = checksum` once the batch's last member is seen (§Merkle batch link). A consumer that walks the raw interleaved stream with a single shared `running_head`
@@ -1326,89 +1328,33 @@ and never changed (the app role only reads it). The database also refuses a pre-
 a boundary. A chain with no row is all pre-S-3; a batch row on such a chain fails verification, so a boundary
 deleted out of band reads as tampering, as does a moved one. The runtime never writes a pre-S-3 link.
 
-### Per-tenant `tenant_seq` (additive, tag 25 — every kind, UNSEALED) — #973
+### Per-tenant `tenant_seq` (tag 25) — deleted
 
-`optional uint64 tenant_seq = 25`. The runtime's per-tenant **outbox** counter, stamped on **every** event
-(chained and advisory) at append time: the same value it stores in `outbox.tenant_seq`, allocated under the
-same lock as the global `seq`. `optional` because **`0` is a real value** (a tenant's first event) and
-**absence means "predates the counter"**, which is not the same thing.
-
-- **What it counts.** Every outbox event of one wire `tenant`, one per event, starting at `0` for a tenant
-  first seen after the cutover. Allocation is serialized and a rolled-back append consumes nothing, so it is
-  **gap-free**; commit order equals counter order. `tenant == ""` is the **system partition**: exactly the
-  `AUDIT_ENTRY`s whose `action` is `config_snapshot_installed` or `config_section_removed`, plus the
-  `CHAIN_HEAD_ATTESTATION` over that partition's own head (#1196; see
-  [Tenant tag — a producer rule](#tenant-tag--a-producer-rule-invariant-10)); it has its own counter. (On
-  Postgres that partition is stored as `tenant_id IS NULL`; an empty-string tenant on a tenant path is
-  refused by `outbox_tenant_not_empty`. The Memory backend refuses it too and no longer folds it into the
-  system partition.)
-- **Three different counters — do not conflate them.**
-  1. `SeamEvent.tenant_seq` (this field) = `outbox.tenant_seq`: counts **all** events of the tenant.
-  2. `audit_entry.tenant_seq`: counts only **chained** audit entries; it is *not* on the event wire.
-  3. `GET /v1/audit`'s `chain_index`: a position computed while building the response; not a column.
-  Using (2) or (3) as a completeness key shows false gaps for any tenant with advisory events.
-- **UNSEALED.** `tenant_seq` is in **no digest, checksum or signature** (D-W3-20) and must not be: putting it
-  in a preimage would change every existing digest. It therefore detects **loss and duplication in the
-  stream** (a faulty relay, retention loss, a missed ack), **not adversarial suppression** by a party that
-  can rewrite the stream. Suppression stays covered by the per-tenant `CHAIN_HEAD_ATTESTATION`
-  (`attested_len`). Event bytes are never hashed by the runtime; a re-encode of a decoded event is
-  therefore safe so long as the decoder models tag 25 (every in-repo decoder does).
-- **Legacy and cutover.** Events already stored carry no field and are not rewritten. The column counts
-  ahead of the wire, so the first event that *carries* the field for a tenant may have `tenant_seq = N > 0`:
-  a consumer MUST baseline on the first present value per tenant and MUST NOT assume it is `0`. The global
-  `seq` at which the field begins to appear is the **`tenant_seq` cutoff** and the `seq` at which the producer
-  begins refusing tenant-less events is the separate **tenant-tag cutoff**; both are published here — see
-  *Cutoffs* below; until the relevant one is filled the corresponding "absent" is unclassifiable and consumers
-  MUST NOT report it as a defect.
-- **Cutoffs (two numbers, because the two changes shipped at different times).**
-  - `tenant_seq cutoff seq: 25792` — the global `seq` of the first event that carries tag 25. #973 shipped alone
-    in 0.34.0: measured in prod, 25791 is the last event without tag 25 and 25792 the first with it. Governs
-    consumer rule 1 and rule 4 below.
-  - `Tenant-tag cutoff seq: —` *(not yet published: the global `seq` of the first event produced after the
-    deploy of the producer that refuses tenant-less events (#903, 0.41.0). It cannot be known before that
-    deploy and is never to be guessed.)* Before it, an event may be tenant-less on the wire for reasons other
-    than the system-partition kinds (`AUDIT_ENTRY` with `config_snapshot_installed` / `config_section_removed`,
-    and the system `CHAIN_HEAD_ATTESTATION` of #1196); the
-    spec makes no no-tenant-less claim for any `seq` between 25792 and this number. Until it is filled, a
-    tenant-less event is not reportable as a producer defect.
-  - The owner fills both lines from the relay/lakehouse archive, not from `min(seq)` of the live outbox, which is
-    pruned after ack. See [`docs/runbooks/tenant-seq-cutoff.md`](../runbooks/tenant-seq-cutoff.md).
-- **Consumer rule.** For each tenant `T` (wire `tenant`; `""` = system), over events in delivery order:
-  1. `tenant_seq` absent and `seq` below the `tenant_seq` cutoff: legacy; ignore for completeness.
-  2. The first event of `T` with `tenant_seq` present baselines the counter.
-  3. Each later event of `T` must carry `previous + 1`. A larger value is a **gap** (report the missing
-     range); an equal or smaller value is a **duplicate/replay** (drop by `event_id`; report if the
-     `event_id` differs).
-  4. `tenant_seq` absent **at or after** the `tenant_seq` cutoff is a producer defect.
-  5. A gap is evidence of loss *in transit or retention*; for chained kinds confirm against the tenant's
-     `CHAIN_HEAD_ATTESTATION.attested_len` before treating it as data loss.
-  6. A `HISTORY_RESET` for `T` restarts the counter: the marker is `tenant_seq = 0`, and rules
-     2-5 apply from it. That restart is never a replay. A record of `T` on the same partition at an offset below
-     the stored marker offset is deleted history and is dropped. See
-     [History reset](#history-reset-history_reset-tag-35--sb-f3).
-- **Does not** give ordering across tenants (use `seq`), is scoped to one delivery stream (key it
-  `(stream_id, tenant)` when a consumer reads several cells), does not backfill, and a database restored from an
-  older snapshot re-issues counters already shipped (same hazard as `seq`, `docs/runbooks/outbox-seq-reset.md`);
-  rule 3 reports it as a duplicate/regression. Tag 25 retires at T2: see
-  [Retirement (T2)](#retirement-t2-seq-tenant_seq-and-the-seq-cursors--sb-f1).
+`SeamEvent.tenant_seq` (tag 25) was deleted at T2 (SB-F7); tag 25 is reserved and the name is not reused. A consumer
+detects loss and duplication per chain by `chain_locator.flow_seq` and by `event_id`, not by a per-tenant counter. See
+[Retirement (T2)](#retirement-t2-seq-tenant_seq-and-the-seq-cursors--sb-f1).
 
 ### Retirement (T2): `seq`, `tenant_seq` and the seq cursors — SB-F1
 
-Normative. SB-F1 (train T1) states the retirement; SB-F7 (train T2) deletes.
+Normative. SB-F1 (train T1) stated the retirement; SB-F7 (train T2) deleted. This is the one place that lists
+what was removed. Each tag is `reserved` and its name is not reused. The proto marks them in comments only, never
+`[deprecated = true]`.
 
-- **Retired:** `SeamEvent.seq` (tag 3), `SeamEvent.tenant_seq` (tag 25), `EventRedriven.original_seq`, and the
-  `seam.api.v1` cursors `StreamEventsRequest.from_seq`, `RedriveEventsRequest.from_seq`/`to_seq`,
-  `RedriveOutcome.seq`/`redrive_seq` and `ReportConsumedRequest.consumed_cursor`. **No new reader** may key on
-  any of them. `AuditEntry.seq` (the audit-chain position, `seam.api.v1`) is a separate number space and is not
-  retired here.
+- **`seam.event.v1`.** `SeamEvent.seq` (tag 3): the outbox row id stays internal to the store and no event carries it.
+  `SeamEvent.tenant_seq` (tag 25). `SeamEvent.chain` and message `ChainRef` (tag 29): chain position is
+  `chain_locator` (tag 34) only. `EventRedriven.original_seq` (tag 3). (`reserved 3, 25, 29;` on `SeamEvent`.)
+- **`seam.api.v1`.** `StreamEventsRequest.from_seq` (1) and `ack` (2); `RedriveEventsRequest.from_seq`/`to_seq`
+  (2, 3); `RedriveOutcome.seq` (1) and `redrive_seq` (4), and the `pruned` status. The `ReportEventsConsumed` RPC
+  and `ReportConsumedRequest` (with its `consumed_cursor`). The `GetEscalationDelivery` RPC and
+  `EscalationDeliveryView`.
+- **Kafka.** The runtime publisher no longer writes the `seq` header
+  ([Kafka record headers](#kafka-record-headers--every-producer)).
+- **Decoder.** A decoder (`from_bytes`) requires only a non-empty `stream_id`; it no longer requires `tenant_seq`.
 - **The replacement** is `chain_locator` (tag 34): the chain and the entry's `flow_seq`
-  ([Stage B position](#stage-b-position-chain_locator-additive-tag-34--unsealed--sb-f1)). It is added at T1, so
-  a consumer moves during T1 and T2 only deletes. The locator-keyed request shapes of `StreamEvents` and
-  `RedriveEvents` are [Raft-cell readers](#raft-cell-readers-sb-u1--the-locator-cursor) (SB-U1, 0.217.0);
-  `ReportConsumed` gets none.
-- **At T2** the fields are deleted and their tags are `reserved` (`reserved 3, 25;` on `SeamEvent`), so a tag is
-  never reassigned. The proto marks them in comments only, never `[deprecated = true]`.
-- This replaces the earlier rule that tag 25 is permanent once consumers vendor the descriptor.
+  ([Stage B position](#stage-b-position-chain_locator-additive-tag-34--unsealed--sb-f1)).
+  `StreamEvents` and `RedriveEvents` read only the Raft read model by chain locator
+  ([Raft-cell readers](#raft-cell-readers-sb-u1--the-locator-cursor)).
+- `AuditEntry.seq` (the audit-chain position, `seam.api.v1`) is a separate number space and is not retired.
 
 ### History reset: `HISTORY_RESET` (tag 35) — SB-F3
 
@@ -1421,12 +1367,11 @@ message HistoryReset { uint64 epoch = 1; string reason = 2; uint64 reset_at = 3;
 ```
 
 A cell may delete a tenant's history: its sealed records, audit chains and outbox, never its configuration.
-Migration 0082 (SB-F3) does it once for every tenant. Afterwards the tenant's `tenant_seq` restarts at `0`, and
-its tenant and flow chains restart at genesis. The global `seq` and the outbox position do not restart.
+Migration 0082 (SB-F3) does it once for every tenant. Afterwards the tenant's chains restart at genesis.
 `HISTORY_RESET` tells every consumer to drop what it derived from the deleted history.
 
 - **The marker.**
-  - **Kind:** `HISTORY_RESET`. It is **advisory, not chained**: no `prev_checksum`, `digest`, `checksum`, `chain`
+  - **Kind:** `HISTORY_RESET`. It is **advisory, not chained**: no `prev_checksum`, `digest`, `checksum`
     or batch fields. Like every advisory kind it is **unsigned**.
   - **It carries no `chain_locator`.** It is not a chain position.
   - **Envelope:** classification fixed `Internal`, `namespace` empty, no `session_id` and no `decision_id`. The
@@ -1442,8 +1387,7 @@ its tenant and flow chains restart at genesis. The global `seq` and the outbox p
 - **Producer rules.**
   1. The marker is written in the same transaction as the deletion, under the stream lock, so the two commit
      together. The cell's `tenant_reset_epoch` row holds the epoch.
-  2. The marker is the tenant's **`tenant_seq = 0`** after the deletion, and the tenant's first event after it in
-     outbox order.
+  2. The marker is the tenant's first event after the deletion, in outbox order.
   3. One marker per reset tenant that had at least one event (the cell's per-tenant counter row names it); a
      tenant with no event has nothing to reset and gets none.
   4. The memory backend never resets, so it never emits a marker.
@@ -1455,9 +1399,9 @@ its tenant and flow chains restart at genesis. The global `seq` and the outbox p
   - On a single-partition topic, or a per-tenant topic, it is delivered in order.
 - **Consumer rule.** Each consumer keeps, per `(stream_id, tenant)`, the current epoch `E_c` (starting at `0`) and,
   per partition, the offset of the marker that set it.
-  1. A marker with `epoch > E_c`: drop all of the tenant's derived state (the `tenant_seq` counter, every chain
+  1. A marker with `epoch > E_c`: drop all of the tenant's derived state (every chain
      running head, every `(chain, flow_seq)` tracker, fold state); commit `E_c = epoch` and the marker's offset on
-     that partition durably before acking it; restart the `tenant_seq` counter at the marker's `0`. A higher epoch
+     that partition durably before acking it. A higher epoch
      drops all lower-epoch state. Configuration is not on the stream and is kept.
   2. A marker with `epoch ≤ E_c` is a duplicate: ignore it.
   3. **Replays by position:** a record of the tenant on that partition at an offset below the stored marker offset
@@ -1503,15 +1447,14 @@ from the outbox (source A), keyed by this same rule; see [Stage B publisher](#st
 
 ### Delivery stream `stream_id` (additive, tag 27 — every kind, UNSEALED) — k8s P7
 
-`string stream_id = 27`. One consumer may read several runtime cells (prd, partner, aws-stg); each cell's
-outbox `seq` (and `tenant_seq`) starts at 0 on its own database. `stream_id` names the cell's **delivery
-stream**, so `(stream_id, seq)` is the identity a multi-cell consumer keys on.
+`string stream_id = 27`. One consumer may read several runtime cells (prd, partner, aws-stg); each cell is its own database. `stream_id` names the cell's **delivery
+stream**, so `(stream_id, event_id)` is the identity a multi-cell consumer keys on.
 
 - **Configured, persisted, write-once.** The runtime reads `SEAM_STREAM_ID` at boot (it must match
   `^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$`; required outside `SEAM_DEV_INSECURE`, where it defaults to `dev`).
   The first boot records it in `deployment_stream` (migration `0042`); every later boot with a different
   value **refuses to start**. A database belongs to exactly one stream for life.
-- **Per-stream scope.** `seq`, `tenant_seq`, the relay watermark (`outbox_relay_watermark`, keyed by
+- **Per-stream scope.** The relay watermark (`outbox_relay_watermark`, keyed by
   `stream_id`) and the StreamEvents cursor are all scoped to one stream. Nothing is ordered across streams.
 - **Required (#1488).** `stream_id` is **required on every event**: a consumer MUST refuse an event whose
   `stream_id` is empty as a producer defect. The legacy-row rule (a missing `stream_id` below a pinned
@@ -1521,7 +1464,7 @@ stream**, so `(stream_id, seq)` is the identity a multi-cell consumer keys on.
   shape; there is no unstamped golden.
 - **Prefix rule.** Every event carries `stream_id` and an `event_id` of
   `{stream_id}/{local}`, where `{local}` is the kind's id as documented in its section. The one exception
-  in shape is `EVENT_REDRIVEN`: its id is `{stream_id}/{original_local}#rd#{seq}` — the original's own
+  in shape is `EVENT_REDRIVEN`: its id is `{stream_id}/{original_local}#rd#{suffix}` — the original's own
   prefix is stripped first, so the id carries one prefix, never two. A stream id cannot contain `/`, so
   the first `/` always ends the prefix: ids from two streams can never collide, and a consumer's
   `event_id` dedup stays correct across cells.
@@ -1537,10 +1480,9 @@ stream**, so `(stream_id, seq)` is the identity a multi-cell consumer keys on.
   writing legacy rows above the boundary. The runtime logs `seam_stream_id` and `boundary_seq` (or `unset`)
   at info on boot. `boundary_seq` is diagnostic only: consumers no longer pin it (see **Required**). Rows
   below it on a pre-P7 database are test data, to be deleted rather than served.
-- **Mismatch refusal.** `StreamEvents` (`StreamEventsRequest.stream_id = 4`) and `ReportEventsConsumed`
-  (`ReportConsumedRequest.stream_id = 2`) must name this deployment's stream. An empty or different value is
-  refused with `FAILED_PRECONDITION` `stream_id_mismatch` — `StreamEvents` before any event is read,
-  `ReportEventsConsumed` before anything advances. The refusal **does not echo** the deployment's stream.
+- **Mismatch refusal.** `StreamEvents` (`StreamEventsRequest.stream_id = 4`) must name this deployment's
+  stream. An empty or different value is refused with `FAILED_PRECONDITION` `stream_id_mismatch`, before any
+  event is read. The refusal **does not echo** the deployment's stream.
 - **No discovery RPC.** A consumer is configured with the stream it reads (the same value as the cell's
   `SEAM_STREAM_ID`); there is deliberately no RPC that names it.
 - **Kafka.** Every producer sets the `seam-stream-id` record header to the event's `stream_id`
@@ -1548,47 +1490,29 @@ stream**, so `(stream_id, seq)` is the identity a multi-cell consumer keys on.
   filtered without decoding the payload.
 - **Tag 27 is permanent** once consumers vendor the descriptor.
 
-### Flow attribution `flow_ref` and chain key `chain` (additive, tags 28/29 — UNSEALED) — Flows W1
+### Flow attribution `flow_ref` (additive, tag 28 — UNSEALED) — Flows W1
 
 ```
 message FlowRef  { string flow_id = 1; uint64 rev = 2; string env = 3; uint32 version = 4; }               // tag 28
-message ChainRef { string flow_id = 1; string env = 2; uint64 seq = 3; uint32 kind = 4; uint32 version = 5; } // tag 29
 ```
 
-- **No writer yet.** In W1 no producer sets either field: every emitted event has both absent, and its bytes
-  are exactly what they were before the fields existed. Readers (the runtime's own codecs, `StreamEvents`,
-  `GET /v1/events`) decode both now; vendored consumers tolerate them as unknown fields and gain decoding
-  in W2 (seam-connectors tag 29 per the chains design), so the writer can land without a re-vendor.
-- **UNSEALED.** Neither field is in any digest, checksum or signature: record digest v4, commitment
-  digest v5/v6, `prev_checksum`/`digest`/`checksum` and every signed payload are byte-identical with and
-  without tags 28/29. `FlowRef.rev` never enters any byte. A `ChainRef`'s `flow_id`/`env` are bound only
-  transitively, through the chain genesis (`chain_bundle` v1).
+`SeamEvent.chain` and message `ChainRef` (tag 29) were deleted at T2 (SB-F7); tag 29 is reserved and the name is not
+reused. Chain position is `chain_locator` (tag 34); see
+[Retirement (T2)](#retirement-t2-seq-tenant_seq-and-the-seq-cursors--sb-f1).
+
+- **UNSEALED.** `flow_ref` is in no digest, checksum or signature: record digest v4, commitment digest v5/v6,
+  `prev_checksum`/`digest`/`checksum` and every signed payload are byte-identical with and without tag 28.
+  `FlowRef.rev` never enters any byte.
 - **`flow_ref` (tag 28)** — attribution: the flow the event's session (or namespace) belongs to. `env` is
   `"sandbox"` or `"live"`. On session-bound kinds; may also ride a tenant-chain entry (attribution, not chain
   membership). `LEARNING_*` carry `flow_ref` when the decision's session had one (the session's open-time
   `FlowRef`); absent otherwise.
-- **`chain` (tag 29)** — the chain this CHAINED event belongs to (DECISION_SEALED, AUDIT_ENTRY,
-  ERASURE_CERTIFICATE, CHAIN_HEAD_ATTESTATION, CHAIN_MANIFEST); absent on advisory kinds. `kind`: `0` = cell, `1` = tenant,
-  `2` = flow; `flow_id`/`env` are empty unless `kind = 2`. `version` (train 1) is the chain key's version
-  part: `>= 1` exactly when `kind = 2` and `env = "sandbox"`, else `0`. `seq` is the 0-based position in that chain (a
-  convenience: verifiers recompute it by walking and refuse a mismatch). A `tenant`-scheme writer never emits
-  tag 29; a chained event without it is `tenant`-scheme.
-- **Presence is the signal.** `kind = 0` is the proto3 default, so a cell `ChainRef` may carry no field
-  bytes at all (`EA 01 00` on the wire: tag 29, length 0). A decoder MUST treat a present-but-empty message as
-  a cell `ChainRef`, never as absent.
-- **JSON.** Keys `flow_ref` and `chain`, each omitted when absent (a writer never emits `null`). A present `ChainRef`
-  **always writes all five members**, `"kind": 0` and `"version": 0` included, and a present `FlowRef` all four
-  (`FlowRef.version` is the CP flow version, attribution only: `>= 1` exactly when `env = "sandbox"`, else
-  `flow_ref_sandbox_version_missing`; on Live `0` before Promote (W5) or `>= 1` after); a reader MUST
-  **refuse** an object missing any member (a missing `kind` would otherwise alias the cell chain). Unknown
-  members are tolerated, as everywhere in the projection.
-- **Consistency rule (checked by verifiers).** If an event carries both `flow_ref` and a flow-kind (`kind = 2`)
-  `chain`, their `flow_id` and `env` MUST be equal, and on `env = "sandbox"` their `version` too (on Live,
-  `chain.version` is 0 and `flow_ref.version` is attribution only); a difference is `FLOW_REF_CONFLICT`.
-- **Redrive.** The `EVENT_REDRIVEN` wrapper **copies** the original's `flow_ref` and does **not** copy its
-  `chain`: the wrapper is advisory and unchained, and the original inside `event` keeps its own tag 29.
-- **Every re-encoding path carries both** (`event_to_proto` for `StreamEvents`, the HTTP JSON projection): a
-  path that dropped tag 29 would make every downstream verifier read the event as `tenant`-scheme.
+- **JSON.** Key `flow_ref`, omitted when absent (a writer never emits `null`). A present `FlowRef` writes all four
+  members (`FlowRef.version` is the CP flow version, attribution only: `>= 1` exactly when `env = "sandbox"`, else
+  `flow_ref_sandbox_version_missing`; on Live `0` before Promote (W5) or `>= 1` after); a reader MUST **refuse** an
+  object missing any member. Unknown members are tolerated, as everywhere in the projection.
+- **Redrive.** The `EVENT_REDRIVEN` wrapper **copies** the original's `flow_ref`.
+- **Every re-encoding path carries it** (`event_to_proto` for `StreamEvents`, the HTTP JSON projection).
 - **Tag 30** is `ChainManifest chain_manifest` (train 1, `chain_bundle` v2); see §`CHAIN_MANIFEST`.
 
 ### Stage B position `chain_locator` (additive, tag 34 — UNSEALED) — SB-F1
@@ -1627,8 +1551,8 @@ Normative. The same message is `seam.api.v1.SessionStep.locator` (the seal ack).
 - **UNSEALED on the event.** In no record digest, checksum or event signature. The position is bound by the
   chain link over the Stage B entry (`seam-chain-link:v1`, [`seam-entry.v1`](seam-entry.v1.md)), which covers
   the chain key and `flow_seq`.
-- **Not `chain` (tag 29).** `ChainRef` is the W4 cell/tenant/flow audit chain, with no stripe, and its `seq` is
-  the tenant chain position. It stays until T2 decides its fate.
+- **Not `chain` (tag 29).** `ChainRef`, the W4 cell/tenant/flow audit chain position with no stripe, was deleted at
+  T2 (SB-F7); `chain_locator` is the only chain position on the wire.
 - **JSON.** Key `chain_locator`, omitted when absent (a writer never emits `null`). A present locator always
   writes all six members, and a reader refuses an object missing any of them.
 
@@ -1643,13 +1567,13 @@ Normative for a Raft cell. No tag changes; this pins what the publisher puts on 
   stops a seal: the publisher lags and catches up.
 - **No outbox `DECISION_SEALED` on a Raft cell.** The projected seal writes no outbox row; its publisher event is
   kept in `record_body.event` for the fallback. A Raft cell refuses to boot without the publisher's brokers, and
-  `ReportEventsConsumed` refuses there (the outbox relay must be off). The runtime's own readers (gRPC tail, peek,
+  the outbox relay must be off. The runtime's own readers (gRPC tail, peek,
   redrive, evidence export) read sealed events from `record_body` on a Raft cell
   ([Raft-cell readers](#raft-cell-readers-sb-u1--the-locator-cursor)); external consumers read the topic.
 - **`DECISION_SEALED` field set.** Everything the seal path stamps from the record and its seal envelope
   (payload, `cost_micros`, `governing_config`, `certificate`, `flow_ref` with a BIGINT `rev`), plus
-  `chain_locator` (tag 34, always) and `stream_id` (tag 27). **Absent:** `seq` (3), `prev_checksum` (12),
-  `digest` (19), `checksum` (20), `tenant_seq` (25), `chain` (29), `chain_manifest` (30) and the Merkle batch
+  `chain_locator` (tag 34, always) and `stream_id` (tag 27). **Absent:** `prev_checksum` (12),
+  `digest` (19), `checksum` (20), `chain_manifest` (30) and the Merkle batch
   link (31–33). Authenticity comes from the per-cell attestation tick, not per-event links.
 - **`event_id`** is `{stream_id}/{decision_id}#{flow_seq}`: fixed by the log position, so a re-publish carries
   the same id, and a new stream (a wipe) gives new ids. Delivery is at-least-once, and a redelivery need not
@@ -1663,16 +1587,15 @@ Normative for a Raft cell. No tag changes; this pins what the publisher puts on 
   partition count (`seam_event_kafka::partition_for`), so any Java or librdkafka `murmur2_random` producer agrees on
   the partition. The partition count is fixed for a topic's life: the publisher checks it at the first produce,
   every 60 s and on every failed produce, and on a change it halts and pages rather than moving keys.
-- **Advisory rows keep their outbox numbering.** An advisory event is the outbox row's bytes, so it keeps its
-  `seq` and `tenant_seq`. On a Raft cell both are one value of the outbox id sequence, taken with no lock
-  (burst/drop-global-lock): they have gaps, `tenant_seq` equals `seq`, and two rows need not commit in number order,
-  so a consumer of a Raft cell must not gap-detect or order on them.
+- **Advisory rows carry no outbox numbering.** An advisory event is the outbox row's bytes, and no event carries the
+  outbox row id (`seq` and `tenant_seq` were deleted at T2). Two rows need not commit in id order, so a consumer
+  of a Raft cell must not order on arrival.
 - **`_control` chain (PUBLISH-CONTROL-MAP).** The publisher also reads each tenant `_control` chain it leads, in
   `flow_seq` order, under the same cursor, gate and at-least-once rules as a decision chain
   (`seam_store::publish::control_entry_event`). Exactly two entry forms reach the wire, each once per request id:
   - a kind-8 audit record (a denial, a boundary finding, a management audit) → the
     [derived `AUDIT_ENTRY`](#derived-audit_entry--from-the-tenant-_control-chain-sb-p65-audit-event-derivation-02110),
-    byte for byte what a Postgres cell derives for it except `seq` 0 and no `tenant_seq` (payload tag 16;
+    byte for byte what a Postgres cell derives for it (payload tag 16;
     `event_id` `{stream_id}/{tenant}:{entry_id}#{flow_seq}`; `decision_id` the entry id; `namespace` `""`);
   - a v2 kind-1 erasure certificate → `ERASURE_CERTIFICATE`, payload tag 18 = the entry's certificate verbatim,
     which must be [v3](#erasure-certificate-v3-sb-p65--normative-no-writer-yet) (fields 8, 10-14); `chain_locator`
@@ -1680,7 +1603,7 @@ Normative for a Raft cell. No tag changes; this pins what the publisher puts on 
     `cert:{request_id}`; `occurred_at` its `erased_at`; `namespace` `""`; `classification` `Pii`; no
     `session_id`.
 
-  Neither carries `seq`, `tenant_seq` or any link field (12, 19, 20, 29-33): integrity is the `_control` entry
+  Neither carries any link field (12, 19, 20, 30-33): integrity is the `_control` entry
   the locator names. Every other `_control` entry (v1 control bodies, erasure-ledger entries, format gates) is
   applied by the projection and carries no event: the cursor moves past it. A `_control` entry that does not
   decode, or a certificate that is not v3, faults the chain (counted, paged), never skipped. Below a `_control`
@@ -1710,11 +1633,10 @@ Normative for **every** producer of `seam.events.v1`: `seam-relay` (outbox cells
 (SB-P5b). The connector SDKs decode a record from `seam-envelope-bin` **only** (seam-connectors D-195), so a
 record without it is undecodable. The names are defined once in this repo, `seam_store::publish::HEADER_*`, and
 built by `seam_store::transport_headers`; the relay's `connectors/seam-relay/src/kafka_sink.rs` stamps the same
-set.
+set. The runtime publisher no longer writes the `seq` header (deleted at T2, SB-F7).
 
 | Header | Value (bytes) | When |
 |---|---|---|
-| `seq` | `seq` (tag 3) in decimal ASCII; `0` when absent (a publisher `DECISION_SEALED`) | always |
 | `kind` | `kind`, UTF-8 | always |
 | `tenant` | `tenant`, UTF-8 | always |
 | `schema_version` | `schema_version`, UTF-8 (`seam-event.v1`); a consumer skips a record that names another schema | always |
@@ -1739,9 +1661,8 @@ set.
 
 ### Raft-cell readers (SB-U1) — the locator cursor
 
-Normative from 0.217.0. This is the locator-keyed request shape that
-[Retirement (T2)](#retirement-t2-seq-tenant_seq-and-the-seq-cursors--sb-f1) deferred, for `StreamEvents` and
-`RedriveEvents`. `ReportConsumed` gets none: it is refused on a Raft cell. Additive only: no field is removed.
+Normative from 0.217.0. This is the locator-keyed request shape of `StreamEvents` and `RedriveEvents`; it
+replaced the seq cursors ([Retirement (T2)](#retirement-t2-seq-tenant_seq-and-the-seq-cursors--sb-f1)). These are the only readers: there is no outbox-cell cursor any more.
 Design read: Fable, 2026-12-08 (`DECISIONS.md`, SB-U1).
 
 ```
@@ -1775,21 +1696,17 @@ RedriveOutcome       { …; optional seam.event.v1.ChainLocator locator = 5; }
 - **Modes.** `follow=true` keeps streaming as chains project. `follow=false` streams from the locators until caught
   up or 1 000 events, whichever comes first, then closes: a close is not a caught-up signal, so a peek consumer
   repeats from its updated locators until a peek returns nothing. A `locator_ahead_of_chain` refusal is raised
-  once a peek completes a sweep, so a cursor ahead of an unknown chain may first see full pages. `ack=true` is refused (`ack_drain_on_raft_cell`): the publisher owns delivery on a Raft cell.
-- **Refusals.** gRPC `FAILED_PRECONDITION`, reason token in the message. On a Raft cell: `from_seq > 0`, or a redrive
-  without `from_locator` → `offset_cursor_on_raft_cell`; `ack=true` → `ack_drain_on_raft_cell`; a cursor ahead →
-  `locator_ahead_of_chain`. On an outbox cell: any `from_locators` entry or a `from_locator` →
-  `locator_cursor_on_outbox_cell`. A seq cursor is never translated into a locator (no backward compatibility). The
-  same reasons on the HTTP and CLI paths are `400`/`INVALID_ARGUMENT`, as `relay_on_publisher_cell` is. **The reason
+  once a peek completes a sweep, so a cursor ahead of an unknown chain may first see full pages. The request has no `ack`: the publisher owns delivery.
+- **Refusals.** gRPC `FAILED_PRECONDITION`, reason token in the message. A cursor ahead →
+  `locator_ahead_of_chain`. A redrive without `from_locator` is `INVALID_ARGUMENT` (gRPC) / `400` (HTTP). The reasons
+  `locator_cursor_on_outbox_cell` and `offset_cursor_on_raft_cell` no longer exist: there is no outbox-cell cursor.
+  The same reasons on the HTTP and CLI paths are `400`/`INVALID_ARGUMENT`, as `relay_on_publisher_cell` is. **The reason
   token is the contract**; clients must not key on the status code.
 - **Redrive by locator.** `from_locator` names the chain and the first `flow_seq`; `to_flow_seq` the inclusive end
-  (absent = one), at most 1000 positions. The locator's tenant must be the request's `tenant`, `from_seq`/`to_seq` must
-  be unset beside it, and `to_flow_seq` without `from_locator` or below its `flow_seq` is refused: all
+  (absent = one), at most 1000 positions. The locator's tenant must be the request's `tenant`, and `to_flow_seq` without `from_locator` or below its `flow_seq` is refused: all
   `INVALID_ARGUMENT`. Each found event is wrapped in `EVENT_REDRIVEN` (tag 26) and appended to the outbox as an
-  advisory row, which the publisher ships; the wrapper's `original_seq` is 0. A position above the chain's projected
-  watermark, or never sealed, is `not_found`. Outcomes are in `flow_seq` order, each with `locator`; on a Raft cell
-  `RedriveOutcome.seq` is 0 and `redrive_seq` absent. Advisory events are not redrivable on a Raft cell (seq redrive
-  is refused there), so an advisory DLQ letter from a Raft cell is replayed from the topic, not the runtime.
+  advisory row, which the publisher ships. A position above the chain's projected
+  watermark, or never sealed, is `not_found`. Outcomes are in `flow_seq` order, each with `locator`. Statuses are `redriven`, `not_found`, `not_redrivable` and `event_id_mismatch`. Advisory events are not redrivable, so an advisory DLQ letter from a Raft cell is replayed from the topic, not the runtime.
 - **HTTP scope (C4).** `GET /v1/events` on a Raft cell reads the sealed events page by page: at most 1 000 per page,
   tenant-scoped under a tenant-bound token. The response header `x-seam-events-next-cursor` carries an **opaque**
   cursor, present iff the read is not complete; the client sends it back as `?cursor=` for the next page and stops
@@ -1799,17 +1716,12 @@ RedriveOutcome       { …; optional seam.event.v1.ChainLocator locator = 5; }
   from no cursor; seals on the chain in progress or on a chain ahead (including a new chain) appear in this one. The
   cursor stays a few hundred bytes whatever the number of chains; its content is not a contract. A malformed cursor
   is `400`, one naming another tenant's chain under a tenant binding is `403`, and a position past its chain's
-  projected watermark is `locator_ahead_of_chain`. `drain=true` is still `ack_drain_on_raft_cell`. On an outbox cell
-  any `cursor` is `locator_cursor_on_outbox_cell`, and the read is the relay peek as before (no cursor, no header).
-- **HTTP redrive (#2581).** `POST /v1/events/redrive` takes the same cursors as gRPC: body `{tenant, from_locator?,
-  to_flow_seq?, from_seq?, to_seq?, event_id?}`, where `from_locator` is the six-member chain-locator JSON
+  projected watermark is `locator_ahead_of_chain`. `drain=true` is still `ack_drain_on_raft_cell`.
+- **HTTP redrive (#2581).** `POST /v1/events/redrive` takes the same cursors as gRPC: body `{tenant, from_locator, to_flow_seq?, event_id?}`, where `from_locator` is the six-member chain-locator JSON
   (`tenant`, `flow_id`, `env`, `version`, `stripe`, `flow_seq`, each required). The body is strict: an unknown member,
-  at the top or inside `from_locator`, is a `400`; `null` reads as absent. The checks run in gRPC's order. On a Raft
-  cell: no `from_locator` → `offset_cursor_on_raft_cell` (even with `from_seq` present); then a *present*
-  `from_seq`/`to_seq` beside it → `400` (gRPC, without presence, refuses a non-zero one); then the locator rules above.
-  On an outbox cell: `from_locator` → `locator_cursor_on_outbox_cell`; `to_flow_seq` → `400`; no `from_seq` → `400`.
-  Each outcome is `{status, event_id?, locator?, seq?, redrive_seq?}`: `locator` exactly on a Raft cell, `seq` (and
-  `redrive_seq` when re-driven) exactly on an outbox cell — HTTP never sends the retired `seq: 0`. The control plane's
+  at the top or inside `from_locator` (`from_seq`/`to_seq` included), is a `400`; `null` reads as absent. A body
+  without `from_locator` is a `400`; then the locator rules above apply. Each outcome is
+  `{status, event_id?, locator?}`. The control plane's
   `POST /api/control-plane/mgmt/events/redrive` forwards to this route.
 - **Evidence export on a Raft cell** writes each decision chain's sealed events from `flow_seq` 0 to its projected
   watermark, chains in chain-key byte order, then the advisory outbox rows still retained. It refuses a chain with a
@@ -1845,7 +1757,8 @@ RedriveOutcome       { …; optional seam.event.v1.ChainLocator locator = 5; }
 
 ### Chain key and genesis (`chain_bundle` v2 — normative) — Flows W1, train 1
 
-A chained event's tag 29, its `stream_id` (tag 27) and its `tenant` name one **chain key**:
+*Historical:* the `chain` field (tag 29) that carried this key was deleted at T2 (SB-F7); the key and genesis derivation below describe
+the retired `chain_bundle` v2 format. A chained event's chain key, its `stream_id` (tag 27) and its `tenant` named one **chain key**:
 
 ```
 ChainKey   = (kind, stream_id, tenant, flow_id, env, version)
@@ -1871,11 +1784,11 @@ genesis(K) = SHA-256( P("seam.audit.chain-genesis.v2") ‖ P([kind]) ‖ P(strea
   / `tenant_key_has_flow`).
 - **The link rule is unchanged** (`checksum = SHA-256(prev_checksum ‖ digest)`). On a `flow-env`-scheme chain
   the first entry's `prev_checksum` is `genesis(K)`, never 32 zero bytes. A verifier derives K from each entry,
-  requires one K and `chain.seq` = the entry's index along the chain, and refuses a first entry that does not
+  requires one K and the entry's index along the chain, and refuses a first entry that does not
   link to `genesis(K)`. So an entry relabelled into a sibling chain, or re-stamped onto another stream, fails
   at its link.
 - **No writer in W1.** Nothing appends under a chain key yet (the W4 writer). A `tenant`-scheme chain keeps the
-  zero genesis and carries no tag 29.
+  zero genesis.
 - **Vectors (`chain_bundle` v2).** All generated by `crates/seam-store/tests/chain_bundle_golden.rs`
   (`BLESS_GOLDEN=1`) and pinned by the hub: `fixtures/chain/chain_genesis_vectors.json` (five geneses —
   cell, tenant, sandbox v1, sandbox v2, live — with preimages and the refusals),
@@ -1884,9 +1797,15 @@ genesis(K) = SHA-256( P("seam.audit.chain-genesis.v2") ‖ P([kind]) ‖ P(strea
   `fixtures/chain/chain_head_attestation_v3_vectors.json`, `fixtures/chain/chain_manifest_vectors.json` and
   `fixtures/chain/erasure_certificate_v2_vectors.json` (below), and (SB-P6.5)
   `fixtures/chain/erasure_certificate_v3_vectors.json`. Signatures use a published TEST key (seed
-  32 × `0x5e`). `fixtures/flow_ref_unsealed_vectors.json` (HUB A3) shows tags 28/29 move no sealed byte.
+  32 × `0x5e`). `fixtures/flow_ref_unsealed_vectors.json` (HUB A3) shows tag 28 (and, historically, tag 29) moves no sealed byte.
 
 ### Chain artifacts v2 — attestation v3, `CHAIN_MANIFEST`, erasure certificate v2 (train 1 — normative, NO WRITER YET)
+
+> **`CHAIN_MANIFEST` and attestation v3: not emitted; replaced later by a per-tenant signed tick.** Their
+> writer is deleted (old-engine-gone/offline-check-delete); `seam-verify` refuses a `CHAIN_MANIFEST` event
+> (`OLD CHAIN SIGNING`, by its payload or its kind). A chain-keyed stream (historical: it carried tag 29, deleted at T2; a Postgres cell's
+> outbox) is still walked link by link, unsigned; `seam-verify chain --issuer` on one is refused (exit 2,
+> `NO SIGNATURE TO CHECK`), never answered verified.
 
 Format only: the runtime builds these bytes (`seam_types::chain`), nothing appends them yet, and this
 build's verifiers (`VerifyPartyAttestation`, `seam-verify`) verify v1/v2 attestations and v1 certificates
@@ -1984,11 +1903,11 @@ ChainManifestEntry { flow_id = 1; env = 2; len = 3; head = 4; state = 5; version
   after a v3 one on the same tenant chain is `MANIFEST_DOWNGRADE`.
 
 - The tenant's declared flow chains, signed (fields 1-8, 10 and 11, preimage above). It is appended to the
-  **tenant** chain (`chain.kind = 1`), envelope `classification` `Internal`, `namespace` `""`, entry id
+  **tenant** chain (chain kind 1), envelope `classification` `Internal`, `namespace` `""`, entry id
   `chain-manifest:<tenant_len>`.
 - **Since 0.117.0 (W5, D-163) the manifest signs the tenant head it follows.** `tenant_len` is the tenant
   chain's length before the manifest's entry and `tenant_head` that chain's head (`genesis(K)` at 0): the
-  entry sits at `chain.seq = tenant_len` with `prev_checksum = tenant_head`, else
+  entry sits at chain position `tenant_len` with `prev_checksum = tenant_head`, else
   `MANIFEST_TENANT_HEAD_MISMATCH`. The writer appends it only while the tenant head is still the signed one
   (a moved head writes nothing; the next pass re-signs). A verified manifest therefore covers the tenant
   chain as an attestation does, as well as every flow chain it lists. Domain `v1` manifests (no fields
@@ -2118,7 +2037,7 @@ DecisionSealed {
 }
 GateSeal {
   seal_status:    int32                    // tag 1 — as seam.api.v1 SealStatus: 0 UNSPECIFIED, 1 ANSWER, 2 GATE_UNAVAILABLE,
-                                           //   3 EXPLORE_REFUSED, 4 EXPLORE_PREPARED, 5 GATE_DISAGREES
+                                           //   3 EXPLORE_REFUSED, 4 EXPLORE_PREPARED, 5 GATE_DISAGREES, 6 PERSON_DECIDED
   answer_status:  string?                  // tag 2 — decision-api's answer status, an OPEN string
   case_digest:    string                   // tag 3 — sha256:<64 lowercase hex>, the v2 inputs_hash
   unit_digest:    string?                  // tag 4 — decision-api's unit digest, lowercase hex, no prefix: HMAC
@@ -2140,9 +2059,9 @@ GateSeal {
 re-verified v2 answer and the session's ask record. The runtime never parses decision-api's opaque block from
 the record to derive them.
 
-| tag | `seal_status` 1 (answer) | 2 (gate unavailable) | 3 / 4 / 5 (explore refused, explore prepared, gate disagrees) |
+| tag | `seal_status` 1 (answer) | 2 (gate unavailable) | 3 / 4 / 5 / 6 (explore refused, explore prepared, gate disagrees, person decided) |
 |---|---|---|---|
-| 1 `seal_status` | 1 | 2 | 3, 4 or 5 |
+| 1 `seal_status` | 1 | 2 | 3, 4, 5 or 6 |
 | 2 `answer_status` | the answer's | absent | the answer's |
 | 3 `case_digest` | the answer's `inputs_hash` | the ask's `inputs_hash` | the answer's `inputs_hash` |
 | 4/5 `unit_digest`/`unit_key_id` | the answer's unit (key only for a business-event unit) | absent | the answer's unit |
@@ -2157,6 +2076,13 @@ the record to derive them.
 | 14 `prereg_digest` | the answer's, present iff the lifecycle is `settling` | absent | the answer's, if present |
 
 `ask_id` is present whenever an ask was minted, which is every gated seal.
+
+`seal_status` 6 (`person_decided`, [person-decision.v1](person-decision.v1.md)) is a person's decision on a routed
+case, never an automated one: its `gate_arm` is always 0 and its `unit_ref` always absent. The person's identity and
+signature stay inside the encrypted commitment; the event carries the kind alone, with no schema change. A consumer
+that counts automated decisions MUST NOT count it as one; one that does not know 6 treats it as 0 (`UNSPECIFIED`),
+by the closed-set rule below, never as an answer. The canonical `seam_event.proto` comment on tag 1
+still lists 1-5; the number passes through unchanged.
 
 - **Advisory, outside every digest.** The sealed record is the evidence: record format v7, its Gate outcome
   framed under `seam-gate-digest:v2` and bound by the record digest. `gate` is a convenience mirror of facts that
@@ -2236,26 +2162,11 @@ an action to the exempt set is a spec change, not a code-only change.
 On a **Raft cell** no relay reports: the publisher drains the outbox per row and marks what it handled `published`,
 and only marked rows past the window below are pruned. The rest of this section is the Postgres cell.
 
-The outbox is **garbage-collected against the relay's durably-consumed cursor**, never against the
-operator ack-drain's `published` flag. A consumer relaying the outbox (e.g. `seam-connectors`) reports its
-progress with `SeamEvents.ReportEventsConsumed(consumed_cursor)`; the runtime keeps a durable, **monotone**
-high-water from it (a lower re-report is ignored) and prunes a row only when it is **both** below that
-cursor **and** older than the fixed retention window (**8 days** — #1176: an operator re-drive by
-reference needs the original row for as long as the DLQ keeps the letter, 7 days, plus a day of delivery
-lag), always
-retaining the current max-`seq` row so the `seq` allocator cannot regress.
-
-- **Never pruned below what the relay needs.** Because prune deletes only `offset < consumed_cursor`, a row
-  at or above the cursor is never removed — so the relay's contiguous resume (`from_seq = last + 1`) can
-  never skip a deleted row and mis-read the gap as a chain violation.
-- **`consumed_cursor` MUST be the relay's contiguous-delivery high-water.** It is the first offset the relay
-  has **not** durably delivered downstream. The relay **must stop the cursor at the first row it could not
-  deliver** (an undecodable/poison row it skipped on the follow-tail) — never advance past it — so that row
-  stays `>= cursor` and is preserved for repair. Reporting a cursor past a skipped row would let the runtime
-  prune an undelivered row.
-- **Before any relay reports**, the cursor is absent and prune is a **strict no-op**: the outbox grows but
-  is never corrupted. `ReportEventsConsumed` requires the operator `events:consume` scope (it drives a
-  destructive prune).
+`SeamEvents.ReportEventsConsumed`, `ReportConsumedRequest` and the relay-consumed cursor (`consumed_cursor`) were
+deleted at T2 (SB-F7). No consumer reports progress to the runtime any more. The store still prunes a Postgres cell's
+row only below that cursor and past the fixed retention window (**8 days** — #1176: an operator re-drive by reference
+needs the original row for as long as the DLQ keeps the letter, 7 days, plus a day of delivery lag), so with nothing
+advancing the cursor the prune there is a strict no-op: the outbox grows but is never corrupted. See [Retirement (T2)](#retirement-t2-seq-tenant_seq-and-the-seq-cursors--sb-f1).
 
 ## Record digest
 
@@ -2956,9 +2867,8 @@ never a string.
 is **omitted** — never `null`, never `{}`. A projection carrying an empty `tenant_snapshot_id` is
 malformed; the runtime's decoder refuses it.
 
-`flow_ref` (tag 28) projects as `{"flow_id", "rev", "env"}` and `chain` (tag 29) as
-`{"flow_id", "env", "seq", "kind"}`, every member always written (`"kind": 0` included); a decoder refuses
-either object with a member missing. Both keys are omitted when absent (§Flow attribution `flow_ref` and chain key `chain`).
+`flow_ref` (tag 28) projects as `{"flow_id", "rev", "env"}`, every member always written; a decoder refuses
+the object with a member missing. The key is omitted when absent (§Flow attribution `flow_ref`).
 
 > **Note:** an in-core signed-webhook emitter (signing the JSON body, carrying the `prev_checksum`/head
 > range) is **not built** — there is no HTTP delivery loop or body-signing in the runtime today, only this
@@ -2977,8 +2887,8 @@ A breaking change bumps to `seam-event.v2`; the runtime may emit both during a m
 S-3 (tags 31-33, the Merkle batch link) is likewise a contract break inside `seam-event.v1`: the chain
 link changed, and a verifier that does not fold the batch proof reports every link broken.
 SB-F1 (tag 34, `chain_locator`, and the T2 retirement of `seq`/`tenant_seq`) is a `seam-event.v1` change too.
-T1 only adds the field, which a tolerant reader ignores; T2 deletes tags 3 and 25 and the seq cursors and
-reserves the tags, a removal inside `seam-event.v1` that the T1 replacement makes safe
+T1 only added the field, which a tolerant reader ignores; T2 deleted tags 3, 25 and 29 and the seq cursors and
+reserved the tags, a removal inside `seam-event.v1` that the T1 replacement makes safe
 ([Retirement (T2)](#retirement-t2-seq-tenant_seq-and-the-seq-cursors--sb-f1)).
 
 A new record-digest formula retires the previous one outright — there is one formula per build, no

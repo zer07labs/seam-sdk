@@ -413,7 +413,7 @@ def _management_auth(
 class EventStream:
     """One ``StreamEvents`` call: iterable like the generator it replaced, plus deliberate cancellation.
 
-    **Lazy**, exactly as the generator was: nothing is sent — the RPC, and with it any ``ack`` — until
+    **Lazy**, exactly as the generator was: nothing is sent — not even the RPC — until
     the first iteration. Iteration errors surface typed (:class:`~seam_sdk.errors.SeamRpcError`), at
     iteration time, unchanged.
 
@@ -884,7 +884,6 @@ class SeamAdminClient:
         stream_id: str,
         from_locators: Optional[Iterable[Union[ChainLocator, ev.ChainLocator]]] = None,
         follow: bool = False,
-        ack: bool = False,
         timeout: Optional[float] = None,
     ) -> "EventStream":
         """Server-stream sealed ``seam-event.v1`` events. Two modes:
@@ -906,8 +905,9 @@ class SeamAdminClient:
         streamed, ordered within a chain and not across chains; dedup by ``event_id``. With
         ``follow=False`` the stream closes after at most 1000 events, caught up or not: repeat from the
         advanced cursor until it yields nothing. A position past the chain's end is
-        ``FAILED_PRECONDITION`` (``locator_ahead_of_chain``). ``from_locators`` with ``ack=True``, a
-        malformed or ``_control`` position, or a chain named twice raises :class:`ValueError` here.
+        ``FAILED_PRECONDITION`` (``locator_ahead_of_chain``). A malformed or ``_control`` position, or a
+        chain named twice, raises :class:`ValueError` here. (The outbox drain's ``ack`` was deleted from
+        the contract with ``seq``: the publisher owns delivery, and a stream read marks nothing.)
 
         ``stream_id`` is REQUIRED: the delivery stream this relay is bound to, its configured
         ``SEAM_STREAM_ID`` (k8s P7). The runtime refuses a stream that is not its own, empty included,
@@ -915,11 +915,8 @@ class SeamAdminClient:
         pointed at the wrong cell fails instead of consuming. It is never discovered from the server it
         exists to check; an empty value raises :class:`ValueError` here without a round trip.
 
-        ``ack`` is **drain-only** by contract; ``ack=True`` with ``follow=True`` raises
-        :class:`ValueError` here rather than sending a request the proto declares meaningless.
-
         Returns an :class:`EventStream` of :class:`ev.SeamEvent` — iterable exactly like the generator
-        it replaced, and **lazy** like it too: NOTHING is sent (the ack included) until the first
+        it replaced, and **lazy** like it too: NOTHING is sent until the first
         iteration, so constructing the stream commits to nothing. The handle adds :meth:`EventStream.cancel`
         for deliberately ending a live tail. Iterate in a thread/task for ``follow=True`` (it blocks).
 
@@ -929,19 +926,9 @@ class SeamAdminClient:
         outlives the number. Set it only for a bounded drain (``follow=False``), where "this should
         have finished by now" is a meaningful statement."""
         _require_stream_id(stream_id)
-        if ack and follow:
-            raise ValueError(
-                "ack is drain-only: ack=True cannot be combined with follow=True "
-                "(a live tail is cursor-based and never acks)"
-            )
-        if from_locators is not None and ack:
-            raise ValueError(
-                "ack=True cannot be combined with from_locators: a Raft cell has no ack drain"
-            )
         req = pb.StreamEventsRequest(
             stream_id=stream_id,
             from_locators=_stream_cursor(from_locators or ()),
-            ack=ack,
             follow=follow,
         )
         return EventStream(lambda: self._events.StreamEvents(req, timeout=timeout))

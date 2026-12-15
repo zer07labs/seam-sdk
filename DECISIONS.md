@@ -3848,3 +3848,25 @@ on that closed issue. It is the same rule: carry as passthrough, do not verify o
 Lasting fix still open: nothing makes a runtime release refresh these pins, so this drifts again on the next
 runtime change that touches either spec or a manifest-tracked message. Tracked in the PR description.
 
+
+## 2026-12-15 — `PersonDecision` lands on the contract; the SDK records it and does not carry it yet (old-engine-gone/sdk-release)
+
+- **Decided by:** Opus, while regenerating #562 against `buf.build/zer07labs/seam` after seam-runtime#2821.
+  The same BSR push carried seam-runtime#2816 ("The runtime's readers check a person's decision from the
+  record"), so `check-contract.sh` refused four fields and two enum values as NOT IN THE MANIFEST:
+  `CommitRequest/person_decisions`, `PersonDecision/{participant,proof,reason}`,
+  `ExplanationKind#EXPLANATION_KIND_PERSON_DECISION`, `SealStatus#SEAL_STATUS_PERSON_DECIDED`.
+- **What it is.** An opt-in Commit input: a routed (`escalate`) case may carry one signed `PersonDecision`, and
+  the runtime then seals it as `person_decided` with one `person_decision` explanation entry.
+- **Why not wire it here.** This PR removes the outbox `seq` surface; a person-decision feature is a third,
+  unrelated change, and its signing input (`seam-person-decision-v1`) needs its own vectors in five
+  languages. Scope is frozen to the removal.
+- **What deferring costs, precisely.** No client can SEND a person decision yet (the capability is just
+  unavailable, the `GetEscalationDelivery` posture above). A READER that recomputes the
+  `seam-explanation-digest:v2` frame of a record carrying a `person_decision` entry fails CLOSED:
+  `EXPLANATION_KINDS` in every language does not list the word, so the digest is refused as an unknown
+  kind, never silently accepted. Nothing verifies wrongly; one new kind of record does not verify offline
+  until the word lands.
+- **Re-open trigger and owner.** Trigger: the first consumer that commits or verifies a person decision.
+  Owner: whoever next touches the explanation digest. Add `person_decision` to `EXPLANATION_KINDS` in
+  every language with the runtime's vectors, and wire `person_decisions` into the Commit builders.

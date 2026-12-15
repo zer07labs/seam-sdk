@@ -5,8 +5,7 @@ iterating, and the failure arrives partway through — possibly after you have a
 acted on several events. Both clients have a wrapper for this and neither wrapper was tested.
 
 The sync one (``SeamAdminClient.stream_events``) is live: it is how an operator drains the
-``seam-event.v1`` governance outbox, and ``ack=True`` marks the yielded rows published. An untyped
-error escaping mid-drain is the case where "how many events did I actually get before it broke" is a
+``seam-event.v1`` governance stream by chain position. An untyped error escaping mid-drain is the case where "how many events did I actually get before it broke" is a
 question with consequences.
 
 The aio one (``seam_sdk.aio._MappedStream``) is currently **unreachable through the public API** —
@@ -79,9 +78,9 @@ def test_a_mid_stream_abort_surfaces_typed_and_keeps_what_was_already_yielded(
 ):
     """The events consumed before the failure are real and must not be lost with the exception.
 
-    An ``ack=True`` drain has already marked them published server-side, so a consumer that
-    discarded them on error would silently drop governance events — the outbox is at-least-once,
-    but only if the consumer keeps what it received.
+    The caller's cursor has already advanced past them, so a consumer that discarded them on error
+    would silently drop governance events — the stream is at-least-once, but only if the consumer
+    keeps what it received.
     """
     servicer, addr = event_server
     servicer.abort_with = grpc.StatusCode.UNAVAILABLE
@@ -148,26 +147,25 @@ def test_a_clean_stream_ends_without_raising(event_server):
     )
 
 
-# ── The EventStream handle: drain-only ack, laziness, deliberate cancellation ────────────────────
+# ── The EventStream handle: no ack, laziness, deliberate cancellation ───────────────────────────
 
 
-def test_ack_with_follow_is_refused_client_side(event_server):
-    """The proto declares ``ack`` drain-only (a live tail is cursor-based and never acks). Sending
-    the pair anyway would leave the caller believing rows were being marked published while the
-    server ignores the flag — refused HERE, loudly, at call time."""
+def test_the_deleted_ack_option_is_refused(event_server):
+    """``StreamEventsRequest.ack`` was deleted from the contract with the outbox ``seq`` (tag 2 is
+    reserved). A caller still passing it must fail at the call, not believe rows are being marked."""
     _, addr = event_server
     with SeamAdminClient.connect(addr) as admin:
-        with pytest.raises(ValueError, match="drain-only"):
-            admin.stream_events(stream_id="s1", ack=True, follow=True)
+        with pytest.raises(TypeError, match="ack"):
+            admin.stream_events(stream_id="s1", ack=True)  # type: ignore[call-arg]
 
 
 def test_nothing_is_sent_until_the_first_iteration(event_server):
-    """The stream is lazy, and it matters most with ``ack=True``: constructing the stream must not
-    mark a single row published until the caller actually starts consuming."""
+    """The stream is lazy: constructing it must not reach the server until the caller actually
+    starts consuming."""
     servicer, addr = event_server
     servicer.abort = False
     with SeamAdminClient.connect(addr) as admin:
-        stream = admin.stream_events(stream_id="s1", ack=True)
+        stream = admin.stream_events(stream_id="s1")
         time.sleep(0.2)  # give a mistakenly-eager RPC time to land server-side
         assert servicer.calls == 0, "constructing the stream must send nothing"
         assert next(stream).event_id == "evt-1"
@@ -178,10 +176,10 @@ def test_cancel_before_first_iteration_never_sends_the_rpc(event_server):
     servicer, addr = event_server
     servicer.abort = False
     with SeamAdminClient.connect(addr) as admin:
-        stream = admin.stream_events(stream_id="s1", ack=True)
+        stream = admin.stream_events(stream_id="s1")
         assert stream.cancel() is True
         assert list(stream) == [], "a cancelled-before-start stream yields nothing"
-        assert servicer.calls == 0, "and the RPC (ack included) was never sent"
+        assert servicer.calls == 0, "and the RPC was never sent"
 
 
 class BlockingTail(rpc.SeamEventsServicer):

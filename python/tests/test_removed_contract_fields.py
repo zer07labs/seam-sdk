@@ -6,8 +6,10 @@ rather than left unread:
 
 - `seam.event.v1.SeamEvent`: `seq` (3), `tenant_seq` (25) and `chain` (29, the `ChainRef` message);
 - `seam.event.v1.EventRedriven`: `original_seq` (3);
-- `seam.api.v1`: the `from_seq` stream cursor, the `from_seq` / `to_seq` redrive range,
-  the per-seq redrive outcome numbers, and `ReportEventsConsumed` with its request.
+- `seam.api.v1`: the `from_seq` stream cursor and the outbox drain's `ack`, the `from_seq` /
+  `to_seq` redrive range, the per-seq redrive outcome numbers, `ReportEventsConsumed` with its
+  request, and `GetEscalationDelivery` with its `EscalationDeliveryView` (its answer was computed
+  from `ReportEventsConsumed` witnesses, so it would freeze and lie once that verb went).
 
 Each removed tag is `reserved` (number and name), so no later field can reuse it with another meaning.
 This reads the GENERATED stubs' descriptors (what every language is built from) and the committed
@@ -32,13 +34,14 @@ REMOVED_EVENT = {
     "EventRedriven": {3: "original_seq"},
 }
 REMOVED_API = {
-    "StreamEventsRequest": {1: "from_seq"},
+    "StreamEventsRequest": {1: "from_seq", 2: "ack"},
     "RedriveEventsRequest": {2: "from_seq", 3: "to_seq"},
     "RedriveOutcome": {1: "seq", 4: "redrive_seq"},
 }
 REMOVED_MESSAGES = [
     (ev_pb2, "ChainRef"),
     (api_pb2, "ReportConsumedRequest"),
+    (api_pb2, "EscalationDeliveryView"),
 ]
 
 
@@ -92,6 +95,14 @@ def test_report_events_consumed_rpc_is_gone():
     assert {"StreamEvents", "RedriveEvents"} <= methods
 
 
+def test_get_escalation_delivery_rpc_is_gone():
+    methods = set(
+        api_pb2.DESCRIPTOR.services_by_name["SeamAuthorization"].methods_by_name
+    )
+    assert "GetEscalationDelivery" not in methods
+    assert "GetEscalation" in methods
+
+
 @pytest.mark.parametrize(
     "manifest",
     [
@@ -112,7 +123,14 @@ def test_manifests_name_no_removed_field(manifest):
         for n in r.values()
     }
     gone |= {
-        e for e in entries if e.startswith(("ChainRef/", "ReportConsumedRequest/"))
+        e
+        for e in entries
+        if e.startswith(
+            ("ChainRef/", "ReportConsumedRequest/", "EscalationDeliveryView/")
+        )
     }
-    gone.add("SeamEvents/ReportEventsConsumed")
+    gone |= {
+        "SeamEvents/ReportEventsConsumed",
+        "SeamAuthorization/GetEscalationDelivery",
+    }
     assert not entries & gone, f"{manifest} still names {sorted(entries & gone)}"

@@ -131,8 +131,6 @@ def test_a_range_may_end_at_position_zero(cell):
 @pytest.mark.parametrize(
     "kwargs, exc",
     [
-        ({"from_locators": [A], "ack": True}, ValueError),  # a position never acks
-        ({"from_locators": [], "ack": True}, ValueError),
         (
             {"from_locators": [A, replace(A, flow_seq=9)]},
             ValueError,

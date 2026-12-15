@@ -103,8 +103,6 @@ test("redrive by position: one, and a range", async () => {
 test("a bad stream cursor is refused before the wire", () => {
   const { admin, streams } = raftCell();
   const bad: [object, new (...a: never[]) => Error][] = [
-    [{ fromLocators: [A], ack: true }, InvalidArgumentError], // a position never acks
-    [{ fromLocators: [], ack: true }, InvalidArgumentError],
     [{ fromLocators: [A, { ...A, flowSeq: 9n }] }, InvalidArgumentError], // same chain twice
     [{ fromLocators: [CONTROL] }, InvalidArgumentError], // carries no sealed decisions
     [{ fromLocators: [{ ...A, env: "prod" }] }, MalformedLocatorError],

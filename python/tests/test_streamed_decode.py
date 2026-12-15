@@ -257,7 +257,7 @@ def test_streamed_events_carry_a14_payloads_live(dual_plane):
     lifecycle = None
     sealed = None
     kinds_seen = set()
-    for ev in admin.stream_events(stream_id=STREAM_ID, follow=False, ack=False):
+    for ev in admin.stream_events(stream_id=STREAM_ID, follow=False):
         kinds_seen.add(
             ev.kind
         )  # every kind decodes; an unknown one would still iterate, never error

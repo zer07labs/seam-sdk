@@ -660,17 +660,15 @@ export class SeamAdminClient {
    * are streamed, ordered within a chain and not across chains; dedup by `eventId`. With `follow: false`
    * the stream closes after at most 1000 events, caught up or not: repeat from the advanced cursor until it
    * yields nothing. A position past the chain's end is `FAILED_PRECONDITION` (`locator_ahead_of_chain`).
-   * `fromLocators` with `ack: true`, a `_control` position, or a chain named twice throws {@link InvalidArgumentError} here, and a malformed chain {@link MalformedLocatorError}.
+   * A `_control` position or a chain named twice throws {@link InvalidArgumentError} here, and a malformed
+   * chain {@link MalformedLocatorError}. (The outbox drain's `ack` was deleted from the contract with
+   * `seq`: the publisher owns delivery, and a stream read marks nothing.)
    *
    * `streamId` is REQUIRED: the delivery stream this relay is bound to, its configured `SEAM_STREAM_ID`
    * (k8s P7). The runtime refuses a stream that is not its own, empty included, with
    * `FAILED_PRECONDITION` (`stream_id_mismatch`) before reading any event, so a relay pointed at the
    * wrong cell fails instead of consuming. It is never discovered from the server it exists to check;
    * an empty value throws a client-side {@link InvalidArgumentError} without a round trip.
-   *
-   * `ack` is drain-only (the proto contract): combining `ack: true` with `follow: true` throws a
-   * client-side {@link InvalidArgumentError} eagerly — a live tail never acks, and silently dropping
-   * either flag would corrupt the relay watermark.
    *
    * `signal` cancels the stream (e.g. to terminate a follow-tail): pass an `AbortController`'s signal
    * and `abort()` it; the iteration then rejects with a `Canceled`-coded error.
@@ -685,20 +683,10 @@ export class SeamAdminClient {
     streamId: string;
     fromLocators?: Iterable<ChainLocator>;
     follow?: boolean;
-    ack?: boolean;
     signal?: AbortSignal;
     timeoutMs?: number;
   }): AsyncIterable<SeamEvent> {
     requireStreamId("streamEvents", opts.streamId);
-    if (opts.ack && opts.follow) {
-      throw new InvalidArgumentError(
-        "streamEvents: ack is drain-only — a live tail (follow: true) never acks; drop one of the two flags",
-        Code.InvalidArgument,
-      );
-    }
-    if (opts.fromLocators !== undefined && opts.ack) {
-      throw invalid("streamEvents: ack cannot be combined with fromLocators — a Raft cell has no ack drain");
-    }
     const cursor = opts.fromLocators && { fromLocators: streamCursor(opts.fromLocators) };
     const events = this.events;
     return (async function* () {
@@ -708,7 +696,6 @@ export class SeamAdminClient {
             streamId: opts.streamId,
             ...cursor,
             follow: opts.follow ?? false,
-            ack: opts.ack ?? false,
           },
           { signal: opts.signal, timeoutMs: opts.timeoutMs },
         )) {

@@ -23,14 +23,27 @@ event's position is its `chain_locator` (chain + `flow_seq`). Each removed tag i
 
 - `seam.event.v1.SeamEvent`: `seq` (3), `tenant_seq` (25), `chain` (29) and the `ChainRef` message;
   `EventRedriven.original_seq` (3).
-- `seam.api.v1`: `StreamEventsRequest.from_seq` (1); `RedriveEventsRequest.from_seq` / `to_seq` (2, 3);
-  `RedriveOutcome.seq` / `redrive_seq` (1, 4); the `ReportEventsConsumed` RPC and `ReportConsumedRequest`.
+- `seam.api.v1`: `StreamEventsRequest.from_seq` (1) and `ack` (2); `RedriveEventsRequest.from_seq` / `to_seq`
+  (2, 3); `RedriveOutcome.seq` / `redrive_seq` (1, 4); the `ReportEventsConsumed` RPC and `ReportConsumedRequest`;
+  the `GetEscalationDelivery` RPC and `EscalationDeliveryView` (its answer came from `ReportEventsConsumed`
+  witnesses; this SDK never wrapped it).
+
+Shipped by seam-runtime#2821 (1a98cc4e0). Pair this SDK with a runtime image built from that commit or later
+(COMPATIBILITY.md §1, "Your runtime image pin must move with your SDK pin"): an older runtime still answers,
+but nothing here can ask it for an outbox position any more.
 
 Client changes, with no compatibility path (pin the previous SDK to keep them against an older runtime):
 
 - `stream_events` / `streamEvents` lose `from_seq` / `fromSeq`: resume with `from_locators` / `fromLocators`.
+- `stream_events` / `streamEvents` lose `ack`: the publisher owns delivery and a stream read marks nothing.
+  Passing it is now a `TypeError` (Python) / a type error (TypeScript).
 - `report_events_consumed` / `reportEventsConsumed` are deleted.
 - The seq-form `redrive_events` / `redriveEvents` are deleted: use `redrive_events_at` / `redriveEventsAt`.
+- `verify/` (seam-verify 0.18.0) drops tags 3, 25 and 29 from its event model.
+- The contract manifests record `PersonDecision` / `CommitRequest.person_decisions` and the
+  `PERSON_DECISION` / `PERSON_DECIDED` enum values (seam-runtime#2816) without wiring them: no client sends
+  one yet, and an offline explanation digest over a `person_decision` entry is refused as an unknown kind
+  (DECISIONS.md, 2026-12-15).
 - `scripts/check-contract.sh` retires its `ReportEventsConsumed` probe; exit code 4 is retired and never
   reused. `EVENTS=1` is accepted and no longer changes anything.
 

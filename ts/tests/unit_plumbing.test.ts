@@ -1,7 +1,7 @@
 // Server-free wrapper plumbing over a recording fake Transport: per-call deadlines (data plane 2s,
 // management plane 30s, streams unbounded), the SeamAdmin grant/party wrappers, the proto-owned
 // budget default (the server's, never a client-side 32), the coalescing ticket refresh (adopt, don't stampede),
-// the TRANSFORM protocol-violation error, and streamEvents' drain-only ack guard + AbortSignal
+// the TRANSFORM protocol-violation error, and streamEvents' request shape + AbortSignal
 // cancellation. Mirrors the Python suite's test_lifecycle_and_timeouts / test_ticket_lifecycle.
 
 import { test } from "node:test";
@@ -840,21 +840,13 @@ test("an unrecognized verdict (incl. UNSPECIFIED) throws UnknownVerdictError, ne
   });
 });
 
-// ── streamEvents: drain-only ack guard, unbounded default, AbortSignal cancellation ──────────────
-
-test("streamEvents throws eagerly on ack+follow (ack is drain-only per the proto)", () => {
-  const admin = new SeamAdminClient(fakeTransport([], () => ({})));
-  assert.throws(
-    () => admin.streamEvents({ streamId: "s1", ack: true, follow: true }),
-    (e: unknown) => e instanceof InvalidArgumentError && (e as InvalidArgumentError).code === Code.InvalidArgument,
-  );
-});
+// ── streamEvents: request shape, unbounded default, AbortSignal cancellation ────────────────────
 
 test("streamEvents sends the bound streamId (k8s P7)", async () => {
   const calls: Recorded[] = [];
   const admin = new SeamAdminClient(fakeTransport(calls, () => ({}), async function* () {}));
   for await (const _ of admin.streamEvents({ streamId: "prd", follow: true })) void _;
-  assert.deepEqual(calls[0]!.input, { streamId: "prd", follow: true, ack: false });
+  assert.deepEqual(calls[0]!.input, { streamId: "prd", follow: true }); // no `ack`: deleted with `seq`
 });
 
 test("an empty streamId throws before any RPC — an older runtime would ignore it and consume", async () => {

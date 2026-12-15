@@ -287,7 +287,7 @@ test(
       let lifecycle: SeamEvent | undefined;
       let sealed: SeamEvent | undefined;
       const kindsSeen = new Set<string>();
-      for await (const ev of admin.streamEvents({ streamId: STREAM_ID, follow: false, ack: false })) {
+      for await (const ev of admin.streamEvents({ streamId: STREAM_ID, follow: false })) {
         kindsSeen.add(ev.kind); // an unknown kind would still iterate, never throw
         if (ev.kind === "SESSION_LIFECYCLE") lifecycle = ev;
         else if (ev.kind === "DECISION_SEALED" && ev.payload?.decisionId === dec.decisionId)
