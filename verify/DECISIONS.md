@@ -600,7 +600,9 @@ runtime's own verifier in that commit:
   exists past the P9 wipe.
 * **`conformance/chain/chain_link_vectors.json` has no reader here.** Its rows are chain-keyed chains; the
   runtime re-cut them at 1a98cc4e0 with the key outside the events, and its own verifier walks none. The S-3
-  batch rules they exercised stay covered on the per-tenant walk by the unit tests in `src/verify.rs`.
+  batch rules they exercised stay covered on the per-tenant walk by the unit tests in `src/verify.rs`. It is
+  still re-copied at 1a98cc4e0, with `chain_manifest_vectors.json`, `flow_ref_unsealed_vectors.json` and
+  `proto/seam/event/v1/seam_event.proto`, so no vendored copy here holds bytes the runtime no longer publishes.
 * **An API change.** `wire::Event` and `ChainReport` lose public fields, `Uncovered::seq` becomes
   `event_id`, and `ChainSelector`, `ChainRefPb`, `chain_selected` and `boundary_agrees` are gone: **0.18.0**.
 * **Independence is untouched.** No new dependency.

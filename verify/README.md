@@ -576,7 +576,7 @@ Pinned by the hub-vendored vectors in `../conformance/v7/` (`tests/record_v7_vec
 | `docs/erasure-certificate.v1.md` | the certificate signing framing — **normative** |
 | `docs/evidence-bundle.v1.md` | the evidence bundle and its binding framing — **normative**, a verbatim pinned copy of the runtime's spec (see Drift) |
 | `docs/audit-anchor.md` | the out-of-band anchor |
-| `proto/seam/event/v1/seam_event.proto` | the canonical protobuf schema, a byte-verbatim copy of seam-runtime `crates/seam-api/proto/seam/event/v1/seam_event.proto` @ `8e579b2c` (seam-runtime#1959, the 0.121.0 train `dc1-trains/release-0121`, not yet merged: `AuthorizeEvaluated` tag 10 `subject_digest` reserved; before it, `37cb8115`, seam-runtime#1910 merged, the Flows W5 train, 0.117.0: `ChainManifest` fields 10/11) (it has no header to carry a pin, so the commit is recorded here; not checked by `check_vendored_spec.py`) |
+| `proto/seam/event/v1/seam_event.proto` | the canonical protobuf schema, a byte-verbatim copy of seam-runtime `crates/seam-api/proto/seam/event/v1/seam_event.proto` @ `1a98cc4e0` (seam-runtime#2821 merged: `seq` 3, `tenant_seq` 25, `chain` 29 and `ChainRef` deleted and reserved; before it, `8e579b2c`, seam-runtime#1959, `AuthorizeEvaluated` tag 10 `subject_digest` reserved) (it has no header to carry a pin, so the commit is recorded here; not checked by `check_vendored_spec.py`) |
 | `fixtures/erasure_certificate_vector.json` | a real signed certificate to check against |
 | `fixtures/evidence-bundle/` | four real bundles from the runtime's exporter (byte-exact: `.gitattributes` keeps git off them) |
 | `src/` | the reference implementation |

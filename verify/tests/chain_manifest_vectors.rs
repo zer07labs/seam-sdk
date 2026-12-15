@@ -1,6 +1,7 @@
 //! `CHAIN_MANIFEST` domain v3 (S-3 history boundary, seam-runtime#2039) and v2 (Flows W5, D-163,
 //! seam-runtime#1910) against the runtime's `conformance/chain/chain_manifest_vectors.json`, copied byte for
-//! byte from seam-runtime `fixtures/chain/` at `64ec782c4`:
+//! byte from seam-runtime `fixtures/chain/` at `1a98cc4e0` (re-cut without `seq`, `tenant_seq` and
+//! `chain`, seam-runtime#2821):
 //!
 //! * each `manifest` row (v3 `manifest_every_state`, v2 `manifest_v2_before_the_boundary`) decoded from BOTH projections (same event), its signed preimage, signed digest,
 //!   entry digest and Ed25519 signature under the vector's TEST issuer;

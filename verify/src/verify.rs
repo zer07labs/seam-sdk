@@ -2334,20 +2334,20 @@ mod tests {
         base64::engine::general_purpose::STANDARD.encode(b)
     }
 
-    /// One `AUDIT_ENTRY` link of tenant `acme` at `seq`, with an optional batch proof.
+    /// One `AUDIT_ENTRY` link of tenant `acme`, numbered `n` in its `event_id`, with an optional batch proof.
     fn audit(
-        seq: u64,
+        n: u64,
         prev: &[u8],
         digest: &[u8],
         checksum: &[u8],
         proof: Option<(u32, u32, &[crate::merkle::Hash])>,
     ) -> Event {
         let mut j = serde_json::json!({
-            "schema_version": "seam-event.v1", "event_id": format!("e{seq}"),
-            "occurred_at": 1_700_000_000_000u64 + seq, "tenant": "acme", "namespace": "ns",
+            "schema_version": "seam-event.v1", "event_id": format!("e{n}"),
+            "occurred_at": 1_700_000_000_000u64 + n, "tenant": "acme", "namespace": "ns",
             "classification": "Internal", "kind": "AUDIT_ENTRY",
             "prev_checksum": b64(prev), "digest": b64(digest), "checksum": b64(checksum),
-            "audit_entry": {"action": "config_install", "subject": format!("s{seq}"), "reason": "r"},
+            "audit_entry": {"action": "config_install", "subject": format!("s{n}"), "reason": "r"},
         });
         if let Some((i, n, path)) = proof {
             j["leaf_index"] = i.into();
