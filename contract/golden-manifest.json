@@ -100,6 +100,24 @@
       }
     },
     {
+      "name": "gate_block_v3_vector",
+      "sha256": "8a7776ccd83df6c4b763d0cb07660f14f69c28ab58c8bb5df4c0cfb670ad5bf7",
+      "copies": {
+        "seam-sdk": [
+          "conformance/v7/gate_block_v3_vector.json"
+        ]
+      }
+    },
+    {
+      "name": "person_decision_v1_vector",
+      "sha256": "4ba7e272efc15b281838d15920ad4ddbf227907b9626090d1f6f51be16021a8f",
+      "copies": {
+        "seam-sdk": [
+          "conformance/person_decision_v1_vector.json"
+        ]
+      }
+    },
+    {
       "name": "decision_ref_vectors",
       "sha256": "16252d69307f0ea483e212ccfae2edcf4d0fe1c55309270caf133ef12b564939",
       "copies": {
