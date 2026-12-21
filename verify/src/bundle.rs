@@ -1,4 +1,4 @@
-//! `seam-evidence-bundle.v2` — verify a self-contained evidence bundle directory from its files and a
+//! `seam-evidence-bundle.v3` — verify a self-contained evidence bundle directory from its files and a
 //! **pinned** issuer AID alone (`docs/evidence-bundle.v1.md` § Verifying).
 //!
 //! The six steps run in the spec's order and the first failure refuses:
@@ -13,8 +13,8 @@
 //!    the checksum names, and `chain_index` / `batch_boundary` put every window link of that chain on its
 //!    side of the S-3 history boundary.
 //! 4. **Commitment** — the TCT (when present) verifies against the pinned AID and binds this
-//!    Commitment's `seam-commitment-digest` under the one version its signed statement selects (v5, v6 or
-//!    v7; v7 with `gate_v2` and the chain's own env), after the person-decision reader rule and every voter
+//!    Commitment's `seam-commitment-digest` under the one version its signed statement selects (v5 to v8;
+//!    v7 and v8 with `gate_v2` and the chain's own env, v8 also with the disclosed `items` and `requester`), after the person-decision reader rule and every voter
 //!    record re-verifies (`src/voter.rs`); `supersedes` matches the chained payload's. Without a TCT the
 //!    version is v5, and a Gate body or an env is refused: nothing signed selects the version that frames it.
 //!    A `selection` block (option selection) is strictly decoded, frames field 9, and its winner, action,
@@ -33,10 +33,14 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 
 use crate::commitment::{
-    self, Commitment, CommitmentDigestVersion, ExplanationEntry, VoterVerification,
+    self, Commitment, CommitmentDigestVersion, CommitmentRefusal, ExplanationEntry,
+    VoterVerification,
 };
 use crate::gate_v3::GateSealBody;
-use crate::record_v7::{verify_record_v7_sealed_for, RecordV7};
+use crate::record_v7::{refused_for_unknown_item, verify_record_v7_sealed_for, RecordV7};
+use crate::record_v8::{
+    json_items_and_requester, public_field_needs_v8, ContentState, JsonBytes, Shown,
+};
 use crate::selection;
 use crate::stage_b::DecisionIdV2;
 use crate::verify;
@@ -44,8 +48,9 @@ use crate::wire::{Attestation, Event};
 
 /// The only format tag this build knows. Any other is refused (spec § Versioning).
 /// `v2` since S-3 (seam-runtime#2039): the `inclusion` block carries the batch proof and the S-3 history
-/// boundary; the spec file keeps its `evidence-bundle.v1.md` name.
-pub const FORMAT: &str = "seam-evidence-bundle.v2";
+/// boundary; `v3` with digest v8: `commitment.json` may carry `items` and `requester`, and `withheld` is
+/// checked against them. The spec file keeps its `evidence-bundle.v1.md` name.
+pub const FORMAT: &str = "seam-evidence-bundle.v3";
 
 /// The binding's signing domain.
 pub const BINDING_DOMAIN: &str = "seam.evidence-binding.v1";
@@ -58,6 +63,9 @@ pub enum BundleError {
     Usage(String),
     /// The bundle was read and **refused**. `step` is the spec's step number (1–6).
     Failed { step: u8, message: String },
+    /// The record is authentic and marks an item critical whose type this reader does not know. It is
+    /// refused, but it is not false: a newer reader may take it.
+    UnknownItem(String),
 }
 
 impl std::fmt::Display for BundleError {
@@ -65,6 +73,7 @@ impl std::fmt::Display for BundleError {
         match self {
             BundleError::Usage(m) => write!(f, "{m}"),
             BundleError::Failed { step, message } => write!(f, "step {step}: {message}"),
+            BundleError::UnknownItem(m) => write!(f, "step 4: {m}"),
         }
     }
 }
@@ -98,6 +107,13 @@ pub struct BundleReport {
     /// The option-selection outcome (seam-runtime 0.90.0). `None` means "not a selection decision" (no
     /// Commitment disclosed, or one with no `selection` block) and never "passed".
     pub selection: Option<selection::SelectionVerified>,
+    /// The state of the Commitment's content, `None` when no Commitment was disclosed. A bundle holds no
+    /// parts, so a record that needs them is `not_shown`.
+    pub content_state: Option<ContentState>,
+    /// The record seals a requester this bundle does not show.
+    pub requester_not_shown: bool,
+    /// The Commitment verified and its content is complete: the one value to act on.
+    pub answer: bool,
     /// The checks that passed, in order, as one human-readable line each.
     pub checks: Vec<String>,
     /// The manifest's `withheld` list, `(item, reason)`, verbatim. Part of what the reader is told.
@@ -422,7 +438,7 @@ struct Projected {
     rec: RecordV7,
     /// The version and digest the statement names; `None` without a TCT (v5, `identity: local-sealed`).
     statement: Option<commitment::SelectedStatement>,
-    /// The env a v7 digest frames: checked to be the chain's.
+    /// The env a v7 or v8 digest frames: checked to be the chain's.
     chain_env: Option<String>,
 }
 
@@ -436,6 +452,12 @@ fn project(
     decision_id: &str,
 ) -> Result<Projected, String> {
     let rule = |r: &str, why: &str| format!("commitment.json: {r}: {why}");
+    let (items, requester) = json_items_and_requester(raw, JsonBytes::Bundle)
+        .map_err(|e| format!("commitment.json: {e}"))?;
+    let needs_v8 = || {
+        public_field_needs_v8(items.as_ref(), requester.as_ref())
+            .map_err(|e| format!("commitment.json: {e}"))
+    };
     let gate_v1 = gate_bytes(raw, "gate")?;
     let gate_v2 = gate_bytes(raw, "gate_v2")?;
     let env = match raw.get("env") {
@@ -457,6 +479,7 @@ fn project(
                     .into(),
             );
         }
+        needs_v8()?;
         return Ok(Projected {
             rec: RecordV7::of_projection(c, None, Vec::new()),
             statement: None,
@@ -469,11 +492,19 @@ fn project(
         format!("commitment.json: the TCT's statement selects no digest version ({e})")
     })?;
     // Every version is named, so a new one does not compile until it is read here on purpose.
-    let gate_sealed = match statement.version {
-        CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 => false,
-        CommitmentDigestVersion::V7 => true,
+    let v8 = match statement.version {
+        CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 => None,
+        CommitmentDigestVersion::V7 => Some(false),
+        CommitmentDigestVersion::V8 => Some(true),
     };
-    if !gate_sealed {
+    let shown = if v8 == Some(true) {
+        Shown::check(items.as_ref(), requester.as_ref())
+            .map_err(|e| format!("commitment.json: {e}"))?
+    } else {
+        needs_v8()?;
+        Shown::none()
+    };
+    let Some(v8) = v8 else {
         if gate_v2.is_some() {
             return Err(rule(
                 "gate_body_v2_outside_v7",
@@ -502,23 +533,39 @@ fn project(
             statement: Some(statement),
             chain_env: None,
         });
-    }
+    };
     if gate_v1.is_some() {
         return Err(rule(
-            "v7_refuses_gate_body_v1",
-            "a v7 statement takes its Gate body from gate_v2, never gate",
+            if v8 {
+                "public_gate_v1"
+            } else {
+                "v7_refuses_gate_body_v1"
+            },
+            "a v7 or v8 statement takes its Gate body from gate_v2, never gate",
         ));
     }
-    let body = gate_v2.ok_or_else(|| {
-        rule(
+    if gate_v2.is_none() && !v8 {
+        return Err(rule(
             "v7_gate_v2_missing",
             "a v7 statement without the Gate body it binds",
+        ));
+    }
+    let gate = gate_v2
+        .map(|body| match GateSealBody::decode(&body) {
+            Ok(gate) => Ok((gate, body)),
+            Err(e) => Err(rule(e.rule(), "the Gate body (gate_v2) does not decode")),
+        })
+        .transpose()?;
+    let env = env.ok_or_else(|| {
+        rule(
+            if v8 {
+                "public_env_missing"
+            } else {
+                "v7_env_missing"
+            },
+            "a v7 or v8 statement without the chain's env",
         )
     })?;
-    let gate = GateSealBody::decode(&body)
-        .map_err(|e| rule(e.rule(), "the Gate body (gate_v2) does not decode"))?;
-    let env =
-        env.ok_or_else(|| rule("v7_env_missing", "a v7 statement without the chain's env"))?;
     if env != "sandbox" && env != "live" {
         return Err(rule(
             "env_not_sandbox_or_live",
@@ -529,7 +576,7 @@ fn project(
     let id = DecisionIdV2::parse(decision_id).map_err(|_| {
         format!(
             "commitment.json: env_not_the_placements: env '{env}' cannot be checked: decision id '{decision_id}' names no \
-             placement (a v7 record's id is a v2 id)"
+             placement (a v7 or v8 record's id is a v2 id)"
         )
     })?;
     let placed = id.placement().env().as_str();
@@ -540,7 +587,7 @@ fn project(
         ));
     }
     Ok(Projected {
-        rec: RecordV7::of_projection(c, Some((gate, body)), Vec::new()),
+        rec: RecordV7::of_projection(c, gate, Vec::new()).with_shown(shown),
         statement: Some(statement),
         chain_env: Some(env.to_owned()),
     })
@@ -622,13 +669,55 @@ const DISCLOSABLE: &[(&str, &str)] = &[
     ("policy", "policy.json"),
 ];
 
+/// What `v3` adds to the manifest's rules: a bundle carries no part of a held item, and `withheld` lists
+/// `items` or `requester` exactly once when `commitment` (`commitment.json`, when there is one) shows only
+/// its hash. `reason` is text for people and is not checked.
+pub fn check_part_names_and_withheld<'a>(
+    mut files: impl Iterator<Item = &'a str>,
+    withheld: Option<&serde_json::Value>,
+    commitment: Option<&serde_json::Value>,
+) -> Result<(), CommitmentRefusal> {
+    let shown = commitment
+        .map(|c| json_items_and_requester(c, JsonBytes::Bundle))
+        .transpose()?;
+    if let Some(name) = files.find(|f| f.starts_with("part-")) {
+        return Err(CommitmentRefusal::new(
+            "bundle_part_file",
+            format!("'{name}' is a name kept for parts, and a bundle carries none"),
+        ));
+    }
+    let Some((items, requester)) = shown else {
+        return Ok(());
+    };
+    let bad = |why: &str| CommitmentRefusal::new("bundle_withheld", why);
+    let listed: Vec<&str> = withheld
+        .and_then(serde_json::Value::as_array)
+        .and_then(|a| {
+            a.iter()
+                .map(|w| w.get("item").and_then(serde_json::Value::as_str))
+                .collect()
+        })
+        .ok_or_else(|| bad("'withheld' is not a list of objects that each name an 'item'"))?;
+    for (name, hash_only) in [
+        ("items", items.is_some_and(|i| i.raw.is_none())),
+        ("requester", requester.is_some_and(|r| r.raw.is_none())),
+    ] {
+        if listed.iter().filter(|w| **w == name).count() != usize::from(hash_only) {
+            return Err(bad(&format!(
+                "'withheld' and commitment.json disagree about '{name}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn check_manifest(dir: &Path, pinned: &str) -> Result<serde_json::Value, BundleError> {
     // A directory with no readable manifest is not a bundle this tool can read: exit 1, as for any
     // other unreadable input. Everything the manifest then LISTS is evidence, and a listed member
     // that is missing is a refusal (exit 2), never an IO error.
     let raw = std::fs::read(dir.join("manifest.json")).map_err(|e| {
         BundleError::Usage(format!(
-            "{}: cannot read manifest.json ({e}) — is this a seam-evidence-bundle.v2 directory?",
+            "{}: cannot read manifest.json ({e}) — is this a seam-evidence-bundle.v3 directory?",
             dir.display()
         ))
     })?;
@@ -683,6 +772,8 @@ fn check_manifest(dir: &Path, pinned: &str) -> Result<serde_json::Value, BundleE
              is unlinked from the chain, and a binding without its Commitment proves nothing",
         ));
     }
+    check_part_names_and_withheld(files.keys().map(String::as_str), None, None)
+        .map_err(|e| failed(1, format!("manifest.json: {e}")))?;
     for (name, meta) in files {
         // Flat directory: a listed name that could reach outside it is refused before it is opened.
         if name.is_empty()
@@ -1008,12 +1099,15 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
     let mut tct_verified = None;
     let mut voters_verified = None;
     let mut selection_outcome = None;
+    let mut content = None;
     if has("commitment.json") {
         let raw = parse_json(
             &read_member(dir, "commitment.json", 4)?,
             "commitment.json",
             4,
         )?;
+        check_part_names_and_withheld(std::iter::empty(), m.get("withheld"), Some(&raw))
+            .map_err(|e| failed(4, format!("manifest.json and commitment.json: {e}")))?;
         let c = parse_commitment(&raw).map_err(|e| failed(4, e))?;
         let block = parse_selection(&raw).map_err(|e| failed(4, e))?;
         let Projected {
@@ -1092,7 +1186,15 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
                     &payload.decision_id,
                     payload.sealed_at,
                 )
-                .map_err(|e| failed(4, tct_failed(e)))?;
+                .map_err(|e| {
+                    let unknown_item = refused_for_unknown_item(&e.to_string());
+                    let message = tct_failed(e);
+                    if unknown_item {
+                        BundleError::UnknownItem(message)
+                    } else {
+                        failed(4, message)
+                    }
+                })?;
                 tct_verified = Some(true);
                 checks.push(format!(
                     "the Commitment's TCT verifies against the pinned issuer's certified seal key, binds \
@@ -1100,9 +1202,13 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
                     version.domain()
                 ));
                 if let Some(env) = &chain_env {
-                    checks.push(format!(
-                        "a gated (v7) seal: its Gate body is bound by the TCT on the '{env}' chain"
-                    ));
+                    checks.push(if gate.is_some() {
+                        format!(
+                            "a gated seal: its Gate body is bound by the TCT on the '{env}' chain"
+                        )
+                    } else {
+                        format!("a seal without a Gate body, bound by the TCT on the '{env}' chain")
+                    });
                 }
                 st.commitment_digest
             }
@@ -1114,6 +1220,7 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
                     .into(),
             );
         }
+        content = Some(rec.public_state());
         if c.supersedes != payload.supersedes {
             return Err(failed(
                 4,
@@ -1245,6 +1352,10 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
         tct_verified,
         voters_verified,
         selection: selection_outcome,
+        content_state: content.map(|(state, _)| state),
+        requester_not_shown: content.is_some_and(|(_, hidden)| hidden),
+        // Every refusal has returned by now, so a Commitment that is here is verified.
+        answer: content.is_some_and(|(state, _)| state.answer(true)),
         checks,
         withheld,
     })

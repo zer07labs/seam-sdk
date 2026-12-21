@@ -1,6 +1,6 @@
 //! One sealed record, verified from the pinned issuer AID alone: the `commitment` subcommand's library.
 //!
-//! Two inputs, one rule set:
+//! Three inputs, one rule set:
 //!
 //! * **seamd's REST proof JSON** (`GET /v1/decisions/{id}/proof`, `CommitmentOut`: bytes as integer arrays or
 //!   base64, `gate_v2` the exact Gate body as an array, lowercase hex or `{"body": …}`, `selection` an object), optionally wrapped as
@@ -8,11 +8,14 @@
 //!   takes its Gate body from `gate_v2` and its chain env from `env`; a v5/v6 statement takes `gate` (body v1)
 //!   and `env` as its `0x05`/`0x06` trailers, and refuses `gate_v2`. A proof names no decision of its own: the
 //!   caller's `--decision` binds only when the verified TCT's `jti` names it, and is refused otherwise.
+//!   A v8 statement takes its env from `env` and its Gate body, when there is one, from `gate_v2`; only it may
+//!   have `items` and `requester` beside it.
+//! * **The same proof as a `seam.api.v1.Commitment` message** ([`verify_commitment_protobuf`]).
 //! * **A single-record export** (`{"record_export": {version, entry, seal_key_cert, inclusion}}`), verified by
 //!   [`crate::stage_b::verify_record_entry_v7`]; its header's decision id is the bound decision. Its inclusion
 //!   under a chain head (and so `admitted_at_ms`) is not checked offline.
 //!
-//! Then, on both: the reader rule for a person's decision ([`crate::person::check_person_route`]) under the
+//! Then, on all: the reader rule for a person's decision ([`crate::person::check_person_route`]) under the
 //! bound decision, the voter records ([`crate::voter::verify_commitment_voters_with_person`]) scoped to that
 //! decision's session, the Gate seal kind against its answer, and option selection when a block is carried. The route rule runs **before** the
 //! voter check, so a person's decision signed for another decision reports
@@ -27,10 +30,21 @@ use crate::commitment::{
 };
 use crate::gate_v3::GateSealBody;
 use crate::person::{check_person_route, PersonRoute};
-use crate::record_v7::{bound_seal_ms_tct, verify_record_v7_tct, RecordV7};
+use crate::record_v7::{
+    bound_seal_ms_tct, check_without_binding, refused_for_unknown_item, statement_signed_by,
+    verify_record_v7_claims, RecordV7, SealKeyCertBody,
+};
+use crate::record_v8::{
+    content_state, json_items_and_requester, public_field_needs_v8, ContentState, JsonBytes,
+    PartOutcome, ReadAs, Shown, ShownItems, ShownRequester,
+};
 use crate::selection::{encode_body, selection_digest, SelectionBlock};
-use crate::stage_b::{verify_record_entry_v7, DecisionIdV2, RecordEntryV7Refusal};
+use crate::stage_b::{
+    verify_record_entry_v7, ControlV1, DecisionIdV2, RecordEntryV7Refusal, RecordV1,
+};
 use crate::voter::ContentContext;
+use crate::wire::{CommitmentPb, ExplanationEntryPb};
+use prost::Message;
 use serde_json::Value;
 
 /// Why a record did not verify. The split is the CLI's exit code: `Usage` is 1, `Failed` is 2.
@@ -40,12 +54,15 @@ pub enum ProofError {
     Usage(String),
     /// Refused: the message leads with the rule name where one exists.
     Failed(String),
+    /// A critical item this version does not know (rule `unknown_item`). The record is not shown to be
+    /// false: a newer reader may take it. It is never answered from.
+    UnknownItem(String),
 }
 
 impl std::fmt::Display for ProofError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Usage(m) | Self::Failed(m) => f.write_str(m),
+            Self::Usage(m) | Self::Failed(m) | Self::UnknownItem(m) => f.write_str(m),
         }
     }
 }
@@ -72,6 +89,7 @@ pub struct ProofReport {
     pub input: ProofInput,
     pub commitment: Commitment,
     pub version: CommitmentDigestVersion,
+    pub commitment_digest: [u8; 32],
     pub explanation_digest: [u8; 32],
     pub env: Option<String>,
     /// The sealed Gate body (v2 or v3), bound by the TCT; its answer is read only by the route rule.
@@ -84,10 +102,26 @@ pub struct ProofReport {
     pub voters_verified: usize,
     /// `(winner_proposal_id, votes_linked)` when an option-selection block is carried.
     pub selection: Option<(String, usize)>,
+    /// What this reader has of the content behind the record.
+    pub content_state: ContentState,
+    /// There is a requester, and this form does not show it.
+    pub requester_not_shown: bool,
+    /// Whether the record may be answered from: it is verified, and its content is complete.
+    pub answer: bool,
 }
 
 fn failed(m: impl Into<String>) -> ProofError {
     ProofError::Failed(m.into())
+}
+
+/// A refusal of the record checks, which name an unknown critical item in their text.
+fn record_refused(at: &str, refusal: &str) -> ProofError {
+    let m = format!("{at}: {refusal}");
+    if refused_for_unknown_item(refusal) {
+        ProofError::UnknownItem(m)
+    } else {
+        ProofError::Failed(m)
+    }
 }
 
 /// A member of the wrong JSON type, spelling or range.
@@ -107,15 +141,73 @@ pub fn verify_commitment_document(
 ) -> Result<ProofReport, ProofError> {
     let root: Value = parse_no_duplicate_keys(raw.as_bytes())
         .map_err(|e| ProofError::Usage(format!("proof_malformed: not strict JSON: {e}")))?;
-    crate::verify::aid_to_key(pinned).map_err(|e| {
+    check_pinned(pinned)?;
+    match root.get("record_export") {
+        Some(export) => verify_export(export, pinned, decision, namespace, now_secs),
+        None => verify_public_form(
+            public_form_of_json(proof_of(&root, pinned)?)?,
+            decision,
+            &Seal::Pinned {
+                pinned,
+                namespace,
+                now_secs,
+            },
+        ),
+    }
+}
+
+/// [`verify_commitment_document`] for the bytes of a `seam.api.v1.Commitment` message.
+pub fn verify_commitment_protobuf(
+    raw: &[u8],
+    pinned: &str,
+    decision: Option<&str>,
+    namespace: Option<&str>,
+    now_secs: u64,
+) -> Result<ProofReport, ProofError> {
+    check_pinned(pinned)?;
+    verify_public_form(
+        public_form_of_protobuf(raw)?,
+        decision,
+        &Seal::Pinned {
+            pinned,
+            namespace,
+            now_secs,
+        },
+    )
+}
+
+/// Every check of a public form but the one that its token seals it (spec §7.1), against the bare signing
+/// key: for replaying `conformance/v8/`, whose tokens have no real certificate. Never a verification;
+/// that is [`verify_commitment_protobuf`].
+#[doc(hidden)]
+pub fn replay_public_form_without_binding(
+    raw: &[u8],
+    key: &[u8; 32],
+    decision: Option<&str>,
+) -> Result<ProofReport, ProofError> {
+    verify_public_form(
+        public_form_of_protobuf(raw)?,
+        decision,
+        &Seal::Replay { key },
+    )
+}
+
+/// [`replay_public_form_without_binding`] for the REST proof JSON.
+#[doc(hidden)]
+pub fn replay_public_json_without_binding(
+    c: &Value,
+    key: &[u8; 32],
+    decision: Option<&str>,
+) -> Result<ProofReport, ProofError> {
+    verify_public_form(public_form_of_json(c)?, decision, &Seal::Replay { key })
+}
+
+fn check_pinned(pinned: &str) -> Result<(), ProofError> {
+    crate::verify::aid_to_key(pinned).map(drop).map_err(|e| {
         ProofError::Usage(format!(
             "seal_key_cert_unverified: --issuer is not a usable AID: {e}"
         ))
-    })?;
-    match root.get("record_export") {
-        Some(export) => verify_export(export, pinned, decision, namespace, now_secs),
-        None => verify_proof(&root, pinned, decision, namespace, now_secs),
-    }
+    })
 }
 
 /// The `(tenant, session)` a decision id v2 names, for the voter check.
@@ -179,13 +271,25 @@ fn check_record(
 
 // ----- the single-record export ----------------------------------------------------------------------
 
-fn hex_decode(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn hex_decode(s: &str) -> Option<Vec<u8>> {
     if s.len() % 2 != 0 || !s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         return None;
     }
     (0..s.len() / 2)
         .map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok())
         .collect()
+}
+
+/// Why an exported entry's token was refused, when that is an unknown critical item: the entry reader has
+/// one answer for every refusal of the token.
+fn unknown_item_of(pinned: &str, entry: &[u8], cert: &[u8], now_secs: u64) -> Option<ProofError> {
+    let entry = RecordV1::decode(entry).ok()?;
+    let cert = SealKeyCertBody::decode(&ControlV1::decode(cert).ok()?.body)?;
+    let cert_ref = cert.cert_ref();
+    let rec = RecordV7::decode(&entry.body, &|r| (*r == cert_ref).then(|| cert.clone())).ok()?;
+    let env = entry.header.decision_id.placement().env().as_str();
+    let refusal = verify_record_v7_claims(pinned, &rec, Some(env), now_secs).err()?;
+    refused_for_unknown_item(&refusal).then(|| record_refused("record_v7_signature", &refusal))
 }
 
 fn verify_export(
@@ -212,6 +316,8 @@ fn verify_export(
         RecordEntryV7Refusal::PersonVoter(ref f) => {
             failed(format!("{}: voter verification: {f:?}: {f}", e.code()))
         }
+        RecordEntryV7Refusal::Signature => unknown_item_of(pinned, &entry, &cert, now_secs)
+            .unwrap_or_else(|| failed(format!("{}: {e:?}", e.code()))),
         _ => failed(format!("{}: {e:?}", e.code())),
     })?;
     let decision_id = v.decision_id.to_string();
@@ -224,13 +330,15 @@ fn verify_export(
         }
     }
     let rec = v.record;
-    let version = verify_record_v7_tct(
+    let (statement, _, _) = verify_record_v7_claims(
         pinned,
         &rec,
         Some(v.decision_id.placement().env().as_str()),
         now_secs,
     )
-    .map_err(|e| failed(format!("record_v7_signature: {e}")))?;
+    .map_err(|e| record_refused("record_v7_signature", &e))?;
+    // An export is the clear form a tool gave out, and no part comes with it.
+    let state = content_state(Some(&rec), ReadAs::Exported, |_, _| PartOutcome::NotTried);
     let explanation = explanation_digest(&rec.commitment.explanation).map_err(failed)?;
     let gate = rec.gate_v2.as_ref().map(|(g, _)| g);
     let (route, voters_verified, selection) = check_record(
@@ -243,7 +351,8 @@ fn verify_export(
     )?;
     Ok(ProofReport {
         input: ProofInput::RecordExport,
-        version,
+        version: statement.version,
+        commitment_digest: statement.commitment_digest,
         explanation_digest: explanation,
         env: Some(v.decision_id.placement().env().as_str().to_owned()),
         gate_v2: gate.cloned(),
@@ -252,6 +361,9 @@ fn verify_export(
         route,
         voters_verified,
         selection,
+        content_state: state,
+        requester_not_shown: false,
+        answer: state.answer(true),
         commitment: rec.commitment,
     })
 }
@@ -346,7 +458,9 @@ fn voter_verification_of(v: &Value) -> Result<VoterVerification, ProofError> {
 
 fn entry_of(i: usize, v: &Value) -> Result<ExplanationEntry, ProofError> {
     let at = |e: ProofError| match e {
-        ProofError::Usage(m) | ProofError::Failed(m) => failed(format!("{m} (explanation[{i}])")),
+        ProofError::Usage(m) | ProofError::Failed(m) | ProofError::UnknownItem(m) => {
+            failed(format!("{m} (explanation[{i}])"))
+        }
     };
     let kind = v
         .get("kind")
@@ -473,28 +587,34 @@ fn check_env_is_the_placements(env: Option<&str>, decision_id: &str) -> Result<(
     }
 }
 
-fn verify_proof(
-    root: &Value,
-    pinned: &str,
-    decision: Option<&str>,
-    namespace: Option<&str>,
-    now_secs: u64,
-) -> Result<ProofReport, ProofError> {
-    let c = match root.get("commitment") {
-        Some(c) if c.is_object() => {
-            match root.get("issuer_aid") {
-                None | Some(Value::Null) => {}
-                Some(named) if named.as_str() == Some(pinned) => {}
-                Some(named) => {
-                    return Err(failed(format!(
-                        "issuer_mismatch: the proof names issuer {named}, but you pinned '{pinned}'"
-                    )))
-                }
-            }
-            c
-        }
-        _ => root,
-    };
+/// The proof object of a document: itself, or its `commitment`, whose `issuer_aid` must be the pinned one.
+fn proof_of<'a>(root: &'a Value, pinned: &str) -> Result<&'a Value, ProofError> {
+    match root.get("commitment") {
+        Some(c) if c.is_object() => match root.get("issuer_aid") {
+            None | Some(Value::Null) => Ok(c),
+            Some(named) if named.as_str() == Some(pinned) => Ok(c),
+            Some(named) => Err(failed(format!(
+                "issuer_mismatch: the proof names issuer {named}, but you pinned '{pinned}'"
+            ))),
+        },
+        _ => Ok(root),
+    }
+}
+
+/// The public form of a sealed record as read from JSON or protobuf, before any check of its token.
+struct PublicForm {
+    /// Its `selection_digest` is that of `selection`.
+    commitment: Commitment,
+    published_explanation_digest: Vec<u8>,
+    selection: Option<SelectionBlock>,
+    env: Option<String>,
+    gate_v1: Option<Vec<u8>>,
+    gate_v2: Option<Vec<u8>>,
+    items: Option<ShownItems>,
+    requester: Option<ShownRequester>,
+}
+
+fn public_form_of_json(c: &Value) -> Result<PublicForm, ProofError> {
     let explanation = match c.get("explanation") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(a)) => a
@@ -511,24 +631,9 @@ fn verify_proof(
     };
     let governing_doc_sha256 = match c.get("governing_doc_sha256") {
         None | Some(Value::Null) => None,
-        Some(_) => {
-            let b = bytes_field(c, "governing_doc_sha256")?;
-            if b.len() != 32 {
-                return Err(failed(format!(
-                    "slot_length_not_32: `governing_doc_sha256` is {} bytes; a governing document digest is exactly 32",
-                    b.len()
-                )));
-            }
-            Some(b)
-        }
+        Some(_) => Some(bytes_field(c, "governing_doc_sha256")?),
     };
     let selection = selection_of(c)?;
-    let published = bytes_field(c, "explanation_digest")?;
-    if published.is_empty() {
-        return Err(failed(
-            "explanation_digest_missing: a proof publishes the digest of its explanation entries",
-        ));
-    }
     let signed_artifact = String::from_utf8(bytes_field(c, "signed_artifact")?)
         .map_err(|_| failed("tct_not_compact_jws: `signed_artifact` is not UTF-8"))?;
     let env = match c.get("env") {
@@ -536,13 +641,8 @@ fn verify_proof(
         Some(Value::String(e)) => Some(e.clone()),
         Some(_) => return Err(malformed("`env` is not a string")),
     };
-    let gate_v1 = gate_bytes(c, "gate")?;
-    let gate_v2 = gate_bytes(c, "gate_v2")?;
-    if gate_v1.is_some() && gate_v2.is_some() {
-        return Err(failed(
-            "gate_v1_and_v2: a record carries one Gate body, never both",
-        ));
-    }
+    let (items, requester) =
+        json_items_and_requester(c, JsonBytes::Rest).map_err(|r| failed(r.to_string()))?;
     let commitment = Commitment {
         id: required_str(c, "id")?,
         action: required_str(c, "action")?,
@@ -559,7 +659,194 @@ fn verify_proof(
         governing_doc_sha256,
         signed_artifact,
     };
+    Ok(PublicForm {
+        commitment,
+        published_explanation_digest: bytes_field(c, "explanation_digest")?,
+        selection,
+        env,
+        gate_v1: gate_bytes(c, "gate")?,
+        gate_v2: gate_bytes(c, "gate_v2")?,
+        items,
+        requester,
+    })
+}
 
+fn public_form_of_protobuf(raw: &[u8]) -> Result<PublicForm, ProofError> {
+    let bad = |m: String| failed(format!("public_message: {m}"));
+    let c = CommitmentPb::decode(raw).map_err(|e| bad(e.to_string()))?;
+    let entry = |e: ExplanationEntryPb| {
+        Ok(ExplanationEntry {
+            kind: match e.kind {
+                1 => "vote",
+                2 => "evaluation",
+                3 => "objection",
+                4 => "ballot",
+                5 => "proposal",
+                6 => "person_decision",
+                k => return Err(bad(format!("explanation kind {k} is not a known one"))),
+            }
+            .to_owned(),
+            participant: e.participant,
+            proposal_id: e.proposal_id,
+            value: e.value,
+            reason: e.reason,
+            confidence: e.confidence,
+            rationale_ref: e.rationale_ref,
+            voter_verification: match e.voter_verification {
+                None => None,
+                Some(v) => Some(VoterVerification {
+                    method: match v.method {
+                        1 => "pop",
+                        2 => "cp_signed",
+                        m => {
+                            return Err(bad(format!("verification method {m} is not a known one")))
+                        }
+                    }
+                    .to_owned(),
+                    principal: v.principal,
+                    content_digest: v.content_digest,
+                    issued_at_ms: v.issued_at_ms,
+                    expires_at_ms: v.expires_at_ms,
+                    signature: v.signature,
+                    signer_certificate: v.signer_certificate,
+                    tenant: v.tenant,
+                    namespace: v.namespace,
+                    session_id: v.session_id,
+                    opened_at_millis: v.opened_at_millis,
+                    issuer: v.issuer,
+                    audience: v.audience,
+                    accepted_at_ms: v.accepted_at_ms,
+                }),
+            },
+        })
+    };
+    let explanation = c
+        .explanation
+        .into_iter()
+        .map(entry)
+        .collect::<Result<_, _>>()?;
+    let selection = match c.selection {
+        None => None,
+        Some(s) => Some(SelectionBlock {
+            rule: s.rule,
+            rule_version: s.rule_version,
+            default_weight: s.default_weight,
+            weights: s
+                .weights
+                .into_iter()
+                .map(|w| (w.participant, w.weight))
+                .collect(),
+            tie: s.tie,
+            abstention: s.abstention,
+            min_ballots: s.min_ballots,
+            policy_version: s.policy_version,
+            rules_digest: s
+                .rules_digest
+                .try_into()
+                .map_err(|_| failed("selection_body: `rules_digest` is not 32 bytes"))?,
+            participants: s.participants,
+            on_behalf_of: s.on_behalf_of,
+            context: s
+                .context
+                .into_iter()
+                .map(|x| ContentContext {
+                    ctx_ref: x.ctx_ref,
+                    content_hash: x.content_hash,
+                })
+                .collect(),
+            winner_proposal_id: s.winner_proposal_id,
+        }),
+    };
+    Ok(PublicForm {
+        commitment: Commitment {
+            id: c.id,
+            action: c.action,
+            authority: c.authority,
+            supersedes: c.supersedes,
+            auth_method: c.auth_method,
+            trust_basis: c.trust_basis,
+            committer: c.committer,
+            explanation,
+            selection_digest: selection
+                .as_ref()
+                .map(|b| selection_digest(&encode_body(b)).to_vec()),
+            certificate_digest: None,
+            governing_doc_sha256: c.governing_doc_sha256,
+            signed_artifact: String::from_utf8(c.signed_artifact)
+                .map_err(|_| failed("token_header: `signed_artifact` is not a compact token"))?,
+        },
+        published_explanation_digest: c.explanation_digest,
+        selection,
+        env: c.env,
+        gate_v1: c.gate.map(|g| g.body),
+        gate_v2: c.gate_v2.map(|g| g.body),
+        items: c.items.map(|i| ShownItems {
+            digest: i.digest,
+            critical_types: i.critical_types,
+            raw: i.raw,
+        }),
+        requester: c.requester.map(|r| ShownRequester {
+            digest: r.digest,
+            raw: r.raw,
+        }),
+    })
+}
+
+/// What a public form's token is checked against.
+enum Seal<'a> {
+    Pinned {
+        pinned: &'a str,
+        namespace: Option<&'a str>,
+        now_secs: u64,
+    },
+    /// The bare signing key of the vectors, without the seal.
+    Replay { key: &'a [u8; 32] },
+}
+
+/// The chain env a v7 or v8 statement takes from the form.
+fn chain_env_of<'a>(env: Option<&'a str>, missing: &str) -> Result<&'a str, ProofError> {
+    match env {
+        None => Err(failed(missing)),
+        Some(e @ ("sandbox" | "live")) => Ok(e),
+        Some(e) => Err(failed(format!(
+            "env_not_sandbox_or_live: env {e:?} is not exactly sandbox or live"
+        ))),
+    }
+}
+
+fn verify_public_form(
+    form: PublicForm,
+    decision: Option<&str>,
+    seal: &Seal,
+) -> Result<ProofReport, ProofError> {
+    let PublicForm {
+        commitment,
+        published_explanation_digest: published,
+        selection,
+        env,
+        gate_v1,
+        gate_v2,
+        items,
+        requester,
+    } = form;
+    if published.is_empty() {
+        return Err(failed(
+            "explanation_digest_missing: a proof publishes the digest of its explanation entries",
+        ));
+    }
+    if let Some(d) = commitment.governing_doc_sha256.as_ref() {
+        if d.len() != 32 {
+            return Err(failed(format!(
+                "slot_length_not_32: `governing_doc_sha256` is {} bytes; a governing document digest is exactly 32",
+                d.len()
+            )));
+        }
+    }
+    if gate_v1.is_some() && gate_v2.is_some() {
+        return Err(failed(
+            "gate_v1_and_v2: a record carries one Gate body, never both",
+        ));
+    }
     let recomputed = explanation_digest(&commitment.explanation)
         .map_err(|e| failed(format!("explanation_digest_mismatch: {e}")))?;
     if published[..] != recomputed[..] {
@@ -575,19 +862,36 @@ fn verify_proof(
         ));
     }
     // The statement selects the version, and with it where the Gate body and env come from.
-    let (claims, _) =
-        verify_tct_envelope(pinned, &commitment.signed_artifact, now_secs).map_err(|e| {
-            failed(format!(
-                "the TCT does not verify against the pinned issuer: {e}"
-            ))
-        })?;
-    let version = select_from_ext(&claims["ext"])
-        .map_err(|r| {
-            failed(format!(
-                "the TCT's statement selects no commitment digest version: {r}"
-            ))
-        })?
-        .version;
+    let version = match *seal {
+        Seal::Pinned {
+            pinned, now_secs, ..
+        } => {
+            let (claims, _) = verify_tct_envelope(pinned, &commitment.signed_artifact, now_secs)
+                .map_err(|e| {
+                    failed(format!(
+                        "the TCT does not verify against the pinned issuer: {e}"
+                    ))
+                })?;
+            select_from_ext(&claims["ext"]).map_err(|r| r.to_string())
+        }
+        Seal::Replay { key } => statement_signed_by(key, commitment.signed_artifact.as_bytes()),
+    }
+    .map_err(|r| {
+        failed(format!(
+            "the TCT's statement selects no commitment digest version: {r}"
+        ))
+    })?
+    .version;
+    let shown = match version {
+        CommitmentDigestVersion::V8 => {
+            Shown::check(items.as_ref(), requester.as_ref()).map_err(|r| failed(r.to_string()))?
+        }
+        CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 | CommitmentDigestVersion::V7 => {
+            public_field_needs_v8(items.as_ref(), requester.as_ref())
+                .map_err(|r| failed(r.to_string()))?;
+            Shown::none()
+        }
+    };
     // Exhaustive over the versions: a new one does not compile until it says where its Gate body and env are.
     let (gate_v2, chain_env, gate_governing_run) = match version {
         CommitmentDigestVersion::V7 => {
@@ -601,20 +905,36 @@ fn verify_proof(
             })?;
             let gate = GateSealBody::decode(&body)
                 .map_err(|e| failed(format!("{}: the Gate body does not decode", e.rule())))?;
-            match env.as_deref() {
-                None => {
-                    return Err(failed(
-                        "v7_env_missing: a v7 statement without the chain's env",
-                    ))
-                }
-                Some("sandbox" | "live") => {}
-                Some(e) => {
-                    return Err(failed(format!(
-                        "env_not_sandbox_or_live: env {e:?} is not exactly sandbox or live"
-                    )))
-                }
+            let env = chain_env_of(
+                env.as_deref(),
+                "v7_env_missing: a v7 statement without the chain's env",
+            )?;
+            (Some((gate, body)), Some(env), Vec::new())
+        }
+        CommitmentDigestVersion::V8 => {
+            if gate_v1.is_some() {
+                return Err(failed(
+                    "public_gate_v1: a v8 statement takes its Gate body from `gate_v2`, never `gate`",
+                ));
             }
-            (Some((gate, body)), env.as_deref(), Vec::new())
+            let env = chain_env_of(
+                env.as_deref(),
+                "public_env_missing: a v8 statement without the chain's env",
+            )?;
+            let gate = gate_v2
+                .map(|body| match GateSealBody::decode(&body) {
+                    Ok(gate) => Ok((gate, body)),
+                    Err(e) => Err(failed(format!(
+                        "{}: the Gate body does not decode",
+                        e.rule()
+                    ))),
+                })
+                .transpose()?;
+            if let Some(b) = &selection {
+                crate::selection::decode_body(&encode_body(b))
+                    .map_err(|e| failed(format!("selection_body: {e}")))?;
+            }
+            (gate, Some(env), Vec::new())
         }
         CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 => {
             if gate_v2.is_some() {
@@ -642,50 +962,86 @@ fn verify_proof(
             (None, None, run)
         }
     };
-    let rec = RecordV7::of_projection(commitment, gate_v2, gate_governing_run);
-    verify_record_v7_tct(pinned, &rec, chain_env, now_secs).map_err(|e| {
-        failed(format!(
-            "the TCT does not verify against the pinned issuer, or it binds a different commitment: {e}"
-        ))
-    })?;
-    // The decision the record is bound to: `--decision`, once the verified TCT's `jti` names it.
-    let (bound, sealed_at_ms) = match decision {
-        None => (None, None),
-        Some(d) => match bound_seal_ms_tct(pinned, &rec, chain_env, now_secs, d).map_err(failed)? {
-            Some(ms) => {
-                match version {
-                    CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 => {}
-                    CommitmentDigestVersion::V7 => check_env_is_the_placements(chain_env, d)?,
-                }
-                (Some(d), Some(ms))
-            }
-            None => {
-                return Err(failed(format!(
-                    "record_v7_decision_binding: --decision: the record's signed token does not name decision {d:?}"
-                )))
-            }
-        },
-    };
+    let rec = RecordV7::of_projection(commitment, gate_v2, gate_governing_run).with_shown(shown);
     let gate = rec.gate_v2.as_ref().map(|(g, _)| g);
-    let (route, voters_verified, selection) = check_record(
-        &rec.commitment,
-        gate,
-        pinned,
-        bound,
-        namespace,
-        selection.as_ref(),
-    )?;
+    let (statement, bound, sealed_at_ms, checked) = match *seal {
+        Seal::Pinned {
+            pinned,
+            namespace,
+            now_secs,
+        } => {
+            let (statement, _, _) = verify_record_v7_claims(pinned, &rec, chain_env, now_secs)
+                .map_err(|e| {
+                    record_refused(
+                        "the TCT does not verify against the pinned issuer, or it binds a different commitment",
+                        &e,
+                    )
+                })?;
+            let sealed_at_ms = match decision {
+                None => None,
+                Some(d) => Some(bound_at(pinned, &rec, version, chain_env, now_secs, d)?),
+            };
+            let checked = check_record(
+                &rec.commitment,
+                gate,
+                pinned,
+                decision,
+                namespace,
+                selection.as_ref(),
+            )?;
+            (statement, decision, sealed_at_ms, checked)
+        }
+        Seal::Replay { key } => {
+            let statement = check_without_binding(&rec, key, chain_env, decision)
+                .map_err(|e| record_refused("the record's checks", &e))?;
+            let route = check_person_route(gate, &rec.commitment, decision, None)
+                .map_err(|e| failed(e.explain()))?;
+            (statement, decision, None, (route, 0, None))
+        }
+    };
+    let (route, voters_verified, selection) = checked;
+    let (content_state, requester_not_shown) = rec.public_state();
     Ok(ProofReport {
         input: ProofInput::Proof,
         version,
+        commitment_digest: statement.commitment_digest,
         explanation_digest: recomputed,
-        env,
+        env: env.clone(),
         gate_v2: gate.cloned(),
         decision_id: bound.map(str::to_owned),
         sealed_at_ms,
         route,
         voters_verified,
         selection,
+        content_state,
+        requester_not_shown,
+        answer: content_state.answer(true),
         commitment: rec.commitment,
     })
+}
+
+/// The seal millisecond of the record under the decision the caller names, which the verified token's `jti`
+/// must name too.
+fn bound_at(
+    pinned: &str,
+    rec: &RecordV7,
+    version: CommitmentDigestVersion,
+    chain_env: Option<&str>,
+    now_secs: u64,
+    decision: &str,
+) -> Result<u64, ProofError> {
+    let ms = bound_seal_ms_tct(pinned, rec, chain_env, now_secs, decision)
+        .map_err(failed)?
+        .ok_or_else(|| {
+            failed(format!(
+                "record_v7_decision_binding: --decision: the record's signed token does not name decision {decision:?}"
+            ))
+        })?;
+    match version {
+        CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 => {}
+        CommitmentDigestVersion::V7 | CommitmentDigestVersion::V8 => {
+            check_env_is_the_placements(chain_env, decision)?;
+        }
+    }
+    Ok(ms)
 }

@@ -121,9 +121,13 @@ data class Commitment(
     val env: String? = null,
     /**
      * `gate_v2 = 15` of a served v7 record: the exact Gate body v2 or v3 bytes. v7 needs it and [env] both,
-     * and refuses [gateBody] and [trailers]; v5 and v6 refuse it.
+     * and refuses [gateBody] and [trailers]; v5 and v6 refuse it. A v8 record may have none.
      */
     val gateV2: ByteArray? = null,
+    /** `items` of a served v8 record; `null` says the record has none. Every older version refuses it. */
+    val items: SealedItems.Field? = null,
+    /** `requester` of a served v8 record; `null` says the record names none. Every older version refuses it. */
+    val requester: SealedRequester.Field? = null,
 )
 
 /** One weight override of a [SelectionBlock]. */
@@ -725,7 +729,7 @@ object SeamCrypto {
         require(c.governingDocSha256 == null || c.governingDocSha256.size == 32) {
             "governing_doc_sha256 must be 32 bytes when present"
         }
-        return hashRow(
+        return hashSlots(
             digestRow(CommitmentVersion.V5),
             DigestInput(
                 c,
@@ -1177,17 +1181,20 @@ object SeamCrypto {
         // A person_decision record's session is the reader rule's to check (content_mismatch), below.
         commitmentVotersFailure(entries, issuer, session, personReader = true, bindPersonToDecision = false)
             ?.let { throw CommitmentRefusal(it) }
-        val gate = if (readsGateV2(version)) {
-            GateBlockV3.decodeGateSealBody(c.gateV2 ?: throw CommitmentRefusal("v7_gate_v2_missing"))
-        } else {
-            null
-        }
+        // v7 needs the block and refused a record without it when the digest was recomputed; v8 does not.
+        val gate = if (readsGateV2(version)) c.gateV2?.let(GateBlockV3::decodeGateSealBody) else null
         // person_decided is cross-checked inside the reader rule; the other kinds here, when the block reads.
         val kind = gate?.sealKind
         if (bound != null && gate != null && kind != null && kind != "person_decided") {
             GateBlockV3.answerFactsOf(gate)?.let { GateBlockV3.checkSealKind(kind, bound, gate.unitRef, c.action, it) }
         }
         val route = PersonDecision.checkPersonRoute(gate, c, bound, namespace)
+        // From v8 the authority alone tells an exploration; the rule above only sees an `explore` part.
+        if (version == CommitmentVersion.V8 && route != null && gate != null &&
+            GateBlockV3.answerFactsOf(gate)?.byExploration != false
+        ) {
+            throw CommitmentRefusal("seal_person_decided_with_explore")
+        }
         c.selection?.let { blk ->
             val r = verifySelection(blk, entries, c.action)
             if (!r.ok) throw CommitmentRefusal(r.result)
@@ -1266,6 +1273,9 @@ object SeamCrypto {
     /** Domain tag of the v7 commitment digest. */
     const val COMMITMENT_DIGEST_DOMAIN_V7 = "seam-commitment-digest:v7"
 
+    /** Domain tag of the v8 commitment digest. */
+    const val COMMITMENT_DIGEST_DOMAIN_V8 = "seam-commitment-digest:v8"
+
     /** Domain tag of the Gate digest v6 field 10 frames: SHA-256(F(tag) ‖ gate_body). */
     const val GATE_DIGEST_DOMAIN = "seam-gate-digest:v1"
 
@@ -1280,7 +1290,7 @@ object SeamCrypto {
     private val DOMAIN_MEMBERS = setOf("type", "commitment_digest", COMMITMENT_DIGEST_DOMAIN_MEMBER)
 
     /** A strict reader over one body; every overrun refuses with [truncated]. */
-    private class Reader(private val b: ByteArray, private var p: Int, private val truncated: String) {
+    internal class Reader(private val b: ByteArray, private var p: Int, private val truncated: String) {
         /** [n] is unsigned: a be64 length of 2^64-1 refuses as truncated, never wraps. */
         fun take(n: ULong): ByteArray {
             if (n > (b.size - p).toULong()) throw CommitmentRefusal(truncated)
@@ -1291,9 +1301,14 @@ object SeamCrypto {
 
         fun u8(): Int = take(1u)[0].toInt() and 0xff
 
+        /** An unsigned big-endian number of [n] bytes, at most 4. */
+        fun be(n: Int): Long = take(n.toULong()).fold(0L) { v, byte -> (v shl 8) or (byte.toLong() and 0xff) }
+
         fun be64(): ULong = ByteBuffer.wrap(take(8u)).long.toULong()
 
         fun framed(): ByteArray = take(be64())
+
+        fun rest(): ByteArray = take((b.size - p).toULong())
 
         val atEnd: Boolean get() = p == b.size
 
@@ -1302,7 +1317,7 @@ object SeamCrypto {
         }
     }
 
-    private fun strictUtf8(raw: ByteArray, rule: String): String =
+    internal fun strictUtf8(raw: ByteArray, rule: String): String =
         try {
             Charsets.UTF_8.newDecoder()
                 .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
@@ -1527,10 +1542,10 @@ object SeamCrypto {
 
     // ── One table for every commitment digest version ───────────────────────────────────────────
     //
-    // A version is one row of DIGEST_ROWS: its domain, its fields 1-12 in order, and how it reads a served
+    // A version is one row of DIGEST_ROWS: its domain, its fields from 1 in order, and how it reads a served
     // commitment. A new version is a new row that keeps the encoders it does not change.
 
-    /** What a field encoder reads: the commitment, its explanation digest and the fields 9-12. */
+    /** What a field encoder reads: the commitment, its explanation digest and the fields from 9. */
     private class DigestInput(val c: Commitment, val explanation: ByteArray, val f: CommitmentDigestFields)
 
     private class DigestRow(
@@ -1539,12 +1554,14 @@ object SeamCrypto {
         val namedInStatement: Boolean,
         /** The record is read from [Commitment.gateV2] and [Commitment.env], never from raw trailers. */
         val readsGateV2: Boolean,
+        /** This version seals the items and the requester. */
+        val sealsItems: Boolean = false,
         /** Rule an env refuses with whatever its value, or `null` when this version has field 12. */
         val refusesEnv: String?,
         val envNeedsGoverningDoc: Boolean,
         /** Fields 1 onwards (field 0 is the domain), in order. */
         val fields: List<(DigestInput) -> ByteArray>,
-        /** Fields 9-12 of a commitment as served; the flag says the caller runs the person-decision rule. */
+        /** The fields from 9 of a commitment as served; the flag says the caller runs the person-decision rule. */
         val project: (Commitment, Boolean) -> CommitmentDigestFields,
     )
 
@@ -1572,6 +1589,12 @@ object SeamCrypto {
         fields[3] = { supersedesFieldV7(it.c.supersedes) }
         fields[5] = { trustBasisFieldV7(it.c.committer, it.c.trustBasis) }
     }
+
+    private val V8_FIELDS: List<(DigestInput) -> ByteArray> = V7_FIELDS + listOf<(DigestInput) -> ByteArray>(
+        { framed(it.f.itemsHash!!) },
+        { criticalTypesField(it.f.criticalTypes) },
+        { framed(it.f.requesterHash!!) },
+    )
 
     private val DIGEST_ROWS: Map<CommitmentVersion, DigestRow> = mapOf(
         CommitmentVersion.V5 to DigestRow(
@@ -1601,6 +1624,16 @@ object SeamCrypto {
             fields = V7_FIELDS,
             project = ::projectV7,
         ),
+        CommitmentVersion.V8 to DigestRow(
+            domain = COMMITMENT_DIGEST_DOMAIN_V8,
+            namedInStatement = true,
+            readsGateV2 = true,
+            sealsItems = true,
+            refusesEnv = null,
+            envNeedsGoverningDoc = false,
+            fields = V8_FIELDS,
+            project = ::projectV8,
+        ),
     )
 
     private fun digestRow(version: CommitmentVersion): DigestRow = DIGEST_ROWS.getValue(version)
@@ -1608,13 +1641,9 @@ object SeamCrypto {
     /** Whether a record of [version] carries `gate_v2` and its own `env`. */
     internal fun readsGateV2(version: CommitmentVersion): Boolean = digestRow(version).readsGateV2
 
-    /** The one digest loop: SHA-256 (hex) over the framed domain and then every field of [row]. */
-    private fun hashRow(row: DigestRow, input: DigestInput): String {
-        val h = ByteArrayOutputStream()
-        h.frame(row.domain.toByteArray(Charsets.UTF_8))
-        for (field in row.fields) h.writeBytes(field(input))
-        return sha256(h.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
-    }
+    /** v8 field 14: the critical item types as framed be16 numbers. */
+    internal fun criticalTypesField(types: List<Long>): ByteArray =
+        framed(types.flatMap { listOf((it shr 8).toByte(), it.toByte()) }.toByteArray())
 
     /**
      * v7 field 4: `0x00`, or `0x01 ‖ F(session) ‖ digest[32]` of `{session}/sha256:<64 lowercase hex>`, split at
@@ -1653,13 +1682,20 @@ object SeamCrypto {
     }
 
     /** `seam-gate-digest:v2` over a strictly decoded Gate body v2 or v3; a body v1 is not one. */
-    private fun gateV2Digest(body: ByteArray): ByteArray {
+    private fun gateV2Digest(version: CommitmentVersion, body: ByteArray): ByteArray {
+        if (version == CommitmentVersion.V8 && (body.isEmpty() || body[0].toInt() !in 2..3)) {
+            throw CommitmentRefusal("gate_body_version")
+        }
         if (body.isNotEmpty() && body[0] == 0x01.toByte()) throw CommitmentRefusal("v7_refuses_gate_body_v1")
         return GateBlockV3.gateSealDigest(body)
     }
 
-    private fun refuseGateV2Outside(row: DigestRow, c: Commitment) {
+    /** What [row]'s digest does not cover would look sealed when it is not. */
+    private fun refuseOutside(row: DigestRow, c: Commitment) {
         if (c.gateV2 != null && !row.readsGateV2) throw CommitmentRefusal("gate_body_v2_outside_v7")
+        if ((c.items != null || c.requester != null) && !row.sealsItems) {
+            throw CommitmentRefusal("public_field_needs_v8")
+        }
     }
 
     private fun requireAgree(name: String, beside: ByteArray?, field: ByteArray?) {
@@ -1669,7 +1705,7 @@ object SeamCrypto {
     }
 
     /**
-     * The commitment digest (hex) under [version]: fields 0-8 from [c], fields 9-12 from [f] (the
+     * The commitment digest (hex) under [version]: fields 0-8 from [c], the fields from 9 from [f] (the
      * digest-only path; a field-9/10/11 slot also set on [c], or the digest of its [Commitment.selection],
      * must equal [f]'s). Every refusal is checked before anything is hashed: a present slot that is not 32
      * bytes (`slot_length_not_32`), an env that is not exactly `sandbox`/`live`
@@ -1680,12 +1716,16 @@ object SeamCrypto {
      * field 12, `0x00` or `0x01 ‖ F(env)`); [CommitmentVersion.V7] is `seam-commitment-digest:v7`, whose
      * field 4 is the binary supersedes, field 6 the trust basis without the committer it repeats, and field
      * 10 the `seam-gate-digest:v2`, which must be [Commitment.gateV2]'s when that is set.
+     * [CommitmentVersion.V8] is `seam-commitment-digest:v8`: v7's fields, then the items hash, the critical item
+     * types and the requester hash. It needs both hashes; a record without items or requester has the hash of
+     * nothing there. The older versions refuse all three (`public_field_needs_v8`).
      *
      * Throws [IllegalArgumentException] ([CommitmentRefusal] for a spec rule) on any refusal.
      */
     fun commitmentDigest(version: CommitmentVersion, c: Commitment, f: CommitmentDigestFields): String {
         val row = digestRow(version)
-        refuseGateV2Outside(row, c)
+        refuseOutside(row, c)
+        checkItemFields(row, f)
         if (listOf(f.selectionDigest, f.gateDigest, f.governingDocSha256).any { it != null && it.size != 32 }) {
             throw CommitmentRefusal("slot_length_not_32")
         }
@@ -1704,15 +1744,48 @@ object SeamCrypto {
         requireAgree("selection_digest", selectionOf(c), f.selectionDigest)
         requireAgree("certificate_digest", c.certificateDigest, f.gateDigest)
         requireAgree("governing_doc_sha256", c.governingDocSha256, f.governingDocSha256)
-        requireAgree("gate_v2", c.gateV2?.let { gateV2Digest(it) }, f.gateDigest)
-        return hashRow(row, DigestInput(c, commitmentExplanationDigest(c), f))
+        requireAgree("gate_v2", c.gateV2?.let { gateV2Digest(version, it) }, f.gateDigest)
+        c.items?.let {
+            requireAgree("items", it.digest, f.itemsHash)
+            require(it.criticalTypes == f.criticalTypes) { "critical_types given on the commitment disagree" }
+        }
+        requireAgree("requester", c.requester?.digest, f.requesterHash)
+        return hashSlots(row, DigestInput(c, commitmentExplanationDigest(c), f))
+    }
+
+    /** Every field of [row] as it is hashed, after the framed domain. */
+    private fun slots(row: DigestRow, input: DigestInput): List<ByteArray> =
+        listOf(framed(row.domain)) + row.fields.map { it(input) }
+
+    /** The one digest: SHA-256 (hex) over [slots]. */
+    private fun hashSlots(row: DigestRow, input: DigestInput): String {
+        val h = ByteArrayOutputStream()
+        slots(row, input).forEach(h::writeBytes)
+        return sha256(h.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+    /** [slots] of valid fields, for the conformance tests: they tell which field is wrong. */
+    internal fun digestSlots(version: CommitmentVersion, c: Commitment, f: CommitmentDigestFields): List<ByteArray> =
+        slots(digestRow(version), DigestInput(c, commitmentExplanationDigest(c), f))
+
+    private fun checkItemFields(row: DigestRow, f: CommitmentDigestFields) {
+        if (!row.sealsItems) {
+            if (f.itemsHash != null || f.criticalTypes.isNotEmpty() || f.requesterHash != null) {
+                throw CommitmentRefusal("public_field_needs_v8")
+            }
+            return
+        }
+        if (f.itemsHash == null || f.itemsHash.isEmpty()) throw CommitmentRefusal("items_hash_missing")
+        if (f.requesterHash == null || f.requesterHash.isEmpty()) throw CommitmentRefusal("requester_hash_missing")
+        if (f.itemsHash.size != 32 || f.requesterHash.size != 32) throw CommitmentRefusal("digest_length")
+        SealedItems.requireCriticalTypes(f.criticalTypes)
     }
 
     /**
-     * The digest [verifyTct] compares, under the selected version only: fields 9-12 are that version's reading
+     * The digest [verifyTct] compares, under the selected version only: the fields from 9 are that version's reading
      * of the commitment. v5 with no trailers is exactly [seamCommitmentDigest]. v5 and v6 read fields 10-12
      * from [Commitment.trailers] (v6 field 10 never from a value carried beside it), and a slot also set on
-     * the commitment must agree. v7 reads [Commitment.gateV2] and [Commitment.env]; its `person_decided` body
+     * the commitment must agree. v7 and v8 read [Commitment.gateV2] and [Commitment.env]; their `person_decided` body
      * is refused unless [personReader] says the caller goes on to run the person-decision reader rule.
      */
     internal fun recomputeCommitmentDigest(
@@ -1721,7 +1794,7 @@ object SeamCrypto {
         personReader: Boolean = false,
     ): String {
         val row = digestRow(version)
-        refuseGateV2Outside(row, c)
+        refuseOutside(row, c)
         return commitmentDigest(version, c, row.project(c, personReader))
     }
 
@@ -1767,13 +1840,38 @@ object SeamCrypto {
         return CommitmentDigestFields(selectionOf(c), digest, c.governingDocSha256, env)
     }
 
+    /** The served v8 record: v7's, with the Gate body optional, and the items and the requester. */
+    private fun projectV8(c: Commitment, personReader: Boolean): CommitmentDigestFields {
+        if (c.trailers != null) throw CommitmentRefusal("v7_trailers_not_read")
+        if (c.gateBody != null) throw CommitmentRefusal("public_gate_v1")
+        val env = c.env ?: throw CommitmentRefusal("public_env_missing")
+        if (env != "sandbox" && env != "live") throw CommitmentRefusal("env_not_sandbox_or_live")
+        val gate = c.gateV2?.let { gateV2Digest(CommitmentVersion.V8, it) }
+        if (c.gateV2 == null) {
+            if (c.explanation.orEmpty().any { it.kind == PersonDecision.KIND }) {
+                throw CommitmentRefusal("person_decision_without_gate")
+            }
+        } else if (!personReader && GateBlockV3.decodeGateSealBody(c.gateV2).sealKind == "person_decided") {
+            throw CommitmentRefusal("seal_person_decided_unchecked")
+        }
+        c.items?.check()
+        c.requester?.check()
+        SealedItems.requireKnown(c.items?.criticalTypes.orEmpty())
+        return CommitmentDigestFields(
+            selectionOf(c), gate, c.governingDocSha256, env,
+            itemsHash = c.items?.digest ?: SealedItems.NONE_HASH,
+            criticalTypes = c.items?.criticalTypes.orEmpty(),
+            requesterHash = c.requester?.digest ?: SealedRequester.NONE_HASH,
+        )
+    }
+
     /**
      * Statement selection (v6 spec §Verifiers) over the raw `ext` JSON text of a commitment TCT. A
      * duplicate member name at ANY depth of `ext` refuses, found on the raw text with names compared after
      * JSON unescaping (`"type"` and `"type"` are one name). The `com.zer07labs.seam` member must
      * exist; members exactly `{type, commitment_digest}` select v5, exactly
      * `{type, commitment_digest, commitment_digest_domain}` select the version whose domain is named,
-     * `seam-commitment-digest:v6` or `seam-commitment-digest:v7`; any other set, domain, `type`, or a `commitment_digest` that
+     * `seam-commitment-digest:v6`, `:v7` or `:v8`; any other set, domain, `type`, or a `commitment_digest` that
      * is not 64 lowercase hex refuses. Member order is not significant. Throws [CommitmentRefusal].
      */
     fun selectCommitmentVersion(extRaw: String): CommitmentVersion {
@@ -2557,25 +2655,29 @@ class VoterPopProof(val voterAid: String, val issuedAtMs: ULong, val expiresAtMs
 }
 
 /** The commitment digest version a statement selects, or the scheme a trailer decode applies. */
-enum class CommitmentVersion { V5, V6, V7 }
+enum class CommitmentVersion { V5, V6, V7, V8 }
 
 /**
- * A refusal by a v6, v7 or Gate-block rule. [rule] names the spec rule. The name is ADVISORY (spec §Refusal rules):
+ * A refusal by a v6, v7, v8 or Gate-block rule. [rule] names the spec rule. The name is ADVISORY (spec §Refusal rules):
  * where an input breaks more than one rule any applicable one may be named, so a caller must branch on
  * the refusal, never on the name.
  */
 open class CommitmentRefusal(val rule: String) : IllegalArgumentException(rule)
 
 /**
- * The digest-function inputs for fields 9-12 ([SeamCrypto.commitmentDigest]). Each digest is `null` when
+ * The digest-function inputs for the fields from 9 ([SeamCrypto.commitmentDigest]). Each digest is `null` when
  * absent, else exactly 32 bytes; [env] is `null` when absent, else exactly `"sandbox"` or `"live"`.
- * Under v5 [gateDigest] is v5's opaque field-10 slot; under v7 it is the `seam-gate-digest:v2`.
+ * Under v5 [gateDigest] is v5's opaque field-10 slot; under v7 and v8 it is the `seam-gate-digest:v2`. v8 alone
+ * has the last three, and needs both hashes.
  */
 data class CommitmentDigestFields(
     val selectionDigest: ByteArray? = null,
     val gateDigest: ByteArray? = null,
     val governingDocSha256: ByteArray? = null,
     val env: String? = null,
+    val itemsHash: ByteArray? = null,
+    val criticalTypes: List<Long> = emptyList(),
+    val requesterHash: ByteArray? = null,
 )
 
 /**

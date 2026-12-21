@@ -29,6 +29,7 @@ import { CommitmentRefusedError, refuse } from "./commitment_refused.js";
 import {
   carriesGateV2AndEnv,
   commitmentDigestV7,
+  commitmentDigestV8,
   envOfString,
   envSlot,
   hashRow,
@@ -2532,11 +2533,11 @@ export const GOVERNING_TRAILER = 0x06;
 export const FLOW_ENVS = ["sandbox", "live"] as const;
 export type FlowEnv = (typeof FLOW_ENVS)[number];
 
-/** Domain tags (field 0) of `seam-commitment-digest:v6` and `:v7`. */
-export { COMMITMENT_DIGEST_DOMAIN_V6, COMMITMENT_DIGEST_DOMAIN_V7 } from "./commitment_reader.js";
+/** Domain tags (field 0) of `seam-commitment-digest:v6`, `:v7` and `:v8`. */
+export { COMMITMENT_DIGEST_DOMAIN_V6, COMMITMENT_DIGEST_DOMAIN_V7, COMMITMENT_DIGEST_DOMAIN_V8 } from "./commitment_reader.js";
 
 /** Which commitment digest a record is recomputed under. */
-export type CommitmentDigestVersion = "v5" | "v6" | "v7";
+export type CommitmentDigestVersion = "v5" | "v6" | "v7" | "v8";
 /** The scheme a trailer reader applies: a version, or `null` for the scheme-free decode (both `0x06` body
  * versions accepted and reported; the caller applies the scheme rules once it knows the scheme). */
 export type TrailerScheme = "v5" | "v6" | null;
@@ -2565,6 +2566,14 @@ export interface Commitment {
   /** `seam-gate-digest:v2` of that block (32 bytes), for {@link seamCommitmentDigestV7} when the caller holds
    * only the digest. Never beside `gate_v2`, and never enough for a verifier. */
   gate_digest_v2?: DigestBytes | null;
+  /** `seam-items:v1` of a v8 record's items body (32 bytes). v8 requires it; a record without items seals
+   * {@link ITEMS_HASH_NONE}. */
+  items_hash?: DigestBytes | null;
+  /** The item types from 0x8000 up in a v8 record, strictly rising. v8 requires it; `[]` when there are none. */
+  critical_types?: readonly number[] | null;
+  /** `seam-requester:v1` of a v8 record's requester body (32 bytes). v8 requires it; a record without a
+   * requester seals {@link REQUESTER_HASH_NONE}. */
+  requester_hash?: DigestBytes | null;
 }
 
 /** The raw v6 `0x05` / `0x06` trailer run a served `seam.api.v1.Commitment` projects (#420).
@@ -2905,6 +2914,20 @@ export function seamCommitmentDigestV7(c: Commitment): string {
   return commitmentDigestV7(c);
 }
 
+/** `seam-commitment-digest:v8` (hex): v7's fields under the `:v8` tag, then three more.
+ *
+ *     ENC(13) = F(items_hash)
+ *     ENC(14) = F(be16(type) ‖ …)     the critical item types, strictly rising
+ *     ENC(15) = F(requester_hash)
+ *
+ * None of the three has a default: a missing one refuses (`items_hash_missing`, `critical_types_form`,
+ * `requester_hash_missing`). The other fields refuse as in {@link seamCommitmentDigestV7}, but a Gate body of
+ * any version other than 2 or 3 is `gate_body_version`. This is the digest only: a served record is read by
+ * {@link verifyCommitmentProof}. */
+export function seamCommitmentDigestV8(c: Commitment): string {
+  return commitmentDigestV8(c);
+}
+
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && Buffer.compare(Buffer.from(a), Buffer.from(b)) === 0;
 }
@@ -2917,7 +2940,7 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
  * may give fields 10 and 12 directly (the digest-only path). Under v5, an env refuses (`v5_refuses_env`) and
  * so does a Gate digest (`v5_refuses_gate_block`); a v5 commitment without trailers is exactly
  * {@link seamCommitmentDigest}. Under v7 the record is read from `gate_v2` and `env`, both required, and
- * takes no `fields`; a person's decision refuses here (`seal_person_decided_unchecked`), because this
+ * takes no `fields`. v8 is read the same way, but its `gate_v2` may be absent. A person's decision refuses here (`seal_person_decided_unchecked`), because this
  * function does not run the person rules. Throws {@link CommitmentRefusedError}. */
 export function commitmentDigestUnder(
   version: CommitmentDigestVersion,
@@ -2928,7 +2951,7 @@ export function commitmentDigestUnder(
   const hasFields =
     (fields.env !== undefined && fields.env !== null) || (fields.gate_digest !== undefined && fields.gate_digest !== null);
   if (carriesGateV2AndEnv(version)) {
-    if (hasFields) throw new TypeError("a v7 commitment carries its own gate_v2 and env");
+    if (hasFields) throw new TypeError(`a ${version} commitment carries its own gate_v2 and env`);
     return tctCommitmentDigest(version, c);
   }
   if (c.trailers === undefined || c.trailers === null) {
@@ -2973,7 +2996,7 @@ function parseStatementJson(raw: string): unknown {
 /** Select the commitment digest version from a TCT's raw `ext` JSON text (v6 spec §Verifiers: choosing v5
  * or v6). The statement is `ext["com.zer07labs.seam"]`; members exactly `{type, commitment_digest}` select
  * v5, exactly `{type, commitment_digest, commitment_digest_domain}` with the domain the string
- * `seam-commitment-digest:v6` or `seam-commitment-digest:v7` select v6 or v7. A duplicate member anywhere
+ * `seam-commitment-digest:v6`, `:v7` or `:v8` select v6, v7 or v8. A duplicate member anywhere
  * in `ext` (found on the raw text, compared after unescaping), any other member set or domain value, a
  * `type` other than `seam:commitment`, or a digest that is not 64 lowercase hex refuses ({@link CommitmentRefusedError}). */
 export function selectCommitmentVersion(extRawJson: string): CommitmentDigestVersion {

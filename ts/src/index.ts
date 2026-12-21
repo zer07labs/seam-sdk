@@ -31,6 +31,26 @@ export {
   type CommitmentProofOptions,
   type CommitmentProofReport,
 } from "./commitment_proof.js";
+export {
+  ITEMS_HASH_NONE,
+  ITEM_TYPE_HELD,
+  REQUESTER_HASH_NONE,
+  checkPartProof,
+  decodeItemsBody,
+  decodeRequesterBody,
+  decodeSecretsBody,
+  isCompleteContent,
+  itemsHash,
+  partProof,
+  requesterHash,
+  type ContentState,
+  type HeldItem,
+  type Item,
+  type ItemSecret,
+  type ItemsBody,
+  type PlainPart,
+  type RequesterBody,
+} from "./items.js";
 // decision-api-gate-deferred.v1 (draft, dark): the deferred ask, its signed acknowledgement, the decided link.
 export * from "./gate_deferred.js";
 // Flows W2 (A7): the event's flow attribution — attributed, unsealed; absence is normal.

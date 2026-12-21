@@ -38,12 +38,17 @@ use crate::commitment::{
     check_seals_record, commitment_digest_under, decode_commitment_trailers, decode_governing_body,
     explanation_digest, select_from_ext, sole_seam_statement, tct_jti,
     verify_commitment_tct_claims, verify_tct_envelope, Commitment, CommitmentDigestVersion,
-    CommitmentRefusal, ExplanationEntry, GoverningBody, VoterVerification, EXPLANATION_KINDS,
-    GOVERNING_TRAILER,
+    CommitmentRefusal, ExplanationEntry, GoverningBody, SelectedStatement, VoterVerification,
+    EXPLANATION_KINDS, GOVERNING_TRAILER,
 };
 use crate::gate::{GateBlock, GATE_BODY_V1, GATE_BODY_V2, GATE_TRAILER};
-use crate::gate_answer::{check_record_seal_kind, SealKindError};
-use crate::gate_v3::{GateSealBody, GATE_BODY_V3};
+use crate::gate_answer::{check_record_seal_kind, facts_of, SealKindError};
+use crate::gate_v3::{GateSealBody, SealKind, GATE_BODY_V3};
+use crate::record_v8::{
+    check_secret_positions, commitment_digest_v8, parse_secrets, Bound, ContentState, DigestV8,
+    Items, Requester, SealedDigest, Secret, Shown, ITEMS_TRAILER, RECORD_BYTES_MAX,
+    REQUESTER_TRAILER, SECRETS_TRAILER,
+};
 use crate::selection::SelectionBlock;
 
 /// The v7 commitment digest's domain tag, field 0. Defined in [`crate::commitment`] beside v5 and v6,
@@ -83,6 +88,10 @@ pub enum RecordV7Error {
     TrailerUnknown,
     TrailerBody,
     GateEnvBinding,
+    /// More than [`RECORD_BYTES_MAX`] bytes.
+    TooLong,
+    /// An item, secret or requester trailer whose body is refused, by its rule.
+    Body(&'static str),
 }
 
 impl RecordV7Error {
@@ -102,6 +111,8 @@ impl RecordV7Error {
             Self::TrailerUnknown => "record_v7_trailer_unknown",
             Self::TrailerBody => "record_v7_trailer_body",
             Self::GateEnvBinding => "gate_env_binding",
+            Self::TooLong => "record_too_long",
+            Self::Body(rule) => rule,
         }
     }
 }
@@ -174,6 +185,16 @@ pub struct RecordV7 {
     /// A Gate seal body (v2, or since 0.19.0 v3, `seam-gate-block.v3.md`) and its raw body. Both digest as
     /// `seam-gate-digest:v2` over the whole body.
     pub gate_v2: Option<(GateSealBody, Vec<u8>)>,
+    /// The items (`0x08`), the secrets of its held parts (`0x09`) and the requester (`0x0A`): only a
+    /// record under a v8 statement may carry them ([`crate::record_v8`]).
+    pub items: Option<Items>,
+    pub secrets: Option<Vec<Secret>>,
+    pub requester: Option<Requester>,
+    /// What digest v8 binds of the three above. A public form that does not show them still says it.
+    pub(crate) bound: Bound,
+    /// The token was stored with a certificate the record form cuts out. Refused under a v8 statement;
+    /// this reader has always taken it under an older one.
+    pub(crate) cert_left_in: bool,
     /// Every trailer in its v6 byte form, in order (`marker ‖ …`, the `0x05`/`0x06` bodies `u32le`
     /// framed): the trailer run the v6 record carried.
     pub v6_trailers: Vec<u8>,
@@ -341,9 +362,13 @@ fn cert_member_value(cert: &[u8], sig: &[u8]) -> Vec<u8> {
     format!(r#"{{"cert":"{}","sig":"{}"}}"#, b64url(cert), b64url(sig)).into_bytes()
 }
 
-/// A payload carrying the certificate member exactly once, in exactly the canonical value text: its
-/// value's byte span `(start, end)` and the decoded cert and sig.
-fn find_cert_member(payload: &[u8]) -> Option<(usize, usize, Vec<u8>, Vec<u8>)> {
+/// A payload carrying the certificate member exactly once, in exactly the canonical value text: the
+/// form that a record has to cut out.
+fn has_cert_member(payload: &[u8]) -> bool {
+    cert_member(payload).is_some()
+}
+
+fn cert_member(payload: &[u8]) -> Option<()> {
     let key = SEAL_KEY_CERT_MEMBER.as_bytes();
     let hits = find_all(payload, key);
     let [at] = *hits.as_slice() else {
@@ -357,15 +382,7 @@ fn find_cert_member(payload: &[u8]) -> Option<(usize, usize, Vec<u8>, Vec<u8>)> 
     let rest = rest.strip_prefix(r#","sig":""#)?;
     let (sig, rest) = rest.split_once('"')?;
     let sig = crate::commitment::b64url_strict(sig)?;
-    if sig.len() != 64 {
-        return None;
-    }
-    rest.strip_prefix("\"}")?;
-    if cert.is_empty() {
-        return None;
-    }
-    let end = start + cert_member_value(&cert, &sig).len();
-    Some((start, end, cert, sig))
+    (sig.len() == 64 && !cert.is_empty() && rest.starts_with('}')).then_some(())
 }
 
 // ----- the decoder --------------------------------------------------------------------------------
@@ -629,9 +646,39 @@ impl RecordV7 {
             governing_v2: true,
             gate_v1: None,
             gate_v2,
+            items: None,
+            secrets: None,
+            requester: None,
+            bound: Bound::of_record(None, None),
+            cert_left_in: false,
             v6_trailers: Vec::new(),
             gate_governing_run,
         }
+    }
+
+    /// The same record with the `items` and `requester` a v8 projection publishes.
+    pub(crate) fn with_shown(mut self, shown: Shown) -> Self {
+        self.bound = shown.bound;
+        self.items = shown.items;
+        self.requester = shown.requester;
+        self
+    }
+
+    /// Of a public form, which never holds a part or its secrets: the state of the content, and whether
+    /// there is a requester it does not show.
+    pub(crate) fn public_state(&self) -> (ContentState, bool) {
+        let none = Bound::of_record(None, None);
+        let hidden = self.items.is_none() && self.bound.items_hash != none.items_hash;
+        let state = if self.bound.unknown_item() {
+            ContentState::UnknownItem
+        } else if hidden || !self.bound.critical_types.is_empty() {
+            ContentState::NotShown
+        } else {
+            ContentState::Complete
+        };
+        let requester_hidden =
+            self.requester.is_none() && self.bound.requester_hash != none.requester_hash;
+        (state, requester_hidden)
     }
 
     /// Decode a record v7. `resolve` maps a stored certificate reference to the `seal_key_cert` control
@@ -666,6 +713,9 @@ impl RecordV7 {
         use RecordV7Error as E;
         let t = || E::Truncated;
         let mut p = 0usize;
+        if bytes.len() > RECORD_BYTES_MAX {
+            return Err(E::TooLong);
+        }
         if take_byte(bytes, &mut p).ok_or_else(t)? != RECORD_FORMAT_V7 {
             return Err(E::FormatId);
         }
@@ -687,6 +737,7 @@ impl RecordV7 {
             }
             _ => return Err(E::FormByte),
         };
+        let mut cert_left_in = false;
         let signed_artifact = match take_byte(bytes, &mut p).ok_or_else(t)? {
             0 => Vec::new(),
             1 => {
@@ -706,9 +757,7 @@ impl RecordV7 {
                 let sig = take::<64>(bytes, &mut p).ok_or_else(t)?;
                 let payload = match slot {
                     None => {
-                        if find_cert_member(stored).is_some() {
-                            return Err(E::NotCanonical);
-                        }
+                        cert_left_in = has_cert_member(stored);
                         stored.to_vec()
                     }
                     Some((off, r)) => {
@@ -770,6 +819,7 @@ impl RecordV7 {
         let mut governing: Option<GoverningBody> = None;
         let mut v6_trailers = Vec::new();
         let mut gate_governing_run = Vec::new();
+        let (mut items, mut secrets, mut requester) = (None, None, None);
         let mut last = 0u8;
         while p < bytes.len() {
             let marker = bytes[p];
@@ -779,6 +829,20 @@ impl RecordV7 {
             }
             last = marker;
             let body = v_bytes(bytes, &mut p).ok_or_else(t)?;
+            let v8 = match marker {
+                ITEMS_TRAILER => Some(&mut items),
+                SECRETS_TRAILER => Some(&mut secrets),
+                REQUESTER_TRAILER => Some(&mut requester),
+                _ => None,
+            };
+            // These came with v8 and have no v6 byte form. "None" is written by leaving the trailer out.
+            if let Some(slot) = v8 {
+                if body.is_empty() {
+                    return Err(E::TrailerBody);
+                }
+                *slot = Some(body);
+                continue;
+            }
             let v6 = [&[marker][..], body].concat();
             let mut q = 0usize;
             let tb = || E::TrailerBody;
@@ -818,6 +882,13 @@ impl RecordV7 {
                 v6_trailers.extend_from_slice(&v6);
             }
         }
+        let refused = |r: CommitmentRefusal| E::Body(r.rule);
+        let items = items.map(Items::parse).transpose().map_err(refused)?;
+        let secrets = secrets.map(parse_secrets).transpose().map_err(refused)?;
+        let requester = requester
+            .map(Requester::parse)
+            .transpose()
+            .map_err(refused)?;
         let env = governing
             .as_ref()
             .and_then(GoverningBody::env)
@@ -850,6 +921,11 @@ impl RecordV7 {
             governing_v2: governing.as_ref().map(GoverningBody::version) == Some(2),
             gate_v1,
             gate_v2,
+            bound: Bound::of_record(items.as_ref(), requester.as_ref()),
+            cert_left_in,
+            items,
+            secrets,
+            requester,
             v6_trailers,
             gate_governing_run,
         })
@@ -858,7 +934,7 @@ impl RecordV7 {
 
 // ----- the v7 digest ------------------------------------------------------------------------------
 
-fn be64_frame(out: &mut Vec<u8>, x: &[u8]) {
+pub(crate) fn be64_frame(out: &mut Vec<u8>, x: &[u8]) {
     out.extend_from_slice(&(x.len() as u64).to_be_bytes());
     out.extend_from_slice(x);
 }
@@ -901,21 +977,69 @@ pub fn v7_field_6(trust_basis: &str, committer: &str) -> Vec<u8> {
     out
 }
 
-fn slot32(out: &mut Vec<u8>, name: &str, x: Option<&[u8]>) -> Result<(), CommitmentRefusal> {
-    match x {
-        None => out.push(0),
-        Some(d) if d.len() == 32 => {
-            out.push(1);
-            be64_frame(out, d);
-        }
-        Some(d) => {
-            return Err(CommitmentRefusal::new(
-                "slot_length_not_32",
-                format!("{name} is {} bytes; a present digest must be 32", d.len()),
-            ))
-        }
+/// `0x00` for none, else `0x01 ‖ F(x)`.
+fn optional(x: Option<&[u8]>) -> Vec<u8> {
+    let mut out = vec![u8::from(x.is_some())];
+    if let Some(x) = x {
+        be64_frame(&mut out, x);
     }
-    Ok(())
+    out
+}
+
+fn length_32(name: &str, x: &[u8]) -> Result<(), CommitmentRefusal> {
+    if x.len() == 32 {
+        return Ok(());
+    }
+    Err(CommitmentRefusal::new(
+        "slot_length_not_32",
+        format!("{name} is {} bytes; a present digest must be 32", x.len()),
+    ))
+}
+
+/// The thirteen framed slots v7 hashes and v8 begins with ([`commitment_digest_v7_with`] has the order).
+pub(crate) fn digest_slots(
+    domain: &[u8],
+    c: &Commitment,
+    explanation: &[u8],
+    selection: Option<&[u8]>,
+    gate_v2: Option<&[u8]>,
+    env: Option<&str>,
+) -> Result<Vec<Vec<u8>>, CommitmentRefusal> {
+    if env.is_some_and(|e| !crate::gate::is_flow_env(e.as_bytes())) {
+        return Err(CommitmentRefusal::new(
+            "env_not_sandbox_or_live",
+            "the env is not exactly the bytes `sandbox` or `live`",
+        ));
+    }
+    let doc = c.governing_doc_sha256.as_deref();
+    length_32("explanation_digest", explanation)?;
+    for (name, x) in [
+        ("selection_digest", selection),
+        ("gate_digest_v2", gate_v2),
+        ("governing_doc_sha256", doc),
+    ] {
+        x.map_or(Ok(()), |x| length_32(name, x))?;
+    }
+    let f = |x: &[u8]| {
+        let mut out = Vec::new();
+        be64_frame(&mut out, x);
+        out
+    };
+    Ok(vec![
+        f(domain),
+        f(c.id.as_bytes()),
+        f(c.action.as_bytes()),
+        f(c.authority.as_bytes()),
+        v7_field_4(c.supersedes.as_deref())?,
+        f(c.auth_method.as_bytes()),
+        v7_field_6(&c.trust_basis, &c.committer),
+        f(c.committer.as_bytes()),
+        f(explanation),
+        optional(selection),
+        optional(gate_v2),
+        optional(doc),
+        optional(env.map(str::as_bytes)),
+    ])
 }
 
 /// `seam-commitment-digest:v7` over `c` with the explanation, selection and Gate v2 digests supplied,
@@ -939,43 +1063,15 @@ pub fn commitment_digest_v7_with(
     gate_v2: Option<&[u8; 32]>,
     env: Option<&str>,
 ) -> Result<[u8; 32], CommitmentRefusal> {
-    if let Some(e) = env {
-        if !crate::gate::is_flow_env(e.as_bytes()) {
-            return Err(CommitmentRefusal::new(
-                "env_not_sandbox_or_live",
-                "the env is not exactly the bytes `sandbox` or `live`",
-            ));
-        }
-    }
-    let mut m = Vec::new();
-    for f in [
+    let slots = digest_slots(
         COMMITMENT_DIGEST_DOMAIN_V7,
-        c.id.as_bytes(),
-        c.action.as_bytes(),
-        c.authority.as_bytes(),
-    ] {
-        be64_frame(&mut m, f);
-    }
-    m.extend_from_slice(&v7_field_4(c.supersedes.as_deref())?);
-    be64_frame(&mut m, c.auth_method.as_bytes());
-    m.extend_from_slice(&v7_field_6(&c.trust_basis, &c.committer));
-    be64_frame(&mut m, c.committer.as_bytes());
-    be64_frame(&mut m, explanation);
-    slot32(&mut m, "selection_digest", selection.map(|d| d.as_slice()))?;
-    slot32(&mut m, "gate_digest_v2", gate_v2.map(|d| d.as_slice()))?;
-    slot32(
-        &mut m,
-        "governing_doc_sha256",
-        c.governing_doc_sha256.as_deref(),
+        c,
+        explanation,
+        selection.map(|d| d.as_slice()),
+        gate_v2.map(|d| d.as_slice()),
+        env,
     )?;
-    match env {
-        None => m.push(0),
-        Some(e) => {
-            m.push(1);
-            be64_frame(&mut m, e.as_bytes());
-        }
-    }
-    Ok(Sha256::digest(&m).into())
+    Ok(Sha256::digest(slots.concat()).into())
 }
 
 /// The v7 digest of a decoded record on the chain whose env is `chain_env` (`None` for a chain with no
@@ -1026,13 +1122,140 @@ pub fn commitment_digest_v7_record(
 
 // ----- verification -------------------------------------------------------------------------------
 
-/// The verified claims behind a record: the version the statement selected, the claims and `iat`.
-fn verify_record_v7_claims(
+/// `seam-commitment-digest:v8` of a decoded record, or of a public form's projection, on the chain whose
+/// env is `chain_env`.
+pub fn commitment_digest_v8_record(
+    rec: &RecordV7,
+    chain_env: Option<&str>,
+) -> Result<[u8; 32], CommitmentRefusal> {
+    let explanation = explanation_digest(&rec.commitment.explanation)
+        .map_err(|e| CommitmentRefusal::new("explanation_refused", e))?;
+    commitment_digest_v8(&DigestV8 {
+        commitment: &rec.commitment,
+        explanation_digest: &explanation,
+        gate_body: rec.gate_v2.as_ref().map(|(_, body)| body.as_slice()),
+        env: chain_env,
+        items: SealedDigest {
+            hash: &rec.bound.items_hash,
+            critical_types: &rec.bound.critical_types,
+        },
+        requester_hash: &rec.bound.requester_hash,
+    })
+    .map(|out| out.digest)
+}
+
+/// What a v7 or v8 statement needs of the record it covers, in the format's order, and that it binds the
+/// record's digest. `route` is the reader rule for a person's decision, for a caller that knows the
+/// decision here; the others run it once the token has named the decision.
+fn check_statement_covers(
+    rec: &RecordV7,
+    sel: &SelectedStatement,
+    chain_env: Option<&str>,
+    route: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let refused = |r: CommitmentRefusal| format!("the record is refused: {r}");
+    let refuse = |rule, detail| Err(refused(CommitmentRefusal::new(rule, detail)));
+    let is_v8 = match sel.version {
+        CommitmentDigestVersion::V8 => true,
+        CommitmentDigestVersion::V7 => false,
+        CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 => {
+            return Err("a v5/v6 statement binds a bare commitment, not a record".into())
+        }
+    };
+    if is_v8 {
+        // One spelling of the token: the header a record stores by id.
+        if parse_tct(&rec.signed_artifact).is_none() {
+            return refuse(
+                "token_header",
+                "a v8 record's token has the one known header",
+            );
+        }
+        if rec.gate_v1.is_some() {
+            return refuse("gate_body_version", "a v8 record carries a Gate body v1");
+        }
+        if rec.env.is_some() || (rec.commitment.governing_doc_sha256.is_some() && !rec.governing_v2)
+        {
+            return refuse(
+                "governing_body",
+                "a v8 record's 0x06 body is version 2 without an env",
+            );
+        }
+    }
+    if is_v8 {
+        // Spec §7: the authority alone counts, with or without an `explore` part.
+        let person = |g: &GateSealBody| g.seal_kind() == Some(SealKind::PersonDecided);
+        let gate = rec.gate_v2.as_ref().map(|(g, _)| g).filter(|g| person(g));
+        if gate.and_then(facts_of).is_some_and(|f| f.by_exploration) {
+            return refuse(
+                "seal_person_decided_with_explore",
+                "a person's decision over an exploration",
+            );
+        }
+    }
+    route()?;
+    let digest = if is_v8 {
+        if rec.bound.unknown_item() {
+            return refuse(
+                UNKNOWN_ITEM,
+                "an item this version does not know, and must not pass over",
+            );
+        }
+        if let Some(secrets) = &rec.secrets {
+            check_secret_positions(secrets, rec.items.as_ref()).map_err(refused)?;
+        }
+        commitment_digest_v8_record(rec, chain_env)
+    } else {
+        commitment_digest_v7_record(rec, chain_env)
+    }
+    .map_err(|r| format!("the commitment digest is refused: {r}"))?;
+    if digest != sel.commitment_digest {
+        return Err(format!(
+            "the TCT's ext does not bind this record's {} (commitment_digest_mismatch: an edited field, or \
+             the record read under the wrong chain env)",
+            sel.version.domain()
+        ));
+    }
+    Ok(())
+}
+
+const UNKNOWN_ITEM: &str = "unknown_item";
+
+/// Whether a refusal of this module is the one for an unknown critical item. A reader tells it apart from
+/// a record that is false: a newer reader may still take the record.
+pub(crate) fn refused_for_unknown_item(refusal: &str) -> bool {
+    refusal.ends_with("(unknown_item)")
+}
+
+/// The fields that came with v8 are bound by a v8 statement only, and a v8 record has one spelling.
+fn check_v8_fields(rec: &RecordV7, version: CommitmentDigestVersion) -> Result<(), String> {
+    match version {
+        CommitmentDigestVersion::V8 if rec.cert_left_in => Err(
+            "the token is stored with its seal-key certificate, not cut out (record_not_canonical)"
+                .into(),
+        ),
+        CommitmentDigestVersion::V8 => Ok(()),
+        CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 | CommitmentDigestVersion::V7
+            if rec.items.is_some() || rec.secrets.is_some() || rec.requester.is_some() =>
+        {
+            Err(
+                "items, secrets or a requester outside a v8 statement are refused \
+                 (record_field_needs_v8)"
+                    .into(),
+            )
+        }
+        CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 | CommitmentDigestVersion::V7 => {
+            Ok(())
+        }
+    }
+}
+
+/// The verified claims behind a record: the statement, the claims and `iat`.
+pub(crate) fn verify_record_v7_claims(
     pinned_aid: &str,
     rec: &RecordV7,
     chain_env: Option<&str>,
     now_secs: u64,
-) -> Result<(CommitmentDigestVersion, serde_json::Value, i64), String> {
+) -> Result<(SelectedStatement, serde_json::Value, i64), String> {
     let token = std::str::from_utf8(&rec.signed_artifact)
         .map_err(|_| "the record's signed artifact is not a compact JWS".to_string())?;
     if token.is_empty() {
@@ -1042,19 +1265,11 @@ fn verify_record_v7_claims(
     sole_seam_statement(&claims)?;
     let sel = select_from_ext(&claims["ext"])
         .map_err(|r| format!("the TCT's statement selects no commitment digest version: {r}"))?;
+    check_v8_fields(rec, sel.version)?;
     match sel.version {
-        CommitmentDigestVersion::V7 => {
-            let digest = commitment_digest_v7_record(rec, chain_env)
-                .map_err(|r| format!("the commitment digest is refused: {r}"))?;
-            if digest != sel.commitment_digest {
-                return Err(
-                    "the TCT's ext does not bind this record's seam-commitment-digest:v7 \
-                     (commitment_digest_mismatch: an edited field, or the record read under the \
-                     wrong chain env)"
-                        .into(),
-                );
-            }
-            Ok((sel.version, claims, iat))
+        CommitmentDigestVersion::V7 | CommitmentDigestVersion::V8 => {
+            check_statement_covers(rec, &sel, chain_env, || Ok(()))?;
+            Ok((sel, claims, iat))
         }
         CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 if rec.gate_v2.is_some() => {
             Err("a Gate body v2 outside a v7 statement is refused (gate_body_v2_outside_v7)".into())
@@ -1065,8 +1280,76 @@ fn verify_record_v7_claims(
             let mut c = rec.commitment.clone();
             c.signed_artifact = token.to_owned();
             verify_commitment_tct_claims(pinned_aid, &c, &rec.gate_governing_run, now_secs)
+                .map(|(_, claims, iat)| (sel, claims, iat))
         }
     }
+}
+
+/// The statement a compact token signed by `key` carries, without what makes it the seal of one record:
+/// no certificate, no claim but `ext`.
+pub(crate) fn statement_signed_by(
+    key: &[u8; 32],
+    token: &[u8],
+) -> Result<SelectedStatement, String> {
+    if token.is_empty() {
+        return Err("no token (record_unsigned)".into());
+    }
+    let (payload, sig) = parse_tct(token).ok_or("not a token of the known form (token_header)")?;
+    let signed = &token[..token.iter().rposition(|b| *b == b'.').unwrap_or(0)];
+    ed25519_dalek::VerifyingKey::from_bytes(key)
+        .and_then(|k| k.verify_strict(signed, &ed25519_dalek::Signature::from_bytes(&sig)))
+        .map_err(|e| format!("{e} (token_signature)"))?;
+    let claims = crate::commitment::parse_no_duplicate_keys(&payload)
+        .map_err(|e| format!("{e} (token_payload)"))?;
+    select_from_ext(&claims["ext"]).map_err(|r| r.to_string())
+}
+
+/// The replay of a published record or form that no real certificate signed: the checks of the public
+/// functions without the seal (spec §7.1). `bound` is the decision the record claims.
+pub(crate) fn check_without_binding(
+    rec: &RecordV7,
+    key: &[u8; 32],
+    chain_env: Option<&str>,
+    bound: Option<&str>,
+) -> Result<SelectedStatement, String> {
+    let sel = statement_signed_by(key, &rec.signed_artifact)?;
+    check_v8_fields(rec, sel.version)?;
+    // The vectors' other voter records are not real ones: only the person's decision is replayed.
+    let mut person = rec.clone();
+    person
+        .commitment
+        .explanation
+        .retain(|e| e.kind == PERSON_DECISION_KIND);
+    // Whether that decision names the runtime the reader trusts is outside the page (spec §7).
+    let aid = person
+        .commitment
+        .explanation
+        .iter()
+        .find_map(|e| e.voter_verification.as_ref())
+        .map(|r| r.issuer.clone())
+        .unwrap_or_default();
+    check_statement_covers(rec, &sel, chain_env, || person_rule(&aid, &person, bound))?;
+    Ok(sel)
+}
+
+/// Every check of a sealed record but the one that its token seals it (spec §7.1), against the bare
+/// signing key: for replaying `conformance/v8/`, whose tokens have no real certificate. Never a
+/// verification; that is [`crate::stage_b::verify_record_entry_v7`] or [`verify_record_v7_sealed_for`].
+#[doc(hidden)]
+pub fn replay_record_without_binding(
+    bytes: &[u8],
+    certificates: &[SealKeyCertBody],
+    decision_id: &str,
+    key: &[u8; 32],
+) -> Result<(CommitmentDigestVersion, [u8; 32], RecordV7), String> {
+    let rec = RecordV7::decode(bytes, &|r| {
+        certificates.iter().find(|c| c.cert_ref() == *r).cloned()
+    })
+    .map_err(|e| e.to_string())?;
+    let id = DecisionIdV2::parse(decision_id).ok();
+    let env = id.as_ref().map(|d| d.placement().env().as_str());
+    let sel = check_without_binding(&rec, key, env, Some(decision_id))?;
+    Ok((sel.version, sel.commitment_digest, rec))
 }
 
 /// Why a verified v7 record fails the reader rule for a person's decision ([`check_record_person_rule`]):
@@ -1158,7 +1441,7 @@ pub(crate) fn verify_record_v7_tct(
     chain_env: Option<&str>,
     now_secs: u64,
 ) -> Result<CommitmentDigestVersion, String> {
-    verify_record_v7_claims(pinned_aid, rec, chain_env, now_secs).map(|(v, _, _)| v)
+    verify_record_v7_claims(pinned_aid, rec, chain_env, now_secs).map(|(s, _, _)| s.version)
 }
 
 /// Verify a decoded record against a **pinned** issuer AID on a chain whose env is `chain_env`: every
@@ -1195,10 +1478,10 @@ pub fn verify_record_v7_sealed_for(
     decision_id: &str,
     sealed_at_ms: u64,
 ) -> Result<CommitmentDigestVersion, String> {
-    let (v, claims, iat) = verify_record_v7_claims(pinned_aid, rec, chain_env, now_secs)?;
+    let (sel, claims, iat) = verify_record_v7_claims(pinned_aid, rec, chain_env, now_secs)?;
     check_seals_record(&claims, iat, decision_id, sealed_at_ms)?;
     person_rule(pinned_aid, rec, Some(decision_id))?;
-    Ok(v)
+    Ok(sel.version)
 }
 
 /// The seal millisecond a record's verified TCT binds: the one `ms` in `iat·1000 ..= iat·1000 + 999` whose
@@ -1212,17 +1495,18 @@ pub(crate) fn bound_seal_ms_tct(
     decision_id: &str,
 ) -> Result<Option<u64>, String> {
     let (_, claims, iat) = verify_record_v7_claims(pinned_aid, rec, chain_env, now_secs)?;
-    let Some(base) = iat.checked_mul(1000) else {
-        return Ok(None);
-    };
     let jti = claims.get("jti").and_then(|j| j.as_str());
-    for k in 0..1000 {
-        let ms = base + k;
-        if tct_jti(decision_id, ms).ok().as_deref() == jti && jti.is_some() {
-            return Ok(u64::try_from(ms).ok());
-        }
-    }
-    Ok(None)
+    Ok(jti.and_then(|jti| seal_ms_of_token(decision_id, iat, jti)))
+}
+
+/// The one millisecond of the second `iat` whose [`tct_jti`] for `decision_id` is `jti`.
+pub fn seal_ms_of_token(decision_id: &str, iat: i64, jti: &str) -> Option<u64> {
+    let base = iat.checked_mul(1000)?;
+    (0..1000)
+        .filter_map(|k| base.checked_add(k))
+        .filter(|ms| *ms >= 0)
+        .find(|ms| tct_jti(decision_id, *ms).is_ok_and(|j| j == jti))
+        .and_then(|ms| u64::try_from(ms).ok())
 }
 
 /// The seal millisecond a verified record binds: the one `ms` in `iat·1000 ..= iat·1000 + 999` whose
@@ -1342,9 +1626,17 @@ mod tests {
         );
         let mut b = ok.to_vec();
         b.extend_from_slice(&[0x08, 0x00]);
+        assert_eq!(RecordV7::decode(&b, &none), Err(RecordV7Error::TrailerBody));
+        let mut b = ok.to_vec();
+        b.extend_from_slice(&[0x0b, 0x00]);
         assert_eq!(
             RecordV7::decode(&b, &none),
             Err(RecordV7Error::TrailerUnknown)
+        );
+        // Over 16 MiB is refused before a byte of it is read.
+        assert_eq!(
+            RecordV7::decode(&vec![0; RECORD_BYTES_MAX + 1], &none),
+            Err(RecordV7Error::TooLong)
         );
     }
 

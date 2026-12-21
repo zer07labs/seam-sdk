@@ -143,12 +143,18 @@ type Commitment struct {
 	// With nil Trailers, VerifyTCT under v6 rebuilds the trailer run from GateBody, GoverningDocSha256 and
 	// Env (ServedCommitmentTrailers) and decodes it under every v6 rule, so field 10 is still its own Gate
 	// digest over the body. v5 refuses either. nil = absent. Setting either beside Trailers is refused.
-	// v7 refuses a GateBody and requires Env.
+	// v7 and v8 refuse a GateBody and require Env.
 	GateBody []byte  `json:"-"`
 	Env      *string `json:"-"`
-	// GateV2 is the exact Gate body v2 or v3 a v7 record seals (`Commitment.gate_v2 = 15` on the wire). v7
-	// requires it and takes field 10 from it; v5 and v6 refuse it (gate_body_v2_outside_v7).
+	// GateV2 is the exact Gate body v2 or v3 a v7 or v8 record seals (`Commitment.gate_v2 = 15` on the wire).
+	// v7 requires it, v8 also seals a record without one, and both take field 10 from it; v5 and v6 refuse it
+	// (gate_body_v2_outside_v7).
 	GateV2 []byte `json:"-"`
+	// Items and Requester are what a v8 record seals beside its answer. nil = the record has none, which is
+	// itself signed: a v8 record that has them does not verify without them. Earlier versions refuse either
+	// (public_field_needs_v8).
+	Items     *CommitmentItems     `json:"-"`
+	Requester *CommitmentRequester `json:"-"`
 }
 
 // ExplanationEntry is one sealed explanation entry, in the order the runtime accepted it. Kind is the
@@ -503,16 +509,18 @@ func seamCommitmentDigest(c Commitment) (string, error) {
 // statement is {"type": "seam:commitment", "commitment_digest": "<64 lowercase hex>"}, whose digest must
 // equal `seam-commitment-digest:v5` of this exact commitment — the decided content, the committer, and
 // the sealed explanation. A statement that also carries "commitment_digest_domain" selects the version that
-// domain names instead, "seam-commitment-digest:v6" or "seam-commitment-digest:v7" (SelectCommitmentVersion),
+// domain names instead, "seam-commitment-digest:v6", ":v7" or ":v8" (SelectCommitmentVersion),
 // and the digest is recomputed under that version only: v6 takes fields 10-12 from c.Trailers, v7 takes them
-// from c.GateV2, c.GoverningDocSha256 and c.Env. A repeated JSON key anywhere in the header or payload
+// from c.GateV2, c.GoverningDocSha256 and c.Env, and v8 also from c.Items and c.Requester. A v8 record that holds
+// content the caller was not shown still verifies: VerifyCommitmentProof reports that as its ContentState. A
+// record with a critical item this SDK does not know verifies false. A repeated JSON key anywhere in the header or payload
 // refuses the token, and a digest carried in `grants` (the retired v2 shape) does not verify.
 //
 // Explanation entries that disagree with a published ExplanationDigest, an unknown kind, or a
 // non-canonical confidence verify false. Under v5 and v6 the sealed voter records are
 // checked whenever the entries are given (VerifyCommitmentVoters): each vote, ballot and objection carries a
-// record that names this issuer and verifies. A person's decision exists only in a v7 record: under v5 and v6
-// an explanation carrying a person_decision entry verifies false. Under v7 the record's voters, its Gate body
+// record that names this issuer and verifies. A person's decision exists only in a v7 or v8 record: under v5 and v6
+// an explanation carrying a person_decision entry verifies false. Under v7 and v8 the record's voters, its Gate body
 // and its person_decision entry are checked too (CheckPersonDecisionRecord), a nil Explanation is read as no
 // entries, and a record a person decided needs its decision id, so it verifies only through
 // VerifyTCTSealedAt. When c.Selection is set, the winner is recomputed from c.Explanation (VerifySelection)
@@ -706,8 +714,26 @@ func recordHolds(version CommitmentVersion, c Commitment, issuerAID, decisionID 
 	if row, ok := commitmentRow(version); !ok || !row.gateV2 {
 		return ok && VerifyCommitmentVoters(c.Explanation, issuerAID, nil)
 	}
-	_, err := CheckPersonDecisionRecord(c.GateV2, c.Action, c.Explanation, issuerAID, decisionID, nil)
+	_, err := checkRoute(version, c, issuerAID, decisionID, nil)
 	return err == nil
+}
+
+// checkRoute is CheckPersonDecisionRecord under a digest version. From v8 a person's decision over an answer
+// whose authority is an exploration is refused even when the answer has no explore part, which is all
+// CheckSealKind looks at.
+func checkRoute(version CommitmentVersion, c Commitment, issuerAID, decisionID string, namespace *string) (string, error) {
+	route, err := CheckPersonDecisionRecord(c.GateV2, c.Action, c.Explanation, issuerAID, decisionID, namespace)
+	if err != nil || route != PersonRouteDecided || version < CommitmentV8 {
+		return route, err
+	}
+	gate, err := DecodeGateSealBody(c.GateV2)
+	if err != nil {
+		return "", err
+	}
+	if facts, ok := gate.AnswerFacts(); !ok || facts.ByExploration {
+		return "", refuse("seal_person_decided_with_explore")
+	}
+	return route, nil
 }
 
 // CallSigV4Context is the domain tag of the `Authorize` per-call proof-of-possession, v4 (#2076, runtime

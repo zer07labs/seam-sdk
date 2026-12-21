@@ -25,6 +25,7 @@ import {
   COMMITMENT_DIGEST_DOMAIN_MEMBER,
   COMMITMENT_EXT_KEY,
   FLOW_ENVS,
+  PERSON_DECISION_KIND,
   SEAL_KEY_CERT_EXT_KEY,
   TCT_CLOCK_SKEW_S,
   TCT_VER,
@@ -49,6 +50,7 @@ import {
 } from "./crypto.js";
 import { factsOf } from "./gate_facts.js";
 import { checkSealKind, decodeGateSealBody, gateSealDigest, type GateSealBody } from "./gate_v3.js";
+import { criticalTypes, requiredHash } from "./items.js";
 import { InvalidDecisionIdError, parseDecisionId, type DecisionIdV2 } from "./ids.js";
 import { checkPersonRoute, type PersonRoute } from "./person_decision.js";
 
@@ -58,6 +60,8 @@ export const COMMITMENT_DIGEST_DOMAIN_V5 = "seam-commitment-digest:v5";
 export const COMMITMENT_DIGEST_DOMAIN_V6 = "seam-commitment-digest:v6";
 /** Domain tag of `seam-commitment-digest:v7` (field 0). */
 export const COMMITMENT_DIGEST_DOMAIN_V7 = "seam-commitment-digest:v7";
+/** Domain tag of `seam-commitment-digest:v8` (field 0). */
+export const COMMITMENT_DIGEST_DOMAIN_V8 = "seam-commitment-digest:v8";
 
 const present = <T>(v: T | null | undefined): v is T => v !== undefined && v !== null;
 
@@ -149,7 +153,7 @@ export function iatIsSealSecond(iat: bigint, sealedAtMs: bigint | number): boole
 
 // ── the field encoders ───────────────────────────────────────────────────────────────────────────────
 
-/** What a row hashes: the commitment, and fields 9 to 12 already encoded and checked by the version's own
+/** What a row hashes: the commitment, and the fields from 9 up already encoded and checked by the version's own
  * function. */
 export interface DigestInput {
   c: Commitment;
@@ -157,6 +161,8 @@ export interface DigestInput {
   field10: Uint8Array;
   governing: Uint8Array;
   env: Uint8Array;
+  /** Fields 13 to 15. Only the v8 row has them. */
+  items?: readonly Uint8Array[];
 }
 
 type Field = (x: DigestInput) => Uint8Array;
@@ -219,6 +225,11 @@ const V7_FIELDS: readonly Field[] = V6_FIELDS.map((f) => {
   return f;
 });
 
+const V8_FIELDS: readonly Field[] = [
+  ...V7_FIELDS,
+  ...[0, 1, 2].map((i): Field => ({ items }) => frame(items![i]!)),
+];
+
 // ── the versions ─────────────────────────────────────────────────────────────────────────────────────
 
 /** One `seam-commitment-digest` version. A new version is a new row, plus the encoders it changes. */
@@ -231,8 +242,8 @@ interface DigestRow {
   fields: readonly Field[];
   /** The digest of a served record. `personReader` is `true` when the caller runs the person rules. */
   served: (c: Commitment, personReader: boolean) => string;
-  /** Whether the record carries `gate_v2` (a Gate seal body, v2 or v3) and its `env`. Both are then required,
-   * and refused under any other version. */
+  /** Whether the record carries `gate_v2` (a Gate seal body, v2 or v3) and its `env`. The env is then
+   * required, and so is the Gate body under v7; v8 may have none. Any other version refuses both. */
   gateV2AndEnv: boolean;
 }
 
@@ -258,21 +269,32 @@ const ROWS: Readonly<Record<CommitmentDigestVersion, DigestRow>> = {
     served: (c, personReader) => commitmentDigestV7(v7Projected(c, personReader)),
     gateV2AndEnv: true,
   },
+  v8: {
+    domain: COMMITMENT_DIGEST_DOMAIN_V8,
+    namedInStatement: true,
+    fields: V8_FIELDS,
+    served: (c, personReader) => commitmentDigestV8(v8Projected(c, personReader)),
+    gateV2AndEnv: true,
+  },
 };
 
 export function isDigestVersion(v: unknown): v is CommitmentDigestVersion {
   return typeof v === "string" && Object.prototype.hasOwnProperty.call(ROWS, v);
 }
 
-/** Whether a record of this version carries `gate_v2` and its `env`. */
+/** Whether a record of this version is read from `gate_v2` and its `env`. */
 export const carriesGateV2AndEnv = (version: CommitmentDigestVersion): version is Exclude<CommitmentDigestVersion, TrailerScheme> =>
   ROWS[version].gateV2AndEnv;
 
+/** The bytes of every field of one row, the domain first. */
+export function rowSlots(version: CommitmentDigestVersion, x: DigestInput): Uint8Array[] {
+  const row = ROWS[version];
+  return [frame(enc.encode(row.domain)), ...row.fields.map((f) => f(x))];
+}
+
 /** The digest (hex) of one row: `sha256(F(domain) ‖ field 1 ‖ field 2 ‖ …)`. */
 export function hashRow(version: CommitmentDigestVersion, x: DigestInput): string {
-  const row = ROWS[version];
-  const parts = [frame(enc.encode(row.domain)), ...row.fields.map((f) => f(x))];
-  return Buffer.from(sha256(concat(...parts))).toString("hex");
+  return Buffer.from(sha256(concat(...rowSlots(version, x)))).toString("hex");
 }
 
 /** v5 seals no Gate block and no env: a served one refuses. */
@@ -312,23 +334,64 @@ function v7Projected(c: Commitment, personReader: boolean): Commitment {
   return { ...c, gate_v2: raw };
 }
 
+/** The v8 reading of a served record. Unlike v7 the Gate body is optional; the env is still required. */
+function v8Projected(c: Commitment, personReader: boolean): Commitment {
+  if (present(c.trailers)) refuse("v8_trailers_not_read", "a v8 record is read from gate_v2 and env");
+  if (present(c.gate_body)) refuse("public_gate_v1");
+  if (!present(c.env)) refuse("public_env_missing");
+  if (!present(c.gate_v2)) return c;
+  const raw = digestBytes(c.gate_v2, "gate_v2");
+  v8GateVersion(raw);
+  if (decodeGateSealBody(raw).seal_kind === "person_decided" && !personReader) refuse("seal_person_decided_unchecked");
+  return { ...c, gate_v2: raw };
+}
+
+/** A Gate body that is there has version 2 or 3. An empty one is not "no Gate". */
+function v8GateVersion(raw: Uint8Array): void {
+  if (raw[0] !== 0x02 && raw[0] !== 0x03) refuse("gate_body_version");
+}
+
 /** `seam-commitment-digest:v7` (hex). See {@link seamCommitmentDigestV7}. */
 export function commitmentDigestV7(c: Commitment): string {
+  return hashRow("v7", digestInput("v7", c));
+}
+
+/** `seam-commitment-digest:v8` (hex). See {@link seamCommitmentDigestV8}. */
+export function commitmentDigestV8(c: Commitment): string {
+  return hashRow("v8", digestInput("v8", c));
+}
+
+/** Fields 13 to 15, unframed: the items hash, the critical types and the requester hash. */
+function itemFields(c: Commitment): readonly Uint8Array[] {
+  const hash = (v: DigestBytes | null | undefined, what: "items" | "requester") =>
+    requiredHash(present(v) ? digestBytes(v, `${what}_hash`) : null, what);
+  const items = hash(c.items_hash, "items");
+  const requester = hash(c.requester_hash, "requester");
+  if (!present(c.critical_types)) return refuse("critical_types_form", "critical_types is missing");
+  const types = criticalTypes(c.critical_types).flatMap((t) => [t >> 8, t & 0xff]);
+  return [items, Uint8Array.from(types), requester];
+}
+
+/** The input of the v7 and v8 rows, which share fields 1 to 12. */
+export function digestInput(version: "v7" | "v8", c: Commitment): DigestInput {
   const env = present(c.env) ? envOfString(c.env) : null;
   let gate: DigestBytes | null | undefined = c.gate_digest_v2;
   if (present(c.gate_v2)) {
     if (present(gate)) throw new Error("gate_v2 and gate_digest_v2 are exclusive");
     const raw = digestBytes(c.gate_v2, "gate_v2");
-    if (raw[0] === 0x01) refuse("v7_refuses_gate_body_v1");
+    if (version === "v8") v8GateVersion(raw);
+    else if (raw[0] === 0x01) refuse("v7_refuses_gate_body_v1");
     gate = gateSealDigest(raw);
   }
-  return hashRow("v7", {
+  if (version === "v8" && commitmentExplanationDigest(c).length !== 32) refuse("digest_length", "explanation_digest");
+  return {
     c,
     selection: present(c.selection) ? selectionSlot(c) : slot32(c.selection_digest, "selection_digest"),
     field10: slot32(gate, "gate_digest_v2"),
     governing: slot32(c.governing_doc_sha256, "governing_doc_sha256"),
     env: envSlot(env),
-  });
+    ...(version === "v8" && { items: itemFields(c) }),
+  };
 }
 
 /** The digest a sealed statement is compared with, under the selected version only. `personReader` is `true`
@@ -436,14 +499,19 @@ export function tctEnvelope(issuerAid: string, tctJws: string, nowS?: number): T
   return { statement, iat, jti: payload.jti };
 }
 
-/** Whether `jti` names `decisionId` at some millisecond of the second `iat`. The seal time itself is not in
- * the token, so a reader that holds only the decision id looks for it here. */
-export function namesDecision(decisionId: string, iat: bigint, jti: unknown): boolean {
+/** The seal time in milliseconds at which `jti` names `decisionId` within the second `iat`, or `null`. The seal
+ * time itself is not in the token, so a reader that holds only the decision id looks for it here. */
+export function sealTimeOf(decisionId: string, iat: bigint, jti: unknown): bigint | null {
   for (let k = 0n; k < 1000n; k++) {
     const ms = iat * 1000n + k;
-    if (ms >= 0n && ms <= I64_MAX && tctJti(decisionId, ms) === jti) return true;
+    if (ms >= 0n && ms <= I64_MAX && tctJti(decisionId, ms) === jti) return ms;
   }
-  return false;
+  return null;
+}
+
+/** Whether `jti` names `decisionId` at some millisecond of the second `iat`. */
+export function namesDecision(decisionId: string, iat: bigint, jti: unknown): boolean {
+  return sealTimeOf(decisionId, iat, jti) !== null;
 }
 
 // ── the record's own content ─────────────────────────────────────────────────────────────────────────
@@ -476,6 +544,9 @@ export function checkContent(
   opts: { decision?: readonly [tenant: string, sessionId: string]; namespace?: string | null } = {},
 ): { gate: GateSealBody | null; route: PersonRoute } {
   const entries = c.explanation ?? [];
+  // Only v8 can get here without a Gate body: v7 requires one.
+  if (carriesGateV2AndEnv(version) && !present(c.gate_v2) && entries.some((e) => e.kind === PERSON_DECISION_KIND))
+    refuse("person_decision_without_gate");
   const id = bound === null ? null : decisionIdV2(bound);
   const named = id === null ? null : ([id.tenant, id.sessionId] as const);
   const asked = opts.decision;
@@ -494,6 +565,9 @@ export function checkContent(
     if (facts !== null) checkSealKind(gate.seal_kind, bound, gate.unit_ref, c.action, facts);
   }
   const route = checkPersonRoute(gate, c, bound, { namespace: opts.namespace });
+  // v8 also reads the authority: an exploration needs no `explore` member. Earlier versions check the member only.
+  if (version === "v8" && route === "person_decided" && gate !== null && factsOf(gate)?.by_exploration)
+    refuse("seal_person_decided_with_explore");
   if (present(c.selection)) {
     const selection = verifySelection(c.selection, entries, c.action);
     if (!selection.ok) refuse(selection.result);
@@ -526,6 +600,8 @@ export function verifyTctAsked(
     // Flows W2 (A18): the statement selects ONE version, and the digest is recomputed under that version
     // only, never both and never as a fallback.
     const version = selectFromStatementObject(stmt);
+    // A bare "true" cannot say that content is not shown, so a v8 record is read by verifyCommitmentProof only.
+    if (version === "v8") return false;
     if (ROWS[version].gateV2AndEnv) {
       // Missing entries read as none, so a record cannot hide an entry by publishing only the digest.
       const c: Commitment = { ...commitment, explanation: commitment.explanation ?? [] };

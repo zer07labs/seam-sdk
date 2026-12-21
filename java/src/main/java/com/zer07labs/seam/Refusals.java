@@ -229,6 +229,29 @@ public final class Refusals {
         return t != null && Status.fromThrowable(t).getCode() == Status.Code.UNAUTHENTICATED;
     }
 
+    /** The content of a decision is over a fixed limit; {@code metadata["reason_code"]} says which. */
+    public static final String TOO_LARGE_REASON = "TOO_LARGE";
+    /** The runtime has no store for the content the decision came with. */
+    public static final String NO_CONTENT_STORE_REASON = "NO_CONTENT_STORE";
+
+    /**
+     * A refusal of the decision's content that the same request always gets again. {@code reasonCode} is
+     * the exact cause, or {@code null} when the runtime named none.
+     */
+    public record FinalRefusal(String reason, String reasonCode) {}
+
+    /**
+     * The final content refusal {@code t} carries, or empty. Never retry one, and never treat it as an
+     * outage: the request has to change. A byte budget (RESOURCE_EXHAUSTED without one of these reasons)
+     * is not final and may be retried.
+     */
+    public static Optional<FinalRefusal> finalRefusal(Throwable t) {
+        if (t == null) return Optional.empty();
+        return TenantRouting.errorInfo(t)
+                .filter(i -> List.of(TOO_LARGE_REASON, NO_CONTENT_STORE_REASON).contains(i.getReason()))
+                .map(i -> new FinalRefusal(i.getReason(), i.getMetadataMap().get("reason_code")));
+    }
+
     /** Which {@link #REFUSED_CHALLENGE_TEXTS} entry an UNAUTHENTICATED {@code t} carries, or empty. A hint. */
     public static Optional<String> refusedChallengeHint(Throwable t) {
         if (!isRefusedChallenge(t)) return Optional.empty();

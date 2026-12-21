@@ -204,7 +204,8 @@ class GateBlockV3Test {
         exploreArm != null,
         f.instruction(),
         exploreArm,
-        f.revealedDraw());
+        f.revealedDraw(),
+        f.byExploration());
   }
 
   @Test

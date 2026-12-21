@@ -276,6 +276,7 @@ object GateBlockV2 {
             instruction = INSTRUCTION_KINDS[kind],
             exploreArm = exploreArm,
             revealedDraw = automate && byExploration && exploreArm == "explore",
+            byExploration = byExploration,
         )
     }
 
@@ -321,6 +322,7 @@ data class GateBodyV2(
  * [instruction] is the signed `instruction.kind` word ([GateBlockV2.INSTRUCTION_KINDS]); [exploreArm] is
  * `explore` / `control`, or `null` when the answer carries no `explore`. [revealedDraw] is
  * decision-lifecycle-rules.v1 §2 step 2's draw: action `automate`, authority `exploration` and arm `explore`.
+ * [byExploration] is that authority, with or without an `explore` part.
  */
 data class GateAnswerFacts(
     val inputsHash: ByteArray,
@@ -333,6 +335,7 @@ data class GateAnswerFacts(
     val instruction: String,
     val exploreArm: String?,
     val revealedDraw: Boolean,
+    val byExploration: Boolean,
 ) {
     override fun equals(other: Any?): Boolean =
         other is GateAnswerFacts &&
@@ -345,11 +348,13 @@ data class GateAnswerFacts(
             explore == other.explore &&
             instruction == other.instruction &&
             exploreArm == other.exploreArm &&
-            revealedDraw == other.revealedDraw
+            revealedDraw == other.revealedDraw &&
+            byExploration == other.byExploration
 
     override fun hashCode(): Int = listOf(
         inputsHash.contentHashCode(), unitSource, unitDigest.contentHashCode(), unitKeyId,
         policyDigest.contentHashCode(), prepareId, explore, instruction, exploreArm, revealedDraw,
+        byExploration,
     ).hashCode()
 }
 

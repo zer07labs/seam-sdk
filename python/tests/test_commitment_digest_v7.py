@@ -100,6 +100,11 @@ def test_statement_selection(row):
             return select_commitment_version(row["ext"])
         return _select_statement_version(json.loads(row["statement"]))
 
+    # Written when v8 was the example of an unknown domain; it now names the next digest.
+    if row["name"] == "domain_v8":
+        assert select() == "v8"
+        return
+
     if row["expect"] == "refused":
         with pytest.raises(CommitmentRefused) as e:
             select()

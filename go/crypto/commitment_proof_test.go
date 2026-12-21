@@ -181,7 +181,8 @@ func TestCommitmentProofReportsThePerson(t *testing.T) {
 		}
 	}
 	want := CommitmentProofReport{
-		Verified: true, DecisionID: v.DecisionID, Route: PersonRouteDecided, DigestVersion: "v7",
+		Verified: true, Answer: true, ContentState: ContentComplete,
+		DecisionID: v.DecisionID, Route: PersonRouteDecided, DigestVersion: "v7",
 		SealKind: SealKindPersonDecided, VotersVerified: 1,
 		Participant: entry["participant"].(string), PersonAction: entry["value"].(string),
 	}

@@ -884,6 +884,23 @@ impl ErasureTag {
             mac: r.fixed()?,
         })
     }
+
+    /// The tag of the person `id` in `tenant`, under the tenant's erasure key. The same person has the same
+    /// tag in every decision of the tenant.
+    pub fn derive(erasure_key: &[u8], tenant: &str, id: &str) -> Self {
+        let hmac = |parts: &[&str]| -> [u8; 32] {
+            let mut framed = Vec::new();
+            for p in parts {
+                put(&mut framed, p.as_bytes());
+            }
+            crate::parts::hmac_sha256(erasure_key, &[&framed])
+        };
+        let number = hmac(&["seam-authz-commitment-kid-v1"]);
+        Self {
+            kid: [number[0], number[1], number[2], number[3]],
+            mac: hmac(&["seam.subject-tombstone.v1", tenant, id]),
+        }
+    }
 }
 
 impl fmt::Display for ErasureTag {
@@ -1029,6 +1046,15 @@ impl RecordHeaderV1 {
             Err(PayloadError::WrongChain)
         }
     }
+}
+
+/// The additional data that encrypts a record's body under its version 2 header: everything from
+/// `facts_digest` on. `None` for bytes that are no version 2 header; the rest of it is not checked here
+/// ([`RecordHeaderV1::decode`] does that).
+pub fn record_body_aad(header: &[u8]) -> Option<Vec<u8>> {
+    // The version byte, `id_day` and `admitted_at_ms` stay outside.
+    let bound = header.get(13..)?;
+    (header[0] == PAYLOAD_VERSION_V2).then(|| [&b"seam.record-body.v1\x01"[..], bound].concat())
 }
 
 /// The Record entry payload, version 1 or 2: the header, then `P(body)` (a record format v7, in clear).

@@ -582,7 +582,7 @@ def _seal_key_cert_member(member: object) -> tuple[bytes, bytes]:
 
 
 # `(statement_digest, commitment, issuer_aid, decision, decision_id, iat, jti) -> bool`, set by
-# `_commitment_proof`, which builds on this module; loaded on its own, this file refuses every v7 record.
+# `_commitment_proof`, which builds on this module; loaded on its own, this file refuses every v7 and v8 record.
 _verify_v7_statement = None
 
 
@@ -611,7 +611,7 @@ def verify_tct(
     0.123.0) verifies ``False``. Also checked: `typ`/`alg`, ``ver`` ``"aitp/0.3"``, that `grants` is exactly `["aitp.attestation"]`, and
     that ``iat`` and ``exp`` are JSON integers with ``iat <= now_s + 30`` and ``exp >= now_s - 30``, the
     runtime's own clock allowance. Each JWS segment must be canonical unpadded base64url and the token's
-    signature passes the strict Ed25519 check. The statement's exact member set picks v5, v6 or v7
+    signature passes the strict Ed25519 check. The statement's exact member set picks v5, v6, v7 or v8
     (:func:`select_commitment_version`) and the digest is recomputed under that version only, over this exact commitment (a v6 one carries
     its raw ``trailers``; :func:`commitment_digest_v6`). A duplicate JSON key anywhere in the header or
     payload, a statement carried in `grants` (the retired v2 shape), or an extra grant verifies
@@ -653,6 +653,11 @@ def verify_tct(
     second rule is about one decision, so a person-decided record verifies ``False`` without
     ``decision_id``. ``explanation`` is mandatory: missing entries are the empty explanation, never a
     published ``explanation_digest`` taken on trust. ``gate_v2`` is the exact ``GateRecord.body``.
+
+    **A v8 record** is read by the same rules, with ``items`` (``{"digest", "critical_types", "raw"?}``)
+    and ``requester`` (``{"digest", "raw"?}``) as bytes or hex. ``True`` means the signature verifies AND
+    nothing is missing: a record whose items are not shown, or that names a message part this call cannot
+    see, verifies ``False``. :func:`seam_sdk.verify_commitment_proof` tells the two apart.
     """
     # Any malformed/forged input must fail closed (return False), never raise.
     try:
@@ -2822,6 +2827,9 @@ COMMITMENT_DIGEST_V6_DOMAIN = "seam-commitment-digest:v6"
 #: The v7 domain tag (``seam-commitment-digest.v7.md``): written only for a seal carrying a Gate body
 #: v2 or v3; selected by the same three-member statement as v6.
 COMMITMENT_DIGEST_V7_DOMAIN = "seam-commitment-digest:v7"
+#: The v8 domain tag (record format v8): v7's thirteen fields plus items, critical item types and
+#: requester; selected by the same three-member statement.
+COMMITMENT_DIGEST_V8_DOMAIN = "seam-commitment-digest:v8"
 #: The Gate digest's domain tag: ``gate_digest = SHA-256(F("seam-gate-digest:v1") ‖ gate_body)``.
 GATE_DIGEST_DOMAIN = b"seam-gate-digest:v1"
 #: The Gate trailer (``0x05``) and the governing trailer (``0x06``): ``marker ‖ u32le(len) ‖ body``.
@@ -3236,8 +3244,8 @@ def _refuse_constant(name: str):
 
 
 def _select_statement_version(stmt) -> str:
-    """Selection by exact member set over the (strictly parsed) statement object: ``"v5"``, ``"v6"`` or
-    ``"v7"``."""
+    """Selection by exact member set over the (strictly parsed) statement object: ``"v5"``, ``"v6"``,
+    ``"v7"`` or ``"v8"``."""
     if not isinstance(stmt, dict):
         raise CommitmentRefused("statement_not_object")
     members = set(stmt)
@@ -3271,11 +3279,12 @@ def select_commitment_version(ext_raw) -> str:
     v6 §Verifiers, by exact member set of the ``com.zer07labs.seam`` statement: ``{type,
     commitment_digest}`` is ``"v5"``; ``{type, commitment_digest, commitment_digest_domain}`` with the
     domain exactly ``"seam-commitment-digest:v6"`` is ``"v6"``, and exactly
-    ``"seam-commitment-digest:v7"`` is ``"v7"`` (v7 §1; a v7 record is verified by
-    :func:`verify_tct` or :func:`seam_sdk.verify_commitment_proof`). Member order is not significant.
+    ``"seam-commitment-digest:v7"`` is ``"v7"``, ``"seam-commitment-digest:v8"`` is ``"v8"`` (both are
+    verified by :func:`verify_tct` or :func:`seam_sdk.verify_commitment_proof`). Member order is not
+    significant.
     Everything else raises :class:`CommitmentRefused`: not JSON, not an object, no statement, a
     duplicate member name ANYWHERE in ``ext`` (compared after JSON unescaping, detected before any map
-    keeps one of the two), another member set, another domain value (``:v5``, ``:v8``, a non-string),
+    keeps one of the two), another member set, another domain value (``:v5``, ``:v9``, a non-string),
     another ``type``, or a digest that is not exactly 64 lowercase hex characters.
 
     The caller then recomputes under the selected version ONLY. It never tries both and never falls
@@ -3404,24 +3413,30 @@ def commitment_digest_v7(commitment: dict) -> str:
     (32 bytes). ``env`` is ``"sandbox"`` / ``"live"`` or absent (``env_not_sandbox_or_live`` otherwise).
     Fields 1-3, 5, 7-9 and 11 read as in v6 (``explanation`` / ``explanation_digest``, ``selection`` /
     ``selection_digest``, ``governing_doc_sha256``). Raises :class:`CommitmentRefused`."""
+    body = commitment.get("gate_v2")
+    if body is not None and _bytes_or_hex(body)[:1] == bytes([GATE_BODY_V1]):
+        raise CommitmentRefused("v7_refuses_gate_body_v1")
+    slots = _v7_slots(COMMITMENT_DIGEST_V7_DOMAIN, commitment)
+    return hashlib.sha256(b"".join(slots)).hexdigest()
+
+
+def _v7_slots(domain: str, commitment: dict) -> list[bytes]:
+    """Fields 0-12 as v7 and v8 both write them, under ``domain``."""
     env = commitment.get("env")
     env_b = None if env is None else _env_input(env)
     body = commitment.get("gate_v2")
     if body is not None:
         if commitment.get("gate_digest_v2") is not None:
             raise ValueError("gate_v2 and gate_digest_v2 are exclusive")
-        raw = _bytes_or_hex(body)
-        if raw[:1] == bytes([GATE_BODY_V1]):
-            raise CommitmentRefused("v7_refuses_gate_body_v1")
-        gate = _gate_seal_reader()(raw)[0]
+        gate = _gate_seal_reader()(_bytes_or_hex(body))[0]
     else:
         gate = _slot_input(commitment, "gate_digest_v2")
     if commitment.get("selection") is None:
         field_9 = _slot32(_slot_input(commitment, "selection_digest"))
     else:
         field_9 = _selection_slot(commitment)
-    out = [
-        _be64_frame(COMMITMENT_DIGEST_V7_DOMAIN.encode()),
+    return [
+        _be64_frame(domain.encode()),
         _be64_frame(commitment["id"].encode()),
         _be64_frame(commitment["action"].encode()),
         _be64_frame(commitment["authority"].encode()),
@@ -3435,7 +3450,66 @@ def commitment_digest_v7(commitment: dict) -> str:
         _slot32(_slot_input(commitment, "governing_doc_sha256")),
         _env_slot(env_b),
     ]
-    return hashlib.sha256(b"".join(out)).hexdigest()
+
+
+def items_hash(body: Optional[bytes]) -> bytes:
+    """``SHA-256(F("seam-items:v1") ‖ items_body)``, 32 raw bytes. A decision with no items (``None``)
+    has the hash of nothing."""
+    return hashlib.sha256(_be64_frame(b"seam-items:v1") + (body or b"")).digest()
+
+
+def requester_hash(body: Optional[bytes]) -> bytes:
+    """``SHA-256(F("seam-requester:v1") ‖ requester_body)``, 32 raw bytes. A decision with no requester
+    (``None``) has the hash of nothing."""
+    return hashlib.sha256(_be64_frame(b"seam-requester:v1") + (body or b"")).digest()
+
+
+def _content_hash(name: str, given: Optional[dict], nothing: bytes) -> bytes:
+    """The hash v8 signs for ``commitment["items"]`` or ``["requester"]``: ``nothing`` when absent."""
+    if given is None:
+        return nothing
+    digest = _bytes_or_hex(given.get("digest") or b"")
+    if not digest:
+        raise CommitmentRefused(f"{name}_hash_missing")
+    if len(digest) != 32:
+        raise CommitmentRefused("digest_length", f"{name}: got {len(digest)} bytes")
+    return digest
+
+
+def _critical_types_slot(types: list[int]) -> bytes:
+    """v8 field 14: ``F(be16 ‖ be16 ‖ ...)`` over the critical item types, strictly rising."""
+    if not isinstance(types, (list, tuple)):
+        raise CommitmentRefused("critical_types_form", "not a list")
+    last = 0x7FFF
+    for t in types:
+        if isinstance(t, bool) or not isinstance(t, int) or not last < t <= 0xFFFF:
+            raise CommitmentRefused("critical_types_form", repr(t))
+        last = t
+    return _be64_frame(b"".join(struct.pack(">H", t) for t in types))
+
+
+def _v8_slots(commitment: dict) -> list[bytes]:
+    items, requester = commitment.get("items"), commitment.get("requester")
+    return [
+        *_v7_slots(COMMITMENT_DIGEST_V8_DOMAIN, commitment),
+        _be64_frame(_content_hash("items", items, items_hash(None))),
+        _critical_types_slot([] if items is None else items.get("critical_types")),
+        _be64_frame(_content_hash("requester", requester, requester_hash(None))),
+    ]
+
+
+def commitment_digest_v8(commitment: dict) -> str:
+    """``seam-commitment-digest:v8`` (hex): v7's thirteen fields (tag ``:v8``) plus three::
+
+        ENC(13) = F(items_hash)       ENC(14) = F(be16 of each critical item type)
+        ENC(15) = F(requester_hash)
+
+    Fields 0-12 are read as :func:`commitment_digest_v7` reads them; a v8 record may have no Gate body.
+    ``items`` is ``{"digest", "critical_types"}`` and ``requester`` is ``{"digest"}`` (32 bytes, raw or
+    hex); absent means the decision has none, which signs the hash of nothing. Only the hashes are read
+    here: :func:`seam_sdk.verify_commitment_proof` also checks a shown body against them. Raises
+    :class:`CommitmentRefused`."""
+    return hashlib.sha256(b"".join(_v8_slots(commitment))).hexdigest()
 
 
 def _v7_projected(commitment: dict, person_reader: bool) -> dict:
@@ -3467,6 +3541,30 @@ def _v7_projected(commitment: dict, person_reader: bool) -> dict:
     return {**commitment, "gate_v2": raw}
 
 
+def _v8_projected(commitment: dict, person_reader: bool) -> dict:
+    """The v8 reading of a commitment-shaped record: as v7's, but the Gate body may be absent. A person's
+    decision is made at the Gate, so its entry without a Gate body is refused."""
+    if commitment.get("trailers") is not None:
+        raise CommitmentRefused(
+            "v8_trailers_not_read", "a v8 record is read from its members"
+        )
+    if commitment.get("gate_body") is not None:
+        raise CommitmentRefused("public_gate_v1")
+    if commitment.get("env") is None:
+        raise CommitmentRefused("public_env_missing")
+    body = commitment.get("gate_v2")
+    if body is None:
+        entries = commitment.get("explanation") or []
+        if any(e.get("kind") == PERSON_DECISION_KIND for e in entries):
+            raise CommitmentRefused("person_decision_without_gate")
+        return commitment
+    raw = _bytes_or_hex(body)
+    _, seal_kind = _gate_seal_reader()(raw)
+    if seal_kind == "person_decided" and not person_reader:
+        raise CommitmentRefused("seal_person_decided_unchecked")
+    return {**commitment, "gate_v2": raw}
+
+
 def _tct_commitment_digest(
     version: str, commitment: dict, *, person_reader: bool = False
 ) -> str:
@@ -3479,8 +3577,14 @@ def _tct_commitment_digest(
 
     Under v7 the record is read as seam-runtime's ``project_commitment`` reads a served ``Commitment``
     (:func:`_v7_projected`: ``gate_v2`` and ``env`` required, a kind-6 body refused unless
-    ``person_reader``); v5 and v6 refuse a ``gate_v2`` (``gate_body_v2_outside_v7``)."""
+    ``person_reader``); v5 and v6 refuse a ``gate_v2`` (``gate_body_v2_outside_v7``). Under v8
+    (:func:`_v8_projected`) the Gate body may be absent. Items and requester are v8's: an older digest
+    does not sign them, so beside one they are refused (``public_field_needs_v8``)."""
     row = _COMMITMENT_VERSIONS[version]
+    if not row.content_fields and (
+        commitment.get("items") is not None or commitment.get("requester") is not None
+    ):
+        raise CommitmentRefused("public_field_needs_v8")
     if not row.gate_sealed and commitment.get("gate_v2") is not None:
         raise CommitmentRefused("gate_body_v2_outside_v7")
     return row.digest(commitment, person_reader)
@@ -3519,6 +3623,10 @@ def _v7_tct_digest(commitment: dict, person_reader: bool) -> str:
     return commitment_digest_v7(_v7_projected(commitment, person_reader))
 
 
+def _v8_tct_digest(commitment: dict, person_reader: bool) -> str:
+    return commitment_digest_v8(_v8_projected(commitment, person_reader))
+
+
 class _CommitmentVersion(_NamedTuple):
     """What one commitment digest version is, for every place that depends on it. No field has a
     default: a new version is one new row, and a row that leaves a question open does not construct."""
@@ -3531,9 +3639,12 @@ class _CommitmentVersion(_NamedTuple):
     governing_body_version: Optional[int]
     #: Whether its raw trailers may hold a ``0x05`` Gate body v1.
     gate_trailer: bool
-    #: Whether it seals a Gate body v2/v3 (``gate_v2``): the record is then read with the person
-    #: decision, seal kind and environment rules. Every other version refuses a ``gate_v2``.
+    #: Whether it may seal a Gate body v2/v3 (``gate_v2``; v7 always does, v8 may not): the record is
+    #: then read with the person decision, seal kind and environment rules. Every other version refuses
+    #: a ``gate_v2``.
     gate_sealed: bool
+    #: Whether it signs ``items`` and ``requester``. Every other version refuses them.
+    content_fields: bool
     #: ``(commitment, person_reader) -> hex``: the digest a token's statement is compared with.
     digest: Callable[[dict, bool], str]
 
@@ -3546,6 +3657,7 @@ _COMMITMENT_VERSIONS: dict[str, _CommitmentVersion] = {
         governing_body_version=GOVERNING_BODY_V1,
         gate_trailer=False,
         gate_sealed=False,
+        content_fields=False,
         digest=_v5_tct_digest,
     ),
     "v6": _CommitmentVersion(
@@ -3554,6 +3666,7 @@ _COMMITMENT_VERSIONS: dict[str, _CommitmentVersion] = {
         governing_body_version=GOVERNING_BODY_V2,
         gate_trailer=True,
         gate_sealed=False,
+        content_fields=False,
         digest=_v6_tct_digest,
     ),
     "v7": _CommitmentVersion(
@@ -3562,7 +3675,17 @@ _COMMITMENT_VERSIONS: dict[str, _CommitmentVersion] = {
         governing_body_version=None,
         gate_trailer=False,
         gate_sealed=True,
+        content_fields=False,
         digest=_v7_tct_digest,
+    ),
+    "v8": _CommitmentVersion(
+        domain=COMMITMENT_DIGEST_V8_DOMAIN,
+        names_domain=True,
+        governing_body_version=None,
+        gate_trailer=False,
+        gate_sealed=True,
+        content_fields=True,
+        digest=_v8_tct_digest,
     ),
 }
 

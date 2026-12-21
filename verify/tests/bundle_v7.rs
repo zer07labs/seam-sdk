@@ -1,4 +1,4 @@
-//! `bundle` over commitment digests v6 and v7: the TCT's statement selects the version, and only that
+//! `bundle` over commitment digests v6, v7 and v8: the TCT's statement selects the version, and only that
 //! version's digest is recomputed.
 //!
 //! `fixtures/evidence-bundle/gated-v7/` is the runtime's own export of a gated v7 seal
@@ -13,11 +13,14 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use ed25519_dalek::{Signer, SigningKey};
-use seam_verify::bundle::{evidence_binding_digest, verify_bundle, BundleError, BundleReport};
+use seam_verify::bundle::{
+    evidence_binding_digest, parse_commitment, verify_bundle, BundleError, BundleReport,
+};
 use seam_verify::commitment::{
     commitment_digest_under, decode_commitment_trailers, explanation_digest, tct_jti,
     CommitmentDigestVersion,
 };
+use seam_verify::record_v8::{commitment_digest_v8, ContentState, DigestV8, SealedDigest};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -315,8 +318,13 @@ fn write_bundle(tag: &str, case: &Case) -> PathBuf {
             json!({"sha256": hex(&Sha256::digest(data.as_bytes())), "bytes": data.len()}),
         );
     }
+    let withheld: Vec<Value> = ["items", "requester"]
+        .iter()
+        .filter(|name| case.commitment.get(name).is_some())
+        .map(|name| json!({"item": name, "reason": "only its digest is shown"}))
+        .collect();
     let manifest = json!({
-        "format": "seam-evidence-bundle.v2", "scope": "decision", "decision_id": id, "tenant": tenant,
+        "format": "seam-evidence-bundle.v3", "scope": "decision", "decision_id": id, "tenant": tenant,
         "exported_at": bound_at,
         "issuer": {"aid": aid, "ed25519_public_key": hex(k.verifying_key().as_bytes()), "pin": ""},
         "inclusion": {
@@ -325,7 +333,7 @@ fn write_bundle(tag: &str, case: &Case) -> PathBuf {
             "batch_boundary": null, "anchor_offset": 3, "anchor_attested_len": 2,
             "window_events": 3, "window_links": 3, "window_attestations": 2,
         },
-        "files": files, "disclosed": ["commitment", "binding"], "withheld": [], "verify": [],
+        "files": files, "disclosed": ["commitment", "binding"], "withheld": withheld, "verify": [],
     });
     std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
     dir
@@ -691,11 +699,7 @@ fn an_edited_field_breaks_the_selected_digest() {
 
 #[test]
 fn a_statement_of_an_unknown_domain_is_refused() {
-    for domain in [
-        "seam-commitment-digest:v8",
-        "seam-commitment-digest:v9",
-        "x",
-    ] {
+    for domain in ["seam-commitment-digest:v9", "x"] {
         let mut c = v7_case("valid");
         let digest = c.bound_digest.clone();
         restate(&mut c, &digest, domain);
@@ -714,6 +718,56 @@ fn a_statement_naming_another_version_is_refused() {
     let digest = c.bound_digest.clone();
     restate(&mut c, &digest, "seam-commitment-digest:v7");
     refused("v6-as-v7", &c, 4, "v7_refuses_gate_body_v1");
+    let mut c = v7_case("valid");
+    let digest = c.bound_digest.clone();
+    restate(&mut c, &digest, "seam-commitment-digest:v8");
+    refused("v7-as-v8", &c, 4, "commitment_digest_mismatch");
+}
+
+/// The gated v7 case sealed again under v8, with an items digest that lists `critical` and a requester
+/// digest.
+fn v8_case(critical: &[u32]) -> Case {
+    let mut c = v7_case("gate_disagrees_route_null");
+    let (items, requester) = ([0x11; 32], [0x22; 32]);
+    let commitment = parse_commitment(&c.commitment).unwrap();
+    let gate = unhex(c.commitment["gate_v2"].as_str().unwrap());
+    let out = commitment_digest_v8(&DigestV8 {
+        commitment: &commitment,
+        explanation_digest: &explanation_digest(&commitment.explanation).unwrap(),
+        gate_body: Some(&gate),
+        env: c.commitment["env"].as_str(),
+        items: SealedDigest {
+            hash: &items,
+            critical_types: critical,
+        },
+        requester_hash: &requester,
+    })
+    .unwrap();
+    c.commitment["items"] = json!({"digest": hex(&items), "critical_types": critical});
+    c.commitment["requester"] = json!({"digest": hex(&requester)});
+    restate(&mut c, &out.digest, "seam-commitment-digest:v8");
+    c.bound_digest = out.digest.to_vec();
+    c
+}
+
+#[test]
+fn a_v8_bundle_verifies_and_is_no_answer_without_its_items() {
+    let r = passes("v8", &v8_case(&[]), "v8");
+    assert_eq!(r.content_state, Some(ContentState::NotShown));
+    assert!(r.requester_not_shown && !r.answer);
+
+    let mut c = v8_case(&[]);
+    c.commitment["items"]["digest"] = hex(&[0x12; 32]).into();
+    refused("v8-items", &c, 4, "commitment_digest_mismatch");
+}
+
+/// A must-understand item type this reader does not know has its own error, apart from every other refusal.
+#[test]
+fn an_unknown_critical_item_has_its_own_error() {
+    match run("v8-unknown", &v8_case(&[0x8384])) {
+        Err(BundleError::UnknownItem(_)) => {}
+        other => panic!("not the unknown item error: {other:?}"),
+    }
 }
 
 #[test]

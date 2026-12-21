@@ -432,12 +432,13 @@ directory, produced by `seam-ops export-evidence --decision <id> --bundle <DIR>`
 | `context.json`, `policy.json` | opt-in disclosures of what the decision consumed and which rules gated it |
 
 ```
-EVIDENCE BUNDLE VERIFIED (seam-evidence-bundle.v2)
+EVIDENCE BUNDLE VERIFIED (seam-evidence-bundle.v3)
   decision  : dec:d1
   tenant    : design-partner
   head      : f8c1…
   selection : not a selection decision
-  - manifest: seam-evidence-bundle.v2, issuer is the pinned AID, every listed file matches its SHA-256 and size
+  content   : complete
+  - manifest: seam-evidence-bundle.v3, issuer is the pinned AID, every listed file matches its SHA-256 and size
   - window authenticated from the issuer-signed anchor (base_len 2): 4 link(s), 1 covering attestation(s)
   - decision 'dec:d1' is a chained link of tenant 'design-partner' inside the authenticated window
   - 2 voter verification record(s) re-verify offline (seam-voter-pop-v1), all addressed to the pinned issuer from this decision's session
@@ -450,7 +451,7 @@ EVIDENCE BUNDLE VERIFIED (seam-evidence-bundle.v2)
 
 The six steps run in the spec's order and the first failure refuses with exit 2, naming the step:
 
-1. **Manifest** — `format` is `seam-evidence-bundle.v2` (any other is refused), `issuer.aid` is the AID
+1. **Manifest** — `format` is `seam-evidence-bundle.v3` (any other is refused), `issuer.aid` is the AID
    **you** pinned, every listed file exists with its listed SHA-256 and size, `events.jsonl` and
    `anchor.json` are listed, `commitment.json`/`binding.json` come as a pair, and `disclosed` agrees with
    `files`. A listed member that is missing is a refusal, not an IO error.

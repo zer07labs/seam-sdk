@@ -227,6 +227,8 @@ export interface GateAnswerFacts {
   explore: boolean;
   instruction: GateInstructionKind;
   explore_arm: GateExploreArm | null;
+  /** The answer's authority is `exploration`, whether or not it carries `explore`. */
+  by_exploration: boolean;
   revealed_draw: boolean;
 }
 
@@ -351,6 +353,7 @@ export function compactAnswerFacts(payload: Uint8Array): GateAnswerFacts {
     explore: bit(4),
     instruction,
     explore_arm,
+    by_exploration: byExploration,
     revealed_draw: automate && byExploration && explore_arm === "explore",
   };
 }

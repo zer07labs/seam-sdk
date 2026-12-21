@@ -1544,6 +1544,169 @@ pub const MODELLED_KINDS: &[&str] = &[
     "EVENT_REDRIVEN",
 ];
 
+/// `seam.api.v1.Commitment`, the public form of a sealed record, field for field as the contract numbers
+/// it. Enums stay numbers here: the reader refuses one it does not know.
+#[derive(Clone, PartialEq, Message)]
+pub struct CommitmentPb {
+    #[prost(string, tag = "1")]
+    pub id: String,
+    #[prost(string, tag = "2")]
+    pub action: String,
+    #[prost(string, tag = "3")]
+    pub authority: String,
+    #[prost(string, tag = "4")]
+    pub auth_method: String,
+    #[prost(string, tag = "5")]
+    pub trust_basis: String,
+    #[prost(string, optional, tag = "6")]
+    pub supersedes: Option<String>,
+    #[prost(bytes = "vec", tag = "7")]
+    pub signed_artifact: Vec<u8>,
+    #[prost(string, tag = "8")]
+    pub committer: String,
+    #[prost(bytes = "vec", tag = "9")]
+    pub explanation_digest: Vec<u8>,
+    #[prost(message, repeated, tag = "10")]
+    pub explanation: Vec<ExplanationEntryPb>,
+    #[prost(bytes = "vec", optional, tag = "11")]
+    pub governing_doc_sha256: Option<Vec<u8>>,
+    #[prost(message, optional, tag = "12")]
+    pub selection: Option<SelectionPb>,
+    #[prost(message, optional, tag = "13")]
+    pub gate: Option<GatePb>,
+    #[prost(string, optional, tag = "14")]
+    pub env: Option<String>,
+    #[prost(message, optional, tag = "15")]
+    pub gate_v2: Option<GatePb>,
+    #[prost(message, optional, tag = "16")]
+    pub items: Option<ItemsPb>,
+    #[prost(message, optional, tag = "17")]
+    pub requester: Option<RequesterPb>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct ExplanationEntryPb {
+    #[prost(int32, tag = "1")]
+    pub kind: i32,
+    #[prost(string, tag = "2")]
+    pub participant: String,
+    #[prost(string, tag = "3")]
+    pub proposal_id: String,
+    #[prost(string, tag = "4")]
+    pub value: String,
+    #[prost(string, tag = "5")]
+    pub reason: String,
+    #[prost(double, optional, tag = "6")]
+    pub confidence: Option<f64>,
+    #[prost(string, optional, tag = "7")]
+    pub rationale_ref: Option<String>,
+    #[prost(message, optional, tag = "8")]
+    pub voter_verification: Option<VoterVerificationPb>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct VoterVerificationPb {
+    #[prost(int32, tag = "1")]
+    pub method: i32,
+    #[prost(string, tag = "2")]
+    pub principal: String,
+    #[prost(bytes = "vec", tag = "3")]
+    pub content_digest: Vec<u8>,
+    #[prost(uint64, tag = "4")]
+    pub issued_at_ms: u64,
+    #[prost(uint64, tag = "5")]
+    pub expires_at_ms: u64,
+    #[prost(bytes = "vec", tag = "6")]
+    pub signature: Vec<u8>,
+    #[prost(bytes = "vec", tag = "7")]
+    pub signer_certificate: Vec<u8>,
+    #[prost(string, tag = "8")]
+    pub tenant: String,
+    #[prost(string, tag = "9")]
+    pub namespace: String,
+    #[prost(string, tag = "10")]
+    pub session_id: String,
+    #[prost(uint64, tag = "11")]
+    pub opened_at_millis: u64,
+    #[prost(string, tag = "12")]
+    pub issuer: String,
+    #[prost(string, tag = "13")]
+    pub audience: String,
+    #[prost(uint64, tag = "14")]
+    pub accepted_at_ms: u64,
+}
+
+/// A Gate body, exact bytes.
+#[derive(Clone, PartialEq, Message)]
+pub struct GatePb {
+    #[prost(bytes = "vec", tag = "1")]
+    pub body: Vec<u8>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct SelectionPb {
+    #[prost(string, tag = "1")]
+    pub rule: String,
+    #[prost(uint32, tag = "2")]
+    pub rule_version: u32,
+    #[prost(uint32, tag = "3")]
+    pub default_weight: u32,
+    #[prost(message, repeated, tag = "4")]
+    pub weights: Vec<SelectionWeightPb>,
+    #[prost(string, tag = "5")]
+    pub tie: String,
+    #[prost(string, tag = "6")]
+    pub abstention: String,
+    #[prost(uint32, tag = "7")]
+    pub min_ballots: u32,
+    #[prost(string, tag = "8")]
+    pub policy_version: String,
+    #[prost(bytes = "vec", tag = "9")]
+    pub rules_digest: Vec<u8>,
+    #[prost(string, repeated, tag = "10")]
+    pub participants: Vec<String>,
+    #[prost(string, repeated, tag = "11")]
+    pub on_behalf_of: Vec<String>,
+    #[prost(message, repeated, tag = "12")]
+    pub context: Vec<SelectionContextPb>,
+    #[prost(string, tag = "13")]
+    pub winner_proposal_id: String,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct SelectionWeightPb {
+    #[prost(string, tag = "1")]
+    pub participant: String,
+    #[prost(uint32, tag = "2")]
+    pub weight: u32,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct SelectionContextPb {
+    #[prost(string, tag = "1")]
+    pub ctx_ref: String,
+    #[prost(string, tag = "2")]
+    pub content_hash: String,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct ItemsPb {
+    #[prost(bytes = "vec", tag = "1")]
+    pub digest: Vec<u8>,
+    #[prost(uint32, repeated, tag = "2")]
+    pub critical_types: Vec<u32>,
+    #[prost(bytes = "vec", optional, tag = "3")]
+    pub raw: Option<Vec<u8>>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+pub struct RequesterPb {
+    #[prost(bytes = "vec", tag = "1")]
+    pub digest: Vec<u8>,
+    #[prost(bytes = "vec", optional, tag = "2")]
+    pub raw: Option<Vec<u8>>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

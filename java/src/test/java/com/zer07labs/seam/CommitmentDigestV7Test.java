@@ -127,7 +127,10 @@ class CommitmentDigestV7Test {
       String name = (String) k.get("name");
       String ext = (String) k.get("ext");
       String statement = (String) k.get("statement");
-      if ("refused".equals(k.get("expect"))) {
+      if ("domain_v8".equals(name)) {
+        // Unknown when the v7 vector was frozen; this reader now knows v8.
+        assertEquals(CommitmentVersion.V8, select(ext, statement), name);
+      } else if ("refused".equals(k.get("expect"))) {
         assertEquals(k.get("rule"), rule(() -> select(ext, statement)), name);
       } else {
         assertEquals(k.get("expect"), select(ext, statement).name().toLowerCase(), name);
@@ -149,7 +152,7 @@ class CommitmentDigestV7Test {
             + "\",\"commitment_digest_domain\":";
     // v5 has no domain member, so naming it there is not a v5 statement either.
     for (String domain :
-        new String[] {"\"seam-commitment-digest:v5\"", "\"seam-commitment-digest:v8\"", "7", "null"}) {
+        new String[] {"\"seam-commitment-digest:v5\"", "\"seam-commitment-digest:v9\"", "7", "null"}) {
       assertEquals(
           "statement_domain_not_v6",
           rule(() -> SeamCrypto.selectStatementVersion(head + domain + "}")),

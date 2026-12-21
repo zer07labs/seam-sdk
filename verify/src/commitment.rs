@@ -828,6 +828,9 @@ pub const COMMITMENT_DIGEST_DOMAIN_V6: &[u8] = b"seam-commitment-digest:v6";
 /// The v7 domain tag, field 0 (Stage B F1). Recomputed only by [`crate::record_v7`].
 pub const COMMITMENT_DIGEST_DOMAIN_V7: &[u8] = b"seam-commitment-digest:v7";
 
+/// The v8 domain tag, field 0. Recomputed only by [`crate::record_v8`].
+pub const COMMITMENT_DIGEST_DOMAIN_V8: &[u8] = b"seam-commitment-digest:v8";
+
 /// The statement member that names the digest version, REQUIRED from v6 on.
 pub const COMMITMENT_DIGEST_DOMAIN_MEMBER: &str = "commitment_digest_domain";
 
@@ -843,6 +846,9 @@ pub enum CommitmentDigestVersion {
     /// over a record format v7 with its chain env ([`crate::record_v7::verify_record_v7`]): the v7
     /// digest frames the env from the chain key, which a bare commitment does not carry.
     V7,
+    /// `seam-commitment-digest:v8`: v7 plus the critical types and the hashes of the held items and the
+    /// requester. Like v7, recomputed only over a decoded record ([`crate::record_v8`]).
+    V8,
 }
 
 impl CommitmentDigestVersion {
@@ -852,6 +858,7 @@ impl CommitmentDigestVersion {
             Self::V5 => "seam-commitment-digest:v5",
             Self::V6 => "seam-commitment-digest:v6",
             Self::V7 => "seam-commitment-digest:v7",
+            Self::V8 => "seam-commitment-digest:v8",
         }
     }
 }
@@ -957,7 +964,8 @@ pub fn served_commitment_trailers(
 /// not 32 bytes (`slot_length_not_32`), an env that is not exactly `sandbox`/`live`
 /// (`env_not_sandbox_or_live`, the empty string included: empty is not absence), and an env without a
 /// governing document (`env_without_governing_doc`). Under v7 it refuses (`v7_not_bare`): a v7
-/// digest is only ever computed over a decoded v7 record, by [`crate::record_v7`], never framed here.
+/// digest is only ever computed over a decoded v7 record, by [`crate::record_v7`], never framed here;
+/// v8 the same (`v8_not_bare`).
 pub fn commitment_digest_under(
     version: CommitmentDigestVersion,
     c: &Commitment,
@@ -970,6 +978,12 @@ pub fn commitment_digest_under(
             return Err(CommitmentRefusal::new(
                 "v7_not_bare",
                 "a v7 commitment digest is computed over a v7 record (record_v7), not framed here",
+            ));
+        }
+        CommitmentDigestVersion::V8 => {
+            return Err(CommitmentRefusal::new(
+                "v8_not_bare",
+                "a v8 commitment digest is computed over its record (record_v8), not framed here",
             ));
         }
         CommitmentDigestVersion::V5 => {
@@ -1302,6 +1316,12 @@ pub fn decode_commitment_trailers(
                 "v7 trailers are decoded with their record (record_v7), not as a bare commitment",
             ));
         }
+        Some(CommitmentDigestVersion::V8) => {
+            return Err(CommitmentRefusal::new(
+                "v8_not_bare",
+                "v8 trailers are decoded with their record (record_v7), not as a bare commitment",
+            ));
+        }
         Some(CommitmentDigestVersion::V6) | None => {}
     }
     if let Some(g) = &out.gate {
@@ -1351,13 +1371,15 @@ fn select_from_statement(
                 CommitmentDigestVersion::V6
             } else if domain == std::str::from_utf8(COMMITMENT_DIGEST_DOMAIN_V7).ok() {
                 CommitmentDigestVersion::V7
+            } else if domain == std::str::from_utf8(COMMITMENT_DIGEST_DOMAIN_V8).ok() {
+                CommitmentDigestVersion::V8
             } else {
                 // The rule name stays the v6 one (the runtime's, and the v7 vector's): it names the
                 // refusal, not the set of domains this reader knows.
                 return Err(CommitmentRefusal::new(
                     "statement_domain_not_v6",
-                    "commitment_digest_domain is not the string seam-commitment-digest:v6 or \
-                     seam-commitment-digest:v7",
+                    "commitment_digest_domain is not the string seam-commitment-digest:v6, \
+                     seam-commitment-digest:v7 or seam-commitment-digest:v8",
                 ));
             }
         }
@@ -1413,7 +1435,8 @@ pub(crate) fn select_from_ext(
 
 /// Statement selection over the raw statement object text, by EXACT member set (spec §Verifiers:
 /// choosing v5 or v6): `{type, commitment_digest}` ⇒ v5; `{type, commitment_digest,
-/// commitment_digest_domain}` with the domain the string `seam-commitment-digest:v6` ⇒ v6; anything else
+/// commitment_digest_domain}` with the domain the string `seam-commitment-digest:v6` (or `:v7`, `:v8`)
+/// ⇒ that version; anything else
 /// refuses. Member order is not significant. `type` must be `seam:commitment` and `commitment_digest`
 /// exactly 64 lowercase hex characters.
 pub fn select_commitment_version(
@@ -1497,12 +1520,16 @@ pub(crate) fn verify_commitment_tct_claims(
     sole_seam_statement(&claims)?;
     let sel = select_from_ext(&claims["ext"])
         .map_err(|r| format!("the TCT's statement selects no commitment digest version: {r}"))?;
-    const V7_IS_NOT_BARE: &str =
-        "the TCT's statement selects seam-commitment-digest:v7, which verifies only over a record \
-         format v7 with its chain env (record_v7::verify_record_v7), never a bare commitment";
+    let not_bare = || {
+        format!(
+            "the TCT's statement selects {}, which verifies only over a record format v7 with its \
+             chain env (record_v7::verify_record_v7), never a bare commitment",
+            sel.version.domain()
+        )
+    };
     match sel.version {
         CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 => {}
-        CommitmentDigestVersion::V7 => return Err(V7_IS_NOT_BARE.into()),
+        CommitmentDigestVersion::V7 | CommitmentDigestVersion::V8 => return Err(not_bare()),
     }
     let t = decode_commitment_trailers(trailers, Some(sel.version))
         .map_err(|r| format!("the commitment's trailers are refused: {r}"))?;
@@ -1527,7 +1554,7 @@ pub(crate) fn verify_commitment_tct_claims(
                 None,
             )
         }
-        CommitmentDigestVersion::V7 => return Err(V7_IS_NOT_BARE.into()),
+        CommitmentDigestVersion::V7 | CommitmentDigestVersion::V8 => return Err(not_bare()),
         CommitmentDigestVersion::V6 => {
             if c.certificate_digest.is_some() {
                 return Err(
@@ -1771,12 +1798,17 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_v7_commitment_is_refused_not_hashed_under_v6() {
+    fn a_bare_v7_or_v8_commitment_is_refused_not_hashed_under_v6() {
         let c = empty_commitment();
         let err = commitment_digest_under(CommitmentDigestVersion::V7, &c, &[0; 32], None, None)
             .unwrap_err();
         assert_eq!(err.rule, "v7_not_bare");
         let err = decode_commitment_trailers(&[], Some(CommitmentDigestVersion::V7)).unwrap_err();
         assert_eq!(err.rule, "v7_not_bare");
+        let v8 = CommitmentDigestVersion::V8;
+        let err = commitment_digest_under(v8, &c, &[0; 32], None, None).unwrap_err();
+        assert_eq!(err.rule, "v8_not_bare");
+        let err = decode_commitment_trailers(&[], Some(v8)).unwrap_err();
+        assert_eq!(err.rule, "v8_not_bare");
     }
 }

@@ -1,4 +1,4 @@
-"""Verify a sealed decision from seamd's REST proof JSON, v7 records and a person's decision included.
+"""Verify a sealed decision from seamd's REST proof JSON, v7 and v8 records and a person's decision included.
 
 The SDK's port of ``seam-verify commitment <proof> --issuer <AID> [--decision <ID>]`` (seam-runtime
 ``crates/seam-verify/src/commitment.rs``), reading the commitment-shaped proof seamd serves (``CommitmentOut``:
@@ -6,8 +6,9 @@ bytes as JSON integer arrays, ``gate_v2`` = the exact Gate body v2/v3, ``env`` =
 
 1. the published ``explanation_digest`` is the entries' own;
 2. the TCT envelope and its seal-key certificate under the pinned issuer;
-3. statement selection (v5 / v6 / v7) and the digest recomputed under that version only (v7: the Gate body
-   v2/v3 and the chain env, ``seam-commitment-digest.v7.md`` §2a);
+3. statement selection (v5 / v6 / v7 / v8) and the digest recomputed under that version only (v7: the Gate body
+   v2/v3 and the chain env, ``seam-commitment-digest.v7.md`` §2a; v8: the same with an optional Gate body, plus the items and
+   requester objects, whose shown bodies must match the signed hashes);
 4. the decision binding: ``decision_id`` is bound only when the TCT's ``jti`` names it at one millisecond of
    its ``iat`` second (a bare proof carries no seal time; v7 §3);
 5. the voter records, a ``person_decision`` entry re-checked under its own framing;
@@ -20,10 +21,11 @@ from __future__ import annotations
 import base64
 import re
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from . import crypto as _crypto
 from ._gate_v3 import check_seal_kind, decode_gate_seal_body
+from ._items import check_content_fields, read_content_objects
 from ._person_decision import PersonRouteRefused, _facts_of, check_person_route
 from .crypto import (
     COMMITMENT_EXT_KEY,
@@ -58,7 +60,8 @@ _DECIMAL = re.compile(r"0|[1-9][0-9]{0,19}")
 class CommitmentProofRefused(CommitmentRefused):
     """A proof that does not verify. ``rule`` names the first check it fails: a TCT / digest rule
     (``tct_*``, ``seal_key_cert_unverified``, ``statement_*``, ``commitment_digest_mismatch``, a v7
-    projection rule such as ``v7_gate_v2_missing``), ``record_v7_decision_binding``, a voter failure
+    projection rule such as ``v7_gate_v2_missing``, a v8 content rule such as ``items_hash_mismatch`` or
+    ``unknown_item``), ``record_v7_decision_binding``, a voter failure
     (``BadSignature``, ``Malformed``, ``Missing``, ``WrongIssuer``, ``MixedSession``, ``WrongDecision``,
     ``UnexpectedRecord``), a ``check_seal_kind`` rule, or a person-decision.v1 reader rule."""
 
@@ -68,7 +71,11 @@ class CommitmentProofReport:
     """A verified proof. ``decision_id`` is the decision the record is bound to (``None`` when the
     caller gave none). ``route`` is ``"person_decided"`` for a valid seal kind 6 and ``None`` otherwise;
     then ``participant`` / ``person_action`` are the person's (``None`` otherwise). ``seal_kind`` is the
-    Gate seal kind of a v7 record (``None`` when ungated or unavailable)."""
+    Gate seal kind of a v7 or v8 record (``None`` when ungated or unavailable).
+
+    ``content_state`` says whether everything the decision was made on is in the proof: ``"complete"`` or
+    ``"not_shown"``. ``requester_not_shown`` is ``True`` when a requester is signed but its body was left
+    out. A v5, v6 or v7 record has neither field and is complete."""
 
     verified: bool
     decision_id: Optional[str]
@@ -76,8 +83,16 @@ class CommitmentProofReport:
     digest_version: str
     seal_kind: Optional[str]
     voters_verified: int
+    content_state: str
+    requester_not_shown: bool
     participant: Optional[str] = None
     person_action: Optional[str] = None
+
+    @property
+    def answer(self) -> bool:
+        """The yes or no: verified, and nothing missing. Any state other than ``"complete"`` is a no,
+        one added later included. A requester that is not shown does not make it a no."""
+        return self.verified and self.content_state == "complete"
 
 
 def _bytes(v: Any, name: str) -> Optional[bytes]:
@@ -283,23 +298,24 @@ def _commitment_of(c: dict) -> dict:
         "gate_body": _gate_bytes(c.get("gate"), "gate"),
         "gate_v2": _gate_bytes(c.get("gate_v2"), "gate_v2"),
         "env": env,
+        **read_content_objects(c, "rest"),
     }
 
 
-def _names_decision(decision_id: str, iat: int, jti: Any) -> bool:
-    """The bare-proof binding (v7 §3): the ``jti`` is ``tct_jti(decision_id, seal_ms)`` for one
-    ``seal_ms`` in the ``iat`` second."""
+def _seal_time_of(decision_id: str, iat: int, jti: Any) -> Optional[int]:
+    """The bare-proof binding (v7 §3): the one ``seal_ms`` in the ``iat`` second for which the ``jti`` is
+    ``tct_jti(decision_id, seal_ms)``, or ``None``: the token names another decision."""
     base = iat * 1000
     for k in range(1000):
         ms = base + k
         if 0 <= ms <= _I64_MAX and tct_jti(decision_id, ms) == jti:
-            return True
-    return False
+            return ms
+    return None
 
 
 def _check_env_is_the_placements(env: str, decision_id: str) -> None:
-    """The env is the chain's, never the proof's word for it: a v7 record's decision id is a v2 id, and
-    its placement names the env."""
+    """The env is the chain's, never the proof's word for it: the decision id of a v7 or v8 record is a
+    v2 id, and its placement names the env."""
     try:
         parsed = parse_decision_id(decision_id)
     except InvalidDecisionIdError:
@@ -318,8 +334,8 @@ def _check_content(
     namespace: Optional[str] = None,
 ) -> tuple[Any, Optional[str]]:
     """What is checked on a commitment once its signed digest matches: the voter records, the seal kind
-    against its Gate block, the person-decision reader rule and the selection. Returns the decoded v7 Gate
-    body (``None`` under v5/v6) and the route. ``bound`` is a decision id the signed token names;
+    against its Gate block, the person-decision reader rule and the selection. Returns the decoded Gate
+    body (``None`` under v5/v6 and for a v8 record without one) and the route. ``bound`` is a decision id the signed token names;
     ``decision`` is the ``(tenant, session_id)`` a caller asked for, which must be ``bound``'s own."""
     try:
         parsed = None if bound is None else parse_decision_id(bound)
@@ -342,7 +358,7 @@ def _check_content(
         raise CommitmentProofRefused(failure)
 
     gate = None
-    if _COMMITMENT_VERSIONS[version].gate_sealed:
+    if _COMMITMENT_VERSIONS[version].gate_sealed and c.get("gate_v2") is not None:
         gate = decode_gate_seal_body(c["gate_v2"])
         kind = gate.seal_kind
         # Kind 6 is cross-checked inside the reader rule; the others here, when the block reads.
@@ -357,6 +373,11 @@ def _check_content(
         route = check_person_route(gate, c, bound, namespace=namespace)
     except PersonRouteRefused as e:
         raise CommitmentProofRefused(e.rule) from None
+    # v8 also refuses a person's answer under an exploration authority that carries no `explore` part.
+    if route is not None and _COMMITMENT_VERSIONS[version].content_fields:
+        facts = _facts_of(gate)
+        if facts is not None and facts.by_exploration:
+            raise CommitmentProofRefused("seal_person_decided_with_explore")
 
     blk = _selection_block(c) if c.get("selection") is not None else None
     if blk is not None:
@@ -376,15 +397,17 @@ def _verify_v7_statement(
     iat: int,
     jti: Any,
 ) -> bool:
-    """:func:`verify_tct`'s v7 half, by this reader's own checks. Refuses by raising or ``False``."""
+    """:func:`verify_tct`'s v7 and v8 half, by this reader's own checks. Refuses by raising or
+    ``False``: a v8 record with something missing verifies, but is not a yes."""
     # Entries left out are the empty explanation, so a person_decision entry cannot be stripped.
     c = {**commitment, "explanation": commitment.get("explanation") or []}
     if digest != _tct_commitment_digest(version, c, person_reader=True):
         return False
-    if decision_id is not None and not _names_decision(decision_id, iat, jti):
+    state, _ = check_content_fields(c)
+    if decision_id is not None and _seal_time_of(decision_id, iat, jti) is None:
         return False
     _check_content(version, c, issuer_aid, decision_id, decision=decision)
-    return True
+    return state == "complete"
 
 
 _crypto._verify_v7_statement = _verify_v7_statement
@@ -411,7 +434,13 @@ def verify_commitment_proof(
     rebuilds a person's decision. Without it a ``person_decided`` seal is refused
     (``seal_person_decided_unchecked``): a reader never reads kind 6 without rebuilding the person's
     ``content``. ``namespace`` (SDK addition) additionally binds a person decision's record namespace.
-    With it, a v7 record's ``env`` must be the one the id's placement names (``env_not_the_placements``).
+    With it, the ``env`` of a v7 or v8 record must be the one the id's placement names (``env_not_the_placements``).
+
+    A returned report means the proof verifies, not that it is whole: read ``report.answer`` for the yes or
+    no. A v8 record (``seam-commitment-digest:v8``) carries ``items`` and ``requester`` in the REST form, a
+    hash each and a body that may be left out; a body that is there must match its hash. Under an older
+    digest nothing signs the two, so they are refused (``public_field_needs_v8``).
+
     ``now_s`` is the clock for the TCT's ``iat`` and ``exp`` (default: now), each with the runtime's 30 s.
 
     Every malformed input (a member of the wrong JSON type, an out-of-range integer, an unreadable Gate
@@ -466,6 +495,31 @@ def _verify_commitment_proof(
             )
     else:
         root = proof
+    c, tct = _read_proof(root)
+    try:
+        payload = _tct_envelope(issuer_aid, tct, now_s)
+    except CommitmentRefused as e:
+        raise CommitmentProofRefused(e.rule) from None
+    except Exception:
+        raise CommitmentProofRefused("tct_unverified") from None
+    signed = _check_statement(payload["ext"][COMMITMENT_EXT_KEY], c)
+
+    bound: Optional[str] = None
+    if decision_id is not None:
+        if (
+            not isinstance(decision_id, str)
+            or _seal_time_of(decision_id, payload["iat"], payload.get("jti")) is None
+        ):
+            raise CommitmentProofRefused(
+                "record_v7_decision_binding",
+                "the record's signed token does not name this decision",
+            )
+        bound = decision_id
+    return _report(signed, c, issuer_aid, bound, namespace)
+
+
+def _read_proof(root: dict) -> tuple[dict, str]:
+    """The proof's commitment and its token text, before any signature is checked."""
     c = _commitment_of(root)
     try:
         tct = (_bytes(root.get("signed_artifact"), "signed_artifact") or b"").decode()
@@ -477,35 +531,44 @@ def _verify_commitment_proof(
         _commitment_explanation_digest(c)
     except ValueError:
         raise CommitmentProofRefused("explanation_digest_mismatch") from None
-    try:
-        payload = _tct_envelope(issuer_aid, tct, now_s)
-    except CommitmentRefused as e:
-        raise CommitmentProofRefused(e.rule) from None
-    except Exception:
-        raise CommitmentProofRefused("tct_unverified") from None
-    stmt = payload["ext"][COMMITMENT_EXT_KEY]
+    return c, tct
+
+
+class _Signed(NamedTuple):
+    """A commitment whose digest is the one its token signs."""
+
+    version: str
+    digest: str
+    content_state: str
+    requester_not_shown: bool
+
+
+def _check_statement(stmt: Any, c: dict) -> _Signed:
+    """The version the statement names, and ``c`` read and digested under that version only."""
     try:
         version = _select_statement_version(stmt)
         expected = _tct_commitment_digest(version, c, person_reader=True)
+        # Before the digest is compared, so a wrong body is named for what it is.
+        state, requester_not_shown = check_content_fields(c)
     except CommitmentRefused as e:
         raise CommitmentProofRefused(e.rule) from None
     except (ValueError, KeyError, TypeError):
         raise CommitmentProofRefused("commitment_unreadable") from None
     if stmt["commitment_digest"] != expected:
         raise CommitmentProofRefused("commitment_digest_mismatch")
+    return _Signed(version, expected, state, requester_not_shown)
 
-    bound: Optional[str] = None
-    if decision_id is not None:
-        if not isinstance(decision_id, str) or not _names_decision(
-            decision_id, payload["iat"], payload.get("jti")
-        ):
-            raise CommitmentProofRefused(
-                "record_v7_decision_binding",
-                "the record's signed token does not name this decision",
-            )
-        bound = decision_id
-        if _COMMITMENT_VERSIONS[version].gate_sealed:
-            _check_env_is_the_placements(c["env"], bound)
+
+def _report(
+    signed: _Signed,
+    c: dict,
+    issuer_aid: str,
+    bound: Optional[str],
+    namespace: Optional[str],
+) -> CommitmentProofReport:
+    version = signed.version
+    if bound is not None and _COMMITMENT_VERSIONS[version].gate_sealed:
+        _check_env_is_the_placements(c["env"], bound)
     gate, route = _check_content(version, c, issuer_aid, bound, namespace=namespace)
 
     entries = c["explanation"]
@@ -520,6 +583,8 @@ def _verify_commitment_proof(
         digest_version=version,
         seal_kind=None if gate is None else gate.seal_kind,
         voters_verified=voters,
+        content_state=signed.content_state,
+        requester_not_shown=signed.requester_not_shown,
         participant=None if person is None else person["participant"],
         person_action=None if person is None else person["value"],
     )

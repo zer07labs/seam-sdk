@@ -90,7 +90,10 @@ class CommitmentDigestV7Test {
                 if (ext != null) SeamCrypto.selectCommitmentVersion(ext)
                 else SeamCrypto.selectStatementVersion(row["statement"] as String)
             }
-            if (row["expect"] == "refused") {
+            if (name == "domain_v8") {
+                // The vectors predate v8: this reader knows the domain, and digest v7 still is not v8's.
+                assertEquals(CommitmentVersion.V8, select(), name)
+            } else if (row["expect"] == "refused") {
                 assertEquals(row["rule"], ruleOf { select() }, name)
             } else {
                 assertEquals(row["expect"], select().name.lowercase(), name)

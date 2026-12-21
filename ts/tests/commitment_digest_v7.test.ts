@@ -93,7 +93,9 @@ for (const s of VEC.statement_selection) {
   test(`the signed statement picks the version: ${s.name}`, () => {
     const select = () =>
       s.ext === undefined ? seam.selectCommitmentVersionFromStatement(s.statement) : seam.selectCommitmentVersion(s.ext);
-    if (s.expect === "refused") assert.equal(ruleOf(select), s.rule);
+    // The frozen v7 file uses v8 as its unknown domain. It now names a version, and still not v7.
+    if (s.name === "domain_v8") assert.equal(select(), "v8");
+    else if (s.expect === "refused") assert.equal(ruleOf(select), s.rule);
     else assert.equal(select(), s.expect);
   });
 }

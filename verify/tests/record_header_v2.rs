@@ -1,12 +1,13 @@
 //! The Record payload header, version 2: `02 | be32 id_day | be64 admitted_at_ms | facts_digest[32] |
 //! P(decision_id) | P(key_ref) | be32 n | n x tag(36) | trust tag`.
 //!
-//! No frozen version 2 vector exists, so every case here is built by hand from that layout. The decision
-//! id is the frozen version 1 vectors'; nothing here was written by the runtime's own encoder.
+//! Every case here is built by hand from that layout; the frozen version 2 vectors are replayed in
+//! `v8_parts_vectors.rs`. The decision id is the frozen version 1 vectors'; nothing here was written by the
+//! runtime's own encoder.
 
 use std::path::Path;
 
-use seam_verify::stage_b::{PayloadError, RecordHeaderV1, RecordV1};
+use seam_verify::stage_b::{record_body_aad, PayloadError, RecordHeaderV1, RecordV1};
 use serde_json::Value;
 
 const FACTS: [u8; 32] = [0xfa; 32];
@@ -234,4 +235,16 @@ fn a_v1_payload_labelled_2_is_the_wrong_version() {
     // A broken v2 header that is no v1 header either keeps its own refusal.
     let broken = Header::new(vec![tag(1)], vec![3]).bytes();
     refused(&broken, PayloadError::TagPresence, "broken v2");
+}
+
+#[test]
+fn only_a_version_2_header_gives_the_body_aad() {
+    let mut header = vec![2; 13];
+    assert_eq!(
+        record_body_aad(&header).unwrap(),
+        b"seam.record-body.v1\x01"
+    );
+    assert_eq!(record_body_aad(&header[..12]), None);
+    header[0] = 1;
+    assert_eq!(record_body_aad(&header), None);
 }

@@ -1,4 +1,4 @@
-//! `seam-verify bundle` against **real** `seam-evidence-bundle.v2` directories.
+//! `seam-verify bundle` against **real** `seam-evidence-bundle.v3` directories.
 //!
 //! **Moved to `seam-evidence-bundle.v2` for S-3 (seam-runtime#2039 @ `64ec782c4`, Merkle batch sealing with a
 //! per-chain history boundary): only each `manifest.json` changed.** These exports' chains predate S-3, so
@@ -11,6 +11,9 @@
 //! and the manifest is an unsigned index, so the edit forges nothing: step 3 checks every new field against
 //! the chained link. Batched windows are exercised end to end by the runtime's own `seamd` evidence-bundle
 //! tests run against this verifier (`SEAM_SDK_DIR`).
+//!
+//! **`v3` (digest v8) changed only the tag** for a bundle like these, whose records are older than v8, so
+//! each `manifest.json` got the new tag and nothing else.
 //!
 //! **`shredded/` is a fresh export** from seam-runtime#2039 @ `eba2f32f8` (0.123.0 merged in), not an edit:
 //! issuer seed 7×32, the same `d0`/anchor/`d1`/`d2`/attestation history as the other fixtures, `d1`'s
@@ -184,7 +187,7 @@ fn a_full_runtime_bundle_verifies_every_step() {
     let (code, out) = verify(&fixture("full"), ISSUER);
     assert_eq!(code, VERIFIED, "{out}");
     for want in [
-        "EVIDENCE BUNDLE VERIFIED (seam-evidence-bundle.v2)",
+        "EVIDENCE BUNDLE VERIFIED (seam-evidence-bundle.v3)",
         &format!("decision  : {D1}"),
         "window authenticated from the issuer-signed anchor (base_len 2)",
         "is a chained link of tenant 'design-partner'",
@@ -341,7 +344,7 @@ fn step_1_manifest_tampers_are_refused() {
             (
                 "unknown format",
                 Box::new(|d: &Path| {
-                    edit_manifest(d, |m| m["format"] = "seam-evidence-bundle.v3".into())
+                    edit_manifest(d, |m| m["format"] = "seam-evidence-bundle.v4".into())
                 }),
                 "a verifier refuses a format it does not know",
             ),
@@ -612,7 +615,7 @@ fn allocated_record_bundle_verifies() {
     let (code, out) = verify(&fixture("allocated"), ISSUER);
     assert_eq!(code, VERIFIED, "{out}");
     for want in [
-        "EVIDENCE BUNDLE VERIFIED (seam-evidence-bundle.v2)",
+        "EVIDENCE BUNDLE VERIFIED (seam-evidence-bundle.v3)",
         &format!("decision  : {D3}"),
         "TCT verifies against the pinned issuer",
         "signed binding ties this Commitment",

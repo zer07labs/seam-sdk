@@ -79,6 +79,8 @@ pub struct AnswerFacts {
     pub explore_arm: Option<ExploreArm>,
     /// A revealed draw: action `automate`, authority `exploration` and `explore.arm` = `explore`.
     pub revealed_draw: bool,
+    /// Authority is `exploration`.
+    pub by_exploration: bool,
     /// The signed `instruction.kind` (the compact byte indexes `delegate`, `option`, `escalate`, `refuse`).
     pub instruction: InstructionKind,
 }
@@ -296,6 +298,7 @@ pub fn compact_answer_facts(bytes: &[u8]) -> Result<AnswerFacts, AnswerBindingEr
         explore: explore_arm.is_some(),
         explore_arm,
         revealed_draw: automate && by_exploration && explore_arm == Some(ExploreArm::Explore),
+        by_exploration,
         instruction,
     })
 }
@@ -481,6 +484,7 @@ mod tests {
             prepare_id: None,
             explore: arm.is_some(),
             explore_arm: arm,
+            by_exploration: arm.is_some(),
             revealed_draw: revealed,
             instruction: i,
         }

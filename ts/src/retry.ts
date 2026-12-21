@@ -27,6 +27,7 @@
 // default 1), so a persistent refusal throws the original typed error. `onRetry` observes every retry.
 
 import {
+  finalRefusal,
   gateRetry,
   isConfigStale,
   isRefusedChallenge,
@@ -166,7 +167,7 @@ export async function withSessionRetry<T>(
     try {
       return await call();
     } catch (e) {
-      if (attempt >= maxAttempts) throw e;
+      if (attempt >= maxAttempts || finalRefusal(e) !== undefined) throw e;
       const decision = (opts.classifier ?? defaultDecision)(e);
       if (!decision) throw e;
       if (decision.freshChallenge && (recovered || !opts.refreshChallenge)) throw e;

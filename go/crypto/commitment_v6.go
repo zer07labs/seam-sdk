@@ -20,6 +20,7 @@ const (
 	CommitmentV5 CommitmentVersion = 5
 	CommitmentV6 CommitmentVersion = 6
 	CommitmentV7 CommitmentVersion = 7
+	CommitmentV8 CommitmentVersion = 8
 )
 
 func (v CommitmentVersion) String() string {
@@ -40,37 +41,46 @@ const (
 	SchemeV6
 )
 
-// CommitmentDigestFields are the inputs of fields 9-12 given directly (the digest-only path). A nil slot is
+// CommitmentDigestFields are the inputs of fields 9-15 given directly (the digest-only path). A nil slot is
 // absent (0x00); a present one MUST be exactly 32 bytes. A nil Env is absent; a present one MUST be exactly
-// "sandbox" or "live", and under v6 needs GoverningDocSha256.
+// "sandbox" or "live", and under v6 needs GoverningDocSha256. Fields 13-15 are v8's only: both hashes are
+// required there (ItemsHash and RequesterHash of no bytes when the record has none).
 type CommitmentDigestFields struct {
-	SelectionDigest    []byte  // field 9
-	GateDigest         []byte  // field 10 (v5: the opaque certificate slot; v7: the Gate body v2/v3 digest)
-	GoverningDocSha256 []byte  // field 11
-	Env                *string // field 12 (v6 and v7)
+	SelectionDigest    []byte   // field 9
+	GateDigest         []byte   // field 10 (v5: the opaque certificate slot; v7 and v8: the Gate body v2/v3 digest)
+	GoverningDocSha256 []byte   // field 11
+	Env                *string  // field 12 (v6 and later)
+	ItemsHash          []byte   // field 13
+	CriticalTypes      []uint32 // field 14: 0x8000 to 0xffff, rising
+	RequesterHash      []byte   // field 15
 }
 
 // CommitmentDigest is the commitment digest (lowercase hex) under the given version, with fields 0-8 from c
-// (field 8 resolved as v5 does, from Explanation and/or ExplanationDigest) and fields 9-12 from f only: c's
+// (field 8 resolved as v5 does, from Explanation and/or ExplanationDigest) and fields 9-15 from f only: c's
 // SelectionDigest, Selection, CertificateDigest, GoverningDocSha256 and Trailers are NOT read here.
 //
-//	ENC(9|10|11) = 0x00 | 0x01 ‖ be64(32) ‖ 32 bytes      ENC(12) = 0x00 | 0x01 ‖ F(env)   (v6, v7)
+//	ENC(9|10|11) = 0x00 | 0x01 ‖ be64(32) ‖ 32 bytes      ENC(12) = 0x00 | 0x01 ‖ F(env)   (v6 and later)
 //
 // It refuses (a *Refusal) before hashing: a present slot not 32 bytes (slot_length_not_32), an env other than
 // "sandbox"/"live" (env_not_sandbox_or_live), an env without a doc under v6 (env_without_governing_doc), and
 // any env under v5 (v5_refuses_env), and a commitment holding a GateV2 under v5 or v6
-// (gate_body_v2_outside_v7). Under v5 with no env it reproduces v5 exactly.
+// (gate_body_v2_outside_v7), and items, a requester or fields 13-15 under any version before v8
+// (public_field_needs_v8). Under v5 with no env it reproduces v5 exactly.
 //
 // v7 is v6 with two fields encoded differently: supersedes as `0x01 ‖ F(session) ‖ digest32` (any other form
 // refuses, v7_supersedes_not_binary) and trust_basis as `0x00 ‖ F(level)` when it is "<committer>:<level>",
-// else `0x01 ‖ F(trust_basis)`. The versions and their fields are the commitmentVersions table.
+// else `0x01 ‖ F(trust_basis)`. v8 is v7 with three more fields: F(items hash) ‖ F(critical types, be16 each) ‖
+// F(requester hash). The versions and their fields are the commitmentVersions table.
 func CommitmentDigest(version CommitmentVersion, c Commitment, f CommitmentDigestFields) (string, error) {
 	row, ok := commitmentRow(version)
 	if !ok {
 		return "", refuse("unknown_commitment_version")
 	}
-	if err := row.refuseGateV2(c); err != nil {
+	if err := row.refuseNewer(c); err != nil {
 		return "", err
+	}
+	if !row.parts && (f.ItemsHash != nil || f.CriticalTypes != nil || f.RequesterHash != nil) {
+		return "", refuse("public_field_needs_v8")
 	}
 	if err := row.check(f); err != nil {
 		return "", err
@@ -106,6 +116,12 @@ func CommitmentDigestV6(c Commitment, f CommitmentDigestFields) (string, error) 
 // v2 or v3 (GateSealBody.Digest).
 func CommitmentDigestV7(c Commitment, f CommitmentDigestFields) (string, error) {
 	return CommitmentDigest(CommitmentV7, c, f)
+}
+
+// CommitmentDigestV8 is CommitmentDigest(CommitmentV8, c, f), with f.GateDigest as in v7, or nil for a record
+// without a Gate body.
+func CommitmentDigestV8(c Commitment, f CommitmentDigestFields) (string, error) {
+	return CommitmentDigest(CommitmentV8, c, f)
 }
 
 func slotEncoding(d []byte) []byte {
@@ -393,9 +409,9 @@ func selectFromObject(raw json.RawMessage) (CommitmentVersion, string, error) {
 // SelectCommitmentVersionFromStatement applies the statement-selection rule to the raw text of the
 // `com.zer07labs.seam` statement object: members exactly {type, commitment_digest} select v5; exactly
 // {type, commitment_digest, commitment_digest_domain} select the version whose domain that string is
-// ("seam-commitment-digest:v6" or "seam-commitment-digest:v7"). It refuses (a *Refusal) non-JSON, a
-// non-object, a duplicate member name at any depth (on the raw text, after unescaping), any other member set
-// or domain value, a type other than "seam:commitment", and a digest that is not exactly 64 lowercase hex
+// ("seam-commitment-digest:v6", "seam-commitment-digest:v7" or "seam-commitment-digest:v8"). It refuses (a
+// *Refusal) non-JSON, a non-object, a duplicate member name at any depth (on the raw text, after unescaping),
+// any other member set or domain value, a type other than "seam:commitment", and a digest that is not exactly 64 lowercase hex
 // characters.
 func SelectCommitmentVersionFromStatement(statementRaw []byte) (CommitmentVersion, error) {
 	if err := jsonDupWalk(statementRaw); err != nil {
@@ -430,19 +446,19 @@ func selectFromExt(extRaw []byte) (CommitmentVersion, string, error) {
 }
 
 // expectedCommitmentDigest recomputes the digest of c under the selected version ONLY (never both, never a
-// fallback), reading c by that version's project rule (projectV5, projectV6, projectV7).
+// fallback), reading c by that version's project rule (projectV5, projectV6, projectV7, projectV8).
 func expectedCommitmentDigest(version CommitmentVersion, c Commitment) (string, error) {
 	return expectedCommitmentDigestFor(version, c, false)
 }
 
 // expectedCommitmentDigestFor is expectedCommitmentDigest for a caller that says whether it also runs the
-// person-decision reader rule. Without it a v7 person_decided record is refused.
+// person-decision reader rule. Without it a v7 or v8 person_decided record is refused.
 func expectedCommitmentDigestFor(version CommitmentVersion, c Commitment, personReader bool) (string, error) {
 	row, ok := commitmentRow(version)
 	if !ok {
 		return "", refuse("unknown_commitment_version")
 	}
-	if err := row.refuseGateV2(c); err != nil {
+	if err := row.refuseNewer(c); err != nil {
 		return "", err
 	}
 	c, f, err := row.project(c, personReader)

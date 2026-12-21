@@ -139,6 +139,47 @@ object Refusals {
         NEW_ATTEMPT,
     }
 
+    /** An INVALID_ARGUMENT refusal: the content is over a limit; `metadata["reason_code"]` says which. */
+    const val TOO_LARGE_REASON = "TOO_LARGE"
+
+    /** A FAILED_PRECONDITION refusal: this runtime has no store for the content the call carries. */
+    const val NO_CONTENT_STORE_REASON = "NO_CONTENT_STORE"
+
+    /**
+     * A refusal of the content of a call that no retry changes: `metadata["reason_code"]`. Send less content, or
+     * send it to a runtime that can keep it. It never means that Seam is unavailable.
+     */
+    enum class FinalRefusal(val wire: String, internal val reason: String) {
+        /** One entry is too large. */
+        ENTRY_TOO_LARGE("entry_too_large", TOO_LARGE_REASON),
+
+        /** The text of the session is over its budget. */
+        TEXT_BUDGET("text_budget", TOO_LARGE_REASON),
+
+        /** The session has too many messages. */
+        TOO_MANY_MESSAGES("too_many_messages", TOO_LARGE_REASON),
+
+        /** One part is too large. */
+        PART_TOO_LARGE("part_too_large", TOO_LARGE_REASON),
+
+        /** The record would have too many items. */
+        TOO_MANY_ITEMS("too_many_items", TOO_LARGE_REASON),
+
+        /** The runtime keeps no content. */
+        NO_CONTENT_STORE("no_content_store", NO_CONTENT_STORE_REASON),
+    }
+
+    /**
+     * The final refusal [t] carries, or `null`. The byte budget (RESOURCE_EXHAUSTED) is not one: it passes, so
+     * that call may be retried.
+     */
+    @JvmStatic
+    fun finalRefusal(t: Throwable?): FinalRefusal? {
+        val info = TenantRouting.errorInfo(t ?: return null) ?: return null
+        val code = info.metadataMap["reason_code"]
+        return FinalRefusal.entries.firstOrNull { it.reason == info.reason && it.wire == code }
+    }
+
     private val U32_DECIMAL = Regex("0|[1-9][0-9]{0,9}")
 
     /**

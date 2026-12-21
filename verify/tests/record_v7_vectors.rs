@@ -137,6 +137,11 @@ fn every_v7_statement_selection_row_matches() {
             (None, Some(e)) => select_commitment_version_in_ext(e.as_str().unwrap().as_bytes()),
             _ => panic!("{name}: neither statement nor ext"),
         };
+        // The vector's example of an unknown domain is v8, which is known by now: it selects v8, never v7.
+        if name == "domain_v8" {
+            assert_eq!(got.map(|s| s.version), Ok(V::V8));
+            continue;
+        }
         match row["expect"].as_str().unwrap() {
             "v6" => assert_eq!(got.map(|s| s.version), Ok(V::V6), "{name}"),
             "v7" => assert_eq!(got.map(|s| s.version), Ok(V::V7), "{name}"),
