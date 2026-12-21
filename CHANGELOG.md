@@ -16,6 +16,23 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — `RunDecisions`, many decisions on one stream
+
+- **`run_decisions`** (Python sync and aio) and **`runDecisions`** (TS) pass your `DecisionStreamRequest` frames
+  through and yield one `DecisionStreamResponse` per frame, by `id`, in completion order. A refused frame is an
+  answer, not an error; the stream's own failure is typed. Nothing is resent or reopened. Go, Java and Kotlin
+  carry the call on their generated stubs. See the README, "Many decisions on one stream".
+
+### Fixed — the tenant header on an aio channel's streams
+
+- `grpc.aio` registers one interceptor object for one call kind, so `AioTenantInterceptor` only ever covered
+  unary calls. No streaming call existed on the async client before `run_decisions`. `SeamClient.connect(tenant=)`
+  now covers every kind. If you build your own aio channel, pass `interceptors=aio_tenant_interceptors(tenant)`.
+
+### Changed
+
+- The Python package needs `protobuf>=7.37.1` (was 7.37.0): the generated stubs now carry that version.
+
 ## 0.242.2 — 2026-12-15
 
 ### Added — a person's decision (Gate seal kind 6) read in Go, Java, Kotlin and TypeScript

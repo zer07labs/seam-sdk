@@ -13,7 +13,18 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
-from typing import Any, Awaitable, Callable, Mapping, Optional, Sequence, TypeVar
+from typing import (
+    Any,
+    AsyncIterable,
+    Awaitable,
+    Callable,
+    Iterable,
+    Mapping,
+    Optional,
+    Sequence,
+    TypeVar,
+    Union,
+)
 
 import grpc
 import grpc.aio
@@ -63,7 +74,7 @@ from ._outcome import ObservedAt
 from ._requester import requester_pb
 from ._transport import channel_credentials
 from .resend import ResendWhenFull, _Deadline, _wait_before_next
-from .tenant import AioTenantInterceptor
+from .tenant import aio_tenant_interceptors
 
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 from seam_sdk._gen.seam.api.v1 import seam_pb2_grpc as rpc
@@ -191,7 +202,7 @@ class SeamClient:
         ``credentials=`` for a private CA or mTLS.
         ``agent`` binds the client to that identity — see :meth:`__init__`. ``tenant`` is sent as
         ``x-seam-tenant`` on every call, exactly as on the sync client (k8s P15, D123)."""
-        interceptors = [AioTenantInterceptor(tenant)] if tenant is not None else None
+        interceptors = aio_tenant_interceptors(tenant) if tenant is not None else None
         creds = channel_credentials(target, credentials, allow_insecure)
         channel = (
             grpc.aio.secure_channel(target, creds, interceptors=interceptors)
@@ -575,6 +586,32 @@ class SeamClient:
             return await self._coord.RunDecision(req, timeout=rpc_timeout())
 
         return await _reopen_once_on_drain(attempt)
+
+    def run_decisions(
+        self,
+        frames: Union[
+            Iterable[pb.DecisionStreamRequest], AsyncIterable[pb.DecisionStreamRequest]
+        ],
+        *,
+        timeout: Optional[float] = None,
+    ) -> _MappedStream:
+        """Run many decisions over one ``RunDecisions`` stream. A thin pass-through: ``frames`` is
+        an iterable or async iterable of ``pb.DecisionStreamRequest``, sent as given, and the returned stream
+        yields one ``pb.DecisionStreamResponse`` per frame, matched by ``id`` and in completion order.
+
+        A frame asks either for a block of admission nonces or for one decision, exactly as
+        ``RunDecision`` takes it. Build each decision's presentation with :func:`build_presentation`
+        from a nonce and the ``receiver_aid`` of a ``pb.NonceBlock``; each nonce is spent once.
+
+        A refused frame is an ANSWER (``refusal``: the status code, message and details the unary verb
+        would have raised) and the stream goes on. Only the stream's own failure raises, as a typed
+        :class:`~seam_sdk.errors.SeamRpcError`, while you iterate; frames not answered by then have an
+        unknown result. Nothing is checked, resent or reopened for you, unlike :meth:`run_decision`.
+
+        ``timeout`` bounds the WHOLE stream and is absent by default; bound one frame with its
+        ``timeout_ms``. Not a coroutine: iterate the result with ``async for``. Its
+        ``cancel()`` ends the call; leaving the loop early does not."""
+        return self._coord.RunDecisions(frames, timeout=timeout)
 
     async def run_decision_resending(
         self,

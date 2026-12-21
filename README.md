@@ -466,6 +466,20 @@ record — a decision seals identically with or without features (mirrors the Ru
 `run_decision_with_features`). Default absent ⇒ no features (non-breaking). Covered by the
 "features never affect the sealed record" test in both Py + TS.
 
+## Many decisions on one stream (`RunDecisions`)
+
+`run_decisions`/`runDecisions` (Python sync and aio, TS) is a thin pass-through over the `RunDecisions` stream:
+you send `DecisionStreamRequest` frames and read one `DecisionStreamResponse` per frame, matched by `id`, in
+completion order. A frame asks for a block of admission nonces or for one decision. You build each decision's
+presentation yourself (`build_presentation`/`buildPresentation`) with one nonce of a block, spent once.
+
+- A refused frame is an **answer** (`refusal`: status code, message, details); the stream goes on. Only the
+  stream's own failure raises, typed, while you iterate. A frame not answered by then has an unknown result.
+- Nothing is checked, resent or reopened for you, unlike `run_decision`.
+- There is no deadline unless you pass one, and it bounds the whole stream. Bound one frame with its
+  `timeout_ms`.
+- Go, Java and Kotlin have no hand-written client; they call `RunDecisions` on the generated stubs.
+
 ## Management plane — GDPR erasure & governance (`SeamAdminClient`)
 
 The governance surface (`SeamAdmin`) is served on a **separate management listener**

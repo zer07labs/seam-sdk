@@ -337,6 +337,14 @@ DecisionResponse/participant_verdicts
 DecisionResponse/policy_enforcement
 DecisionResponse/policy_version
 DecisionResponse/tenant
+DecisionStreamRequest/decision
+DecisionStreamRequest/id
+DecisionStreamRequest/nonces
+DecisionStreamRequest/timeout_ms
+DecisionStreamResponse/decision
+DecisionStreamResponse/id
+DecisionStreamResponse/nonces
+DecisionStreamResponse/refusal
 EnrollPop/issued_at_ms
 EnrollPop/nonce
 EnrollPop/signature
@@ -383,6 +391,9 @@ ExplanationEntry/value
 ExplanationEntry/voter_verification
 FlowAssertion/env
 FlowAssertion/flow_id
+FrameRefusal/code
+FrameRefusal/details
+FrameRefusal/message
 GateAnswer/compact
 GateAnswer/full_json
 GateCase/case_json
@@ -420,6 +431,9 @@ ListLegalHoldsResponse/legal_holds
 ListLegalHoldsResponse/next_cursor
 ListLegalHoldsResponse/release_grace_millis
 ListTenantsResponse/tenants
+NonceBlock/nonces
+NonceBlock/receiver_aid
+NonceBlockRequest/count
 ObjectionRequest/objector
 ObjectionRequest/proof
 ObjectionRequest/proposal_id

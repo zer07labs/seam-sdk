@@ -1,4 +1,9 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 07633ef52 on runtime main (refreshed 2026-12-20).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 1e61e1b0d on runtime main (refreshed 2026-12-21).
+     seam-runtime#2973 merged: a retention purge batch is one crypto_shred_purge entry, id
+     crypto-shred-batch:<tenant>:<64 hex>, whose subject lists up to 256 decision ids, one a line. Text only for this
+     repo's clients (no generated-type change).
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 07633ef52 on runtime main (refreshed 2026-12-20).
      seam-runtime#2952 merged: a runtime produces the LearningOutcome label fields (tags 8-14) only with
      SEAM_OUTCOME_LABELS on (off by default). Also picks up the redrive batching text. No encoding changes; text
      only for this repo's clients (no generated-type change).
@@ -326,7 +331,8 @@ the audit head it extends, plus `digest`/`checksum` per §A) and the envelope `d
 the synthetic chain id (e.g. `admit-reject:<session_id>`, `scope-deny:<session_id>`). Since SB-P6.5d the denial
 ids carry a nonce (`admit-reject:<session_id>:<32 hex>`, `scope-deny:<session_id>:<32 hex>`,
 `policy-deny:<session_id>:<ULID>`, `boundary:<session_id>:<field>:<millis>:<32 hex>`), a coalesced refusal window is
-`coalesced:<tenant>:<window_ms>:<32 hex>`, and these entries reach the outbox only as derived events (below).
+`coalesced:<tenant>:<window_ms>:<32 hex>`, a retention purge batch is `crypto-shred-batch:<tenant>:<64 hex>`, and these
+entries reach the outbox only as derived events (below).
 
 > **Exception — the chain anchor.** One `AUDIT_ENTRY` variant, `action: "chain_anchor"`, is emitted
 > **off-chain** (empty `prev_checksum`, no `digest`/`checksum`) — it *records* a chain head for the
@@ -367,7 +373,9 @@ destroy and GDPR entries are still chained `AUDIT_ENTRY` events as described abo
   so a derived event is **tenant-scoped**, and a namespace-filtered read (a connector route, `/v1/threat-signals`
   with `namespaces`) does not match it; filter derived audit by tenant. `occurred_at` is the entry's
   `occurred_at_ms`; the payload is the entry's `{action, subject, reason, actor}`. A coalesced refusal window
-  (`audit.refusals_coalesced`) is one event, its count in `reason`. `reason` is display text: its format is not a contract, and a consumer needing the count as data waits for a typed field (a proto change).
+  (`audit.refusals_coalesced`) is one event, its count in `reason`. A retention purge batch (`crypto_shred_purge`, id
+`crypto-shred-batch:`) is one event for up to 256 purged decisions: its `subject` lists their decision ids, one a line
+(`\n`), where a one-record `crypto-shred:<id>` entry's `subject` is that one id. `reason` is display text: its format is not a contract, and a consumer needing the count as data waits for a typed field (a proto change).
 - **`session_id`** is set only when the entry id has one of these exact grammars, and is absent otherwise (never
   `""`): `admit-reject:{sid}:{nonce}` and `scope-deny:{sid}:{nonce}` (nonce = 32 lowercase hex);
   `policy-deny:{sid}:{refusal}` (refusal = a 26-character Crockford base32 ULID);
