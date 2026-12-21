@@ -5681,3 +5681,8 @@ Status: DONE locally. Strict Ed25519 in one helper per language and the CI guard
 the env and selection rules in the shared content check of every v7 reader; F1 parsed-input walk (TS, Python);
 Rust voters before the person route; 178 shared cases run as text and parsed in all six. Each new test seen red
 with the repair taken out (or on the old head) and green with it.
+
+## Audit 185 reader traps (#576) — 2026-12-21
+Status: DONE (draft PR #576; it stays a draft until the v8 vectors are in the hub golden list). All seven traps are checked
+with a test in every language. Three gaps were fixed: Python null `raw`, seam-verify exit codes 3 and 4, and the Rust
+library's splice refusal for a listed certificate. The runtime's order for unknown_item is kept (DECISIONS.md).
