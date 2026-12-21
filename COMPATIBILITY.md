@@ -168,7 +168,7 @@ v6-only (a `seam-commitment-digest:v7` statement there is refused, never verifie
 
 | Consumer | Constraint on `seam-sdk` | Verified at |
 |---|---|---|
-| `seam-adapters` (`seam-agent-core[sdk]`) | `seam-sdk>=0.242.2,<0.243` | `seam-adapters/core/pyproject.toml:206` (seam-adapters v0.50.0, ed92aeee7) |
+| `seam-adapters` (`seam-agent-core[sdk]`) | `seam-sdk>=0.242.2,<0.243` | `seam-adapters/core/pyproject.toml:206` (seam-adapters v0.50.0, ed92aee) |
 
 **One caveat on this row: the lockfile number is not a real resolution.**
 `seam-adapters/uv.lock:4217` resolved `seam-sdk` **0.17.0** when this row was first verified. That
@@ -452,7 +452,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3248-3275`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3250-3277`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was

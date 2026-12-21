@@ -31,7 +31,9 @@ than trusting a summary here.
 
 ### Changed
 
-- The Python package needs `protobuf>=7.37.1` (was 7.37.0): the generated stubs now carry that version.
+- The Python `protobuf` floor is raised to `>=7.37.1`: the regeneration emitted 7.37.1 gencode.
+- `verify/docs/seam-event.v1.md` is re-pinned to runtime 1e61e1b0d (text only for `seam-verify`).
+- `COMPATIBILITY.md` re-quotes seam-adapters' pin, now `seam-sdk>=0.242.2,<0.243` (adapters 0.50.0).
 
 ## 0.242.2 — 2026-12-15
 
