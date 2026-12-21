@@ -35,6 +35,20 @@ than trusting a summary here.
   `GATE_LIFECYCLE_NOT_BUILT`; it never drops them. Runtime 0.242.0 is such a runtime. Labels are accepted
   only from a runtime that carries seam-runtime#2952, with the switch on, and only on a gated decision.
 
+### `SeamCoordination/RunDecisions` (seam-runtime#2823) — carried, not wired
+
+The contract gained `RunDecisions`, batch intake: one long-lived stream of `DecisionStreamRequest` /
+`DecisionStreamResponse` frames (`NonceBlockRequest`, `NonceBlock`, `FrameRefusal`), each decision frame
+running exactly the code a unary `RunDecision` runs. It is a client-facing verb, not a server-to-server one,
+but the hand-written clients add no method for it in this release: wrapping it is its own change (frame ids,
+completion-order answers, per-frame refusals mapped to the unary errors, nonce blocks spent once). Until then
+it arrives only as generated-stub passthrough, and `run_decision` / `runDecision` are unchanged.
+`contract/rpc-manifest.txt` and `contract/field-manifest.txt` record it so the contract gate is honest.
+
+- The Python `protobuf` floor is raised to `>=7.37.1`: the regeneration emitted 7.37.1 gencode.
+- `verify/docs/seam-event.v1.md` is re-pinned to runtime 1e61e1b0d (text only for `seam-verify`).
+- `COMPATIBILITY.md` re-quotes seam-adapters' pin, now `seam-sdk>=0.242.2,<0.243` (adapters 0.50.0).
+
 ## 0.242.2 — 2026-12-15
 
 ### Added — a person's decision (Gate seal kind 6) read in Go, Java, Kotlin and TypeScript

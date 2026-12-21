@@ -44,7 +44,7 @@ the SDK against the runtime release that **dispatches** it. It cannot see the im
 runs.
 
 This has already happened. The pinned-key admission proof's timestamp changed from big-endian to
-ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2197`). The release gate held that SDK until runtime 0.33.2,
+ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2251`). The release gate held that SDK until runtime 0.33.2,
 the first runtime whose verifier accepts both forms, dispatched `wire_framing_version: 3`. A deployment that
 kept a runtime image built before 0.33.2, while moving to an SDK at or above it, rejects **every**
 admission with `pinned_key signature invalid`. seam-adapters' partner quickstart failed exactly this way
@@ -112,7 +112,7 @@ field.
 ### `GetAuthorizeRecord` needs runtime 0.153.0 (seam-runtime R5b, #2174)
 
 `SeamAuthorization/GetAuthorizeRecord` reads back the decision an `Authorize` call recorded. The Python
-client's `get_authorize_record` (`python/seam_sdk/client.py:591`, async twin in `aio.py`) and TypeScript's
+client's `get_authorize_record` (`python/seam_sdk/client.py:608`, async twin in `aio.py`) and TypeScript's
 `getAuthorizeRecord` (`ts/src/client.ts:1603`) call it. Go, Java and Kotlin call the generated stub
 directly and classify its errors with `IsAuthorizeRecordNotFound` / `IsAuthorizeRecordUnavailable`
 (`go/routing/routing.go:175`) and the matching `TenantRouting` methods.
@@ -168,7 +168,7 @@ v6-only (a `seam-commitment-digest:v7` statement there is refused, never verifie
 
 | Consumer | Constraint on `seam-sdk` | Verified at |
 |---|---|---|
-| `seam-adapters` (`seam-agent-core[sdk]`) | `seam-sdk>=0.181.0,<0.182` | `seam-adapters/core/pyproject.toml:200` (seam-adapters v0.47.0, e486374) |
+| `seam-adapters` (`seam-agent-core[sdk]`) | `seam-sdk>=0.242.2,<0.243` | `seam-adapters/core/pyproject.toml:206` (seam-adapters v0.50.0, ed92aee) |
 
 **One caveat on this row: the lockfile number is not a real resolution.**
 `seam-adapters/uv.lock:4217` resolved `seam-sdk` **0.17.0** when this row was first verified. That
@@ -459,7 +459,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3250-3277`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3264-3291`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was
@@ -928,7 +928,7 @@ so it cannot reach the taxonomy. Use `canonicalize_tool_input()`
 
 ### `canonical=` hands you the derivation, and the responsibility with it
 
-`authorize(canonical=…)` (`python/seam_sdk/client.py:518`, `python/seam_sdk/aio.py:260`; `opts.canonical`
+`authorize(canonical=…)` (`python/seam_sdk/client.py:518`, `python/seam_sdk/aio.py:262`; `opts.canonical`
 in TypeScript, `ts/src/client.ts:1340`) is additive and keyword-only. The SDK does **not** verify the
 bytes — re-deriving to check would reinstate the second derivation the parameter exists to remove.
 So two things become possible that were not:
