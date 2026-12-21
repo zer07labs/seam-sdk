@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test
  * The reading is the one Python `verify_commitment_proof` runs past the token: the person-aware voter check
  * (a `person_decision` record's session left to the reader rule), the seal-kind cross-check for any kind but
  * 6, then [PersonDecision.checkPersonRoute]. The voter failures keep the runtime's names (`BadSignature`). The
- * TCT and the v7 commitment digest are not read here: this SDK does not verify record format v7.
+ * same records with their token and v7 digest are in [CommitmentProofTest].
  */
 @Suppress("UNCHECKED_CAST")
 class PersonDecisionRecordsTest {
@@ -273,7 +273,7 @@ class PersonDecisionRecordsTest {
         assertEquals("person_decision_content_mismatch", x.rule)
     }
 
-    // ── verifyTct reads v5/v6, where a person decision does not exist ────────────────────────────────────
+    // ── under v5/v6 a person decision does not exist ────────────────────────────────────
 
     private val issuerSeed = ByteArray(32) { 0x07 }
     private val issuerAid = SeamCrypto.aidFromPubkey(SealKeyTokens.pub(issuerSeed))
@@ -300,7 +300,7 @@ class PersonDecisionRecordsTest {
         val r = record("valid")
         val person = r.entries[0]
         val evaluation = person.copy(kind = "evaluation", voterVerification = null)
-        for (version in CommitmentVersion.values()) {
+        for (version in listOf(CommitmentVersion.V5, CommitmentVersion.V6)) {
             for (e in listOf(evaluation, person)) {
                 val c = Commitment("c-1", r.action, "gate", null, "aitp", "verified", "committer", explanation = listOf(e))
                 // The control (an evaluation) verifies; the issuer-signed person decision does not.

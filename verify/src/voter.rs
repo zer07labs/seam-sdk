@@ -178,19 +178,17 @@ pub fn window_holds(issued_at_ms: u64, expires_at_ms: u64, at_ms: u64) -> bool {
         && at_ms <= expires_at_ms
 }
 
-/// Ed25519 `verify_strict` with the key `aid` embeds. A P-256 (or any non-Ed25519) principal is refused:
+/// The strict Ed25519 check with the key `aid` embeds. A P-256 (or any non-Ed25519) principal is refused:
 /// this verifier carries no P-256 implementation, and it fails closed rather than skip.
 fn signature_verifies(aid: &str, msg: &[u8], sig: &[u8]) -> bool {
-    use ed25519_dalek::{Signature, VerifyingKey};
     let Ok(key) = crate::verify::aid_to_key(aid) else {
         return false;
     };
     let Ok(sig) = <[u8; 64]>::try_from(sig) else {
         return false;
     };
-    VerifyingKey::from_bytes(&key)
-        .map(|vk| vk.verify_strict(msg, &Signature::from_bytes(&sig)).is_ok())
-        .unwrap_or(false)
+    ed25519_dalek::VerifyingKey::from_bytes(&key)
+        .is_ok_and(|vk| crate::verify::ed25519_verify_strict(&vk, msg, &sig))
 }
 
 /// Does this entry kind bind a voter? `vote`, `ballot`, `objection` and (since 0.19.0) `person_decision` do;
@@ -249,6 +247,33 @@ pub struct VoterError {
 impl std::fmt::Display for VoterError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "explanation[{}]: {}", self.index, self.failure)
+    }
+}
+
+impl VoterError {
+    /// The refusal as a reader reports it: the entry, the rule's one name, the prose. A person's decision
+    /// taken from another session is named by the reader rule it breaks, `person_decision_content_mismatch`.
+    pub(crate) fn explain(&self, explanation: &[ExplanationEntry]) -> String {
+        let person = explanation
+            .get(self.index)
+            .is_some_and(|e| e.kind == crate::person::PERSON_DECISION_KIND);
+        let name = match &self.failure {
+            VoterFailure::WrongDecision if person => "person_decision_content_mismatch".to_owned(),
+            f => format!("{f:?}"),
+        };
+        let what = match self.failure {
+            VoterFailure::BadSignature => {
+                "; it does not verify: the entry or the record was altered after the voter signed it"
+            }
+            VoterFailure::WrongDecision => {
+                "; it names another tenant or session than this decision — a transplanted proof"
+            }
+            _ => "",
+        };
+        format!(
+            "voter verification: explanation[{}]: {name}: {}{what}",
+            self.index, self.failure
+        )
     }
 }
 

@@ -96,7 +96,8 @@ public final class GateBlockV2 {
    * <p>{@code instruction} is the signed {@code instruction.kind} word ({@link #INSTRUCTION_KINDS});
    * {@code exploreArm} is {@code "explore"} / {@code "control"}, or {@code null} when the answer
    * carries no {@code explore}. {@code revealedDraw} is decision-lifecycle-rules.v1 §2 step 2's draw:
-   * action {@code automate}, authority {@code exploration} and arm {@code explore}.
+   * action {@code automate}, authority {@code exploration} and arm {@code explore}. {@code byExploration}
+   * is that authority alone, with or without an {@code explore} block.
    */
   public record GateAnswerFacts(
       byte[] inputsHash,
@@ -108,7 +109,8 @@ public final class GateBlockV2 {
       boolean explore,
       String instruction,
       String exploreArm,
-      boolean revealedDraw) {
+      boolean revealedDraw,
+      boolean byExploration) {
     @Override
     public boolean equals(Object o) {
       return o instanceof GateAnswerFacts f
@@ -121,7 +123,8 @@ public final class GateBlockV2 {
           && explore == f.explore
           && Objects.equals(instruction, f.instruction)
           && Objects.equals(exploreArm, f.exploreArm)
-          && revealedDraw == f.revealedDraw;
+          && revealedDraw == f.revealedDraw
+          && byExploration == f.byExploration;
     }
 
     @Override
@@ -136,7 +139,8 @@ public final class GateBlockV2 {
           explore,
           instruction,
           exploreArm,
-          revealedDraw);
+          revealedDraw,
+          byExploration);
     }
   }
 
@@ -433,7 +437,8 @@ public final class GateBlockV2 {
         bit(presence, 4),
         INSTRUCTION_KINDS.get(kind),
         exploreArm,
-        automate && byExploration && "explore".equals(exploreArm));
+        automate && byExploration && "explore".equals(exploreArm),
+        byExploration);
   }
 
   private static boolean bit(int presence, int n) {

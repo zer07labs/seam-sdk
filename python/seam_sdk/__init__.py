@@ -315,7 +315,12 @@ from ._outcome import (
     WIRE_FEATURE_OUTCOME_OBSERVED_AT,
     WIRE_FEATURE_OUTCOME_REWARD_METRICS,
 )
-from .tenant import TENANT_HEADER, AioTenantInterceptor, TenantInterceptor
+from .tenant import (
+    TENANT_HEADER,
+    AioTenantInterceptor,
+    TenantInterceptor,
+    aio_tenant_interceptors,
+)
 from .resend import (
     CHALLENGE_FULL_REASON,
     OVERLOAD_REASON,
@@ -642,6 +647,7 @@ __all__ = [
     "TENANT_HEADER",
     "TenantInterceptor",
     "AioTenantInterceptor",
+    "aio_tenant_interceptors",
     "TENANT_MOVING_REASON",
     "VERSION_DRAINED_REASON",
     "WRONG_CELL_REASON",

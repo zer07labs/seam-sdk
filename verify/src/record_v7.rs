@@ -42,7 +42,9 @@ use crate::commitment::{
     GOVERNING_TRAILER,
 };
 use crate::gate::{GateBlock, GATE_BODY_V1, GATE_BODY_V2, GATE_TRAILER};
+use crate::gate_answer::{check_record_seal_kind, SealKindError};
 use crate::gate_v3::{GateSealBody, GATE_BODY_V3};
+use crate::selection::SelectionBlock;
 
 /// The v7 commitment digest's domain tag, field 0. Defined in [`crate::commitment`] beside v5 and v6,
 /// so the domain strings live in one file.
@@ -155,6 +157,9 @@ pub fn seal_key_cert_ref(cert: &[u8]) -> [u8; 32] {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecordV7 {
     pub commitment: Commitment,
+    /// The `0x04` option-selection block, whose digest `commitment.selection_digest` carries.
+    /// [`crate::selection::verify_selection`] recomputes its winner.
+    pub selection: Option<SelectionBlock>,
     /// The exact signed artifact rebuilt from the record (a compact JWS, or an opaque non-TCT
     /// artifact's raw bytes, or empty).
     pub signed_artifact: Vec<u8>,
@@ -355,7 +360,7 @@ fn find_cert_member(payload: &[u8]) -> Option<(usize, usize, Vec<u8>, Vec<u8>)> 
     if sig.len() != 64 {
         return None;
     }
-    rest.strip_prefix("\"}")?;
+    rest.strip_prefix('}')?; // `split_once` took the closing quote
     if cert.is_empty() {
         return None;
     }
@@ -565,7 +570,7 @@ fn get_voter_trailer(b: &[u8], p: &mut usize, entries: &mut [ExplanationEntry]) 
 }
 
 /// `0x04` selection: `0x04 ‖ u32le(n ≥ 1) ‖ 0x01 ‖ body`; returns the selection digest over `body`.
-fn get_selection(b: &[u8], p: &mut usize) -> Option<[u8; 32]> {
+fn get_selection(b: &[u8], p: &mut usize) -> Option<(SelectionBlock, [u8; 32])> {
     if take_byte(b, p)? != crate::selection::SELECTION_TRAILER {
         return None;
     }
@@ -574,8 +579,8 @@ fn get_selection(b: &[u8], p: &mut usize) -> Option<[u8; 32]> {
     if v != crate::selection::SELECTION_BODY_V1 {
         return None;
     }
-    crate::selection::decode_body(body).ok()?;
-    Some(crate::selection::selection_digest(body))
+    let block = crate::selection::decode_body(body).ok()?;
+    Some((block, crate::selection::selection_digest(body)))
 }
 
 /// `0x07` cancellation: `0x07 ‖ u32le(len) ‖ 0x01 ‖ i64le ‖ str reason (non-empty) ‖ opt str actor
@@ -607,6 +612,28 @@ fn push_u32le_run(out: &mut Vec<u8>, marker: u8, body: &[u8]) {
 }
 
 impl RecordV7 {
+    /// A record rebuilt from a served projection (a public proof, a bundle's `commitment.json`), not from
+    /// record bytes: `gate_governing_run` is the v5/v6 `0x05`/`0x06` run (empty under v7).
+    /// `selection` stays `None`: the projection's own reader holds the block and checks it.
+    pub(crate) fn of_projection(
+        commitment: Commitment,
+        gate_v2: Option<(GateSealBody, Vec<u8>)>,
+        gate_governing_run: Vec<u8>,
+    ) -> Self {
+        Self {
+            signed_artifact: commitment.signed_artifact.as_bytes().to_vec(),
+            commitment,
+            selection: None,
+            commitment_wire: Vec::new(),
+            env: None,
+            governing_v2: true,
+            gate_v1: None,
+            gate_v2,
+            v6_trailers: Vec::new(),
+            gate_governing_run,
+        }
+    }
+
     /// Decode a record v7. `resolve` maps a stored certificate reference to the `seal_key_cert` control
     /// entry body it names (`None` when the chain has none: `record_v7_cert_ref_missing`). The caller's
     /// resolver is trusted only to find bytes: what it returns is spliced into the payload the TCT
@@ -737,7 +764,7 @@ impl RecordV7 {
         }
         let commitment_wire = v_bytes(bytes, &mut p).ok_or_else(t)?.to_vec();
 
-        let mut selection_digest = None;
+        let mut selection = None;
         let mut gate_v1 = None;
         let mut gate_v2 = None;
         let mut governing: Option<GoverningBody> = None;
@@ -759,7 +786,7 @@ impl RecordV7 {
                 0x01 => get_seal_attestation(&v6, &mut q).ok_or_else(tb)?,
                 0x02 => get_allocation(&v6, &mut q).ok_or_else(tb)?,
                 0x03 => get_voter_trailer(&v6, &mut q, &mut explanation).ok_or_else(tb)?,
-                0x04 => selection_digest = Some(get_selection(&v6, &mut q).ok_or_else(tb)?),
+                0x04 => selection = Some(get_selection(&v6, &mut q).ok_or_else(tb)?),
                 GATE_TRAILER => {
                     q = v6.len();
                     match body.first() {
@@ -809,13 +836,14 @@ impl RecordV7 {
             trust_basis,
             committer,
             explanation,
-            selection_digest: selection_digest.map(|d| d.to_vec()),
+            selection_digest: selection.as_ref().map(|(_, d)| d.to_vec()),
             certificate_digest: None,
             governing_doc_sha256: governing.as_ref().map(|g| g.doc_sha256().to_vec()),
             signed_artifact: String::from_utf8(signed_artifact.clone()).unwrap_or_default(),
         };
         Ok(Self {
             commitment,
+            selection: selection.map(|(block, _)| block),
             signed_artifact,
             commitment_wire,
             env,
@@ -1028,12 +1056,12 @@ fn verify_record_v7_claims(
             }
             Ok((sel.version, claims, iat))
         }
-        _ if rec.gate_v2.is_some() => {
+        CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 if rec.gate_v2.is_some() => {
             Err("a Gate body v2 outside a v7 statement is refused (gate_body_v2_outside_v7)".into())
         }
         // A v5/v6 record re-expressed in format v7: its own scheme, its own trailers; the chain env is
         // not an input (v6 frames the 0x06 env, v5 none).
-        _ => {
+        CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 => {
             let mut c = rec.commitment.clone();
             c.signed_artifact = token.to_owned();
             verify_commitment_tct_claims(pinned_aid, &c, &rec.gate_governing_run, now_secs)
@@ -1050,6 +1078,9 @@ pub enum RecordPersonRefusal {
     /// The voter records, re-verified from the bound decision's session, with a person decision's own
     /// framing ([`crate::voter::verify_commitment_voters_with_person`]).
     Voter(VoterError),
+    /// Any other seal kind that disagrees with its answer or action
+    /// ([`crate::gate_answer::check_record_seal_kind`]).
+    SealKind(SealKindError),
 }
 
 impl RecordPersonRefusal {
@@ -1058,6 +1089,7 @@ impl RecordPersonRefusal {
         match self {
             Self::Route(e) => e.rule(),
             Self::Voter(_) => "person_decision_voter_record",
+            Self::SealKind(e) => e.rule(),
         }
     }
 }
@@ -1067,6 +1099,7 @@ impl std::fmt::Display for RecordPersonRefusal {
         match self {
             Self::Route(e) => f.write_str(&e.explain()),
             Self::Voter(e) => write!(f, "{}: {:?}: {e}", self.rule(), e.failure),
+            Self::SealKind(e) => e.fmt(f),
         }
     }
 }
@@ -1080,7 +1113,8 @@ impl std::error::Error for RecordPersonRefusal {}
 /// `seal_person_decided_unchecked`, and a `person_decision` entry on any other kind is
 /// `person_decision_without_route`. When the record carries a `person_decision` entry, the voter records
 /// are then re-verified from the bound decision's session. Records without one keep their callers' voter
-/// checks.
+/// checks. Every other seal kind is cross-checked against its answer, `unit_ref` and action last
+/// ([`crate::gate_answer::check_record_seal_kind`]).
 pub fn check_record_person_rule(
     pinned_aid: &str,
     rec: &RecordV7,
@@ -1105,7 +1139,29 @@ pub fn check_record_person_rule(
         )
         .map_err(RecordPersonRefusal::Voter)?;
     }
+    check_record_seal_kind(gate, bound, &rec.commitment.action)
+        .map_err(RecordPersonRefusal::SealKind)?;
     Ok(route)
+}
+
+/// A v7 record's env is the one the bound decision's placement names (SB §5.2), not what a caller or a
+/// token says it is: a v7 digest over the other env is a real seal of another chain.
+fn check_env_is_the_placements(
+    version: CommitmentDigestVersion,
+    chain_env: Option<&str>,
+    decision_id: &str,
+) -> Result<(), String> {
+    if version != CommitmentDigestVersion::V7 {
+        return Ok(());
+    }
+    let placed = DecisionIdV2::parse(decision_id).ok();
+    let placed = placed.as_ref().map(|d| d.placement().env().as_str());
+    if placed.is_some() && placed == chain_env {
+        return Ok(());
+    }
+    Err(format!(
+        "env_not_the_placements: env {chain_env:?} is not the one decision '{decision_id}' is placed in"
+    ))
 }
 
 fn person_rule(pinned_aid: &str, rec: &RecordV7, bound: Option<&str>) -> Result<(), String> {
@@ -1135,7 +1191,8 @@ pub(crate) fn verify_record_v7_tct(
 /// a bare record names none, so a `person_decided` seal (kind 6) is refused
 /// (`seal_person_decided_unchecked`; read it with [`verify_record_v7_sealed_for`] or
 /// [`crate::stage_b::verify_record_entry_v7`]), as are a `person_decision` entry on any other kind and an
-/// `answer` seal over an `escalate` answer.
+/// `answer` seal over an `escalate` answer, and a seal kind its answer or action does not allow
+/// ([`crate::gate_answer::check_record_seal_kind`]).
 pub fn verify_record_v7(
     pinned_aid: &str,
     rec: &RecordV7,
@@ -1160,6 +1217,7 @@ pub fn verify_record_v7_sealed_for(
 ) -> Result<CommitmentDigestVersion, String> {
     let (v, claims, iat) = verify_record_v7_claims(pinned_aid, rec, chain_env, now_secs)?;
     check_seals_record(&claims, iat, decision_id, sealed_at_ms)?;
+    check_env_is_the_placements(v, chain_env, decision_id)?;
     person_rule(pinned_aid, rec, Some(decision_id))?;
     Ok(v)
 }
@@ -1200,6 +1258,9 @@ pub fn bound_seal_ms(
 ) -> Result<Option<u64>, String> {
     let ms = bound_seal_ms_tct(pinned_aid, rec, chain_env, now_secs, decision_id)?;
     if ms.is_some() {
+        if rec.gate_v2.is_some() {
+            check_env_is_the_placements(CommitmentDigestVersion::V7, chain_env, decision_id)?;
+        }
         person_rule(pinned_aid, rec, Some(decision_id))?;
     }
     Ok(ms)
@@ -1309,6 +1370,43 @@ mod tests {
             RecordV7::decode(&b, &none),
             Err(RecordV7Error::TrailerUnknown)
         );
+    }
+
+    /// A stored token payload that still holds the certificate member is not the one encoding of its
+    /// record: the encoder always cuts it out. The runtime's decoder refuses it (`NotCanonical`).
+    #[test]
+    fn a_certificate_left_inside_the_stored_token_is_refused() {
+        let none = |_: &[u8; 32]| None;
+        let record = |payload: &[u8]| {
+            // id action authority auth_method | tb_form tb | supersedes | tct form slot
+            let mut b = vec![7, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0];
+            let mut n = payload.len();
+            while n >= 0x80 {
+                b.push((n & 0x7f) as u8 | 0x80);
+                n >>= 7;
+            }
+            b.push(n as u8);
+            b.extend_from_slice(payload);
+            b.extend_from_slice(&[9; 64]);
+            b.extend_from_slice(&[0, 0, 0]); // committer | n | wire
+            b
+        };
+        let member = |cert: &[u8], sig: &[u8]| {
+            let value = String::from_utf8(cert_member_value(cert, sig)).unwrap();
+            format!("{{{SEAL_KEY_CERT_MEMBER}{value}}}").into_bytes()
+        };
+        assert_eq!(
+            RecordV7::decode(&record(&member(&[1; 40], &[2; 64])), &none),
+            Err(RecordV7Error::NotCanonical)
+        );
+        // Not the canonical member, so there is nothing the encoder would have cut.
+        for other in [
+            b"{}".to_vec(),
+            member(&[1; 40], &[2; 63]),
+            member(&[], &[2; 64]),
+        ] {
+            assert!(RecordV7::decode(&record(&other), &none).is_ok());
+        }
     }
 
     #[test]

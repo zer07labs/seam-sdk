@@ -104,7 +104,7 @@ class CommitmentDigestV6VoterTest {
               c,
               new CommitmentDigestFields(null, t.gateDigest(), t.governingDocSha256(), t.env())),
           name);
-      assertTrue(SeamCrypto.verifyTct(issuer, (String) k.get("signed_artifact"), c, 0), name);
+      assertTrue(SeamCrypto.verifyTct(issuer, (String) k.get("signed_artifact"), c, 1_800_000_000L), name);
       assertTrue(SeamCrypto.verifyCommitmentVoters(entries, issuer, decision), name);
       assertEquals(votersVerified, records(entries), name);
     }
@@ -124,7 +124,7 @@ class CommitmentDigestV6VoterTest {
       assertEquals("refused", n.get("expect"), name);
       assertTrue(cases.contains((String) n.get("over")), name);
       SeamCrypto.Commitment c = commitment(n);
-      boolean tctOk = SeamCrypto.verifyTct(issuer, (String) n.get("signed_artifact"), c, 0);
+      boolean tctOk = SeamCrypto.verifyTct(issuer, (String) n.get("signed_artifact"), c, 1_800_000_000L);
       boolean votersOk = SeamCrypto.verifyCommitmentVoters(c.explanation(), issuer, decision);
       assertFalse(tctOk && votersOk, name);
     }
@@ -140,7 +140,7 @@ class CommitmentDigestV6VoterTest {
     String issuer = (String) v.get("issuer_aid");
     Map<String, Object> n = negative(v, "wrong_decision");
     SeamCrypto.Commitment c = commitment(n);
-    assertTrue(SeamCrypto.verifyTct(issuer, (String) n.get("signed_artifact"), c, 0));
+    assertTrue(SeamCrypto.verifyTct(issuer, (String) n.get("signed_artifact"), c, 1_800_000_000L));
     assertTrue(SeamCrypto.verifyCommitmentVoters(c.explanation(), issuer));
     assertFalse(SeamCrypto.verifyCommitmentVoters(c.explanation(), issuer, decision(v)));
   }
@@ -156,6 +156,6 @@ class CommitmentDigestV6VoterTest {
     Map<String, Object> n = negative(v, "tampered_published_entry");
     SeamCrypto.Commitment c = commitment(n);
     assertTrue(SeamCrypto.verifyCommitmentVoters(c.explanation(), issuer, decision(v)));
-    assertFalse(SeamCrypto.verifyTct(issuer, (String) n.get("signed_artifact"), c, 0));
+    assertFalse(SeamCrypto.verifyTct(issuer, (String) n.get("signed_artifact"), c, 1_800_000_000L));
   }
 }

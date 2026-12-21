@@ -82,8 +82,8 @@ const TCT = vectors.tct;
 TCT.inputs.commitment = commitmentFromVector(TCT.inputs.commitment);
 const EMPTY = "cabe83af912ea38ef4525f5a7d8580b4c4e217417edc0c93f936d2c18c4fd8f5";
 
-// The shared vectors pin `now = 0` (see verifyTct's `exp` comment); every `exp` is far in the future.
-const NOW_S = 0;
+// After every vector token was signed (their `iat` is 1700000000 or 1767225600) and before any expires.
+const NOW_S = 1_800_000_000;
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
 function toCommitment(r: RestCommitment, slots?: { selection_digest?: string | null; certificate_digest?: string | null }): Commitment {

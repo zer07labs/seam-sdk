@@ -233,7 +233,7 @@ def check_seal_kind(
     ``gate_answer::check_seal_kind``), in the runtime's order and with its rule names:
 
     * ``person_decided``: an action (``seal_empty_action``), an ``escalate`` answer
-      (``seal_person_decided_not_escalate``), no ``explore`` (``seal_person_decided_with_explore``), no
+      (``seal_person_decided_not_escalate``), no ``explore`` nor its authority (``seal_person_decided_with_explore``), no
       ``unit_ref`` (``gate_v3_person_decided_unit_ref``);
     * ``answer`` over an ``escalate`` answer: ``seal_answer_on_escalate``;
     * ``explore_prepared``: an empty action (``seal_prepared_with_action``), over a revealed draw
@@ -252,7 +252,7 @@ def check_seal_kind(
             raise GateBlockRefused("seal_empty_action")
         if answer.instruction != "escalate":
             raise GateBlockRefused("seal_person_decided_not_escalate")
-        if answer.explore_arm is not None:
+        if answer.explore_arm is not None or answer.by_exploration:
             raise GateBlockRefused("seal_person_decided_with_explore")
         if unit_ref is not None:
             raise GateBlockRefused("gate_v3_person_decided_unit_ref")

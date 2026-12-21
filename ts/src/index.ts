@@ -25,6 +25,12 @@ export * from "./gate_v2.js";
 // person-decision.v1 (Gate seal kind 6): the Gate body v3, the seal-kind cross-check and the reader rule.
 export * from "./gate_v3.js";
 export * from "./person_decision.js";
+export {
+  CommitmentProofRefusedError,
+  verifyCommitmentProof,
+  type CommitmentProofOptions,
+  type CommitmentProofReport,
+} from "./commitment_proof.js";
 // decision-api-gate-deferred.v1 (draft, dark): the deferred ask, its signed acknowledgement, the decided link.
 export * from "./gate_deferred.js";
 // Flows W2 (A7): the event's flow attribution — attributed, unsealed; absence is normal.

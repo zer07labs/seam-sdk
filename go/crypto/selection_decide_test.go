@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -140,6 +141,33 @@ func TestSelectionEverySealedCase(t *testing.T) {
 	}
 }
 
+// resignVotes replaces the vector's placeholder voter signatures with real ones from one local key per
+// participant, over the same content digest, session and window, for the given issuer. VerifyTCT checks the
+// records before it recomputes the winner. An entry without a record keeps none.
+func resignVotes(t *testing.T, entries []ExplanationEntry, issuer string) []ExplanationEntry {
+	t.Helper()
+	for i, e := range entries {
+		if e.VoterVerification == nil {
+			continue
+		}
+		vv := *e.VoterVerification
+		seed := sha256.Sum256([]byte(e.Participant))
+		pop, err := SignVoterPopAt(seed[:], VoterPopTarget{
+			Issuer: issuer, Tenant: vv.Tenant, Namespace: vv.Namespace, SessionID: vv.SessionID,
+			OpenedAtMillis: vv.OpenedAtMillis, Audience: vv.Audience,
+		}, vv.ContentDigest, VoteEntry{
+			Kind: e.Kind, Participant: e.Participant, ProposalID: e.ProposalID, Value: e.Value, Reason: e.Reason,
+			Confidence: e.Confidence, RationaleRef: e.RationaleRef,
+		}, vv.IssuedAtMs, vv.ExpiresAtMs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		vv.Issuer, vv.Principal, vv.Signature = issuer, pop.VoterAID, pop.Signature
+		entries[i].VoterVerification = &vv
+	}
+	return entries
+}
+
 // TestSelectionVerifyTCTWiring: VerifyTCT recomputes the winner whenever the commitment carries a block,
 // fails closed on a block without entries, and is unchanged with no block.
 func TestSelectionVerifyTCTWiring(t *testing.T) {
@@ -152,7 +180,7 @@ func TestSelectionVerifyTCTWiring(t *testing.T) {
 				return Commitment{
 					ID: "cmt-sel", Action: c.Action, Authority: "policy", AuthMethod: "aitp",
 					TrustBasis: "selection", Committer: "orchestrator",
-					Explanation: selEntries(t, c.Entries), Selection: &blk,
+					Explanation: resignVotes(t, selEntries(t, c.Entries), issuerFromSeed(t, seed)), Selection: &blk,
 				}
 			}
 		}
@@ -184,10 +212,17 @@ func TestSelectionVerifyTCTWiring(t *testing.T) {
 		t.Fatal("a selection block without explanation entries must fail closed")
 	}
 
-	// A correctly signed TCT over a tampered selection still refuses, by the selection steps alone.
-	for _, name := range []string{"winner_id_tampered", "weight_tampered_flips_winner", "action_not_winner_option", "vote_without_voter_record"} {
+	// A correctly signed TCT over a tampered selection still refuses, by the selection steps alone: the voter
+	// records hold in all but the last, which lacks one.
+	for name, voters := range map[string]string{
+		"winner_id_tampered": "", "weight_tampered_flips_winner": "", "action_not_winner_option": "",
+		"vote_without_voter_record": VoterFailureMissing,
+	} {
 		c := commit(name)
 		iss, jws := sign(c)
+		if got := CommitmentVotersFailure(c.Explanation, iss, nil, VoterCheckOptions{}); got != voters {
+			t.Fatalf("%s: voter records: got %q, want %q", name, got, voters)
+		}
 		if VerifyTCT(iss, jws, c, 1_700_000_000) {
 			t.Fatalf("%s: verified", name)
 		}

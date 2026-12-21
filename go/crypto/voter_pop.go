@@ -340,7 +340,7 @@ func verifyVoterPopBytes(t VoterPopTarget, audience, voterAID string, contentDig
 	if err != nil {
 		return false
 	}
-	return ed25519.Verify(ed25519.PublicKey(pub), payload, signature)
+	return ed25519VerifyStrict(pub, payload, signature)
 }
 
 // The runtime's VoterRecordFailure / CommitmentVoterFailure names, as CommitmentVotersFailure and

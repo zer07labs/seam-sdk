@@ -310,7 +310,7 @@ public final class PersonDecision {
     }
   }
 
-  private static GateAnswerFacts factsOf(GateSealBody gate) {
+  static GateAnswerFacts factsOf(GateSealBody gate) {
     try {
       return GateBlockV2.compactAnswerFacts(gate.sealableAnswer());
     } catch (RuntimeException e) {

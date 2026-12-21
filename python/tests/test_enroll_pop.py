@@ -355,3 +355,12 @@ def test_enroll_tenant_sends_participant_id_only_when_given() -> None:
     assert not seen[0].HasField("participant_id")
     assert seen[1].HasField("participant_id") and seen[1].participant_id == "risk"
     assert seen[1].kind == "voter"
+
+
+# A key of small order, and the one signature a plain RFC 8032 check accepts under it over every message.
+SMALL_ORDER_AID = "aid:pubkey:AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+FORGED = b"\x01" + bytes(63)
+
+
+def test_a_proof_forged_under_a_small_order_subject_is_refused() -> None:
+    assert not verify_enroll_pop(SMALL_ORDER_AID, "t", "ns", 1, "n0", FORGED)

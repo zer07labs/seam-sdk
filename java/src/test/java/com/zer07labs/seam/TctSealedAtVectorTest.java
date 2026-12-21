@@ -47,13 +47,14 @@ class TctSealedAtVectorTest {
     String jws = (String) k.get("signed_artifact");
     SeamCrypto.Commitment b =
         ConformanceTest.commitment((Map<String, Object>) k.get("commitment"));
+    // The v6 vector's entries carry no voter records, so its token is read with their digest alone.
     SeamCrypto.Commitment c =
-        new SeamCrypto.Commitment(
+        ConformanceTest.digestOnly(new SeamCrypto.Commitment(
             b.id(), b.action(), b.authority(), b.supersedes(), b.authMethod(), b.trustBasis(),
             b.committer(), b.explanationDigest(), b.explanation(), b.selectionDigest(),
             b.certificateDigest(), b.governingDocSha256(),
-            HexFormat.of().parseHex((String) k.get("trailers")));
-    assertTrue(SeamCrypto.verifyTct(issuer, jws, c, 0), "control");
+            HexFormat.of().parseHex((String) k.get("trailers"))));
+    assertTrue(SeamCrypto.verifyTct(issuer, jws, c, 1_800_000_000L), "control");
 
     Set<String> names = new HashSet<>();
     for (Map<String, Object> row : (List<Map<String, Object>>) v.get("cases")) {
@@ -65,10 +66,10 @@ class TctSealedAtVectorTest {
       // reading, which the verifier refuses: that is the runtime's beyond-i64 refusal.
       long arg = ms.compareTo(LONG_MAX) > 0 ? ms.longValue() : ms.longValueExact();
       String id = (String) row.get("decision_id");
-      assertEquals(want, SeamCrypto.verifyTctSealedAt(issuer, jws, c, 0, id, arg), name);
+      assertEquals(want, SeamCrypto.verifyTctSealedAt(issuer, jws, c, 1_800_000_000L, id, arg), name);
       assertEquals(
           want,
-          SeamCrypto.verifyTctSealedAt(issuer, jws, c, 0, null, id, arg),
+          SeamCrypto.verifyTctSealedAt(issuer, jws, c, 1_800_000_000L, null, id, arg),
           name + " (selection)");
     }
     for (String n :
@@ -82,11 +83,11 @@ class TctSealedAtVectorTest {
       assertTrue(names.contains(n), n);
     }
     String id = (String) v.get("decision_id");
-    assertFalse(SeamCrypto.verifyTctSealedAt(issuer, jws, c, 0, id, -1L));
+    assertFalse(SeamCrypto.verifyTctSealedAt(issuer, jws, c, 1_800_000_000L, id, -1L));
     long ok = Long.parseLong(
         (String) ((List<Map<String, Object>>) v.get("cases")).get(0).get("sealed_at_ms"));
-    assertTrue(SeamCrypto.verifyTctSealedAt(issuer, jws, c, 0, id, ok), "the verified row");
-    assertFalse(SeamCrypto.verifyTctSealedAt(issuer, jws, c, 0, (String) null, ok), "a null id");
+    assertTrue(SeamCrypto.verifyTctSealedAt(issuer, jws, c, 1_800_000_000L, id, ok), "the verified row");
+    assertFalse(SeamCrypto.verifyTctSealedAt(issuer, jws, c, 1_800_000_000L, (String) null, ok), "a null id");
   }
 
   @Test

@@ -183,3 +183,14 @@ def test_the_message_form_is_exported():
     import seam_sdk
 
     assert "verify_chain_head_attestation_message" in seam_sdk.__all__
+
+
+# A key of small order, and the one signature a plain RFC 8032 check accepts under it over every message.
+SMALL_ORDER_AID = "aid:pubkey:AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+FORGED = b"\x01" + bytes(63)
+
+
+@pytest.mark.parametrize("tenant", ["", "acme"])
+def test_a_signature_forged_under_a_small_order_issuer_is_refused(tenant):
+    a = {**_args(V2), "issuer_aid": SMALL_ORDER_AID, "signature": FORGED}
+    assert not verify_chain_head_attestation(**a, tenant=tenant)

@@ -246,7 +246,8 @@ export function checkSealKind(
   if (kind === "person_decided") {
     if (empty) refuse("seal_empty_action");
     if (answer.instruction !== "escalate") refuse("seal_person_decided_not_escalate");
-    if (answer.explore_arm !== null) refuse("seal_person_decided_with_explore");
+    if (answer.explore_arm !== null || answer.by_exploration)
+      refuse("seal_person_decided_with_explore");
     if (unitRef !== null) refuse("gate_v3_person_decided_unit_ref");
   } else if (kind === "answer" && !empty && answer.instruction === "escalate") {
     refuse("seal_answer_on_escalate");

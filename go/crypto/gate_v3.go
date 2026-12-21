@@ -279,7 +279,7 @@ func CheckSealKind(kind string, recordID ids.DecisionID, unitRef *string, sealed
 		if answer.Instruction != "escalate" {
 			return refuse("seal_person_decided_not_escalate")
 		}
-		if answer.ExploreArm != "" {
+		if answer.ExploreArm != "" || answer.ByExploration {
 			return refuse("seal_person_decided_with_explore")
 		}
 		if unitRef != nil {

@@ -1,0 +1,539 @@
+package com.zer07labs.seam;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import com.zer07labs.seam.GateBlockV2.GateAnswerFacts;
+import com.zer07labs.seam.GateBlockV3.GateSealBody;
+import com.zer07labs.seam.SeamCrypto.Commitment;
+import com.zer07labs.seam.SeamCrypto.CommitmentRefusal;
+import com.zer07labs.seam.SeamCrypto.CommitmentVersion;
+import com.zer07labs.seam.SeamCrypto.ExplanationEntry;
+import com.zer07labs.seam.SeamCrypto.SelectionBlock;
+import com.zer07labs.seam.SeamCrypto.SelectionContext;
+import com.zer07labs.seam.SeamCrypto.SelectionResult;
+import com.zer07labs.seam.SeamCrypto.SelectionWeight;
+import com.zer07labs.seam.SeamCrypto.TctEnvelope;
+import com.zer07labs.seam.SeamCrypto.VoterDecisionRef;
+import com.zer07labs.seam.SeamCrypto.VoterVerification;
+import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+
+/**
+ * Offline check of seamd's REST commitment proof, sealed under commitment digest v5, v6 or v7. It names
+ * the first rule a proof breaks. Twin of Python {@code verify_commitment_proof} and of {@code
+ * seam-verify}'s {@code record_v7}.
+ */
+public final class CommitmentProof {
+  private CommitmentProof() {}
+
+  /** A proof that does not verify. {@link #rule()} names the first rule it breaks. */
+  public static final class CommitmentProofRefused extends CommitmentRefusal {
+    private static final long serialVersionUID = 1L;
+
+    public CommitmentProofRefused(String rule) {
+      super(rule);
+    }
+  }
+
+  /**
+   * A verified proof. {@code decisionId} is the decision the record is bound to ({@code null} when the
+   * caller gave none). {@code route} is {@code "person_decided"} for a valid seal kind 6 and {@code null}
+   * otherwise; then {@code participant} and {@code personAction} are the person's ({@code null}
+   * otherwise). {@code sealKind} is the Gate seal kind of a v7 record ({@code null} when it carries none).
+   * {@code votersVerified} counts the entries whose voter record was checked.
+   */
+  public record CommitmentProofReport(
+      boolean verified,
+      String decisionId,
+      String route,
+      CommitmentVersion digestVersion,
+      String sealKind,
+      int votersVerified,
+      String participant,
+      String personAction) {}
+
+  /** What {@link #checkContent} read: the Gate body ({@code null} under v5/v6) and the route. */
+  record Content(GateSealBody gate, String route) {}
+
+  /**
+   * What is checked on a commitment once its signed digest matches: the voter records, the seal kind
+   * against its Gate block, the person-decision reader rule and the selection's winner. {@code bound} is a decision id the signed
+   * token names, or {@code null}. {@code decision} is the session a caller asked for, or {@code null}; it
+   * must be {@code bound}'s own. {@code selection} is the block {@code c}'s selection digest was
+   * computed from.
+   *
+   * @throws CommitmentRefusal naming the first rule broken.
+   */
+  static Content checkContent(
+      CommitmentVersion version,
+      Commitment c,
+      String issuerAid,
+      String bound,
+      VoterDecisionRef decision,
+      SelectionBlock selection,
+      String namespace) {
+    SeamIds.DecisionId id = v2IdOf(bound);
+    VoterDecisionRef session = id == null ? null : new VoterDecisionRef(id.tenant(), id.sessionId());
+    if (decision != null) {
+      if (session != null && !session.equals(decision)) throw refused("WrongDecision");
+      session = decision;
+    }
+    // The record does not get to say its env: the decision id's placement names it.
+    if (bound != null
+        && SeamCrypto.readsGateV2(version)
+        && (id == null || !id.env().equals(c.env()))) {
+      throw refused("env_not_the_placements");
+    }
+    // A person_decision record's session is the reader rule's to check (content_mismatch), below.
+    String failure =
+        SeamCrypto.commitmentVotersFailure(c.explanation(), issuerAid, session, true, false);
+    if (failure != null) throw refused(failure);
+
+    GateSealBody gate = null;
+    if (SeamCrypto.readsGateV2(version)) {
+      gate = GateBlockV3.decodeGateSealBody(c.gateV2());
+      String kind = gate.sealKind();
+      // Kind 6 is checked inside the reader rule; the others here, when the block reads.
+      if (bound != null && kind != null && !GateBlockV3.PERSON_DECIDED.equals(kind)) {
+        GateAnswerFacts facts = PersonDecision.factsOf(gate);
+        if (facts != null) {
+          GateBlockV3.checkSealKind(kind, bound, gate.unitRef(), c.action(), facts);
+        }
+      }
+    }
+    String route = PersonDecision.checkPersonRoute(gate, c, bound, namespace);
+    if (selection != null) {
+      SelectionResult r = SeamCrypto.verifySelection(selection, c.explanation(), c.action());
+      if (!r.ok()) throw refused(r.result());
+    } else if (SeamCrypto.readsGateV2(version) && c.selectionDigest() != null) {
+      // The runtime computes field 9 from the block, so a digest given alone hides the block.
+      throw refused("selection_without_its_block");
+    }
+    return new Content(gate, route);
+  }
+
+  /** The id read as a v2 decision id, or {@code null} when it is not one. */
+  private static SeamIds.DecisionId v2IdOf(String decisionId) {
+    if (decisionId == null) return null;
+    try {
+      SeamIds.DecisionId id = SeamIds.parseDecisionId(decisionId);
+      return id.form() == 2 ? id : null;
+    } catch (SeamIds.InvalidDecisionIdException e) {
+      return null;
+    }
+  }
+
+  /**
+   * {@link #verifyCommitmentProof(String, JsonElement, String, String, long)} at the current time, with no
+   * decision id: a record a person decided is refused ({@code seal_person_decided_unchecked}).
+   */
+  public static CommitmentProofReport verifyCommitmentProof(String issuerAid, JsonElement proof) {
+    return verifyCommitmentProof(
+        issuerAid, proof, null, null, System.currentTimeMillis() / 1000);
+  }
+
+  /**
+   * {@link #verifyCommitmentProof(String, String, String, String, long)} at the current time, with no
+   * decision id.
+   */
+  public static CommitmentProofReport verifyCommitmentProof(String issuerAid, String proofJson) {
+    return verifyCommitmentProof(
+        issuerAid, proofJson, null, null, System.currentTimeMillis() / 1000);
+  }
+
+  /**
+   * {@link #verifyCommitmentProof(String, String, String, String, long)} for a proof that is already
+   * parsed. Prefer the text: a parser may have dropped a repeated member name before this reads it.
+   *
+   * @throws CommitmentProofRefused on any refusal.
+   */
+  public static CommitmentProofReport verifyCommitmentProof(
+      String issuerAid, JsonElement proof, String decisionId, String namespace, long nowS) {
+    String text;
+    try {
+      text = proof.toString();
+    } catch (RuntimeException | StackOverflowError e) {
+      throw malformed();
+    }
+    return verifyCommitmentProof(issuerAid, text, decisionId, namespace, nowS);
+  }
+
+  /**
+   * Verify seamd's REST commitment proof ({@code {"commitment": {...}, "issuer_aid": ...}} or the bare
+   * commitment object) against the PINNED {@code issuerAid}, offline. {@code proofJson} is the response's
+   * own JSON text, read strictly: a repeated member name, a number past a double, a lone surrogate or
+   * nesting past 127 levels is {@code proof_malformed}.
+   *
+   * <p>{@code decisionId} is the decision the caller expects this record to be, or {@code null}. It is
+   * bound only when the signed token's {@code jti} names it at one millisecond of its {@code iat} second,
+   * else {@code record_v7_decision_binding}. It then scopes the voter records to its session and rebuilds a
+   * person's decision; without it a {@code person_decided} seal is refused ({@code
+   * seal_person_decided_unchecked}). A v7 record's {@code env} must be the one the id's placement names
+   * ({@code env_not_the_placements}). {@code namespace}, when not null, must be the namespace of a person's
+   * record. {@code nowS} is the clock for the token's {@code iat} and {@code exp}, each with the runtime's
+   * 30 seconds.
+   *
+   * <p>{@code explanation_digest} is required ({@code explanation_digest_missing}). An absent or null
+   * {@code explanation} is read as no entries, so a proof whose entries were removed
+   * is refused ({@code explanation_digest_mismatch}).
+   *
+   * @throws CommitmentProofRefused on any refusal; {@code proof_malformed} when no more specific rule names
+   *     it.
+   */
+  public static CommitmentProofReport verifyCommitmentProof(
+      String issuerAid, String proofJson, String decisionId, String namespace, long nowS) {
+    try {
+      return verify(issuerAid, proofJson, decisionId, namespace, nowS);
+    } catch (CommitmentProofRefused e) {
+      throw e;
+    } catch (CommitmentRefusal e) {
+      throw refused(e.rule());
+    } catch (RuntimeException | StackOverflowError e) {
+      throw malformed();
+    }
+  }
+
+  private static CommitmentProofReport verify(
+      String issuerAid, String proofJson, String decisionId, String namespace, long nowS) {
+    if (!SeamCrypto.isStrictJson(proofJson)) throw malformed();
+    JsonObject root = object(JsonParser.parseString(proofJson));
+    // A single-record export, which this reader does not read.
+    if (root.has("record_export")) throw refused("record_export");
+    if (root.get("commitment") instanceof JsonObject inner) {
+      JsonElement named = member(root, "issuer_aid");
+      if (named != null && !(isString(named) && named.getAsString().equals(issuerAid))) {
+        throw refused("issuer_mismatch");
+      }
+      root = inner;
+    }
+    Commitment c = commitmentOf(root);
+    SelectionBlock selection = selectionOf(member(root, "selection"));
+    String tct = signedArtifact(root);
+    if (tct.isEmpty()) throw refused("signed_artifact_missing");
+    try {
+      SeamCrypto.commitmentExplanationDigest(c);
+    } catch (IllegalArgumentException e) {
+      throw refused("explanation_digest_mismatch");
+    }
+    TctEnvelope token = orRule("tct_unverified", () -> SeamCrypto.tctEnvelope(issuerAid, tct, nowS));
+
+    CommitmentVersion version = SeamCrypto.selectFromExtObject(token.ext());
+    // The record's own rules come first, then its selection block, which field 9 is computed from.
+    String unselected = digestOf(version, c);
+    String expected =
+        selection == null
+            ? unselected
+            : digestOf(version, c.withSelectionDigest(selectionDigest(selection)));
+    if (!token.commitmentDigest().equals(expected)) throw refused("commitment_digest_mismatch");
+
+    if (decisionId != null && !namesDecision(decisionId, token.iat(), token.jti())) {
+      throw refused("record_v7_decision_binding");
+    }
+    Content content = checkContent(version, c, issuerAid, decisionId, null, selection, namespace);
+
+    int voters = 0;
+    ExplanationEntry person = null;
+    for (ExplanationEntry e : c.explanation()) {
+      if (e.voterVerification() != null) voters++;
+      if (person == null && PersonDecision.KIND.equals(e.kind())) person = e;
+    }
+    if (!PersonDecision.ROUTE_PERSON_DECIDED.equals(content.route())) person = null;
+    return new CommitmentProofReport(
+        true,
+        decisionId,
+        content.route(),
+        version,
+        content.gate() == null ? null : content.gate().sealKind(),
+        voters,
+        person == null ? null : person.participant(),
+        person == null ? null : person.value());
+  }
+
+  private static String digestOf(CommitmentVersion version, Commitment c) {
+    return orRule(
+        "commitment_unreadable",
+        () -> SeamCrypto.recomputeCommitmentDigest(version, c, true));
+  }
+
+  private static byte[] selectionDigest(SelectionBlock b) {
+    return orRule(
+        "commitment_unreadable", () -> SeamCrypto.selectionDigest(SeamCrypto.selectionBody(b)));
+  }
+
+  /** The {@code jti} is {@code tctJti(decisionId, ms)} for one millisecond of the {@code iat} second. */
+  private static boolean namesDecision(String decisionId, long iat, String jti) {
+    for (int k = 0; k < 1000; k++) {
+      long ms = iat * 1000 + k;
+      if (ms >= 0 && SeamCrypto.tctJti(decisionId, ms).equals(jti)) return true;
+    }
+    return false;
+  }
+
+  /** Runs {@code step}: its own rule stands, and any other failure is refused as {@code rule}. */
+  private static <T> T orRule(String rule, Supplier<T> step) {
+    try {
+      return step.get();
+    } catch (CommitmentRefusal e) {
+      throw e;
+    } catch (RuntimeException e) {
+      throw refused(rule);
+    }
+  }
+
+  // ── the proof JSON ──────────────────────────────────────────────────────────────────────────
+
+  /**
+   * seamd's proof JSON as the commitment the digest, voter and route checks read. Every member is type
+   * checked ({@code proof_malformed}). Absent or null entries are no entries. The published digest is
+   * required and never trusted alone, or removed entries would go unseen.
+   */
+  static Commitment commitmentOf(JsonObject o) {
+    JsonElement entries = member(o, "explanation");
+    if (entries != null && !entries.isJsonArray()) throw malformed();
+    String env = optionalText(o, "env");
+    byte[] published = bytes(o, "explanation_digest");
+    if (published == null || published.length == 0) throw refused("explanation_digest_missing");
+    return new Commitment(
+        requiredText(o, "id"),
+        requiredText(o, "action"),
+        requiredText(o, "authority"),
+        optionalText(o, "supersedes"),
+        requiredText(o, "auth_method"),
+        requiredText(o, "trust_basis"),
+        text(o, "committer"),
+        published,
+        entries == null ? List.of() : list(entries, CommitmentProof::entry),
+        null,
+        null,
+        bytes(o, "governing_doc_sha256"),
+        null,
+        gateBytes(o, "gate"),
+        env,
+        gateBytes(o, "gate_v2"));
+  }
+
+  private static ExplanationEntry entry(JsonElement json) {
+    JsonObject o = object(json);
+    JsonElement confidence = member(o, "confidence");
+    if (confidence != null && !isNumber(confidence)) throw malformed();
+    JsonElement record = member(o, "voter_verification");
+    return new ExplanationEntry(
+        word(requiredText(o, "kind"), "EXPLANATION_KIND_"),
+        text(o, "participant"),
+        text(o, "proposal_id"),
+        text(o, "value"),
+        text(o, "reason"),
+        confidence == null ? null : confidence.getAsDouble(),
+        optionalText(o, "rationale_ref"),
+        record == null ? null : voterRecord(object(record)));
+  }
+
+  private static VoterVerification voterRecord(JsonObject o) {
+    return new VoterVerification(
+        word(requiredText(o, "method"), "VOTER_VERIFICATION_"),
+        text(o, "principal"),
+        bytesOrEmpty(o, "content_digest"),
+        u64(o, "issued_at_ms"),
+        u64(o, "expires_at_ms"),
+        bytesOrEmpty(o, "signature"),
+        bytesOrEmpty(o, "signer_certificate"),
+        text(o, "tenant"),
+        text(o, "namespace"),
+        text(o, "session_id"),
+        u64(o, "opened_at_millis"),
+        text(o, "issuer"),
+        text(o, "audience"),
+        u64(o, "accepted_at_ms"));
+  }
+
+  /** The {@code selection} block, an object only; {@code null} when absent. */
+  static SelectionBlock selectionOf(JsonElement json) {
+    if (json == null) return null;
+    JsonObject o = object(json);
+    byte[] rules = bytes(o, "rules_digest");
+    if (rules == null || rules.length != 32) throw malformed();
+    return new SelectionBlock(
+        text(o, "rule"),
+        u32(o, "rule_version"),
+        u32(o, "default_weight"),
+        listOrEmpty(
+            o,
+            "weights",
+            w -> new SelectionWeight(text(object(w), "participant"), u32(object(w), "weight"))),
+        text(o, "tie"),
+        text(o, "abstention"),
+        u32(o, "min_ballots"),
+        text(o, "policy_version"),
+        rules,
+        listOrEmpty(o, "participants", CommitmentProof::string),
+        listOrEmpty(o, "on_behalf_of", CommitmentProof::string),
+        listOrEmpty(
+            o,
+            "context",
+            x -> new SelectionContext(text(object(x), "ctx_ref"), text(object(x), "content_hash"))),
+        text(o, "winner_proposal_id"));
+  }
+
+  /** The token, from its UTF-8 bytes; {@code ""} when absent. */
+  private static String signedArtifact(JsonObject o) {
+    try {
+      return StandardCharsets.UTF_8
+          .newDecoder()
+          .decode(ByteBuffer.wrap(bytesOrEmpty(o, "signed_artifact")))
+          .toString();
+    } catch (CharacterCodingException bad) {
+      throw refused("tct_not_compact_jws");
+    }
+  }
+
+  /** The member, or {@code null} when it is absent or JSON null. */
+  private static JsonElement member(JsonObject o, String key) {
+    JsonElement e = o.get(key);
+    return e == null || e.isJsonNull() ? null : e;
+  }
+
+  private static JsonObject object(JsonElement e) {
+    if (e instanceof JsonObject o) return o;
+    throw malformed();
+  }
+
+  private static <T> List<T> list(JsonElement e, Function<JsonElement, T> each) {
+    if (!(e instanceof JsonArray a)) throw malformed();
+    List<T> out = new ArrayList<>(a.size());
+    for (JsonElement x : a) out.add(each.apply(x));
+    return out;
+  }
+
+  private static <T> List<T> listOrEmpty(JsonObject o, String key, Function<JsonElement, T> each) {
+    JsonElement e = member(o, key);
+    return e == null ? List.of() : list(e, each);
+  }
+
+  private static String string(JsonElement e) {
+    if (!isString(e)) throw malformed();
+    return e.getAsString();
+  }
+
+  private static boolean isString(JsonElement e) {
+    return e instanceof JsonPrimitive p && p.isString();
+  }
+
+  private static boolean isNumber(JsonElement e) {
+    return e instanceof JsonPrimitive p && p.isNumber();
+  }
+
+  private static String requiredText(JsonObject o, String key) {
+    String text = optionalText(o, key);
+    if (text == null) throw malformed();
+    return text;
+  }
+
+  private static String optionalText(JsonObject o, String key) {
+    JsonElement e = member(o, key);
+    return e == null ? null : string(e);
+  }
+
+  private static String text(JsonObject o, String key) {
+    String text = optionalText(o, key);
+    return text == null ? "" : text;
+  }
+
+  /** The digest's word for an enum given by that word or by its proto name. */
+  private static String word(String v, String prefix) {
+    return v.startsWith(prefix) ? v.substring(prefix.length()).toLowerCase(Locale.ROOT) : v;
+  }
+
+  private static final Pattern INTEGER = Pattern.compile("0|[1-9][0-9]{0,19}");
+
+  /** Digits only, in {@code 0..=2^bits-1}: no sign, fraction, exponent or leading zero. */
+  private static BigInteger unsigned(String digits, int bits) {
+    if (!INTEGER.matcher(digits).matches()) throw malformed();
+    BigInteger v = new BigInteger(digits);
+    if (v.bitLength() > bits) throw malformed();
+    return v;
+  }
+
+  /** A JSON integer, or its decimal text as protobuf's JSON writes a 64-bit one. Absent is 0. */
+  private static long unsigned(JsonObject o, String key, int bits) {
+    JsonElement e = member(o, key);
+    if (e == null) return 0;
+    if (!isString(e) && !isNumber(e)) throw malformed();
+    return unsigned(e.getAsString(), bits).longValue();
+  }
+
+  private static long u64(JsonObject o, String key) {
+    return unsigned(o, key, 64);
+  }
+
+  private static long u32(JsonObject o, String key) {
+    return unsigned(o, key, 32);
+  }
+
+  private static byte[] byteArray(JsonElement e) {
+    List<Integer> values =
+        list(
+            e,
+            x -> {
+              if (!isNumber(x)) throw malformed();
+              return unsigned(x.getAsString(), 8).intValue();
+            });
+    byte[] out = new byte[values.size()];
+    for (int i = 0; i < out.length; i++) out[i] = values.get(i).byteValue();
+    return out;
+  }
+
+  /** Bytes as an array of integers or as padded standard base64; {@code null} when absent. */
+  private static byte[] bytes(JsonObject o, String key) {
+    JsonElement e = member(o, key);
+    if (e == null) return null;
+    if (!isString(e)) return byteArray(e);
+    try {
+      byte[] b = Base64.getDecoder().decode(e.getAsString());
+      // Java's decoder also takes missing padding and stray trailing bits.
+      if (Base64.getEncoder().encodeToString(b).equals(e.getAsString())) return b;
+    } catch (IllegalArgumentException bad) {
+      // refused below
+    }
+    throw malformed();
+  }
+
+  /** A Gate body: lowercase hex, an array of integers, or an object whose {@code body} is bytes. */
+  private static byte[] gateBytes(JsonObject o, String key) {
+    JsonElement e = member(o, key);
+    if (e instanceof JsonObject block) return bytesOrEmpty(block, "body");
+    if (e == null || !isString(e)) return bytes(o, key);
+    String hex = e.getAsString();
+    if (!hex.equals(hex.toLowerCase(Locale.ROOT))) throw malformed();
+    try {
+      return HexFormat.of().parseHex(hex);
+    } catch (IllegalArgumentException bad) {
+      throw malformed();
+    }
+  }
+
+  private static byte[] bytesOrEmpty(JsonObject o, String key) {
+    byte[] b = bytes(o, key);
+    return b == null ? new byte[0] : b;
+  }
+
+  private static CommitmentProofRefused refused(String rule) {
+    return new CommitmentProofRefused(rule);
+  }
+
+  private static CommitmentProofRefused malformed() {
+    return refused("proof_malformed");
+  }
+}

@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -237,6 +238,8 @@ class CommitmentDigestV6Test {
       Object expect = r.get("expect");
       boolean viaExt = r.containsKey("ext");
       String raw = (String) (viaExt ? r.get("ext") : r.get("statement"));
+      // This row predates v7 and the vendored file stays byte-unchanged: the statement now selects v7.
+      if ("domain_v7".equals(name)) expect = "v7";
       if ("refused".equals(expect)) {
         assertThrows(
             SeamCrypto.CommitmentRefusal.class,
@@ -257,9 +260,35 @@ class CommitmentDigestV6Test {
 
   @SuppressWarnings("unchecked")
   private static SeamCrypto.Commitment signedCommitment(Map<String, Object> k) {
+    // The published digest alone: the case's entries carry no voter records.
+    return ConformanceTest.digestOnly(signedCommitmentWithEntries(k));
+  }
+
+  @SuppressWarnings("unchecked")
+  private static SeamCrypto.Commitment signedCommitmentWithEntries(Map<String, Object> k) {
     return withTrailers(
         ConformanceTest.commitment((Map<String, Object>) k.get("commitment")),
         hex(k.get("trailers")));
+  }
+
+  @Test
+  void signedEntriesWithoutVoterRecordsAreRefused() throws Exception {
+    Map<String, Object> v = load("commitment_digest_v6_signed_vector.json");
+    String issuer = (String) v.get("issuer_aid");
+    for (Map<String, Object> k : rows(v, "cases")) {
+      String name = (String) k.get("name");
+      String jws = (String) k.get("signed_artifact");
+      SeamCrypto.Commitment c = signedCommitmentWithEntries(k);
+      assertTrue(
+          c.explanation().stream()
+              .anyMatch(e -> Set.of("vote", "objection").contains(e.kind()) && e.voterVerification() == null),
+          name);
+      // Same digest either way, so the missing records are what refuses the entries.
+      assertTrue(SeamCrypto.verifyTct(issuer, jws, signedCommitment(k), NOW_S), name + ": digest only");
+      assertArrayEquals(
+          SeamCrypto.explanationDigest(c.explanation()), signedCommitment(k).explanationDigest(), name);
+      assertFalse(SeamCrypto.verifyTct(issuer, jws, c, NOW_S), name);
+    }
   }
 
   @Test
@@ -376,6 +405,13 @@ class CommitmentDigestV6Test {
     for (Map<String, Object> n : negatives) {
       assertEquals("refused", n.get("expect"));
       SeamCrypto.Commitment c = signedCommitment(named(cases, (String) n.get("over")));
+      assertTrue(
+          SeamCrypto.verifyTct(
+              issuer,
+              (String) named(cases, (String) n.get("over")).get("signed_artifact"),
+              c,
+              NOW_S),
+          "control: the case's own token");
       assertFalse(
           SeamCrypto.verifyTct(issuer, (String) n.get("signed_artifact"), c, NOW_S),
           (String) n.get("name"));

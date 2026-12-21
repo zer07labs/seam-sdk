@@ -13,7 +13,18 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
-from typing import Any, Awaitable, Callable, Mapping, Optional, Sequence, TypeVar
+from typing import (
+    Any,
+    AsyncIterable,
+    Awaitable,
+    Callable,
+    Iterable,
+    Mapping,
+    Optional,
+    Sequence,
+    TypeVar,
+    Union,
+)
 
 import grpc
 import grpc.aio
@@ -64,7 +75,7 @@ from ._outcome import LabelClassArg, ObservedAt
 from ._requester import requester_pb
 from ._transport import channel_credentials
 from .resend import ResendWhenFull, _Deadline, _wait_before_next
-from .tenant import AioTenantInterceptor
+from .tenant import aio_tenant_interceptors
 
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 from seam_sdk._gen.seam.api.v1 import seam_pb2_grpc as rpc
@@ -86,10 +97,17 @@ async def _reopen_once_on_drain(attempt: Callable[[], Awaitable[_T]]) -> _T:
 
 class _MappedStream:
     """Wrap a ``grpc.aio`` streaming call so errors raised DURING consumption map to typed
-    ``SeamRpcError``s — streaming failures surface at iteration time, not call time."""
+    ``SeamRpcError``s — streaming failures surface at iteration time, not call time.
+
+    ``grpc.aio`` reports every locally ended call as a bare ``CancelledError``, which reads as "your
+    own task was cancelled". So after :meth:`cancel` the iteration ends cleanly, and an error raised
+    by the caller's request iterable (kept in ``request_error``) is raised as itself. A cancellation
+    of the consuming task still propagates."""
 
     def __init__(self, call):
         self._call = call
+        self._cancelled = False
+        self.request_error: Optional[Exception] = None
 
     def __aiter__(self):
         return self._aiter()
@@ -100,8 +118,18 @@ class _MappedStream:
                 yield item
         except grpc.RpcError as e:
             raise map_rpc_error(e) from e
+        except asyncio.CancelledError:
+            # ``Task.cancelling`` is 3.11+; on 3.10 the two causes are told apart by the flags alone.
+            cancelling = getattr(asyncio.current_task(), "cancelling", None)
+            if cancelling is not None and cancelling():
+                raise
+            if self.request_error is not None:
+                raise self.request_error from None
+            if not self._cancelled:
+                raise
 
     def cancel(self) -> bool:
+        self._cancelled = True
         return self._call.cancel()
 
 
@@ -192,7 +220,7 @@ class SeamClient:
         ``credentials=`` for a private CA or mTLS.
         ``agent`` binds the client to that identity — see :meth:`__init__`. ``tenant`` is sent as
         ``x-seam-tenant`` on every call, exactly as on the sync client (k8s P15, D123)."""
-        interceptors = [AioTenantInterceptor(tenant)] if tenant is not None else None
+        interceptors = aio_tenant_interceptors(tenant) if tenant is not None else None
         creds = channel_credentials(target, credentials, allow_insecure)
         channel = (
             grpc.aio.secure_channel(target, creds, interceptors=interceptors)
@@ -576,6 +604,48 @@ class SeamClient:
             return await self._coord.RunDecision(req, timeout=rpc_timeout())
 
         return await _reopen_once_on_drain(attempt)
+
+    def run_decisions(
+        self,
+        frames: Union[
+            Iterable[pb.DecisionStreamRequest], AsyncIterable[pb.DecisionStreamRequest]
+        ],
+        *,
+        timeout: Optional[float] = None,
+    ) -> _MappedStream:
+        """Run many decisions over one ``RunDecisions`` stream. A thin pass-through: ``frames`` is
+        an iterable or async iterable of ``pb.DecisionStreamRequest``, sent as given, and the returned stream
+        yields one ``pb.DecisionStreamResponse`` per frame, matched by ``id`` and in completion order.
+
+        A frame asks either for a block of admission nonces or for one decision, exactly as
+        ``RunDecision`` takes it. Build each decision's presentation with :func:`build_presentation`
+        from a nonce and the ``receiver_aid`` of a ``pb.NonceBlock``; each nonce is spent once.
+
+        A refused frame is an ANSWER (``refusal``: the status code, message and details the unary verb
+        would have raised) and the stream goes on. Only the stream's own failure raises, as a typed
+        :class:`~seam_sdk.errors.SeamRpcError`, while you iterate; frames not answered by then have an
+        unknown result. Nothing is checked, resent or reopened for you, unlike :meth:`run_decision`.
+
+        ``timeout`` bounds the WHOLE stream and is absent by default; bound one frame with its
+        ``timeout_ms``. Not a coroutine: iterate the result with ``async for``. Its
+        ``cancel()`` ends the call; leaving the loop early does not. An error raised by ``frames``
+        ends the call and is raised, as itself, while you iterate."""
+        stream: Optional[_MappedStream] = None
+
+        async def sent():
+            try:
+                if hasattr(frames, "__aiter__"):
+                    async for frame in frames:
+                        yield frame
+                else:
+                    for frame in frames:
+                        yield frame
+            except Exception as e:
+                stream.request_error = e
+                raise
+
+        stream = self._coord.RunDecisions(sent(), timeout=timeout)
+        return stream
 
     async def run_decision_resending(
         self,
@@ -1449,4 +1519,6 @@ class SeamClient:
             sealed_at_ms=sealed_at_ms,
             # P4: the evidence grade binds the jti to the record this proof was asked for.
             decision_id=decision_id if sealed_at_ms is not None else None,
+            # A v7 record's reader rules are about one decision, whatever the grade.
+            _asked_decision_id=decision_id,
         )

@@ -158,3 +158,14 @@ test("the generated ChainHeadAttestation message carries its tenant into the fra
   assert.equal(verifyChainHeadAttestation(V1.issuer_aid, msg(V1, "")), true);
   assert.equal(verifyChainHeadAttestation(V1.issuer_aid, msg(V1, "acme")), false, "relabelled v1 message");
 });
+
+// A key of small order, and the one signature a plain RFC 8032 check accepts under it over every message.
+const SMALL_ORDER_AID = "aid:pubkey:AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const FORGED = Uint8Array.from({ length: 64 }, (_, i) => (i === 0 ? 1 : 0));
+
+test("an attestation forged under a small-order issuer is refused", () => {
+  for (const tenant of ["", "acme"]) {
+    const a = { attestedLen: 1, attestedHead: new Uint8Array(32), attestedAt: 1, digestSchema: 4, signature: FORGED, tenant };
+    assert.equal(verifyChainHeadAttestation(SMALL_ORDER_AID, a), false);
+  }
+});

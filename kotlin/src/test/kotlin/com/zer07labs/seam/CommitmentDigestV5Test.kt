@@ -226,11 +226,11 @@ class CommitmentDigestV5Test {
             SeamCrypto.seamCommitmentDigest(none.copy(governingDocSha256 = ByteArray(32))),
         )
         val jws = signedArtifact(case("populated_signed"))
-        assertTrue(SeamCrypto.verifyTct(issuer, jws, governed, 1_700_000_001L))
-        assertFalse(SeamCrypto.verifyTct(issuer, jws, governed.copy(governingDocSha256 = null), 1_700_000_001L))
+        assertTrue(SeamCrypto.verifyTct(issuer, jws, governed, NOW_S))
+        assertFalse(SeamCrypto.verifyTct(issuer, jws, governed.copy(governingDocSha256 = null), NOW_S))
         // #420: a served Gate block or env has no v5 meaning, so the same valid v5 TCT refuses.
-        assertFalse(SeamCrypto.verifyTct(issuer, jws, governed.copy(gateBody = byteArrayOf(1)), 1_700_000_001L))
-        assertFalse(SeamCrypto.verifyTct(issuer, jws, governed.copy(env = "live"), 1_700_000_001L))
+        assertFalse(SeamCrypto.verifyTct(issuer, jws, governed.copy(gateBody = byteArrayOf(1)), NOW_S))
+        assertFalse(SeamCrypto.verifyTct(issuer, jws, governed.copy(env = "live"), NOW_S))
     }
 
     /** A voter record with an unknown method, or a content digest that is not 32 bytes, is refused. */
@@ -298,9 +298,11 @@ class CommitmentDigestV5Test {
 
     @Test
     fun verifyFailsClosedOnMalformedExplanation() {
-        val c = case("populated_signed")
-        val cm = commitmentOf(c)
-        val jws = signedArtifact(c)
+        // The tct block's voter records verify, so each refusal below is about the edit it makes.
+        val cm = tctCommitment.let { it.copy(explanationDigest = SeamCrypto.explanationDigest(it.explanation!!)) }
+        val jws = tct["signed_artifact_jws"] as String
+        assertTrue(SeamCrypto.verifyTct(tctIssuer, jws, cm, TCT_NOW_S), "control: entries + published digest")
+        assertTrue(SeamCrypto.verifyTct(tctIssuer, jws, cm.copy(explanationDigest = null), TCT_NOW_S), "control: entries only")
         val first = cm.explanation!![0]
         val variants = listOf(
             "entries disagree with published digest" to
@@ -313,10 +315,10 @@ class CommitmentDigestV5Test {
             "unknown kind" to cm.copy(explanation = listOf(first.copy(kind = "veto")) + cm.explanation!!.drop(1)),
         )
         for ((why, v) in variants) {
-            assertFalse(SeamCrypto.verifyTct(issuer, jws, v, NOW_S), why)
+            assertFalse(SeamCrypto.verifyTct(tctIssuer, jws, v, TCT_NOW_S), why)
         }
         // Same disagreement with no published digest is a mere digest mismatch: still false, never a throw.
-        assertFalse(SeamCrypto.verifyTct(issuer, jws, cm.copy(explanationDigest = null, explanation = cm.explanation!!.drop(1)), NOW_S))
+        assertFalse(SeamCrypto.verifyTct(tctIssuer, jws, cm.copy(explanationDigest = null, explanation = cm.explanation!!.drop(1)), TCT_NOW_S))
     }
 
     private companion object {
@@ -419,7 +421,7 @@ class CommitmentDigestV5Test {
         val seal = SealKeyTokens.sealAid(SealKeyTokens.SEAL_SEED)
         val jkt = SealKeyTokens.jkt(SealKeyTokens.pub(SealKeyTokens.SEAL_SEED))
         val cert = ""","com.zer07labs.seam.seal-key-cert":""" + Gson().toJson(SealKeyTokens.member(tctSeed, iss))
-        val head = """{"iss":"$seal","sub":"$seal","aud":"$seal","cnf":{"jkt":"$jkt"},"iat":${SealKeyTokens.IAT},""" +
+        val head = """{"ver":"aitp/0.3","iss":"$seal","sub":"$seal","aud":"$seal","cnf":{"jkt":"$jkt"},"iat":${SealKeyTokens.IAT},""" +
             """"exp":4853600000,"grants":["aitp.attestation"],"""
         val good = """"ext":{"com.zer07labs.seam":{"type":"seam:commitment","commitment_digest":"$digest"}$cert}}"""
         assertTrue(SeamCrypto.verifyTct(iss, sign(head + good), c, TCT_NOW_S), "the hand-written control payload must verify")

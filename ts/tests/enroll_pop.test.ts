@@ -314,3 +314,12 @@ test("enrollTenant sends participantId only when given, with a v2 voter proof th
     ),
   );
 });
+
+// A key of small order, and the one signature a plain RFC 8032 check accepts under it over every message.
+const SMALL_ORDER_AID = "aid:pubkey:AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const FORGED = Uint8Array.from({ length: 64 }, (_, i) => (i === 0 ? 1 : 0));
+
+test("a proof forged under a small-order subject is refused", () => {
+  const f = { subjectAid: SMALL_ORDER_AID, tenant: "t", namespace: "ns", issuedAtMs: 1, nonce: "n0" };
+  assert.equal(verifyEnrollPop(f, FORGED), false);
+});

@@ -1,0 +1,67 @@
+{
+  "format": "seam-evidence-bundle.v2",
+  "scope": "decision",
+  "decision_id": "dec:design-partner:flow-a:l:01a25880-0836-76b8-ae73-e52aedd4b215",
+  "tenant": "design-partner",
+  "exported_at": 1700,
+  "issuer": {
+    "aid": "aid:pubkey:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+    "ed25519_public_key": "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+    "pin": "Trust comes from pinning this AID out of band (GET /v1/trust/issuer-aid, the anchors your notary holds), never from this file."
+  },
+  "inclusion": {
+    "decision_offset": 6,
+    "record_checksum": "lhq+O3qR2YeiaEyD3DOGYXW85OE13GZGfO7FcumEaEk=",
+    "record_digest": "gagpJGcHdm07Pe0r3oJBaK5q6b75diDIHGfCcB3NAzk=",
+    "leaf_index": 0,
+    "leaf_count": 1,
+    "inclusion_path": [],
+    "chain_index": 5,
+    "batch_boundary": 0,
+    "anchor_offset": 4,
+    "anchor_attested_len": 4,
+    "window_events": 4,
+    "window_links": 3,
+    "window_attestations": 2
+  },
+  "files": {
+    "events.jsonl": {
+      "sha256": "5fc59e9fed0fbde5e843981da12e423dcddeeb0a2a8863e27067fd8a0e85404b",
+      "bytes": 3961
+    },
+    "anchor.json": {
+      "sha256": "da68023b8774067298c611a2adecbe8d81554b783f86991f0e5a519fc7f4f56f",
+      "bytes": 317
+    },
+    "commitment.json": {
+      "sha256": "9d6ac97cab70dbc331fbe8e7645e5bdcd100658886d1a5f4c9cc1adbd4eb6437",
+      "bytes": 2813
+    },
+    "binding.json": {
+      "sha256": "a631fd4684c53dd4f222d4776ba652ae644b45998145aab69c93aa4ad570c40e",
+      "bytes": 479
+    }
+  },
+  "disclosed": [
+    "commitment",
+    "binding"
+  ],
+  "withheld": [
+    {
+      "item": "context",
+      "reason": "not disclosed by the exporter (pass --disclose context)"
+    },
+    {
+      "item": "policy",
+      "reason": "not disclosed by the exporter (pass --disclose policy)"
+    },
+    {
+      "item": "participation",
+      "reason": "participation[].subject is the GDPR erasure predicate; only participation_digest is chained and published"
+    }
+  ],
+  "verify": [
+    "seam-verify chain events.jsonl --issuer aid:pubkey:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw --from-anchor anchor.json",
+    "seam-verify bundle . --issuer aid:pubkey:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw"
+  ]
+}

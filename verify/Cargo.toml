@@ -47,12 +47,14 @@ categories = ["command-line-utilities", "cryptography"]
 # `tests/person_decision_records.rs` too (they read `../conformance/v7/gate_block_v3_vector.json`,
 # `../conformance/person_decision_v1_vector.json` and `../conformance/v7/person_decision_records.json`); Gate
 # body v3's, the seal-kind rule's and the person route rule's unit tests are in `src/gate_v3.rs`,
-# `src/gate_answer.rs` and `src/person.rs`, which ship.
+# `src/gate_answer.rs` and `src/person.rs`, which ship. `tests/commitment_proof_cases.rs` too (it reads
+# `../conformance/v7/commitment_proof_cases.json`, the cases all six languages replay).
 exclude = [
     "tests/conformance.rs",
     "tests/commitment_vectors.rs",
     "tests/commitment_v6_vectors.rs",
     "tests/commitment_v6_voter_vectors.rs",
+    "tests/commitment_proof_cases.rs",
     "tests/chain_vectors.rs",
     "tests/voter_vectors.rs",
     "tests/selection_vectors.rs",
@@ -139,7 +141,8 @@ ed25519-dalek = "2"
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# float_roundtrip: a confidence is hashed as its double, and the default parser can miss the last bit of 17 digits.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 
 # Test-only. The fixtures are built from the SPEC (a SHA-256 chain, a base64 projection) — which is itself
 # the proof that a third party can build them too, with nothing of Seam's.

@@ -370,9 +370,8 @@ architecture as the accidental arbiter — a normative rule that is not one. All
 outside `[-2^63, 2^63)` explicitly. Python and TypeScript need no such bound alone; they carry Go's
 constraint so the five agree, which is the same trade this whole decision is made of.
 3. **It is the only one with a written rationale.** The type assertion that *is* the rule
-   (`exp, ok := payload["exp"].(float64)`, `go/crypto/crypto.go:692`) and the truncation semantics
-   below it (`go/crypto/crypto.go:643-650`) are both argued in comments at the code; the other two
-   rules were the shortest expression that worked in that language.
+   (`exp, ok := payload["exp"].(float64)`, in Go's `VerifyTCT` until 2026-12-21) and the truncation
+   semantics below it were both argued in comments at the code; the other two rules were the shortest expression that worked in that language.
 
 The alternative considered and rejected was **union semantics** — accept anything any SDK accepts,
 so nothing that verifies today stops verifying. It is the compatible choice and it is the wrong one:
@@ -717,14 +716,14 @@ wrong answers rather than misses:
 - **In a table row the subject wins.** `PROGRESS.md`'s repo-map row for `python/seam_sdk/crypto.py`
   names `python/seam_sdk/admin.py:153` mid-sentence and then continues with four more bare
   references, all of which are crypto.py. Binding them to the nearer citation reports
-  `python/seam_sdk/crypto.py:1131` as past-EOF — it is `_opt_bytes`, and the claim is true.
+  `python/seam_sdk/crypto.py:1147` as past-EOF — it is `_opt_bytes`, and the claim is true.
 - **Inheritance must not cross a line.** `PROGRESS.md` writes `p1a:103-107` followed by bare
   companions, where `p1a` is a shorthand alias for a sibling-repo spec and not a path at all. A
   paragraph-scoped resolver walks past it and binds those references to whatever file the previous
   line happened to mention.
 
 So: same line only, subject cell first, and an alias with no extension binds nothing. The rule is in
-`python/tests/test_compatibility_citations_resolve.py:1305`, and both failure modes are pinned by
+`python/tests/test_compatibility_citations_resolve.py:1306`, and both failure modes are pinned by
 mutation tests rather than described in prose.
 
 **The 94 references that bind to nothing are not a backlog.** They are mostly two kinds that must
@@ -1221,7 +1220,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:3264-3291` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:3323-3350` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -1440,8 +1439,8 @@ which is strictly worse than the bug.
 
 **It does not generalise, and saying so is the point of this entry.** JCS reads every value through
 overridable methods, and the other arms are still spoofable by a subclass that *lies* rather than
-raises: a `float` subclass overriding `__abs__` (`python/seam_sdk/crypto.py:443` renders
-`repr(abs(v))`), a `str` subclass overriding `__iter__` (`python/seam_sdk/crypto.py:415`), a `dict`
+raises: a `float` subclass overriding `__abs__` (`python/seam_sdk/crypto.py:503` renders
+`repr(abs(v))`), a `str` subclass overriding `__iter__` (`python/seam_sdk/crypto.py:475`), a `dict`
 subclass overriding `__iter__` to drop keys. `CanonicalizationError` covers subclasses that raise;
 nothing covers ones that lie.
 
@@ -1543,11 +1542,11 @@ not as written.
   over-generalized. Python's validation still earns its place by a different route: v2 accepts a
   `memoryview(array("I", [0]*32))` and produces a digest whose length prefix claims 32 while 128
   bytes are hashed — the exact injectivity break framing exists to prevent — and v3 refuses it
-  (`python/seam_sdk/crypto.py:667-693`).
+  (`python/seam_sdk/crypto.py:677-714`).
 - **Correction to the entry's blast-radius claim:** "every such digest was wrong, so no correct
   caller breaks" is too strong. A proto3-JSON int64-as-string (`sealedAt: "123"`) coerced
   *correctly* through `BigInt` under the old TS behavior and is now refused. The refusal is loud, at
-  the first record, and names the fix (`ts/src/crypto.ts:1590-1594`) — and accepting strings reopens
+  the first record, and names the fix (`ts/src/bytes.ts:58-62`) — and accepting strings reopens
   `BigInt("")→0n` and `BigInt([5])→5n`. The choice stands; the justification does not extend to
   "nothing that used to work stops working."
   *(Citation corrected 2026-09-03. It named lines 509-522, which then held `v3Text` — the string slot
@@ -2051,7 +2050,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:3298` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:3357` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -2489,7 +2488,7 @@ stated trigger mechanism was wrong.
   order.
 
   The real reason to keep it adjacent rather than moving it to true EOF isn't "the file has no
-  rule" — it's that `PROGRESS.md:218-230` already recorded what the *wrong* alternative costs:
+  rule" — it's that `PROGRESS.md:225-237` already recorded what the *wrong* alternative costs:
   a prior 75-line prepend to the top of this file "silently invalidated anchors throughout
   this file's repo map and the plan," because `python/tests/test_compatibility_citations_resolve.py`'s
   structural check on `DECISIONS.md` only asserts a cited line is within the file's length —
@@ -3885,3 +3884,23 @@ runtime change that touches either spec or a manifest-tracked message. Tracked i
   reader, which has no namespace to compare either.
 - **A v5/v6 token never carries a person decision.** `verify_tct` stays v5/v6; v7 records are read by
   `verify_commitment_proof` / `seam-verify commitment`, which run the route rule.
+
+## 2026-12-21 — the runtime's token rule replaces Go's `exp` rule, and the stricter reading decides the rest (finish-raft/sdk-readers)
+
+- **Supersedes** "2026-09-04 — adopting Go's `exp` rule as normative for all five SDKs". That entry picked a
+  majority among the SDKs. The runtime itself has a rule, and six readers that agree with each other but not
+  with the runtime still give a caller the wrong answer.
+- **The rule.** `exp` and `iat` are JSON integers in int64 (Go: `exp, ok := jsonInt64(rawClaims["exp"])`,
+  `go/crypto/crypto.go:635`). A token is expired iff `exp < now - 30` and not yet
+  valid iff `iat > now + 30`. `ver` is exactly `aitp/0.3`. Source: `aitp-0.25.2/src/tct/verifier.rs`, which the
+  runtime calls.
+- **Where the runtime has no rule, the stricter reading wins.** Examples: the runtime's proof parser reads the
+  decimal strings `+5` and `05`, and does not compare `env` with the environment in the decision id. The readers
+  refuse both. An offline reader sees documents the runtime never wrote.
+- **Rejected: keep the differences and document them.** A proof that verifies in one language and not in another
+  is worth nothing in a dispute.
+- **Shared cases, not per-language tests, hold this.** Each rule has a case in
+  `conformance/v7/commitment_proof_cases.json` or `conformance/tct_exp_extended.json`, and every language replays
+  every case.
+- **Left open:** the other token checks of the runtime (unknown claims, `jti` as a UUID v4, unknown header
+  members), and the plain signature checks outside the commitment path.

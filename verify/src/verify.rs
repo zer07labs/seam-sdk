@@ -800,6 +800,19 @@ pub fn aid_to_key(aid: &str) -> Result<[u8; 32], String> {
         .map_err(|_| "AID does not embed a 32-byte ed25519 key".to_string())
 }
 
+/// Every Ed25519 check of this crate: dalek's `verify_strict`, as the runtime runs everywhere. The plain
+/// check of RFC 8032 lets a small-order key accept one fixed signature over any message, so a pinned or
+/// enrolled key of that kind would "sign" everything. `scripts/check_strict_ed25519.py` refuses a check
+/// made anywhere else.
+pub(crate) fn ed25519_verify_strict(
+    vk: &ed25519_dalek::VerifyingKey,
+    msg: &[u8],
+    sig: &[u8; 64],
+) -> bool {
+    vk.verify_strict(msg, &ed25519_dalek::Signature::from_bytes(sig))
+        .is_ok()
+}
+
 /// Verify a certificate against a **pinned** issuer AID.
 ///
 /// # The pin is the whole point — do not remove it
@@ -812,7 +825,7 @@ pub fn aid_to_key(aid: &str) -> Result<[u8; 32], String> {
 /// themselves. A signature only means something relative to a key you already trusted. This is where that
 /// trust enters.
 pub fn erasure_certificate(pinned_aid: &str, c: &Cert) -> Result<(), String> {
-    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+    use ed25519_dalek::VerifyingKey;
 
     // SB-P6.5: a v3 certificate (any of tags 12-14 set) signs a preimage this build does not have. It is
     // refused as unsupported before any signature work, never checked against the v1 payload — that
@@ -840,12 +853,14 @@ pub fn erasure_certificate(pinned_aid: &str, c: &Cert) -> Result<(), String> {
         .try_into()
         .map_err(|_| "signature is not 64 bytes".to_string())?;
 
-    vk.verify(&erasure_payload(c), &Signature::from_bytes(&sig))
-        .map_err(|_| {
+    if !ed25519_verify_strict(&vk, &erasure_payload(c), &sig) {
+        return Err(
             "the signature does not verify against the issuer's public key. The certificate is forged, \
              or its contents were altered after signing."
-                .to_string()
-        })
+                .to_string(),
+        );
+    }
+    Ok(())
 }
 
 // ---- the chain-head attestation (A14 authenticity, design-b) ---------------------------------------
@@ -900,10 +915,12 @@ fn attestation_signature_verifies(
     a: &Attestation,
     sig: &ed25519_dalek::Signature,
 ) -> bool {
-    use ed25519_dalek::Verifier;
     let framing = (!a.tenant.is_empty()).then_some(a.tenant.as_str());
-    vk.verify(&chain_head_attestation_payload(a, framing), sig)
-        .is_ok()
+    ed25519_verify_strict(
+        vk,
+        &chain_head_attestation_payload(a, framing),
+        &sig.to_bytes(),
+    )
 }
 
 #[non_exhaustive]

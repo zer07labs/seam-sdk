@@ -359,6 +359,10 @@ func TestCommitmentTrailersSchemeFree(t *testing.T) {
 	}
 }
 
+// The v6 file's `domain_v7` row predates the v7 record format and the file stays byte-unchanged: that
+// statement now selects v7. The v7 vector owns the v7 selection rows.
+const v6RowSupersededByV7 = "domain_v7"
+
 func TestCommitmentStatementSelection(t *testing.T) {
 	v := loadV6(t)
 	for _, r := range v.StatementSelection {
@@ -372,6 +376,12 @@ func TestCommitmentStatementSelection(t *testing.T) {
 				got, err = SelectCommitmentVersion([]byte(*r.Ext))
 			default:
 				t.Fatal("a row carries exactly one of statement / ext")
+			}
+			if r.Name == v6RowSupersededByV7 {
+				if err != nil || got != CommitmentV7 {
+					t.Fatalf("selected %s, %v; want v7", got, err)
+				}
+				return
 			}
 			switch r.Expect {
 			case "refused":
@@ -448,6 +458,12 @@ func TestCommitmentDigestV6SignedVector(t *testing.T) {
 			if sel, err := SelectCommitmentVersion([]byte(tc.Ext)); err != nil || sel != CommitmentV6 {
 				t.Fatalf("ext selects %v (%v), want v6", sel, err)
 			}
+			// The entries carry no voter records, so with them the token is refused. Everything below uses the
+			// published explanation digest, which is the same field 8.
+			if VerifyTCT(v.IssuerAID, tc.SignedArtifact, c, now) {
+				t.Fatal("entries without voter records must not verify")
+			}
+			c = publishedOnly(t, c)
 			// Trailers alone, and trailers with the agreeing doc carried beside them, both verify.
 			if !VerifyTCT(v.IssuerAID, tc.SignedArtifact, c, now) {
 				t.Fatal("the signed v6 TCT must verify (trailers only)")
@@ -518,7 +534,11 @@ func TestCommitmentDigestV6SignedVector(t *testing.T) {
 			if VerifyTCT(v.IssuerAID, tc.SignedArtifact, both, now) {
 				t.Fatal("a served projection beside raw trailers must be refused")
 			}
-			if VerifyTCT(v.IssuerAID, tc.SignedArtifact, c, 4920825600) {
+			const exp = 4920825600
+			if !VerifyTCT(v.IssuerAID, tc.SignedArtifact, c, exp+30) {
+				t.Fatal("30 s after exp is inside the clock skew")
+			}
+			if VerifyTCT(v.IssuerAID, tc.SignedArtifact, c, exp+31) {
 				t.Fatal("an expired TCT must not verify")
 			}
 			commitments[tc.Name] = c

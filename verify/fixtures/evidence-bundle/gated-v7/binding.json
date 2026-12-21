@@ -1,0 +1,9 @@
+{
+  "decision_id": "dec:design-partner:flow-a:l:01a25880-0836-76b8-ae73-e52aedd4b215",
+  "tenant": "design-partner",
+  "record_checksum": "lhq+O3qR2YeiaEyD3DOGYXW85OE13GZGfO7FcumEaEk=",
+  "commitment_digest": "36576a47932737ad80347625990e7fee345a059ed04ddf26ea64d94ca4b20188",
+  "bound_at": 1700,
+  "issuer_aid": "aid:pubkey:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+  "signature": "yNz2VUHnJ7OtNQfPw3+XRayVS+OfOgTutsM35Dkkg4Sos2w1aCd55x0tELwp4pQ/8oMkvjrz+FkUuIwLiJZhDQ=="
+}

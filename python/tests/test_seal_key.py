@@ -46,8 +46,8 @@ STATEMENT = {
 }
 
 
-def _ok(jws: str, issuer: str = ISSUER) -> bool:
-    return verify_tct(issuer, jws, COMMITMENT, now_s=1_700_000_000)
+def _ok(jws: str, issuer: str = ISSUER, now_s: int = 1_700_000_000) -> bool:
+    return verify_tct(issuer, jws, COMMITMENT, now_s=now_s)
 
 
 # -- the frozen certificate vector ----------------------------------------------------------------
@@ -173,7 +173,8 @@ def test_an_ill_formed_window_is_refused(nb, na):
     ],
 )
 def test_iat_must_lie_inside_the_window_with_no_grace(iat, ok):
-    assert _ok(sk.mint(ISSUER_SEED, STATEMENT, nb=NB, na=NA, iat=iat)) is ok
+    jws = sk.mint(ISSUER_SEED, STATEMENT, nb=NB, na=NA, iat=iat)
+    assert _ok(jws, now_s=iat) is ok
 
 
 @pytest.mark.parametrize("iat", [True, 1_700_000_000.0, "1700000000", None, 2**62])
