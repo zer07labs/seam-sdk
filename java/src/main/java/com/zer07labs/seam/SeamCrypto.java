@@ -1301,6 +1301,12 @@ public final class SeamCrypto {
    * person decided is checked against its decision id, so this method returns {@code false} for it: use
    * {@link #verifyTctSealedAt(String, String, Commitment, long, String, long)}. {@link
    * CommitmentProof#verifyCommitmentProof} reads the same record as JSON and names the rule it breaks.
+   *
+   * <p><b>v8 records.</b> A yes is a verified record whose content is complete: items without their
+   * body, or with a held item ({@code 0x8001}) among the critical types, are content not shown, and
+   * this method returns {@code false} for them, as the runtime's reader says no ({@link
+   * CommitmentProof#verifyCommitmentProof} reports them as {@code not_shown}). A requester shown by
+   * its hash alone leaves the content complete.
    */
   public static boolean verifyTct(String issuerAid, String tctJws, Commitment c, long nowS) {
     return verifyTctAt(issuerAid, tctJws, c, nowS, null, null);
@@ -1381,7 +1387,10 @@ public final class SeamCrypto {
         CommitmentProof.checkContent(
             version, c, issuerAid, sealed == null ? null : sealed.decisionId(), null, selection,
             null);
-        return true;
+        // A yes is a verified record whose content is complete (v8 SPEC.md, "Content states"): one that
+        // holds content the caller was not shown is a no here, and verifyCommitmentProof names it
+        // not_shown. A requester shown by its hash alone leaves the content complete.
+        return CommitmentProof.contentState(c.items()) == ContentState.COMPLETE;
       }
       return selection == null
           || (c.explanation() != null && verifySelection(selection, c.explanation(), c.action()).ok());

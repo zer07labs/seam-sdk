@@ -656,7 +656,8 @@ class CommitmentV8VectorsTest {
 
   /**
    * The generated Commitment of this release has no fields 16 and 17, so a caller builds a Commitment
-   * without them. A v8 record with items or a requester then fails; it never verifies without them.
+   * without them. A v8 record with items or a requester then fails; it never verifies without them. With
+   * them, verifyTct says yes only to what the vector answers yes: content not shown is a no.
    */
   @Test
   void aCommitmentWithoutTheNewFieldsFailsClosed() {
@@ -666,7 +667,8 @@ class CommitmentV8VectorsTest {
       CommitmentProof.Parsed p = CommitmentProof.parse(proof);
       Commitment c = p.commitment();
       CommitmentProof.matchDigest(p, SeamCrypto.tctEnvelope(ISSUER, p.token(), SealKeyTokens.IAT));
-      assertTrue(SeamCrypto.verifyTct(ISSUER, p.token(), c, SealKeyTokens.IAT), name);
+      boolean yes = "yes".equals(text(served(name).getAsJsonObject("result"), "answer"));
+      assertEquals(yes, SeamCrypto.verifyTct(ISSUER, p.token(), c, SealKeyTokens.IAT), name);
       Commitment old =
           new Commitment(
               c.id(), c.action(), c.authority(), c.supersedes(), c.authMethod(), c.trustBasis(),

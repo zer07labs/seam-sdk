@@ -783,12 +783,23 @@ func TestVerifyV8UnderACertifiedSealKey(t *testing.T) {
 		"no requester": func(c *Commitment) { c.Requester = nil },
 		"neither":      func(c *Commitment) { c.Items, c.Requester = nil, nil },
 		"other types":  func(c *Commitment) { c.Items = &CommitmentItems{Digest: c.Items.Digest, CriticalTypes: []uint32{99}} },
+		// Signed, but its items are not shown: not_shown is never a yes (SPEC.md, "Content states").
+		"items not shown": func(c *Commitment) {
+			c.Items = &CommitmentItems{Digest: c.Items.Digest, CriticalTypes: c.Items.CriticalTypes}
+		},
 	} {
 		c := whole
 		edit(&c)
 		if VerifyTCT(issuerAID, jws, c, now) {
 			t.Errorf("%s: a v8 commitment verified", name)
 		}
+	}
+
+	// A requester shown by its hash alone leaves the content complete: still a yes.
+	hidden := whole
+	hidden.Requester = &CommitmentRequester{Digest: whole.Requester.Digest}
+	if !VerifyTCT(issuerAID, jws, hidden, now) {
+		t.Error("a v8 commitment whose requester is shown by its hash did not verify")
 	}
 
 	opts := CommitmentProofOptions{NowS: &now}

@@ -50,7 +50,7 @@ import {
 } from "./crypto.js";
 import { factsOf } from "./gate_facts.js";
 import { checkSealKind, decodeGateSealBody, gateSealDigest, type GateSealBody } from "./gate_v3.js";
-import { criticalTypes, requiredHash } from "./items.js";
+import { criticalTypes, ITEMS_HASH_NONE, requiredHash } from "./items.js";
 import { InvalidDecisionIdError, parseDecisionId, type DecisionIdV2 } from "./ids.js";
 import { checkPersonRoute, type PersonRoute } from "./person_decision.js";
 
@@ -361,6 +361,11 @@ export function commitmentDigestV8(c: Commitment): string {
   return hashRow("v8", digestInput("v8", c));
 }
 
+/** Whether a v8 items hash is the one a record without items seals. */
+function sealsNoItems(v: DigestBytes | null | undefined): boolean {
+  return present(v) && Buffer.from(digestBytes(v, "items_hash")).toString("hex") === ITEMS_HASH_NONE;
+}
+
 /** Fields 13 to 15, unframed: the items hash, the critical types and the requester hash. */
 function itemFields(c: Commitment): readonly Uint8Array[] {
   const hash = (v: DigestBytes | null | undefined, what: "items" | "requester") =>
@@ -605,8 +610,6 @@ export function verifyTctAsked(
     // Flows W2 (A18): the statement selects ONE version, and the digest is recomputed under that version
     // only, never both and never as a fallback.
     const version = selectFromStatementObject(stmt);
-    // A bare "true" cannot say that content is not shown, so a v8 record is read by verifyCommitmentProof only.
-    if (version === "v8") return false;
     if (ROWS[version].gateV2AndEnv) {
       // Missing entries read as none, so a record cannot hide an entry by publishing only the digest.
       const c: Commitment = { ...commitment, explanation: commitment.explanation ?? [] };
@@ -614,7 +617,11 @@ export function verifyTctAsked(
       const bound = opts?.decisionId ?? askedDecisionId;
       if (bound !== undefined && !namesDecision(bound, iat, jti)) return false;
       checkContent(version, c, issuerAid, bound ?? null, { decision: opts?.decision });
-      return true;
+      // A yes is a verified record whose content is complete (v8 SPEC.md, "Content states"). A Commitment
+      // carries the items' hash, never their body, so only a record that sealed no items is complete here: one
+      // with items is a no, even where the runtime, which holds them, says yes. verifyCommitmentProof reads the
+      // items themselves. A requester shown by its hash alone leaves the content complete.
+      return version !== "v8" || (sealsNoItems(c.items_hash) && c.critical_types?.length === 0);
     }
     // #1687: with the entries given, every sealed voter record is re-checked (verifyCommitmentVoters).
     const entries = commitment.explanation;

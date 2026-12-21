@@ -512,7 +512,9 @@ func seamCommitmentDigest(c Commitment) (string, error) {
 // domain names instead, "seam-commitment-digest:v6", ":v7" or ":v8" (SelectCommitmentVersion),
 // and the digest is recomputed under that version only: v6 takes fields 10-12 from c.Trailers, v7 takes them
 // from c.GateV2, c.GoverningDocSha256 and c.Env, and v8 also from c.Items and c.Requester. A v8 record that holds
-// content the caller was not shown still verifies: VerifyCommitmentProof reports that as its ContentState. A
+// content the caller was not shown (items without their body, or a held item) verifies false, as the runtime's
+// reader says no to it; VerifyCommitmentProof reads it and reports it as not_shown. A requester shown by its hash
+// alone leaves the content complete. A
 // record with a critical item this SDK does not know verifies false. A repeated JSON key anywhere in the header or payload
 // refuses the token, and a digest carried in `grants` (the retired v2 shape) does not verify.
 //
@@ -692,6 +694,11 @@ func verifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64, sealed *seale
 		return false
 	}
 	if !recordHolds(version, c, issuerAID, decisionID) {
+		return false
+	}
+	// A yes is a verified record whose content is complete (v8 SPEC.md, "Content states"): one that holds
+	// content the caller was not shown is a no here, and VerifyCommitmentProof reports it as not_shown.
+	if !contentState(c.Items).Complete() {
 		return false
 	}
 	// Option selection (runtime 0.90.0, selection-rule.v1 §5 steps 6-9). No block means "not a selection

@@ -966,6 +966,11 @@ object SeamCrypto {
      * ([PersonDecision.checkPersonRoute]). That route is about one decision id, which this call does not have:
      * a `person_decided` record is refused here, use [verifyTctSealedAt]. An explanation left out is read as
      * the empty one, so a record whose entries were removed is refused.
+     *
+     * **A v8 record** says yes only when its content is complete: items without their body, or with a held
+     * item (`0x8001`) among the critical types, are content not shown and return false, as the runtime's
+     * reader says no ([CommitmentProof] reports them as `not_shown`). A requester shown by its hash alone
+     * leaves the content complete.
      */
     fun verifyTct(issuerAid: String, tctJws: String, commitment: Commitment, nowS: Long): Boolean =
         verifyTctAt(issuerAid, tctJws, commitment, nowS, null)
@@ -1021,7 +1026,10 @@ object SeamCrypto {
                 if (sealed != null) PersonDecision.utf8(sealed.decisionId)
                 if (tct.digest != recomputeCommitmentDigest(tct.version, c, personReader = true)) return false
                 checkContent(tct.version, c, issuerAid, sealed?.decisionId)
-                return true
+                // A yes is a verified record whose content is complete (v8 SPEC.md, "Content states"): one
+                // that holds content the caller was not shown is a no here, and verifyCommitmentProof names it
+                // not_shown. A requester shown by its hash alone leaves the content complete.
+                return (c.items?.contentState ?: ContentState.COMPLETE) == ContentState.COMPLETE
             }
             // Each vote, ballot and objection carries its voter's signed record. A person's decision exists
             // only in a v7 record, so an entry of that kind is refused here too.

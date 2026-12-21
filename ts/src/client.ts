@@ -82,6 +82,7 @@ import {
   type VoterVerificationInput,
 } from "./crypto.js";
 import { verifyTctAsked } from "./commitment_reader.js";
+import { ITEMS_HASH_NONE, REQUESTER_HASH_NONE } from "./items.js";
 import {
   authorizeRecordError,
   errorMappingInterceptor,
@@ -2687,6 +2688,11 @@ export function commitmentView(c: Commitment): CommitmentView {
     // A v7 record's Gate block, the exact Gate body v2 or v3; v5 and v6 refuse it.
     gate_v2: c.gateV2 === undefined ? null : c.gateV2.body,
     env: c.env ?? null,
+    // The stubs carry no v8 items or requester (fields 16 and 17), so a served record is read as sealing none,
+    // as Python reads it: the v8 digest holds only for a record that did. v5 to v7 hash none of the three.
+    items_hash: ITEMS_HASH_NONE,
+    critical_types: [],
+    requester_hash: REQUESTER_HASH_NONE,
     selection:
       c.selection === undefined
         ? null

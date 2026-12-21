@@ -355,7 +355,10 @@ class CommitmentDigestV8Test {
         return SealKeyTokens.jws(SealKeyTokens.SEAL_SEED, com.google.gson.Gson().toJson(claims))
     }
 
-    /** A caller that fills [Commitment] from the published stubs has no items: a v8 record that has some fails. */
+    /**
+     * A caller that fills [Commitment] from the published stubs has no items: a v8 record that has some fails.
+     * With them, verifyTct is a yes only when the content is complete.
+     */
     @Test
     fun aCommitmentFromStubsWithoutTheNewFieldsFailsClosed() {
         val issuerSeed = ByteArray(32) { 7 }
@@ -367,7 +370,11 @@ class CommitmentDigestV8Test {
             val c = change(CommitmentProof.commitmentOf(commitment(case)))
             return SeamCrypto.verifyTct(issuer, jws, c, SealKeyTokens.IAT + 1)
         }
-        assertTrue(verified("hashes_only") { it })
+        // Signed and whole, but content not shown is never a yes (SPEC.md, "Content states").
+        assertFalse(verified("hashes_only") { it })
+        assertFalse(verified("raw_items_with_held_content") { it })
+        assertTrue(verified("raw_items_only") { it })
+        assertTrue(verified("hash_only_requester") { it })
         assertFalse(verified("hashes_only") { it.copy(items = null) })
         assertFalse(verified("hashes_only") { it.copy(requester = null) })
         assertFalse(verified("hashes_only") { it.copy(items = null, requester = null) })

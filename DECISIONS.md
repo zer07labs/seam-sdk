@@ -3912,8 +3912,34 @@ runtime change that touches either spec or a manifest-tracked message. Tracked i
   decision (seal kind 6) is still refused without one (`seal_person_decided_unchecked`, sealed-entry-v8 SPEC.md
   line 774).
 - **Why.** The rule is "what the runtime does; else the stricter one". The runtime's public check reads a v8
-  commitment with no decision: `verify_sealed_commitment` passes `decision = None` (seam-runtime v8 branch,
-  `crates/seam-client/src/lib.rs:641`). The format agrees (SPEC.md line 903: a missing `decision_id` means the
+  commitment with no decision: `verify_sealed_commitment` in seam-client passes `decision = None` (seam-runtime
+  v8 codec branch, not yet merged). The format agrees (SPEC.md line 903: a missing `decision_id` means the
   caller named none). Python, Go, Kotlin and Rust already did this. TS and Java refused, and now read it.
 - **Rejected: refuse in all six.** That is stricter, but the stricter reading applies only where the runtime has
   no rule. Here it has one. A proof the runtime verifies must not be refused by an SDK for the same input.
+
+## 2026-12-21 — a yes/no verifyTct on v8 says yes only for complete content (finish-raft/sdk-readers)
+
+- **Decision.** `verifyTct` / `verify_tct` / `VerifyTCT` and the clients' `verifyDecision` answer yes on a v8 record
+  only when it verifies and its content state is `complete` (sealed-entry-v8 SPEC.md line 613, "Content states"
+  line 782): items without their body, or with a held item `0x8001` among the critical types, are a no. A
+  requester shown by its hash alone leaves the content complete. `verifyCommitmentProof` still says which state.
+- **Why.** The runtime's reader (`verify_sealed_commitment` in seam-client, seam-runtime v8 codec branch) says yes only on complete.
+  Go, Java and Kotlin said yes to `hashes_only`; Python already followed the rule; TS said no to every v8 record.
+- **TS is stricter.** A TS `Commitment` carries the items' hash, never their body, so only a record that sealed
+  no items can be complete there: `raw_items_only` is a yes in the runtime and a no in TS. The served stubs carry
+  no fields 16 and 17, so every client's `verifyDecision` reads a served record as sealing none, as Python did;
+  the digest then holds only for a record that sealed none.
+- **Rust** has no bare v8 yes/no: `verify_commitment_tct` refuses v7 and v8 statements, which go through the
+  record and proof reports that carry the content state.
+
+## 2026-12-21 — v8 proof refusals kept where the runtime's full reader refuses (finish-raft/sdk-readers)
+
+- **The eight refusals** of accepted public_form cases (three `Missing` content, five `selection_malformed`)
+  match the runtime's full `verify_sealed`, which checks the voters (#1687) and the selection; its admission
+  check alone accepts them. The SDKs keep them.
+- **`person_not_asked`** is refused as `seal_unit_ref_mismatch`: the runtime runs `check_seal_kind` at
+  admission but not in the reader's `check_person_route`. The stricter reading is kept, and the vector point is
+  reported to the format owner; the frozen vectors are unchanged.
+- **An unknown critical item** is a refusal in the SDKs and the state `unknown_item` in the runtime
+  (`content_state` in seam-trust-aitp, same branch). Neither is a yes.

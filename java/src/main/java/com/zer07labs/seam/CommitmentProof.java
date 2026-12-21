@@ -314,7 +314,7 @@ public final class CommitmentProof {
   }
 
   /** A proof never carries a held part, so a record with one is not shown whole. */
-  private static ContentState contentState(SealedItems.Field items) {
+  static ContentState contentState(SealedItems.Field items) {
     if (items == null) return ContentState.COMPLETE;
     boolean shown = items.raw() != null && !items.criticalTypes().contains(SealedItems.HELD);
     return shown ? ContentState.COMPLETE : ContentState.NOT_SHOWN;

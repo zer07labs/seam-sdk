@@ -420,18 +420,37 @@ test("a doubled member in the new objects is refused, also one this reader does 
   }
 });
 
-test("verifyTct never says yes to a v8 decision: it cannot say what is not shown", () => {
-  for (const name of ["nothing", "hashes_only"]) {
+test("verifyTct on v8 says yes only when nothing is held back: it has the hashes, never the items", () => {
+  // SPEC.md "Content states": a yes is a verified record whose content is complete. A Commitment carries the
+  // items' hash and not their body, so here only a record with no items can be complete. The runtime also
+  // says yes to items shown whole (raw_items_only); this reader cannot see them, so it says no: the stricter.
+  const expected: Record<string, boolean> = {
+    nothing: true,
+    hash_only_requester: true,
+    hashes_only: false,
+    hashes_only_held_content: false,
+    raw_items_only: false,
+    raw_items_with_held_content: false,
+  };
+  for (const [name, yes] of Object.entries(expected)) {
     const proof = sealed(PUBLIC.find((x) => x.name === name)!);
     const token = Buffer.from(proof.signed_artifact).toString("utf8");
     const view = { ...proof, explanation: [] } as unknown as seam.Commitment;
+    // Without the hashes the v8 digest cannot be computed: a no.
     assert.equal(seam.verifyTct(ISSUER, token, view, NOW_S), false, name);
-    const none = { ...view, items_hash: seam.ITEMS_HASH_NONE, critical_types: [], requester_hash: seam.REQUESTER_HASH_NONE };
-    assert.equal(seam.verifyTct(ISSUER, token, none, NOW_S), false, name);
+    const items = proof.items as { digest: string; critical_types: number[] } | undefined;
+    const requester = proof.requester as { digest: string } | undefined;
+    const hashes = {
+      ...view,
+      items_hash: items?.digest ?? seam.ITEMS_HASH_NONE,
+      critical_types: items?.critical_types ?? [],
+      requester_hash: requester?.digest ?? seam.REQUESTER_HASH_NONE,
+    };
+    assert.equal(seam.verifyTct(ISSUER, token, hashes, NOW_S), yes, name);
   }
 });
 
-test("verifyDecision is false on a good v8 decision, for the same reason", async () => {
+test("verifyDecision is a yes on a good v8 decision with no items, as in Python", async () => {
   const sealMs = BigInt(Date.now());
   const c = PUBLIC.find((x) => x.name === "nothing")!;
   const proof = sealed(c, undefined, sealMs);
@@ -453,7 +472,15 @@ test("verifyDecision is false on a good v8 decision, for the same reason", async
   };
   const client = seam.SeamClient.connect("http://127.0.0.1:1", { allowInsecure: true });
   (client as any).getCommitmentProof = async () => ({ issuerAid: ISSUER, commitment });
-  assert.equal(await client.verifyDecision(DECISION, ISSUER), false);
+  // The stubs carry no items or requester (fields 16 and 17), so a served record is read as having none: the
+  // digest then holds only for a record that sealed none, and only that record is a yes.
+  assert.equal(await client.verifyDecision(DECISION, ISSUER), true);
+  assert.equal(await client.verifyDecision(DECISION, ISSUER, { sealedAtMs: sealMs }), true);
+  const other = sealed(PUBLIC.find((x) => x.name === "hashes_only")!, undefined, sealMs);
+  (client as any).getCommitmentProof = async () => ({
+    issuerAid: ISSUER,
+    commitment: { ...commitment, signedArtifact: new Uint8Array(other.signed_artifact) },
+  });
   assert.equal(await client.verifyDecision(DECISION, ISSUER, { sealedAtMs: sealMs }), false);
 });
 
