@@ -3904,3 +3904,16 @@ runtime change that touches either spec or a manifest-tracked message. Tracked i
   every case.
 - **Left open:** the other token checks of the runtime (unknown claims, `jti` as a UUID v4, unknown header
   members), and the plain signature checks outside the commitment path.
+
+## 2026-12-21 — a v8 proof read with no decision named, as the runtime reads it (finish-raft/sdk-readers)
+
+- **Decision.** Every language reads a v8 commitment proof without a named decision, as it reads v5–v7. With no
+  id there is nothing to bind the token's `jti` to, so `record_v7_decision_binding` is not checked. A person's
+  decision (seal kind 6) is still refused without one (`seal_person_decided_unchecked`, sealed-entry-v8 SPEC.md
+  line 774).
+- **Why.** The rule is "what the runtime does; else the stricter one". The runtime's public check reads a v8
+  commitment with no decision: `verify_sealed_commitment` passes `decision = None` (seam-runtime v8 branch,
+  `crates/seam-client/src/lib.rs:641`). The format agrees (SPEC.md line 903: a missing `decision_id` means the
+  caller named none). Python, Go, Kotlin and Rust already did this. TS and Java refused, and now read it.
+- **Rejected: refuse in all six.** That is stricter, but the stricter reading applies only where the runtime has
+  no rule. Here it has one. A proof the runtime verifies must not be refused by an SDK for the same input.

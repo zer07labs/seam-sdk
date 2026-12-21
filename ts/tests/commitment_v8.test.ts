@@ -383,8 +383,8 @@ test("the public function never skips section 7.1", () => {
     // With a good certificate and the fixed `jti` of the cases, the binding to the decision refuses it.
     const fixed = sealed(c, (p) => (p.jti = "00000000-0000-4000-8000-000000000008"));
     assert.deepEqual(outcome(() => verify(fixed)), { rule: "record_v7_decision_binding" }, c.name);
-    // Without a named decision there is nothing to bind to, and v8 has no reading that leaves it out.
-    assert.deepEqual(outcome(() => verify(sealed(c), null)), { rule: "record_v7_decision_binding" }, c.name);
+    // Without a named decision there is nothing to bind to: as the runtime's public check, it is not refused for that.
+    assert.notDeepEqual(outcome(() => verify(fixed, null)), { rule: "record_v7_decision_binding" }, c.name);
   }
 });
 
@@ -395,6 +395,10 @@ test("a whole v8 proof verifies, and says what it does not show", () => {
     const r = verify(sealed(c));
     assert.deepEqual([r.verified, r.digestVersion, r.decisionId], [true, "v8", DECISION], c.name);
     assert.deepEqual([r.contentState, r.answer], [c.result.content_state, c.result.answer === "yes"], c.name);
+    // The runtime's public check reads a commitment with no decision named; so does this one.
+    const n = verify(sealed(c), null);
+    assert.deepEqual([n.verified, n.digestVersion, n.decisionId], [true, "v8", null], c.name);
+    assert.deepEqual([n.contentState, n.answer], [r.contentState, r.answer], c.name);
   }
 });
 

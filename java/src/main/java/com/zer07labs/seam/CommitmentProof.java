@@ -241,11 +241,11 @@ public final class CommitmentProof {
     TctEnvelope token =
         orRule("tct_unverified", () -> SeamCrypto.tctEnvelope(issuerAid, proof.token(), nowS));
     CommitmentVersion version = matchDigest(proof, token);
-    boolean named =
-        decisionId == null
-            ? version != CommitmentVersion.V8
-            : sealedAtMs(decisionId, token.iat(), token.jti()).isPresent();
-    if (!named) throw refused("record_v7_decision_binding");
+    // No decision named: nothing to bind to, under every version, as the runtime's public check
+    // (verify_sealed_commitment). A person's decision is still refused without one, by its own rule.
+    if (decisionId != null && sealedAtMs(decisionId, token.iat(), token.jti()).isEmpty()) {
+      throw refused("record_v7_decision_binding");
+    }
     return readContent(proof, version, issuerAid, decisionId, namespace);
   }
 

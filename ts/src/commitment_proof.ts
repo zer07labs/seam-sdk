@@ -34,8 +34,8 @@ export class CommitmentProofRefusedError extends CommitmentRefusedError {
 
 /** Options of {@link verifyCommitmentProof}. */
 export interface CommitmentProofOptions {
-  /** The decision the proof was fetched for. The token must then name it. A v8 record is refused
-   * without it (`record_v7_decision_binding`), and so is a person's decision (`seal_person_decided_unchecked`). */
+  /** The decision the proof was fetched for. The token must then name it. Without it the binding is
+   * not checked, as in the runtime's public check, but a person's decision is refused (`seal_person_decided_unchecked`). */
   decisionId?: string | null;
   /** The namespace the caller expects a person's decision to be in. The record does not name one, so
    * without this option it is not checked. */
@@ -259,18 +259,16 @@ export type TokenReader = (
   issuerAid: string,
   token: string,
   nowS?: number,
-) => { statement: Record<string, unknown>; bind: (version: CommitmentDigestVersion, c: Commitment, decisionId: string | null) => void };
+) => { statement: Record<string, unknown>; bind: (decisionId: string | null) => void };
 
 const sealedToken: TokenReader = (issuerAid, token, nowS) => {
   const { statement, iat, jti } = tctEnvelope(issuerAid, token, nowS);
   return {
     statement,
-    bind: (version, c, decisionId) => {
-      if (decisionId === null) {
-        // Under v8 the binding is not optional. The earlier versions could be read without it.
-        if (version === "v8") throw new CommitmentProofRefusedError("record_v7_decision_binding", "name the decision of a v8 record");
-        return;
-      }
+    bind: (decisionId) => {
+      // No decision named: nothing to bind to, under every version, as the runtime's public check
+      // (`verify_sealed_commitment`). A person's decision is still refused without one, by its own rule.
+      if (decisionId === null) return;
       if (!(typeof decisionId === "string" && namesDecision(decisionId, iat, jti)))
         throw new CommitmentProofRefusedError("record_v7_decision_binding");
     },
@@ -310,7 +308,7 @@ export function readSigned(issuerAid: string, proof: unknown, opts: CommitmentPr
     return [version, digest, { contentState: content_state, requesterNotShown: not_shown }] as const;
   });
   if (statement.commitment_digest !== digest) throw new CommitmentProofRefusedError("commitment_digest_mismatch");
-  bind(digestVersion, c, decisionId);
+  bind(decisionId);
   return { c, decisionId, digestVersion, shown };
 }
 

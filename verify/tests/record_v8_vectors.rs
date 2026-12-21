@@ -435,7 +435,7 @@ fn the_public_check_refuses_every_record_of_the_vectors() {
         )
         .unwrap_err();
         if c["accept"] == true {
-            assert!(e.contains("seal-key"), "{}: {e}", c["name"]);
+            assert!(e.contains("seal-key"), "{}", c["name"]);
             for_the_certificate += 1;
         }
     }
@@ -638,7 +638,7 @@ fn the_public_checks_refuse_every_public_form_of_the_vectors() {
             verify_commitment_document(&rest_form(c).to_string(), &pinned, id, None, NOW),
         ] {
             let e = e.unwrap_err().to_string();
-            assert!(e.contains("seal-key"), "{}: {e}", c["name"]);
+            assert!(e.contains("seal-key"), "{}", c["name"]);
         }
         n += 1;
     }

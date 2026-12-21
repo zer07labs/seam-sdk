@@ -2,6 +2,7 @@ package com.zer07labs.seam;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -564,7 +565,15 @@ class CommitmentV8VectorsTest {
       JsonObject unbound = resigned(k, "00000000-0000-4000-8000-000000000008");
       assertEquals(
           "record_v7_decision_binding", rule(name, () -> verify(unbound, DECISION)), name);
-      assertEquals("record_v7_decision_binding", rule(name, () -> verify(unbound, null)), name);
+      // Without a named decision there is nothing to bind to: as the runtime's public check.
+      String withoutId;
+      try {
+        verify(unbound, null);
+        withoutId = null;
+      } catch (CommitmentRefusal e) {
+        withoutId = e.rule();
+      }
+      assertNotEquals("record_v7_decision_binding", withoutId, name);
 
       JsonObject named = resigned(k, SeamCrypto.tctJti(DECISION, SealKeyTokens.NOT_BEFORE_MS + 7));
       JsonElement entries = named.get("explanation");
@@ -576,8 +585,12 @@ class CommitmentV8VectorsTest {
       assertEquals(
           text(k.getAsJsonObject("result"), "content_state"), r.contentState().wire(), name);
       assertEquals("yes".equals(text(k.getAsJsonObject("result"), "answer")), r.answer(), name);
-      // Binding a v8 record is not optional: without the id there is no check of it.
-      assertEquals("record_v7_decision_binding", rule(name, () -> verify(named, null)), name);
+      // The runtime's public check reads a commitment with no decision named; so does this one.
+      CommitmentProofReport n = verify(named, null);
+      assertTrue(n.verified(), name);
+      assertEquals(CommitmentVersion.V8, n.digestVersion(), name);
+      assertEquals(r.contentState(), n.contentState(), name);
+      assertEquals(r.answer(), n.answer(), name);
       bound++;
     }
     assertTrue(bound > 0);

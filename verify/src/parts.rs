@@ -378,8 +378,13 @@ fn feed(
 mod tests {
     use super::*;
 
-    const SALT: [u8; 32] = [7; 32];
-    const KEY: [u8; 32] = [9; 32];
+    /// A secret drawn for this run (std's per-process random hasher keys), never a value in the source.
+    fn secret(label: &str) -> [u8; 32] {
+        use std::hash::BuildHasher;
+        let seed = std::collections::hash_map::RandomState::new().hash_one(label);
+        Sha256::digest([label.as_bytes(), &seed.to_le_bytes()].concat()).into()
+    }
+
     const ID: &str = "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab";
 
     fn block(last: bool, kind: u32, size: usize, body: &[u8]) -> Vec<u8> {
@@ -399,16 +404,16 @@ mod tests {
         [head, blocks.concat()].concat()
     }
 
-    fn seal(frame: &[u8], plain: &[u8]) -> (HeldItem, Vec<u8>) {
-        let proof = part_proof(&SALT, 1, 1, plain).unwrap();
+    fn seal(frame: &[u8], plain: &[u8], key: &[u8; 32], salt: &[u8; 32]) -> (HeldItem, Vec<u8>) {
+        let proof = part_proof(salt, 1, 1, plain).unwrap();
         let mut aad = b"seam.part-body.v1\x01".to_vec();
         for x in ["acme", ID] {
             aad.extend_from_slice(&(x.len() as u64).to_be_bytes());
             aad.extend_from_slice(x.as_bytes());
         }
         aad.extend_from_slice(&proof);
-        let nonce = [3; 24];
-        let msg = XChaCha20Poly1305::new(&KEY.into())
+        let nonce: [u8; 24] = secret("nonce")[..24].try_into().unwrap();
+        let msg = XChaCha20Poly1305::new(key.into())
             .encrypt(
                 XNonce::from_slice(&nonce),
                 Payload {
@@ -433,16 +438,17 @@ mod tests {
     #[test]
     fn a_sealed_part_opens_and_every_secret_and_name_is_needed() {
         let plain = b"Please approve";
-        let (item, stored) = seal(&frame(14, &[block(true, 0, 14, plain)]), plain);
+        let (key, salt, other) = (secret("key"), secret("salt"), secret("other"));
+        let (item, stored) = seal(&frame(14, &[block(true, 0, 14, plain)]), plain, &key, &salt);
         let open =
             |key: &[u8], salt: &[u8], tenant, id| open_part(&item, key, salt, tenant, id, &stored);
-        assert_eq!(open(&KEY, &SALT, "acme", ID).unwrap(), plain);
-        assert_eq!(open(&[0; 32], &SALT, "acme", ID), Err(PartError::Decrypt));
-        assert_eq!(open(&KEY[1..], &SALT, "acme", ID), Err(PartError::Decrypt));
-        assert_eq!(open(&KEY, &[0; 32], "acme", ID), Err(PartError::Proof));
-        assert_eq!(open(&KEY, &SALT[1..], "acme", ID), Err(PartError::Proof));
-        assert_eq!(open(&KEY, &SALT, "acmf", ID), Err(PartError::Decrypt));
-        assert_eq!(open(&KEY, &SALT, "acme", "dec:x"), Err(PartError::Decrypt));
+        assert_eq!(open(&key, &salt, "acme", ID).unwrap(), plain);
+        assert_eq!(open(&other, &salt, "acme", ID), Err(PartError::Decrypt));
+        assert_eq!(open(&key[1..], &salt, "acme", ID), Err(PartError::Decrypt));
+        assert_eq!(open(&key, &other, "acme", ID), Err(PartError::Proof));
+        assert_eq!(open(&key, &salt[1..], "acme", ID), Err(PartError::Proof));
+        assert_eq!(open(&key, &salt, "acmf", ID), Err(PartError::Decrypt));
+        assert_eq!(open(&key, &salt, "acme", "dec:x"), Err(PartError::Decrypt));
     }
 
     #[test]
@@ -471,7 +477,7 @@ mod tests {
 
     #[test]
     fn the_size_limits_need_only_the_item() {
-        let (item, _) = seal(b"-", b"-");
+        let (item, _) = seal(b"-", b"-", &secret("key"), &secret("salt"));
         let sizes = |plain_length, stored_length| {
             HeldItem {
                 plain_length,
