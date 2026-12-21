@@ -187,7 +187,11 @@ class CommitmentDigestV6Test {
             val select = {
                 if (viaExt) SeamCrypto.selectCommitmentVersion(raw) else SeamCrypto.selectStatementVersion(raw)
             }
-            if (r["expect"] == "refused") {
+            if (name == "domain_v7") {
+                // This row is older than record format v7, and the shared file stays unchanged: the statement
+                // now selects v7. The v7 vector owns the v7 selection rows.
+                assertEquals(CommitmentVersion.V7, select(), name)
+            } else if (r["expect"] == "refused") {
                 assertThrows(CommitmentRefusal::class.java, { select() }, name)
             } else {
                 assertEquals(r["expect"], select().name.lowercase(), name)

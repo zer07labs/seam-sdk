@@ -2,7 +2,6 @@ package com.zer07labs.seam
 
 import com.google.gson.Gson
 import com.google.gson.Strictness
-import com.google.gson.reflect.TypeToken
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import java.io.ByteArrayOutputStream
@@ -119,6 +118,11 @@ data class Commitment(
      */
     val gateBody: ByteArray? = null,
     val env: String? = null,
+    /**
+     * `gate_v2 = 15` of a served v7 record: the exact Gate body v2 or v3 bytes. v7 needs it and [env] both,
+     * and refuses [gateBody] and [trailers]; v5 and v6 refuse it.
+     */
+    val gateV2: ByteArray? = null,
 )
 
 /** One weight override of a [SelectionBlock]. */
@@ -232,7 +236,6 @@ object SeamCrypto {
 
     private val PROOF_DOMAIN = "aitp-pinned-key-v1".toByteArray(Charsets.UTF_8) + byteArrayOf(0)
     private val gson = Gson()
-    private val mapType = object : TypeToken<Map<String, Any?>>() {}.type
 
     private fun b64urlNoPad(b: ByteArray): String =
         Base64.getUrlEncoder().withoutPadding().encodeToString(b)
@@ -721,39 +724,14 @@ object SeamCrypto {
         require(c.governingDocSha256 == null || c.governingDocSha256.size == 32) {
             "governing_doc_sha256 must be 32 bytes when present"
         }
-        val explanation = commitmentExplanationDigest(c)
-        val selectionSlot = c.selection?.let { blk ->
-            val d = selectionDigest(selectionBody(blk))
-            require(c.selectionDigest == null || c.selectionDigest.contentEquals(d)) {
-                "selection_digest does not match the selection block"
-            }
-            d
-        } ?: c.selectionDigest
-        val h = ByteArrayOutputStream()
-        h.frame(COMMITMENT_DIGEST_DOMAIN.toByteArray(Charsets.UTF_8))
-        h.frame(c.id.toByteArray(Charsets.UTF_8))
-        h.frame(c.action.toByteArray(Charsets.UTF_8))
-        h.frame(c.authority.toByteArray(Charsets.UTF_8))
-        val supersedes = c.supersedes
-        if (supersedes == null) {
-            h.write(0x00)
-        } else {
-            h.write(0x01)
-            h.frame(supersedes.toByteArray(Charsets.UTF_8))
-        }
-        h.frame(c.authMethod.toByteArray(Charsets.UTF_8))
-        h.frame(c.trustBasis.toByteArray(Charsets.UTF_8))
-        h.frame(c.committer.toByteArray(Charsets.UTF_8))
-        h.frame(explanation)
-        for (slot in listOf(selectionSlot, c.certificateDigest, c.governingDocSha256)) {
-            if (slot == null) {
-                h.write(0x00)
-            } else {
-                h.write(0x01)
-                h.frame(slot)
-            }
-        }
-        return sha256(h.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return hashRow(
+            digestRow(CommitmentVersion.V5),
+            DigestInput(
+                c,
+                commitmentExplanationDigest(c),
+                CommitmentDigestFields(selectionOf(c), c.certificateDigest, c.governingDocSha256),
+            ),
+        )
     }
 
     // ── The seal key (seam-runtime #2031, deep-cleanup S-4, runtime 0.123.0) ──────────────────
@@ -922,24 +900,21 @@ object SeamCrypto {
     }
 
     private val JSON_INTEGER = Regex("-?(0|[1-9][0-9]*)")
+    private const val TWO_POW_63 = 9223372036854775808.0
 
-    /** A top-level JSON integer member, or `null` if absent or not a plain integer literal. */
-    private fun topLevelInteger(json: String, name: String): Long? =
+    /** A top-level JSON number member as its literal text, or `null` if absent or not a number. */
+    private fun topLevelNumber(json: String, name: String): String? =
         try {
             JsonReader(StringReader(json)).use { r ->
                 r.strictness = Strictness.STRICT
                 r.beginObject()
-                var out: Long? = null
+                var out: String? = null
                 while (r.hasNext()) {
                     if (r.nextName() != name) {
                         r.skipValue()
                         continue
                     }
-                    if (r.peek() != JsonToken.NUMBER) return null
-                    val lit = r.nextString()
-                    // A JSON integer: no fraction, no exponent (serde refuses 1.0 and 1e3 as an i64).
-                    if (!JSON_INTEGER.matches(lit)) return null
-                    out = lit.toLong()
+                    if (r.peek() == JsonToken.NUMBER) out = r.nextString()
                     break
                 }
                 out
@@ -949,6 +924,24 @@ object SeamCrypto {
         } catch (e: RuntimeException) {
             null
         }
+
+    /**
+     * A top-level JSON integer member, or `null` if absent, beyond a `Long` or not a plain integer literal:
+     * no fraction, no exponent (serde refuses 1.0 and 1e3 as an i64).
+     */
+    private fun topLevelInteger(json: String, name: String): Long? =
+        topLevelNumber(json, name)?.takeIf { JSON_INTEGER.matches(it) }?.toLongOrNull()
+
+    /**
+     * The `exp` of a token in whole seconds, or `null` when it is no number a `Long` can hold. A fraction or
+     * an exponent is read and truncated; a value beyond a `Long` refuses rather than saturating.
+     */
+    private fun expiryOf(json: String): Long? {
+        val lit = topLevelNumber(json, "exp") ?: return null
+        if (JSON_INTEGER.matches(lit)) return lit.toLongOrNull()
+        val d = lit.toDouble()
+        return if (d >= -TWO_POW_63 && d < TWO_POW_63) d.toLong() else null
+    }
 
     /**
      * Independently verify a sealed commitment's rooted TCT — zero server trust, stock crypto only.
@@ -965,14 +958,20 @@ object SeamCrypto {
      * `{"com.zer07labs.seam":{"type":"seam:commitment","commitment_digest":<hex>}}` with the hex equal
      * to the recomputed `seam-commitment-digest:v5` of this exact commitment (the decided content, the
      * committer, and the sealed explanation). Since Flows W2 the statement may instead carry
-     * `"commitment_digest_domain":"seam-commitment-digest:v6"`: the exact member set selects the version
-     * ([selectCommitmentVersion]), that version's trailer rules apply to [Commitment.trailers], and the
-     * digest is recomputed under it alone (v6 spec §Verifiers). A v5 statement with no trailers verifies
+     * `"commitment_digest_domain"` naming `seam-commitment-digest:v6` or `:v7`: the exact member set and that
+     * domain select the version ([selectCommitmentVersion]), that version's rules apply to the commitment,
+     * and the digest is recomputed under it alone (v6 spec §Verifiers). A v5 statement with no trailers verifies
      * exactly as before. A header or payload whose JSON repeats an object key at
      * any depth is refused: Gson would keep one of the two, and another parser might keep the other. Any malformed/forged input fails closed (returns false),
      * never throws — including explanation entries that disagree with the published
      * `explanationDigest`, an unknown kind, or a non-canonical confidence, and an explanation carrying a
-     * `person_decision` entry (a person's decision exists only in a v7 record, which this does not read).
+     * `person_decision` entry under v5 or v6 (a person's decision exists only in a v7 record).
+     *
+     * **A v7 record** ([Commitment.gateV2] and [Commitment.env] are both required) is additionally checked for
+     * its voter records, its seal kind and, for a `person_decided` record, the person route
+     * ([PersonDecision.checkPersonRoute]). That route is about one decision id, which this call does not have:
+     * a `person_decided` record is refused here, use [verifyTctSealedAt]. An explanation left out is read as
+     * the empty one, so a record whose entries were removed is refused.
      */
     fun verifyTct(issuerAid: String, tctJws: String, commitment: Commitment, nowS: Long): Boolean =
         verifyTctAt(issuerAid, tctJws, commitment, nowS, null)
@@ -1013,63 +1012,28 @@ object SeamCrypto {
         sealed: SealedFor?,
     ): Boolean {
         return try {
-            val parts = tctJws.split(".")
-            if (parts.size != 3) return false
-            val headerJson = String(b64urlDecode(parts[0]), Charsets.UTF_8)
-            val payloadJson = String(b64urlDecode(parts[1]), Charsets.UTF_8)
-            if (hasDuplicateKey(headerJson) || hasDuplicateKey(payloadJson)) return false
-            val header: Map<String, Any?> = gson.fromJson(headerJson, mapType) ?: return false
-            val payload: Map<String, Any?> = gson.fromJson(payloadJson, mapType) ?: return false
-            // S-4 (1) + (2): peek the certificate member from the not-yet-verified payload and verify
-            // it under the PINNED issuer; it names the seal key that must have signed the token.
-            val peekExt = payload["ext"] as? Map<*, *> ?: return false
-            val member = peekExt[SEAL_KEY_CERT_EXT_KEY] as? Map<*, *> ?: return false
-            if (member.size != 2) return false
-            val certB64 = member["cert"] as? String ?: return false
-            val sigB64 = member["sig"] as? String ?: return false
-            val certBytes = b64urlDecodeStrict(certB64) ?: return false
-            val certSig = b64urlDecodeStrict(sigB64) ?: return false
-            val cert = verifySealKeyCert(issuerAid, certBytes, certSig) ?: return false
-            val sealAid = cert.sealAid
-            // (3) the token is a self-attestation by the certified seal key.
-            if (!ed25519Verify(cert.sealPk, "${parts[0]}.${parts[1]}".toByteArray(Charsets.US_ASCII), b64urlDecode(parts[2]))) {
-                return false
-            }
-            if (header["alg"] != "EdDSA" || header["typ"] != "aitp-tct+jwt") return false
-            if (!(payload["iss"] == sealAid && payload["sub"] == sealAid && payload["aud"] == sealAid)) {
-                return false
-            }
-            val cnf = payload["cnf"] as? Map<*, *> ?: return false
-            if (cnf["jkt"] != ed25519Jkt(cert.sealPk)) return false
-            val verifiedExt = payload["ext"] as? Map<*, *> ?: return false
-            if (verifiedExt[SEAL_KEY_CERT_EXT_KEY] != member) return false
-            // (4) iat is a JSON integer inside the certificate window, no grace.
-            val iat = topLevelInteger(payloadJson, "iat") ?: return false
-            if (!cert.covers(iat)) return false
+            val tct = tctEnvelope(issuerAid, tctJws, nowS)
             // Evidence grade (S-4 + P4): iat is the chained seal second and jti names the chained record.
             if (sealed != null) {
-                if (sealed.sealedAtMs < 0 || iat != sealed.sealedAtMs / 1000) return false
-                val jti = payload["jti"] as? String ?: return false
-                if (jti != tctJti(sealed.decisionId, sealed.sealedAtMs)) return false
+                if (sealed.sealedAtMs < 0 || tct.iat != sealed.sealedAtMs / 1000) return false
+                if (tct.jti != tctJti(sealed.decisionId, sealed.sealedAtMs)) return false
             }
-            val exp = payload["exp"] as? Number ?: return false
-            if (nowS >= exp.toLong()) return false // RFC 7519: reject at/after expiry
-            val grants = payload["grants"] as? List<*> ?: return false
-            if (grants.size != 1 || grants[0] != ATTESTATION_GRANT) return false
-            // ext is exactly the statement and the certificate member, nothing else.
-            val ext = payload["ext"] as? Map<*, *> ?: return false
-            if (ext.size != 2 || !ext.containsKey(SEAL_KEY_CERT_EXT_KEY)) return false
-            // Flows W2: the statement's exact member set selects v5 or v6 (the duplicate-member guard
-            // ran over the raw payload above, so it covers every depth of ext). Recompute under that
-            // version only: never both, never a fallback.
-            val version = selectFromExtObject(ext)
-            // A person's decision (person-decision.v1, explanation kind 6) exists only in a v7 record, read
-            // under its reader rule (PersonDecision.checkPersonRoute). Under v5/v6 nothing re-checks its record,
-            // so an entry of that kind refuses the token, as Python's and TypeScript's verify_tct do
-            // (PersonDecisionUnchecked).
+            if (digestRow(tct.version).readsGateV2) {
+                // Entries left out are the empty explanation: the published digest is never trusted alone,
+                // so removing a person_decision entry cannot hide it.
+                val c = commitment.copy(explanation = commitment.explanation.orEmpty())
+                requireEntriesUtf8(c.explanation.orEmpty())
+                requireFieldsUtf8(c)
+                if (sealed != null) PersonDecision.utf8(sealed.decisionId)
+                if (tct.digest != recomputeCommitmentDigest(tct.version, c, personReader = true)) return false
+                checkContent(tct.version, c, issuerAid, sealed?.decisionId)
+                return true
+            }
+            // A person's decision (person-decision.v1, explanation kind 6) exists only in a v7 record. Under
+            // v5/v6 nothing re-checks its record, so an entry of that kind refuses the token, as Python's and
+            // TypeScript's verify_tct do (PersonDecisionUnchecked).
             if (commitment.explanation.orEmpty().any { it.kind == PersonDecision.KIND }) return false
-            val digest = (ext[COMMITMENT_EXT_NAMESPACE] as Map<*, *>)["commitment_digest"]
-            if (digest != recomputeCommitmentDigest(version, commitment)) return false
+            if (tct.digest != recomputeCommitmentDigest(tct.version, commitment)) return false
             // Option selection (selection-rule.v1 §5 steps 6-9). No block means "not a selection
             // decision" and nothing more. A block without the entries cannot be checked, so it fails
             // closed rather than passing as if the winner had been recomputed.
@@ -1078,7 +1042,146 @@ object SeamCrypto {
             verifySelection(blk, entries, commitment.action).ok
         } catch (e: RuntimeException) {
             false
+        } catch (e: StackOverflowError) {
+            false // JSON nested too deep to read
         }
+    }
+
+    /** What a verified commitment token states: its seal second, `jti`, digest version and signed digest. */
+    internal class TctEnvelope(val iat: Long, val jti: Any?, val version: CommitmentVersion, val digest: String)
+
+    /**
+     * Every check on a commitment token that needs no commitment: the seal-key certificate under the pinned
+     * issuer, the signature, the header, the claims and the exact `ext` member set (see [verifyTct]). Throws
+     * [CommitmentRefusal] naming the first rule that fails, `tct_unverified` for anything unreadable.
+     */
+    internal fun tctEnvelope(issuerAid: String, tctJws: String, nowS: Long): TctEnvelope =
+        try {
+            readTctEnvelope(issuerAid, tctJws, nowS)
+        } catch (e: CommitmentRefusal) {
+            throw e
+        } catch (e: RuntimeException) {
+            throw CommitmentRefusal("tct_unverified")
+        } catch (e: StackOverflowError) {
+            throw CommitmentRefusal("tct_unverified")
+        }
+
+    private fun readTctEnvelope(issuerAid: String, tctJws: String, nowS: Long): TctEnvelope {
+        fun check(ok: Boolean, rule: String) {
+            if (!ok) throw CommitmentRefusal(rule)
+        }
+        val parts = tctJws.split(".")
+        check(parts.size == 3, "tct_not_compact_jws")
+        val payloadJson = String(b64urlDecode(parts[1]), Charsets.UTF_8)
+        check(!hasDuplicateKey(payloadJson), "tct_unverified")
+        val payload = gson.fromJson(payloadJson, Any::class.java) as? Map<*, *>
+        val ext = payload?.get("ext") as? Map<*, *>
+        if (payload == null || ext == null) throw CommitmentRefusal("tct_payload_shape")
+        // S-4 (1) + (2): read the certificate member from the not-yet-verified payload and verify it
+        // under the PINNED issuer; it names the seal key that must have signed the token.
+        val member = ext[SEAL_KEY_CERT_EXT_KEY] as? Map<*, *>
+        val certBytes = (member?.get("cert") as? String)?.let { b64urlDecodeStrict(it) }
+        val certSig = (member?.get("sig") as? String)?.let { b64urlDecodeStrict(it) }
+        if (member?.size != 2 || certBytes == null || certSig == null) throw CommitmentRefusal("tct_unverified")
+        val cert = verifySealKeyCert(issuerAid, certBytes, certSig)
+            ?: throw CommitmentRefusal("seal_key_cert_unverified")
+        // (3) the token is a self-attestation by the certified seal key.
+        val signed = "${parts[0]}.${parts[1]}".toByteArray(Charsets.US_ASCII)
+        check(ed25519Verify(cert.sealPk, signed, b64urlDecode(parts[2])), "tct_unverified")
+        val headerJson = String(b64urlDecode(parts[0]), Charsets.UTF_8)
+        check(!hasDuplicateKey(headerJson), "tct_unverified")
+        val header = gson.fromJson(headerJson, Any::class.java) as? Map<*, *>
+        check(header?.get("alg") == "EdDSA" && header["typ"] == "aitp-tct+jwt", "tct_header")
+        check(listOf("iss", "sub", "aud").all { payload[it] == cert.sealAid }, "tct_subject")
+        check((payload["cnf"] as? Map<*, *>)?.get("jkt") == ed25519Jkt(cert.sealPk), "tct_cnf")
+        // (4) iat is a JSON integer inside the certificate window, no grace.
+        val iat = topLevelInteger(payloadJson, "iat")
+        if (iat == null || iat > Long.MAX_VALUE / 1000 || iat < Long.MIN_VALUE / 1000) {
+            throw CommitmentRefusal("tct_iat")
+        }
+        check(cert.covers(iat), "tct_iat_outside_cert_window")
+        val exp = expiryOf(payloadJson) ?: throw CommitmentRefusal("tct_exp")
+        check(nowS < exp, "tct_expired") // RFC 7519: reject at/after expiry
+        check(payload["grants"] == listOf(ATTESTATION_GRANT), "tct_grants")
+        // ext is exactly the statement and the certificate member, nothing else.
+        check(ext.keys == setOf(COMMITMENT_EXT_NAMESPACE, SEAL_KEY_CERT_EXT_KEY), "tct_ext_members")
+        // The statement's exact member set and domain select the version (the duplicate-member guard ran
+        // over the raw payload above, so it covers every depth of ext). The digest is recomputed under
+        // that version only: never two, never a fallback.
+        val version = selectFromExtObject(ext)
+        val digest = (ext[COMMITMENT_EXT_NAMESPACE] as Map<*, *>)["commitment_digest"] as String
+        return TctEnvelope(iat, payload["jti"], version, digest)
+    }
+
+    /** Refuses a lone surrogate in any text of [entries]: it has no UTF-8 form and would be hashed as `?`. */
+    internal fun requireEntriesUtf8(entries: List<ExplanationEntry>) {
+        for (e in entries) {
+            val v = e.voterVerification
+            listOfNotNull(
+                e.kind, e.participant, e.proposalId, e.value, e.reason, e.rationaleRef,
+                v?.method, v?.principal, v?.tenant, v?.namespace, v?.sessionId, v?.issuer, v?.audience,
+            ).forEach { PersonDecision.utf8(it) }
+        }
+    }
+
+    /** [requireEntriesUtf8] for the other texts of a commitment, its selection block included. */
+    internal fun requireFieldsUtf8(c: Commitment) {
+        listOfNotNull(c.id, c.action, c.authority, c.supersedes, c.authMethod, c.trustBasis, c.committer, c.env)
+            .forEach { PersonDecision.utf8(it) }
+        val b = c.selection ?: return
+        val texts = listOf(b.rule, b.tie, b.abstention, b.policyVersion, b.winnerProposalId) +
+            b.participants + b.onBehalfOf + b.weights.map { it.participant } +
+            b.context.flatMap { listOf(it.ctxRef, it.contentHash) }
+        texts.forEach { PersonDecision.utf8(it) }
+    }
+
+    /** What [checkContent] read: the decoded v7 Gate body (`null` under v5/v6) and the person route. */
+    internal class Content(val gate: GateSealBody?, val route: String?)
+
+    /**
+     * What is checked on a commitment once its signed digest matches: the voter records, the seal kind against
+     * its Gate block, the person-decision reader rule and the selection. [bound] is a decision id the signed
+     * token names; [decision] is the session a caller asked for, which must be [bound]'s own
+     * (`WrongDecision`). Throws [CommitmentRefusal].
+     */
+    internal fun checkContent(
+        version: CommitmentVersion,
+        c: Commitment,
+        issuer: String,
+        bound: String?,
+        decision: VoterDecisionRef? = null,
+        namespace: String? = null,
+    ): Content {
+        val parsed = try {
+            bound?.let { SeamIds.parseDecisionId(it) }
+        } catch (e: SeamIds.InvalidDecisionIdException) {
+            null
+        }
+        var session = parsed?.takeIf { it.form == 2 }?.let { VoterDecisionRef(it.tenant, it.sessionId) }
+        if (decision != null) {
+            if (session != null && session != decision) throw CommitmentRefusal("WrongDecision")
+            session = decision
+        }
+        val entries = c.explanation.orEmpty()
+        // A person_decision record's session is the reader rule's to check (content_mismatch), below.
+        commitmentVotersFailure(entries, issuer, session, personReader = true, bindPersonToDecision = false)
+            ?.let { throw CommitmentRefusal(it) }
+        val gate = if (digestRow(version).readsGateV2) {
+            GateBlockV3.decodeGateSealBody(c.gateV2 ?: throw CommitmentRefusal("v7_gate_v2_missing"))
+        } else {
+            null
+        }
+        // person_decided is cross-checked inside the reader rule; the other kinds here, when the block reads.
+        val kind = gate?.sealKind
+        if (bound != null && gate != null && kind != null && kind != "person_decided") {
+            GateBlockV3.answerFactsOf(gate)?.let { GateBlockV3.checkSealKind(kind, bound, gate.unitRef, c.action, it) }
+        }
+        val route = PersonDecision.checkPersonRoute(gate, c, bound, namespace)
+        c.selection?.let { blk ->
+            val r = verifySelection(blk, entries, c.action)
+            if (!r.ok) throw CommitmentRefusal(r.result)
+        }
+        return Content(gate, route)
     }
 
     /**
@@ -1095,6 +1198,8 @@ object SeamCrypto {
             true
         } catch (e: RuntimeException) {
             true
+        } catch (e: StackOverflowError) {
+            true // nested too deep to read
         }
 
     private fun scanForDuplicate(r: JsonReader): Boolean {
@@ -1128,10 +1233,13 @@ object SeamCrypto {
     /** Domain tag of the v6 commitment digest. v5 ([COMMITMENT_DIGEST_DOMAIN]) is unchanged. */
     const val COMMITMENT_DIGEST_DOMAIN_V6 = "seam-commitment-digest:v6"
 
+    /** Domain tag of the v7 commitment digest. */
+    const val COMMITMENT_DIGEST_DOMAIN_V7 = "seam-commitment-digest:v7"
+
     /** Domain tag of the Gate digest v6 field 10 frames: SHA-256(F(tag) ‖ gate_body). */
     const val GATE_DIGEST_DOMAIN = "seam-gate-digest:v1"
 
-    /** The `ext` statement member that selects v6. */
+    /** The `ext` statement member that names a version after v5. */
     const val COMMITMENT_DIGEST_DOMAIN_MEMBER = "commitment_digest_domain"
 
     private const val GATE_TRAILER = 0x05
@@ -1139,7 +1247,7 @@ object SeamCrypto {
     private val ENV_SANDBOX = "sandbox".toByteArray(Charsets.US_ASCII)
     private val ENV_LIVE = "live".toByteArray(Charsets.US_ASCII)
     private val V5_MEMBERS = setOf("type", "commitment_digest")
-    private val V6_MEMBERS = setOf("type", "commitment_digest", COMMITMENT_DIGEST_DOMAIN_MEMBER)
+    private val DOMAIN_MEMBERS = setOf("type", "commitment_digest", COMMITMENT_DIGEST_DOMAIN_MEMBER)
 
     /** A strict reader over one body; every overrun refuses with [truncated]. */
     private class Reader(private val b: ByteArray, private var p: Int, private val truncated: String) {
@@ -1302,7 +1410,8 @@ object SeamCrypto {
     /**
      * Decode the `0x05` / `0x06` trailers a sealed commitment appends into digest fields 10-12. [scheme]
      * is [CommitmentVersion.V5], [CommitmentVersion.V6], or `null` for the scheme-free decode (both `0x06`
-     * body versions accepted, the version reported; the caller applies the scheme rules).
+     * body versions accepted, the version reported; the caller applies the scheme rules). A v7 record is not
+     * read from its trailers (`v7_trailers_not_read`), but from [Commitment.gateV2] and [Commitment.env].
      *
      * Markers strictly increase, an unknown marker refuses, nothing may follow the last trailer. `0x05` is
      * decoded by [decodeGateBody], and field 10 frames this decoder's own [gateDigest] over it (VG1); a
@@ -1314,6 +1423,7 @@ object SeamCrypto {
      * Throws [CommitmentRefusal] (or [IllegalArgumentException]) on any refusal.
      */
     fun decodeCommitmentTrailers(trailers: ByteArray, scheme: CommitmentVersion?): CommitmentTrailers {
+        if (scheme != null && digestRow(scheme).readsGateV2) throw CommitmentRefusal("v7_trailers_not_read")
         var pos = 0
         var last = 0
         var gateBody: ByteArray? = null
@@ -1385,6 +1495,140 @@ object SeamCrypto {
         )
     }
 
+    // ── One table for every commitment digest version ───────────────────────────────────────────
+    //
+    // A version is one row of DIGEST_ROWS: its domain, its fields 1-12 in order, and how it reads a served
+    // commitment. A new version is a new row that keeps the encoders it does not change.
+
+    /** What a field encoder reads: the commitment, its explanation digest and the fields 9-12. */
+    private class DigestInput(val c: Commitment, val explanation: ByteArray, val f: CommitmentDigestFields)
+
+    private class DigestRow(
+        val domain: String,
+        /** False for v5, whose statement carries no domain member. */
+        val namedInStatement: Boolean,
+        /** The record is read from [Commitment.gateV2] and [Commitment.env], never from raw trailers. */
+        val readsGateV2: Boolean,
+        /** Rule an env refuses with whatever its value, or `null` when this version has field 12. */
+        val refusesEnv: String?,
+        val envNeedsGoverningDoc: Boolean,
+        /** Fields 1 onwards (field 0 is the domain), in order. */
+        val fields: List<(DigestInput) -> ByteArray>,
+        /** Fields 9-12 of a commitment as served; the flag says the caller runs the person-decision rule. */
+        val project: (Commitment, Boolean) -> CommitmentDigestFields,
+    )
+
+    private fun framed(b: ByteArray): ByteArray = ByteArrayOutputStream().also { it.frame(b) }.toByteArray()
+
+    private fun framed(s: String): ByteArray = framed(s.toByteArray(Charsets.UTF_8))
+
+    private val V5_FIELDS: List<(DigestInput) -> ByteArray> = listOf(
+        { framed(it.c.id) },
+        { framed(it.c.action) },
+        { framed(it.c.authority) },
+        { slotBytes(it.c.supersedes?.toByteArray(Charsets.UTF_8)) },
+        { framed(it.c.authMethod) },
+        { framed(it.c.trustBasis) },
+        { framed(it.c.committer) },
+        { framed(it.explanation) },
+        { slotBytes(it.f.selectionDigest) },
+        { slotBytes(it.f.gateDigest) },
+        { slotBytes(it.f.governingDocSha256) },
+    )
+
+    private val V6_FIELDS: List<(DigestInput) -> ByteArray> = V5_FIELDS + { i: DigestInput -> envSlotBytes(i.f.env) }
+
+    private val V7_FIELDS: List<(DigestInput) -> ByteArray> = V6_FIELDS.toMutableList().also { fields ->
+        fields[3] = { supersedesFieldV7(it.c.supersedes) }
+        fields[5] = { trustBasisFieldV7(it.c.committer, it.c.trustBasis) }
+    }
+
+    private val DIGEST_ROWS: Map<CommitmentVersion, DigestRow> = mapOf(
+        CommitmentVersion.V5 to DigestRow(
+            domain = COMMITMENT_DIGEST_DOMAIN,
+            namedInStatement = false,
+            readsGateV2 = false,
+            refusesEnv = "v5_refuses_env",
+            envNeedsGoverningDoc = true,
+            fields = V5_FIELDS,
+            project = { c, _ -> projectV5(c) },
+        ),
+        CommitmentVersion.V6 to DigestRow(
+            domain = COMMITMENT_DIGEST_DOMAIN_V6,
+            namedInStatement = true,
+            readsGateV2 = false,
+            refusesEnv = null,
+            envNeedsGoverningDoc = true,
+            fields = V6_FIELDS,
+            project = { c, _ -> projectV6(c) },
+        ),
+        CommitmentVersion.V7 to DigestRow(
+            domain = COMMITMENT_DIGEST_DOMAIN_V7,
+            namedInStatement = true,
+            readsGateV2 = true,
+            refusesEnv = null,
+            envNeedsGoverningDoc = false,
+            fields = V7_FIELDS,
+            project = ::projectV7,
+        ),
+    )
+
+    private fun digestRow(version: CommitmentVersion): DigestRow = DIGEST_ROWS.getValue(version)
+
+    /** The one digest loop: SHA-256 (hex) over the framed domain and then every field of [row]. */
+    private fun hashRow(row: DigestRow, input: DigestInput): String {
+        val h = ByteArrayOutputStream()
+        h.frame(row.domain.toByteArray(Charsets.UTF_8))
+        for (field in row.fields) h.writeBytes(field(input))
+        return sha256(h.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    }
+
+    /**
+     * v7 field 4: `0x00`, or `0x01 ‖ F(session) ‖ digest[32]` of `{session}/sha256:<64 lowercase hex>`, split at
+     * the last `/sha256:`. Any other text refuses (`v7_supersedes_not_binary`).
+     */
+    internal fun supersedesFieldV7(s: String?): ByteArray {
+        if (s == null) return byteArrayOf(0x00)
+        val at = s.lastIndexOf("/sha256:")
+        val hex = if (at < 0) "" else s.substring(at + "/sha256:".length)
+        if (hex.length != 64 || !hex.all { it in '0'..'9' || it in 'a'..'f' }) {
+            throw CommitmentRefusal("v7_supersedes_not_binary")
+        }
+        val digest = ByteArray(32) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+        return byteArrayOf(0x01) + framed(s.substring(0, at)) + digest
+    }
+
+    /**
+     * v7 field 6: `0x00 ‖ F(level)` when [trustBasis] is `{committer}:{level}` with a non-empty committer, else
+     * `0x01 ‖ F(trust_basis)`.
+     */
+    internal fun trustBasisFieldV7(committer: String, trustBasis: String): ByteArray =
+        if (committer.isNotEmpty() && trustBasis.startsWith("$committer:")) {
+            byteArrayOf(0x00) + framed(trustBasis.substring(committer.length + 1))
+        } else {
+            byteArrayOf(0x01) + framed(trustBasis)
+        }
+
+    /** The field-9 digest: of the selection block when there is one (a digest beside it must agree). */
+    private fun selectionOf(c: Commitment): ByteArray? {
+        val blk = c.selection ?: return c.selectionDigest
+        val d = selectionDigest(selectionBody(blk))
+        require(c.selectionDigest == null || c.selectionDigest.contentEquals(d)) {
+            "selection_digest does not match the selection block"
+        }
+        return d
+    }
+
+    /** `seam-gate-digest:v2` over a strictly decoded Gate body v2 or v3; a body v1 is not one. */
+    private fun gateV2Digest(body: ByteArray): ByteArray {
+        if (body.isNotEmpty() && body[0] == 0x01.toByte()) throw CommitmentRefusal("v7_refuses_gate_body_v1")
+        return GateBlockV3.gateSealDigest(body)
+    }
+
+    private fun refuseGateV2Outside(row: DigestRow, c: Commitment) {
+        if (c.gateV2 != null && !row.readsGateV2) throw CommitmentRefusal("gate_body_v2_outside_v7")
+    }
+
     private fun requireAgree(name: String, beside: ByteArray?, field: ByteArray?) {
         require(beside == null || beside.contentEquals(field)) {
             "$name given on the commitment disagrees with the field"
@@ -1396,81 +1640,67 @@ object SeamCrypto {
      * digest-only path; a field-9/10/11 slot also set on [c], or the digest of its [Commitment.selection],
      * must equal [f]'s). Every refusal is checked before anything is hashed: a present slot that is not 32
      * bytes (`slot_length_not_32`), an env that is not exactly `sandbox`/`live`
-     * (`env_not_sandbox_or_live`), an env without the governing doc (`env_without_governing_doc`), and any
-     * env under v5 (`v5_refuses_env`). [CommitmentVersion.V5] with no env is byte-for-byte
+     * (`env_not_sandbox_or_live`), an env without the governing doc (`env_without_governing_doc`, not under
+     * v7), any env under v5 (`v5_refuses_env`), and a [Commitment.gateV2] under v5 or v6
+     * (`gate_body_v2_outside_v7`). [CommitmentVersion.V5] with no env is byte-for-byte
      * `seam-commitment-digest:v5`; [CommitmentVersion.V6] is `seam-commitment-digest:v6` (v5's framing plus
-     * field 12, `0x00` or `0x01 ‖ F(env)`).
+     * field 12, `0x00` or `0x01 ‖ F(env)`); [CommitmentVersion.V7] is `seam-commitment-digest:v7`, whose
+     * field 4 is the binary supersedes, field 6 the trust basis without the committer it repeats, and field
+     * 10 the `seam-gate-digest:v2`, which must be [Commitment.gateV2]'s when that is set.
      *
      * Throws [IllegalArgumentException] ([CommitmentRefusal] for a spec rule) on any refusal.
      */
     fun commitmentDigest(version: CommitmentVersion, c: Commitment, f: CommitmentDigestFields): String {
+        val row = digestRow(version)
+        refuseGateV2Outside(row, c)
         if (listOf(f.selectionDigest, f.gateDigest, f.governingDocSha256).any { it != null && it.size != 32 }) {
             throw CommitmentRefusal("slot_length_not_32")
         }
         if (f.env != null) {
-            if (version == CommitmentVersion.V5) throw CommitmentRefusal("v5_refuses_env")
+            if (row.refusesEnv != null) throw CommitmentRefusal(row.refusesEnv)
             if (f.env != "sandbox" && f.env != "live") throw CommitmentRefusal("env_not_sandbox_or_live")
-            if (f.governingDocSha256 == null) throw CommitmentRefusal("env_without_governing_doc")
-        }
-        val besideSelection = c.selection?.let { blk ->
-            val d = selectionDigest(selectionBody(blk))
-            require(c.selectionDigest == null || c.selectionDigest.contentEquals(d)) {
-                "selection_digest does not match the selection block"
+            if (row.envNeedsGoverningDoc && f.governingDocSha256 == null) {
+                throw CommitmentRefusal("env_without_governing_doc")
             }
-            d
-        } ?: c.selectionDigest
-        requireAgree("selection_digest", besideSelection, f.selectionDigest)
+        }
+        requireAgree("selection_digest", selectionOf(c), f.selectionDigest)
         requireAgree("certificate_digest", c.certificateDigest, f.gateDigest)
         requireAgree("governing_doc_sha256", c.governingDocSha256, f.governingDocSha256)
-        val framed = c.copy(
-            selectionDigest = f.selectionDigest,
-            certificateDigest = f.gateDigest,
-            governingDocSha256 = f.governingDocSha256,
-            selection = null,
-            trailers = null,
-        )
-        if (version == CommitmentVersion.V5) return seamCommitmentDigest(framed)
-        val explanation = commitmentExplanationDigest(framed)
-        val h = ByteArrayOutputStream()
-        h.frame(COMMITMENT_DIGEST_DOMAIN_V6.toByteArray(Charsets.UTF_8))
-        h.frame(c.id.toByteArray(Charsets.UTF_8))
-        h.frame(c.action.toByteArray(Charsets.UTF_8))
-        h.frame(c.authority.toByteArray(Charsets.UTF_8))
-        val supersedes = c.supersedes
-        if (supersedes == null) {
-            h.write(0x00)
-        } else {
-            h.write(0x01)
-            h.frame(supersedes.toByteArray(Charsets.UTF_8))
-        }
-        h.frame(c.authMethod.toByteArray(Charsets.UTF_8))
-        h.frame(c.trustBasis.toByteArray(Charsets.UTF_8))
-        h.frame(c.committer.toByteArray(Charsets.UTF_8))
-        h.frame(explanation)
-        h.writeBytes(slotBytes(f.selectionDigest))
-        h.writeBytes(slotBytes(f.gateDigest))
-        h.writeBytes(slotBytes(f.governingDocSha256))
-        h.writeBytes(envSlotBytes(f.env))
-        return sha256(h.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        requireAgree("gate_v2", c.gateV2?.let { gateV2Digest(it) }, f.gateDigest)
+        return hashRow(row, DigestInput(c, commitmentExplanationDigest(c), f))
     }
 
     /**
-     * The digest [verifyTct] compares, under the selected version only. v5 with no trailers is exactly
-     * [seamCommitmentDigest]. Otherwise fields 10-12 come from this decoder's reading of
-     * [Commitment.trailers] under that scheme (v6 field 10 never from a value carried beside it), and a
-     * slot also set on the commitment must agree with the trailers.
+     * The digest [verifyTct] compares, under the selected version only: fields 9-12 are that version's reading
+     * of the commitment. v5 with no trailers is exactly [seamCommitmentDigest]. v5 and v6 read fields 10-12
+     * from [Commitment.trailers] (v6 field 10 never from a value carried beside it), and a slot also set on
+     * the commitment must agree. v7 reads [Commitment.gateV2] and [Commitment.env]; its `person_decided` body
+     * is refused unless [personReader] says the caller goes on to run the person-decision reader rule.
      */
-    private fun recomputeCommitmentDigest(version: CommitmentVersion, c: Commitment): String {
-        val selection = c.selection?.let { selectionDigest(selectionBody(it)) } ?: c.selectionDigest
-        if (version == CommitmentVersion.V5) {
-            if (c.gateBody != null) throw CommitmentRefusal("v5_refuses_gate_block")
-            if (c.env != null) throw CommitmentRefusal("v5_refuses_env")
-            val raw = c.trailers ?: return seamCommitmentDigest(c)
-            val t = decodeCommitmentTrailers(raw, CommitmentVersion.V5)
-            return commitmentDigest(
-                version, c, CommitmentDigestFields(selection, c.certificateDigest, t.governingDocSha256, null),
-            )
+    internal fun recomputeCommitmentDigest(
+        version: CommitmentVersion,
+        c: Commitment,
+        personReader: Boolean = false,
+    ): String {
+        val row = digestRow(version)
+        refuseGateV2Outside(row, c)
+        return commitmentDigest(version, c, row.project(c, personReader))
+    }
+
+    private fun projectV5(c: Commitment): CommitmentDigestFields {
+        val selection = selectionOf(c)
+        if (c.gateBody != null) throw CommitmentRefusal("v5_refuses_gate_block")
+        if (c.env != null) throw CommitmentRefusal("v5_refuses_env")
+        val doc = if (c.trailers == null) {
+            c.governingDocSha256
+        } else {
+            decodeCommitmentTrailers(c.trailers, CommitmentVersion.V5).governingDocSha256
         }
+        return CommitmentDigestFields(selection, c.certificateDigest, doc, null)
+    }
+
+    private fun projectV6(c: Commitment): CommitmentDigestFields {
+        val selection = selectionOf(c)
         // Fields 10-12 come from the trailers only. No raw trailers is a served commitment: its projection
         // is rebuilt into the trailer run (#420), which is then the only source.
         val raw = if (c.trailers == null) {
@@ -1480,9 +1710,23 @@ object SeamCrypto {
             c.trailers
         }
         val t = decodeCommitmentTrailers(raw, CommitmentVersion.V6)
-        return commitmentDigest(
-            version, c, CommitmentDigestFields(selection, t.gateDigest, t.governingDocSha256, t.env),
-        )
+        return CommitmentDigestFields(selection, t.gateDigest, t.governingDocSha256, t.env)
+    }
+
+    /** The served v7 record: the Gate body v2/v3 and the env are both required, and nothing stands in for them. */
+    private fun projectV7(c: Commitment, personReader: Boolean): CommitmentDigestFields {
+        if (c.trailers != null) throw CommitmentRefusal("v7_trailers_not_read")
+        if (c.gateBody != null) {
+            throw CommitmentRefusal(if (c.gateV2 != null) "gate_v1_and_v2" else "v7_refuses_gate_body_v1")
+        }
+        val body = c.gateV2 ?: throw CommitmentRefusal("v7_gate_v2_missing")
+        val digest = gateV2Digest(body)
+        if (!personReader && GateBlockV3.decodeGateSealBody(body).sealKind == "person_decided") {
+            throw CommitmentRefusal("seal_person_decided_unchecked")
+        }
+        val env = c.env ?: throw CommitmentRefusal("v7_env_missing")
+        if (env != "sandbox" && env != "live") throw CommitmentRefusal("env_not_sandbox_or_live")
+        return CommitmentDigestFields(selectionOf(c), digest, c.governingDocSha256, env)
     }
 
     /**
@@ -1490,8 +1734,8 @@ object SeamCrypto {
      * duplicate member name at ANY depth of `ext` refuses, found on the raw text with names compared after
      * JSON unescaping (`"type"` and `"type"` are one name). The `com.zer07labs.seam` member must
      * exist; members exactly `{type, commitment_digest}` select v5, exactly
-     * `{type, commitment_digest, commitment_digest_domain}` with the domain the string
-     * `seam-commitment-digest:v6` select v6; any other set, domain, `type`, or a `commitment_digest` that
+     * `{type, commitment_digest, commitment_digest_domain}` select the version whose domain is named,
+     * `seam-commitment-digest:v6` or `seam-commitment-digest:v7`; any other set, domain, `type`, or a `commitment_digest` that
      * is not 64 lowercase hex refuses. Member order is not significant. Throws [CommitmentRefusal].
      */
     fun selectCommitmentVersion(extRaw: String): CommitmentVersion {
@@ -1517,12 +1761,9 @@ object SeamCrypto {
         val keys = stmt.keys.toSet()
         val version = when (keys) {
             V5_MEMBERS -> CommitmentVersion.V5
-            V6_MEMBERS -> {
-                if (stmt[COMMITMENT_DIGEST_DOMAIN_MEMBER] != COMMITMENT_DIGEST_DOMAIN_V6) {
-                    throw CommitmentRefusal("statement_domain_not_v6")
-                }
-                CommitmentVersion.V6
-            }
+            DOMAIN_MEMBERS -> DIGEST_ROWS.entries
+                .firstOrNull { (_, r) -> r.namedInStatement && r.domain == stmt[COMMITMENT_DIGEST_DOMAIN_MEMBER] }
+                ?.key ?: throw CommitmentRefusal("statement_domain_not_v6")
             else -> throw CommitmentRefusal("statement_member_set")
         }
         if (stmt["type"] != COMMITMENT_STATEMENT) throw CommitmentRefusal("statement_type")
@@ -1552,6 +1793,8 @@ object SeamCrypto {
             throw CommitmentRefusal("statement_not_json")
         } catch (e: RuntimeException) {
             throw CommitmentRefusal("statement_not_json")
+        } catch (e: StackOverflowError) {
+            throw CommitmentRefusal("statement_not_json") // nested too deep to read
         }
         if (duplicate) throw CommitmentRefusal("statement_duplicate_member")
         return gson.fromJson(raw, Any::class.java)
@@ -2285,10 +2528,10 @@ class VoterPopProof(val voterAid: String, val issuedAtMs: ULong, val expiresAtMs
 }
 
 /** The commitment digest version a statement selects, or the scheme a trailer decode applies. */
-enum class CommitmentVersion { V5, V6 }
+enum class CommitmentVersion { V5, V6, V7 }
 
 /**
- * A v6 / Gate-block refusal. [rule] names the spec rule. The name is ADVISORY (spec §Refusal rules):
+ * A refusal by a v6, v7 or Gate-block rule. [rule] names the spec rule. The name is ADVISORY (spec §Refusal rules):
  * where an input breaks more than one rule any applicable one may be named, so a caller must branch on
  * the refusal, never on the name.
  */
@@ -2297,7 +2540,7 @@ open class CommitmentRefusal(val rule: String) : IllegalArgumentException(rule)
 /**
  * The digest-function inputs for fields 9-12 ([SeamCrypto.commitmentDigest]). Each digest is `null` when
  * absent, else exactly 32 bytes; [env] is `null` when absent, else exactly `"sandbox"` or `"live"`.
- * Under v5 [gateDigest] is v5's opaque field-10 slot.
+ * Under v5 [gateDigest] is v5's opaque field-10 slot; under v7 it is the `seam-gate-digest:v2`.
  */
 data class CommitmentDigestFields(
     val selectionDigest: ByteArray? = null,
