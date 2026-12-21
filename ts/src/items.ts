@@ -223,9 +223,14 @@ export function partProof(salt: Uint8Array, { role, media, plain }: PlainPart): 
   return hmac(sha256, salt, concat(enc.encode("seam.part.v1"), head, plain));
 }
 
-/** Whether `proof` is the proof of this part under this salt. */
-export function checkPartProof(salt: Uint8Array, part: PlainPart, proof: Uint8Array): boolean {
-  return same(partProof(salt, part), proof);
+/** Whether `plain` is the content `item` was sealed with: its length is the item's and so is its proof. */
+export function checkPartProof(salt: Uint8Array, item: HeldItem, plain: Uint8Array): boolean {
+  if (salt.length !== 32 || plain.length !== item.plain_length) return false;
+  const made = partProof(salt, { role: item.role, media: item.media, plain });
+  if (item.proof.length !== made.length) return false;
+  let diff = 0; // constant time, as the other languages compare a proof
+  for (let i = 0; i < made.length; i++) diff |= made[i] ^ item.proof[i];
+  return diff === 0;
 }
 
 // ── the two objects of a commitment proof ────────────────────────────────────────────────────────────

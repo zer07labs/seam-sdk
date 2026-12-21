@@ -62,7 +62,8 @@ public record SealedItems(
 
     /** Whether {@code plain} is the content this item was sealed with. {@code salt} is its secret's. */
     public boolean proves(byte[] salt, byte[] plain) {
-      return plain.length == plainLength
+      return salt.length == 32
+          && plain.length == plainLength
           && MessageDigest.isEqual(partProof(salt, role, media, plain), proof);
     }
   }
@@ -198,6 +199,12 @@ public record SealedItems(
    * type and the plain content.
    */
   public static byte[] partProof(byte[] salt, int role, int media, byte[] plain) {
+    if (salt.length != 32) {
+      throw new IllegalArgumentException("the salt is 32 bytes");
+    }
+    if (role < 0 || role > 0xFF || media < 0 || media > 0xFFFF) {
+      throw new IllegalArgumentException("the role is one byte and the media type two");
+    }
     try {
       Mac mac = Mac.getInstance("HmacSHA256");
       mac.init(new SecretKeySpec(salt, "HmacSHA256"));

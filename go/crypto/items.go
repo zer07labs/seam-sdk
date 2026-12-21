@@ -346,10 +346,14 @@ func PartProof(salt [32]byte, role uint8, media uint16, plain []byte) [32]byte {
 	return [32]byte(mac.Sum(nil))
 }
 
-// CheckPartProof reports, in constant time, whether proof is the PartProof of these plain bytes.
-func CheckPartProof(proof, salt [32]byte, role uint8, media uint16, plain []byte) bool {
-	want := PartProof(salt, role, media, plain)
-	return hmac.Equal(proof[:], want[:])
+// CheckPartProof reports, in constant time, whether plain is the content the held item was sealed with: its
+// length is the item's PlainLength and its PartProof under salt is the item's Proof.
+func CheckPartProof(h HeldPart, salt [32]byte, plain []byte) bool {
+	if uint64(len(plain)) != uint64(h.PlainLength) {
+		return false
+	}
+	want := PartProof(salt, h.Role, h.Media, plain)
+	return hmac.Equal(h.Proof[:], want[:])
 }
 
 // CommitmentItems is `items` of a v8 commitment as it is served: the hash of the items body, its critical types,

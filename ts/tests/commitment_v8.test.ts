@@ -74,10 +74,18 @@ test("part_proof: 6 cases", () => {
     const part = { role: c.role, media: c.media, plain: bin(c.plain) };
     const proof = seam.partProof(bin(c.salt), part);
     assert.equal(Buffer.from(proof).toString("hex"), c.proof, c.name);
-    assert.equal(seam.checkPartProof(bin(c.salt), part, bin(c.proof)), true, c.name);
+    const held = {
+      type: seam.ITEM_TYPE_HELD, kind: "held", role: c.role, media: c.media, message_number: 0,
+      plain_length: part.plain.length, stored_length: 0, proof: bin(c.proof), stored_hash: new Uint8Array(32),
+    } as const;
+    assert.equal(seam.checkPartProof(bin(c.salt), held, part.plain), true, c.name);
     proof[31] ^= 1;
-    assert.equal(seam.checkPartProof(bin(c.salt), part, proof), false, c.name);
-    assert.equal(seam.checkPartProof(bin(c.salt), { ...part, role: c.role ^ 1 }, bin(c.proof)), false, c.name);
+    assert.equal(seam.checkPartProof(bin(c.salt), { ...held, proof }, part.plain), false, c.name);
+    assert.equal(seam.checkPartProof(bin(c.salt), { ...held, role: c.role ^ 1 }, part.plain), false, c.name);
+    // A proof made over more bytes than the item states is not this item's, whatever the HMAC says.
+    const longer = new Uint8Array([...part.plain, 0]);
+    const over = seam.partProof(bin(c.salt), { ...part, plain: longer });
+    assert.equal(seam.checkPartProof(bin(c.salt), { ...held, proof: over }, longer), false, c.name);
   }
 });
 

@@ -295,11 +295,20 @@ func TestV8PartProof(t *testing.T) {
 		if hex.EncodeToString(got[:]) != c.Proof {
 			t.Errorf("%s: got %x, want %s", c.Name, got, c.Proof)
 		}
-		if !CheckPartProof(got, salt, c.Role, c.Media, plain) {
+		held := HeldPart{Role: c.Role, Media: c.Media, PlainLength: uint32(len(plain)), Proof: got}
+		if !CheckPartProof(held, salt, plain) {
 			t.Errorf("%s: its own proof does not check", c.Name)
 		}
-		if CheckPartProof(got, salt, c.Role+1, c.Media, plain) || CheckPartProof(got, salt, c.Role, c.Media, append(plain, 0)) {
+		other := held
+		other.Role++
+		if CheckPartProof(other, salt, plain) || CheckPartProof(held, salt, append(plain, 0)) {
 			t.Errorf("%s: the proof of another part checks", c.Name)
+		}
+		// A proof made over more bytes than the item states is not this item's, whatever the HMAC says.
+		longer := append(append([]byte{}, plain...), 0)
+		held.Proof = PartProof(salt, c.Role, c.Media, longer)
+		if CheckPartProof(held, salt, longer) {
+			t.Errorf("%s: a part longer than plain_length checks", c.Name)
 		}
 	}
 }

@@ -211,6 +211,20 @@ class CommitmentV8VectorsTest {
       assertFalse(
           new SealedItems.Held(role, media, 0, plain.length + 1L, 0, proof, stored)
               .proves(salt, plain));
+      // HMAC pads a short key with zeros: a 31-byte salt would prove what its 32-byte form proves.
+      byte[] shortSalt = java.util.Arrays.copyOf(salt, 31);
+      byte[] padded = java.util.Arrays.copyOf(shortSalt, 32);
+      byte[] paddedProof = SealedItems.partProof(padded, role, media, plain);
+      assertFalse(
+          new SealedItems.Held(role, media, 0, plain.length, 0, paddedProof, stored)
+              .proves(shortSalt, plain));
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> SealedItems.partProof(shortSalt, role, media, plain));
+      assertThrows(
+          IllegalArgumentException.class, () -> SealedItems.partProof(salt, 256, media, plain));
+      assertThrows(
+          IllegalArgumentException.class, () -> SealedItems.partProof(salt, role, 0x10000, plain));
     }
   }
 
