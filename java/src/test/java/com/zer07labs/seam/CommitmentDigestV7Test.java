@@ -127,10 +127,7 @@ class CommitmentDigestV7Test {
       String name = (String) k.get("name");
       String ext = (String) k.get("ext");
       String statement = (String) k.get("statement");
-      if ("domain_v8".equals(name)) {
-        // Unknown when the v7 vector was frozen; this reader now knows v8.
-        assertEquals(CommitmentVersion.V8, select(ext, statement), name);
-      } else if ("refused".equals(k.get("expect"))) {
+      if ("refused".equals(k.get("expect"))) {
         assertEquals(k.get("rule"), rule(() -> select(ext, statement)), name);
       } else {
         assertEquals(k.get("expect"), select(ext, statement).name().toLowerCase(), name);

@@ -170,11 +170,7 @@ func TestV7StatementSelection(t *testing.T) {
 		} else {
 			got, err = SelectCommitmentVersion([]byte(*r.Ext))
 		}
-		if r.Name == "domain_v8" { // the vector's unknown domain is the next version, which this SDK now reads
-			if err != nil || got != CommitmentV8 {
-				t.Errorf("%s: got %s, %v, want v8", r.Name, got, err)
-			}
-		} else if r.Expect == "refused" {
+		if r.Expect == "refused" {
 			assertRule(t, err, r.Rule, r.Name)
 		} else if err != nil || got.String() != r.Expect {
 			t.Errorf("%s: got %s, %v, want %s", r.Name, got, err, r.Expect)
