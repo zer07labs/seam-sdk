@@ -8,13 +8,34 @@ use serde_json::Value;
 const CASES: &str = include_str!("../../conformance/v7/commitment_proof_cases.json");
 const RECORDS: &str = include_str!("../../conformance/v7/person_decision_records.json");
 
+/// The one rule a refusal names: the name it opens with, after the part of the proof it is about, or, for
+/// the two digest refusals, the name in brackets it ends with. Never a name found somewhere in the prose.
+fn rule_of(message: &str) -> &str {
+    let mut m = message;
+    if let Some(rest) = m.strip_prefix("voter verification: explanation[") {
+        m = rest.split_once("]: ").map_or(rest, |(_, r)| r);
+    }
+    m = m
+        .strip_prefix("the TCT does not verify against the pinned issuer: ")
+        .unwrap_or(m);
+    let end = m
+        .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .unwrap_or(m.len());
+    if end == m.len() || m[end..].starts_with(':') {
+        return &m[..end];
+    }
+    m.strip_suffix(')')
+        .and_then(|m| m.rsplit_once(" ("))
+        .map_or(m, |(_, last)| last.split(':').next().unwrap_or(last))
+}
+
 #[test]
 fn every_case_gets_the_result_every_language_gives_it() {
     let file: Value = serde_json::from_str(CASES).unwrap();
     let records: Value = serde_json::from_str(RECORDS).unwrap();
     let mut wrong = Vec::new();
     let cases = file["cases"].as_array().unwrap();
-    assert!(cases.len() > 150, "{} cases", cases.len());
+    assert_eq!(cases.len(), 178);
     for case in cases {
         let ask = |key: &str| case.get(key).unwrap_or(&file["defaults"][key]).clone();
         let mut proof = records["cases"]
@@ -63,7 +84,7 @@ fn every_case_gets_the_result_every_language_gives_it() {
                 format!("verified {:?}", r.route.word()),
             ),
             Err(ProofError::Usage(m) | ProofError::Failed(m)) => {
-                (rule != "verified" && m.contains(rule), m)
+                (rule != "verified" && rule_of(&m) == rule, m)
             }
         };
         if !right {

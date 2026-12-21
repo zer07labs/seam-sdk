@@ -168,6 +168,17 @@ fn opt(h: &mut Sha256, x: Option<&[u8]>) {
 
 // ── the two framings this module owns ─────────────────────────────────────────────────────────
 
+/// Is `sig` the pinned issuer's strict signature over a binding digest?
+fn binding_signature_verifies(
+    key: &[u8; 32],
+    digest: &[u8; 32],
+    sig: &[u8; 64],
+) -> Result<bool, BundleError> {
+    let vk = ed25519_dalek::VerifyingKey::from_bytes(key)
+        .map_err(|e| BundleError::Usage(format!("bad issuer key: {e}")))?;
+    Ok(crate::verify::ed25519_verify_strict(&vk, digest, sig))
+}
+
 /// The digest an evidence binding's Ed25519 signature is over (spec § `binding.json`).
 pub fn evidence_binding_digest(
     decision_id: &str,
@@ -1047,21 +1058,16 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
                     ),
                 )
             })?;
-        // person-decision.v1's reader rule, under the Gate body the TCT binds. The bundle names no approver
-        // namespace, so none is expected.
-        let route = crate::person::check_person_route(gate, c, Some(&decision_id), None)
-            .map_err(|e| failed(4, format!("commitment.json: {}", e.explain())))?;
         let voters = crate::voter::verify_commitment_voters_with_person(
             &c.explanation,
             pinned,
             Some((tenant.as_str(), session)),
         )
-        .map_err(|e| {
-            failed(
-                4,
-                format!("commitment.json: voter verification: {e} ({:?})", e.failure),
-            )
-        })?;
+        .map_err(|e| failed(4, format!("commitment.json: {}", e.explain(&c.explanation))))?;
+        // person-decision.v1's reader rule, under the Gate body the TCT binds. The bundle names no approver
+        // namespace, so none is expected.
+        let route = crate::person::check_person_route(gate, c, Some(&decision_id), None)
+            .map_err(|e| failed(4, format!("commitment.json: {}", e.explain())))?;
         crate::gate_answer::check_record_seal_kind(gate, Some(&decision_id), &c.action)
             .map_err(|e| failed(4, format!("commitment.json: {e}")))?;
         voters_verified = Some(voters);
@@ -1156,24 +1162,19 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
         let sig: [u8; 64] = b64_std(s("signature")?)
             .and_then(|v| v.try_into().ok())
             .ok_or_else(|| failed(5, "binding.json: signature is not 64 base64 bytes"))?;
-        {
-            use ed25519_dalek::{Signature, Verifier, VerifyingKey};
-            let vk = VerifyingKey::from_bytes(&key)
-                .map_err(|e| BundleError::Usage(format!("bad issuer key: {e}")))?;
-            let d = evidence_binding_digest(
-                b_decision,
-                b_tenant,
-                &b_checksum,
-                &b_digest,
-                bound_at,
-                b_issuer,
-            );
-            vk.verify(&d, &Signature::from_bytes(&sig)).map_err(|_| {
-                failed(
-                    5,
-                    "binding.json: the signature does not verify against the pinned issuer",
-                )
-            })?;
+        let d = evidence_binding_digest(
+            b_decision,
+            b_tenant,
+            &b_checksum,
+            &b_digest,
+            bound_at,
+            b_issuer,
+        );
+        if !binding_signature_verifies(&key, &d, &sig)? {
+            return Err(failed(
+                5,
+                "binding.json: the signature does not verify against the pinned issuer",
+            ));
         }
         if b_decision != decision_id || b_tenant != tenant || b_checksum != checksum {
             return Err(failed(
@@ -1253,6 +1254,18 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The key `01 00..00` is a point of small order: a plain check accepts `01 00..00 || 00..00` under it
+    /// over every message. A pinned issuer with such a key vouches for nothing.
+    #[test]
+    fn a_binding_forged_under_a_small_order_issuer_is_refused() {
+        let mut key = [0u8; 32];
+        key[0] = 1;
+        let mut sig = [0u8; 64];
+        sig[0] = 1;
+        let d = evidence_binding_digest("dec:t:s-1", "t", &[1; 32], &[2; 32], 3, "aid:pubkey:x");
+        assert!(!binding_signature_verifies(&key, &d, &sig).unwrap());
+    }
 
     /// Spec § `binding.json`, the worked example: `decision_id = "dec:s1"`, `tenant = "acme"`,
     /// `record_checksum` 32 × 0xab, `commitment_digest` 32 × 0xcd, `bound_at = 1700000`, and the AID of

@@ -706,8 +706,34 @@ func recordHolds(version CommitmentVersion, c Commitment, issuerAID, decisionID 
 	if row, ok := commitmentRow(version); !ok || !row.gateV2 {
 		return ok && VerifyCommitmentVoters(c.Explanation, issuerAID, nil)
 	}
-	_, err := CheckPersonDecisionRecord(c.GateV2, c.Action, c.Explanation, issuerAID, decisionID, nil)
+	_, err := checkRecordContent(version, c, issuerAID, decisionID, nil)
 	return err == nil
+}
+
+// checkRecordContent is the one content check of a record whose signed digest matched, so no entry point can
+// leave a rule out: the env is the placement's (env_not_the_placements), then the voters, Gate body and
+// person_decision entry together, then the selection's winner (a VerifySelection result, or
+// selection_without_its_block for a digest given alone). bound is the decision id the signed token names, or "" when none was given.
+// The error carries the rule's own name. GateV2 is nil for a v5/v6 record: their projection refused one.
+func checkRecordContent(version CommitmentVersion, c Commitment, issuerAID, bound string, namespace *string) (string, error) {
+	// The env is the chain's, never the record's word for it: the placement in the decision id names it.
+	row, _ := commitmentRow(version)
+	if row.gateV2 && bound != "" && (c.Env == nil || !envIsThePlacements(*c.Env, bound)) {
+		return "", refuse("env_not_the_placements")
+	}
+	route, err := CheckPersonDecisionRecord(c.GateV2, c.Action, c.Explanation, issuerAID, bound, namespace)
+	if err != nil {
+		return "", err
+	}
+	if c.Selection != nil {
+		if res := VerifySelection(*c.Selection, c.Explanation, c.Action); !res.OK() {
+			return "", refuse(res.Result)
+		}
+	} else if row.gateV2 && c.SelectionDigest != nil {
+		// The runtime computes field 9 from the block, so a digest given alone hides the block.
+		return "", refuse("selection_without_its_block")
+	}
+	return route, nil
 }
 
 // CallSigV4Context is the domain tag of the `Authorize` per-call proof-of-possession, v4 (#2076, runtime

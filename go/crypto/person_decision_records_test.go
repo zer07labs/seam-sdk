@@ -135,6 +135,24 @@ func TestPersonRecordsAPersonDecidedSealWithoutADecisionIsUnchecked(t *testing.T
 	}
 }
 
+// A decision id that names no v2 decision binds nothing, so it must not pass as one that was checked.
+func TestPersonRecordsAnUnreadableDecisionIDIsRefused(t *testing.T) {
+	v, m := loadPersonRecords(t)
+	p := m["gate_disagrees_route_null"].Proof
+	if _, err := CheckPersonDecisionRecord(p.gate(t), p.Action, p.Explanation, v.IssuerAID, v.DecisionID, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"dec:acme:s1", "not-an-id"} {
+		_, err := CheckPersonDecisionRecord(p.gate(t), p.Action, p.Explanation, v.IssuerAID, bad, nil)
+		if err == nil {
+			t.Fatalf("%q was accepted", bad)
+		}
+		if got := failureRule(t, err); got != "record_v7_decision_binding" {
+			t.Fatalf("%q: %s", bad, got)
+		}
+	}
+}
+
 func TestPersonRecordsTheExpectedNamespaceBindsThePersonDecision(t *testing.T) {
 	v, m := loadPersonRecords(t)
 	p := m["valid"].Proof

@@ -258,16 +258,6 @@ object SeamCrypto {
         return signer.generateSignature()
     }
 
-    private fun ed25519Verify(pub: ByteArray, msg: ByteArray, sig: ByteArray): Boolean =
-        try {
-            val verifier = Ed25519Signer()
-            verifier.init(false, Ed25519PublicKeyParameters(pub, 0))
-            verifier.update(msg, 0, msg.size)
-            verifier.verifySignature(sig)
-        } catch (e: RuntimeException) {
-            false
-        }
-
     /** The agent's `aid:pubkey:ed25519:` identity for a 32-byte Ed25519 public key. */
     fun aidFromPubkey(pub: ByteArray): String = "aid:pubkey:ed25519:" + b64urlNoPad(pub)
 
@@ -872,11 +862,21 @@ object SeamCrypto {
     private fun smallOrder(enc32: ByteArray): Boolean =
         enc32.joinToString("") { "%02x".format(it.toInt() and 0xff) } in SMALL_ORDER_ENCODINGS
 
-    /** Ed25519 verify with dalek `verify_strict`'s extra refusals (small-order key or R). */
+    /**
+     * The one Ed25519 verify of this SDK: dalek `verify_strict`'s rules, so a small-order key or R is refused.
+     * `scripts/check_strict_ed25519.py` fails on a verify outside it.
+     */
     internal fun ed25519VerifyStrict(pub: ByteArray, msg: ByteArray, sig: ByteArray): Boolean {
         if (pub.size != 32 || sig.size != 64) return false
         if (smallOrder(pub) || smallOrder(sig.copyOfRange(0, 32))) return false
-        return ed25519Verify(pub, msg, sig)
+        return try {
+            val verifier = Ed25519Signer()
+            verifier.init(false, Ed25519PublicKeyParameters(pub, 0))
+            verifier.update(msg, 0, msg.size)
+            verifier.verifySignature(sig)
+        } catch (e: RuntimeException) {
+            false
+        }
     }
 
     /**
@@ -1173,6 +1173,10 @@ object SeamCrypto {
             if (session != null && session != decision) throw CommitmentRefusal("WrongDecision")
             session = decision
         }
+        // The record does not get to say its env: the decision id's placement names it.
+        if (bound != null && readsGateV2(version) && parsed?.takeIf { it.form == 2 }?.env != c.env) {
+            throw CommitmentRefusal("env_not_the_placements")
+        }
         val entries = c.explanation.orEmpty()
         // A person_decision record's session is the reader rule's to check (content_mismatch), below.
         commitmentVotersFailure(entries, issuer, session, personReader = true, bindPersonToDecision = false)
@@ -1188,6 +1192,10 @@ object SeamCrypto {
             GateBlockV3.answerFactsOf(gate)?.let { GateBlockV3.checkSealKind(kind, bound, gate.unitRef, c.action, it) }
         }
         val route = PersonDecision.checkPersonRoute(gate, c, bound, namespace)
+        // The runtime computes field 9 from the block, so a digest given alone hides the block.
+        if (readsGateV2(version) && c.selection == null && c.selectionDigest != null) {
+            throw CommitmentRefusal("selection_without_its_block")
+        }
         c.selection?.let { blk ->
             val r = verifySelection(blk, entries, c.action)
             if (!r.ok) throw CommitmentRefusal(r.result)
@@ -2245,7 +2253,7 @@ object SeamCrypto {
     ): Boolean =
         try {
             signature.size == 64 &&
-                ed25519Verify(
+                ed25519VerifyStrict(
                     aidToPubkey(voterAid),
                     voterPopPayload(target, voterAid, contentDigest, issuedAtMs, expiresAtMs, entryBytes),
                     signature,

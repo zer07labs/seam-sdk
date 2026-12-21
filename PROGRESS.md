@@ -272,7 +272,7 @@ sibling reads: the protos via `buf`, `../seam-runtime/docs/**`, `../seam-runtime
 > checkpoint trail lives in git history (`git log -p -- PROGRESS.md`); nothing here carries over.
 >
 > **Done in Phase 1 (2026-08-31).** Delivery was verified against this tree — `record_digest_v3` (since the
-> protocol pass, `record_digest_v4`) at `python/seam_sdk/crypto.py:1190`, `ts/src/crypto.ts:1424`, `verify/src/verify.rs:648`; the 6a/6b
+> protocol pass, `record_digest_v4`) at `python/seam_sdk/crypto.py:1194`, `ts/src/crypto.ts:1424`, `verify/src/verify.rs:648`; the 6a/6b
 > streamed arms live at `python/seam_sdk/admin.py:141` and `ts/src/admin.ts:163`; KATs at
 > `conformance/vectors.json:70` — and the plan is now `plans/archive/record-digest-v3.md`.
 > `plans/authorize-single-canonicalization.md` turned out to be delivered too (issue #60, closed
@@ -4200,7 +4200,7 @@ from the list API the canary queries. Ordering is free and load-bearing: the loo
 first healthy candidate. The constant's comment also lost a false rationale — it justified the age
 spread as a hedge against a **retention** sweep, and no retention sweep has ever run here. The real
 yank predicate is "named in an advisory as unconditionally broken": 27 runs deleted only 0.7.7 and
-0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:3329`).
+0.7.13–0.7.19, and the *older* 0.7.39–0.7.43 band was deliberately spared (`CHANGELOG.md:3336`).
 
 **Two claims of my own were overturned, and are corrected in place rather than dropped.** I had
 recorded that the `yank.yml` runs could not settle whether the `version:` qualifier is actually
@@ -4687,12 +4687,12 @@ green before any code changed.
   this — "rather than refusing outright" was wrong, fixed before merge). (2) the release's
   `retitle_changelog.sh` run shifted `CHANGELOG.md`'s "No yank" paragraph from line 1054 to 1056
   (a +2 insert right after `## Unreleased`), pushing `COMPATIBILITY.md:190` and
-  `DECISIONS.md:1222`'s `CHANGELOG.md:2761-2778` citations past the citation test's slack
-  tolerance; repointed both to `CHANGELOG.md:2763-2780`. Tested: `check_vendored_spec.py` OK via both
+  `DECISIONS.md:1222`'s `CHANGELOG.md:2768-2785` citations past the citation test's slack
+  tolerance; repointed both to `CHANGELOG.md:2770-2787`. Tested: `check_vendored_spec.py` OK via both
   `--from local` and `--from gh`; `test_compatibility_citations_resolve.py` 489 passed/0 failed
   standalone (was 4 failed). Verifier also flagged two pre-existing, gate-invisible citations
   elsewhere that the same +2 shift widened further — `DECISIONS.md:2035` cites
-  `CHANGELOG.md:2663` and `PROGRESS.md:3981` cites `CHANGELOG.md:2548`, both already ~130-250
+  `CHANGELOG.md:2670` and `PROGRESS.md:3981` cites `CHANGELOG.md:2555`, both already ~130-250
   lines stale before this release — out of scope for this release-unblock hotfix; filed as a
   follow-up issue rather than folded in here.
   **Rebased `feat/verify-anchor-tenant` onto this commit during `/sweep`'s ship pass.** Four
@@ -4702,7 +4702,7 @@ green before any code changed.
   `CHANGELOG.md`/`COMPATIBILITY.md`/`DECISIONS.md`: the feature branch's own new
   `## Unreleased` entry (16 lines) was kept above this hotfix's `## 0.33.3` header, which
   shifted "No yank" from this entry's `1056` to `1072` and recomputed the two citations above
-  (`CHANGELOG.md:2763-2780`) to `CHANGELOG.md:2779-2796` — verified against the exact
+  (`CHANGELOG.md:2770-2787`) to `CHANGELOG.md:2786-2803` — verified against the exact
   paragraph-boundary text at both the old and new line numbers before trusting the new range,
   not just the arithmetic. A dedicated ship-gate verifier independently re-derived this same
   shift from the diff and confirmed it exact.
@@ -5675,3 +5675,9 @@ Repo map: `ts/src/commitment_reader.ts`, `go/crypto/commitment_proof.go`, Java a
 - Fresh Opus review: three code faults (Go text repair, Java stack overflow, Rust seal kind), fixed red-first: DONE.
 - Audit 174 (runtime rule decides, else the stricter one; 160 shared cases, 22 token cases): DONE.
 - Next: digest v8, when its vectors arrive. It is one new row in each language's field table.
+
+## Audit 183 repairs (#572) — 2026-12-21
+Status: DONE locally. Strict Ed25519 in one helper per language and the CI guard `scripts/check_strict_ed25519.py`;
+the env and selection rules in the shared content check of every v7 reader; F1 parsed-input walk (TS, Python);
+Rust voters before the person route; 178 shared cases run as text and parsed in all six. Each new test seen red
+with the repair taken out (or on the old head) and green with it.

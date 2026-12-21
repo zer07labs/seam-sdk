@@ -16,6 +16,13 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Changed — every Ed25519 check is the strict one, and the env rule holds in every v7 reader
+
+- **Strict Ed25519 everywhere.** Voter signatures, chain-head attestations, enrolment proofs, seal-key certificates, tokens, and in `seam-verify` the anchor, `binding.json`, erasure certificates and chain manifests are checked with ed25519-dalek `verify_strict` semantics: a key or `R` of small order is refused, as the runtime refuses it. A plain check accepts the signature `01 00..00 || 00..00` under the key `01 00..00` over every message. One helper per language; `scripts/check_strict_ed25519.py` fails CI when a plain verify is called anywhere else.
+- **The env rule in every v7 reader.** `verify_tct` / `verifyTct` / `VerifyTCTSealedAt` / `verifyTctSealedAt` / `verify_decision` / `verifyDecision` now refuse a v7 record whose env is not its placement's whenever a decision id is bound, through the same content check `verify_commitment_proof` runs. A `selection_digest` without its block is refused under v7.
+- **Rule order and names.** `seam-verify` checks voters before the person route, as the runtime does; `person_decided` reached by exploration is refused as `seal_person_decided_with_explore` in every language. A parsed proof is held to what JSON text can carry (depth, finite numbers, no lone surrogates).
+- **Shared cases.** `conformance/v7/commitment_proof_cases.json` has 178 cases (small-order voter keys for vote, ballot and objection; voters before the person route; exploration under `person_decided`), run as text and as parsed input.
+
 ### Added — every language reads a v7 sealed record
 
 TypeScript, Go, Java and Kotlin stopped at `seam-commitment-digest:v6` and refused v7. They now recompute the

@@ -125,7 +125,7 @@ pub fn voter_key(aid: &str) -> Option<VoterKey> {
     strict(id, 43)?.try_into().ok().map(VoterKey::Ed25519)
 }
 
-/// Verify a 64-byte signature under the key `voter_aid` embeds: Ed25519 `verify_strict`, or P-256 ECDSA over
+/// Verify a 64-byte signature under the key `voter_aid` embeds: strict Ed25519, or P-256 ECDSA over
 /// SHA-256(`signed`) with `R`/`S` in `1..n` and **high-S refused** (RFC-AITP-0001 §5.4.7). The algorithm is
 /// the AID's, never the signature's.
 pub fn person_decision_signature_ok(voter_aid: &str, signed: &[u8], signature: &[u8]) -> bool {
@@ -133,10 +133,8 @@ pub fn person_decision_signature_ok(voter_aid: &str, signed: &[u8], signature: &
         return false;
     };
     match voter_key(voter_aid) {
-        Some(VoterKey::Ed25519(k)) => ed25519_dalek::VerifyingKey::from_bytes(&k).is_ok_and(|vk| {
-            vk.verify_strict(signed, &ed25519_dalek::Signature::from_bytes(&sig))
-                .is_ok()
-        }),
+        Some(VoterKey::Ed25519(k)) => ed25519_dalek::VerifyingKey::from_bytes(&k)
+            .is_ok_and(|vk| crate::verify::ed25519_verify_strict(&vk, signed, &sig)),
         Some(VoterKey::P256(k)) => {
             use p256::ecdsa::signature::hazmat::PrehashVerifier;
             let Ok(vk) = p256::ecdsa::VerifyingKey::from_sec1_bytes(&k) else {

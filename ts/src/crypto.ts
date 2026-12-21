@@ -1601,7 +1601,7 @@ export function verifyChainHeadAttestation(
   const under = (framingTenant?: string): boolean => {
     try {
       const digest = chainHeadAttestationDigest({ ...a, attestedHead, issuerAid }, framingTenant);
-      return ed25519.verify(signature, digest, aidToPubkey(issuerAid), { zip215: false });
+      return ed25519VerifyStrict(signature, digest, aidToPubkey(issuerAid));
     } catch {
       return false;
     }
@@ -1781,7 +1781,7 @@ export function enrollPop(
  * exact fields. Checks the binding only — freshness is the runtime's call, on its clock. */
 export function verifyEnrollPop(f: EnrollPopFields, signature: Uint8Array): boolean {
   try {
-    return ed25519.verify(signature, enrollPopPayload(f), aidToPubkey(f.subjectAid), { zip215: false });
+    return ed25519VerifyStrict(signature, enrollPopPayload(f), aidToPubkey(f.subjectAid));
   } catch {
     return false;
   }
@@ -2018,11 +2018,10 @@ export function verifyVoterPop(
   signature: Uint8Array,
 ): boolean {
   try {
-    return ed25519.verify(
+    return ed25519VerifyStrict(
       signature,
       voterPopPayload(target, voterAid, contentDigest, issuedAtMs, expiresAtMs, entryBytesOf(entry)),
       aidToPubkey(voterAid),
-      { zip215: false },
     );
   } catch {
     return false;

@@ -2,11 +2,10 @@
 // Everything is recomputed from the record; nothing the server says about the record is trusted. Twin of
 // Python `verify_commitment_proof`.
 
-import { JsonReal, U64_MAX, b64DecodeStrict, isJsonObject, parseJsonStrict } from "./bytes.js";
+import { JsonReal, U64_MAX, b64DecodeStrict, checkParsedJson, isJsonObject, parseJsonStrict } from "./bytes.js";
 import { CommitmentRefusedError } from "./commitment_refused.js";
 import {
   checkContent,
-  checkEnvIsThePlacements,
   commitmentExplanationDigest,
   namesDecision,
   selectFromStatementObject,
@@ -251,6 +250,7 @@ function step<T>(rule: string, f: () => T): T {
 function check(issuerAid: string, proof: unknown, opts: CommitmentProofOptions): CommitmentProofReport {
   // Any failure to parse is `proof_malformed`, as every unnamed error of this reader is.
   if (typeof proof === "string" || proof instanceof Uint8Array) proof = parseJsonStrict(proof);
+  else checkParsedJson(proof);
   if (!isJsonObject(proof)) return malformed("the proof is not an object");
   const { decisionId = null, nowS = null } = opts;
   if (nowS !== null && !Number.isInteger(nowS)) malformed("nowS");
@@ -270,11 +270,8 @@ function check(issuerAid: string, proof: unknown, opts: CommitmentProofOptions):
     return [version, tctCommitmentDigest(version, c, true)] as const;
   });
   if (statement.commitment_digest !== digest) throw new CommitmentProofRefusedError("commitment_digest_mismatch");
-  if (decisionId !== null) {
-    if (!(typeof decisionId === "string" && namesDecision(decisionId, iat, jti)))
-      throw new CommitmentProofRefusedError("record_v7_decision_binding");
-    checkEnvIsThePlacements(digestVersion, c, decisionId);
-  }
+  if (decisionId !== null && !(typeof decisionId === "string" && namesDecision(decisionId, iat, jti)))
+    throw new CommitmentProofRefusedError("record_v7_decision_binding");
   const { gate, route } = checkContent(digestVersion, c, issuerAid, decisionId, { namespace: opts.namespace });
   const entries = c.explanation ?? [];
   const person = route !== "person_decided" ? undefined : entries.find((e) => e.kind === PERSON_DECISION_KIND);

@@ -111,19 +111,9 @@ func VerifyCommitmentProof(issuerAID string, proof []byte, opts CommitmentProofO
 	}
 	c := p.commitment
 	row, _ := commitmentRow(version)
-	// The env is the chain's, never the proof's word for it: the placement in the decision id names it.
-	if row.gateV2 && bound != "" && !envIsThePlacements(*c.Env, bound) {
-		return none, proofRefused("env_not_the_placements")
-	}
-	// GateV2 is nil for a v5/v6 record: their projection refused one.
-	route, err := CheckPersonDecisionRecord(c.GateV2, c.Action, c.Explanation, issuerAID, bound, opts.Namespace)
+	route, err := checkRecordContent(version, c, issuerAID, bound, opts.Namespace)
 	if err != nil {
 		return none, proofRule(err, "commitment_unreadable")
-	}
-	if c.Selection != nil {
-		if res := VerifySelection(*c.Selection, c.Explanation, c.Action); !res.OK() {
-			return none, proofRefused(res.Result)
-		}
 	}
 	report := CommitmentProofReport{Verified: true, DecisionID: bound, Route: route, DigestVersion: version.String()}
 	if row.gateV2 {

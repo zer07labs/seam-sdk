@@ -461,13 +461,14 @@ function decisionIdV2(decisionId: string): DecisionIdV2 | null {
 
 /** The env of a record that carries one is the chain's, never the record's word for it: its decision id is a v2
  * id, and the placement in that id names the env. */
-export function checkEnvIsThePlacements(version: CommitmentDigestVersion, c: Commitment, decisionId: string): void {
+function checkEnvIsThePlacements(version: CommitmentDigestVersion, c: Commitment, decisionId: string): void {
   if (carriesGateV2AndEnv(version) && decisionIdV2(decisionId)?.env !== c.env) refuse("env_not_the_placements");
 }
 
 /** The checks on a record whose digest is already verified: its voter records, its Gate seal kind, the person
- * route and the recomputed selection. `bound` is the decision id the token's `jti` names, or `null`; without
- * it a person's decision refuses. Throws {@link CommitmentRefusedError} with the failed rule. */
+ * route and the recomputed selection, and that its env is the one its decision id places it in. `bound` is the
+ * decision id the token's `jti` names, or `null`; without it a person's decision refuses. Throws
+ * {@link CommitmentRefusedError} with the failed rule. */
 export function checkContent(
   version: CommitmentDigestVersion,
   c: Commitment,
@@ -481,6 +482,7 @@ export function checkContent(
   const asked = opts.decision;
   // Two names for one decision must agree, or one of them is for another record.
   if (named !== null && asked !== undefined && (named[0] !== asked[0] || named[1] !== asked[1])) refuse("WrongDecision");
+  if (bound !== null) checkEnvIsThePlacements(version, c, bound);
   // The person rule names its own session mismatch, so the voter check leaves that entry to it.
   const voters = commitmentVotersFailure(entries, issuerAid, named ?? asked, {
     personReader: true,
@@ -497,6 +499,9 @@ export function checkContent(
   if (present(c.selection)) {
     const selection = verifySelection(c.selection, entries, c.action);
     if (!selection.ok) refuse(selection.result);
+  } else if (ROWS[version].gateV2AndEnv && present(c.selection_digest)) {
+    // The runtime computes field 9 from the block, so a digest given alone hides the block.
+    refuse("selection_without_its_block");
   }
   return { gate, route };
 }
