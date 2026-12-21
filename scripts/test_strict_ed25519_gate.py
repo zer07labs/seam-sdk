@@ -109,6 +109,29 @@ def test_a_test_module_and_a_comment_are_not_read(tree: Path):
     assert done.returncode == 0, done.stderr
 
 
+def test_many_attributes_before_no_module_read_in_linear_time():
+    # CodeQL (py/redos): `(?:#\[.*\]\n)*` under re.S could take each attribute line two ways.
+    sys.path.insert(0, str(SCRIPT.parent))
+    try:
+        import check_strict_ed25519 as gate
+    finally:
+        sys.path.pop(0)
+    text = "#[cfg(test)]\n" + "#[a]\n" * 40 + "fn f() {}\n"
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, check_strict_ed25519 as g; g._RUST_TESTS.sub(g._blank, sys.argv[1])",
+            text,
+        ],
+        cwd=SCRIPT.parent,
+        timeout=10,
+        capture_output=True,
+    )
+    assert done.returncode == 0, done.stderr
+    assert gate._RUST_TESTS.sub(gate._blank, text) == text
+
+
 def test_ci_runs_the_check_and_this_file():
     ci = yaml.safe_load((REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
     runs = [s.get("run", "") for s in ci["jobs"]["workflow-guards"]["steps"]]
