@@ -81,7 +81,7 @@ Branch `security-q1-tls-seed-keyperms` off main `44e1373`. One PR. Plan: `plans/
 
 ## Repo map (security-q1)
 - `python/seam_sdk/client.py:387-411` `SeamClient.connect` (channel choice); `:241-262` `Agent` (seed attr, repr seed-free).
-- `python/seam_sdk/aio.py:172-190` async `connect` (`grpc.aio.*_channel(..., interceptors=)`).
+- `python/seam_sdk/aio.py:189-207` async `connect` (`grpc.aio.*_channel(..., interceptors=)`).
 - `python/seam_sdk/admin.py:435-478` `SeamAdminClient.connect` (bearer/DPoP interceptor over channel).
 - `python/seam_sdk/identity.py:164-191` `_read_and_validate` (shared by `load_identity_file` :93 / `load_identity_facts` :112); `:54` `IdentityFileError`.
 - `python/seam_sdk/errors.py` — import-light, roster-diffed by seam-adapters: add NO SeamError subclass.
@@ -290,8 +290,8 @@ sibling reads: the protos via `buf`, `../seam-runtime/docs/**`, `../seam-runtime
 | `python/seam_sdk/_gen/seam/api/v1/seam_pb2.pyi` | `SessionStep.collective_outcome` in the Python stubs — generated, never surfaced. Cited by symbol for the same reason as the row above; it carried `:289,297` until round 3, in direct violation of that rule and of `test_no_document_line_anchors_into_a_generated_file`, which it evaded **only** because a comma-list matches `CITATION` not at all. The rule was stated one row up and broken the next. |
 | `python/seam_sdk/client.py:1109`, `ts/src/client.ts:2135` | `submit_commit` / `submitCommit` return a `SessionStep` — the caller Phase 3 exists for. |
 | `python/tests/test_collective_outcome.py`, `ts/tests/collective_outcome.test.ts` | `DecisionResponse` cases only. **Phase 3** adds the `SessionStep` cases (absent ⇒ none; `UNSPECIFIED` ⇒ raise; unknown ⇒ raise; non-commit step ⇒ none). Drive red first. |
-| `python/seam_sdk/client.py:1009` + `python/seam_sdk/client.py:1064` · `python/seam_sdk/aio.py:700` + `python/seam_sdk/aio.py:755` · `ts/src/client.ts:1983` + `ts/src/client.ts:2044` | `submit_evaluation` / `submit_objection` — **already delivered** by `c49d005`. Do not re-plan. Written as six separate citations rather than three comma-lists, because a comma-list matches `CITATION` **not at all**: `` `…:723,759` `` was wrong twice in a row — once before this phase and once *inside the commit whose message claims it shifted every citation below `:239`* — and nothing ever said so. |
-| `python/seam_sdk/client.py:1045-1046` · `python/seam_sdk/aio.py:738-739` · `ts/src/client.ts:1896` | `confidence` presence mapping — `None` ⇒ field-absent, never `0.0`. Correct in both languages; pinned by `python/tests/test_evaluation_confidence.py:55,64,87,100` and `ts/tests/evaluation.test.ts:59,70,85,93`. |
+| `python/seam_sdk/client.py:1009` + `python/seam_sdk/client.py:1064` · `python/seam_sdk/aio.py:733` + `python/seam_sdk/aio.py:788` · `ts/src/client.ts:1983` + `ts/src/client.ts:2044` | `submit_evaluation` / `submit_objection` — **already delivered** by `c49d005`. Do not re-plan. Written as six separate citations rather than three comma-lists, because a comma-list matches `CITATION` **not at all**: `` `…:723,759` `` was wrong twice in a row — once before this phase and once *inside the commit whose message claims it shifted every citation below `:239`* — and nothing ever said so. |
+| `python/seam_sdk/client.py:1045-1046` · `python/seam_sdk/aio.py:771-772` · `ts/src/client.ts:1896` | `confidence` presence mapping — `None` ⇒ field-absent, never `0.0`. Correct in both languages; pinned by `python/tests/test_evaluation_confidence.py:55,64,87,100` and `ts/tests/evaluation.test.ts:59,70,85,93`. |
 > **Read every row below as *as at plan time*, 2026-08-31, unless the row says otherwise.** Some
 > were updated mid-run and some were not, which is worse than either — an unstamped map invites a
 > reader to treat a stale row as current. The rows known to have moved since are corrected inline.
@@ -4510,7 +4510,7 @@ a solo verify gate — no batching, since no two adjacent phases are both tagged
 - `python/seam_sdk/client.py:1418-1424` — sync `verify_party_anchor`, the primary wrapper to
   change; `python/seam_sdk/client.py:194` has `DEFAULT_TIMEOUT_S = 2.0`, the method's timeout
   default.
-- `python/seam_sdk/aio.py:1118-1126` — the async twin, hand-duplicated (no shared base class) —
+- `python/seam_sdk/aio.py:1151-1159` — the async twin, hand-duplicated (no shared base class) —
   must change in lockstep: `python/tests/test_client_parity.py:64-79`'s
   `test_the_two_clients_agree_on_each_verbs_signature` compares parameter lists in order, so a
   half-done change reddens it, not just a names-only check.

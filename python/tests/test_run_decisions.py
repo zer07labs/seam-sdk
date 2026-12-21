@@ -211,3 +211,71 @@ def test_aio_cancel_ends_the_call(server):
             return await asyncio.to_thread(servicer.ended.wait, 10)
 
     assert asyncio.run(scenario())
+
+
+def test_aio_iterating_after_cancel_ends_cleanly(server):
+    _, addr = server
+
+    async def scenario():
+        async def frames():
+            yield _nonces(1, 1)
+            await asyncio.sleep(30)
+
+        async with aio.SeamClient.connect(addr) as client:
+            stream = client.run_decisions(frames())
+            async for answer in stream:
+                assert answer.id == 1
+                break
+            stream.cancel()
+            return [answer async for answer in stream]
+
+    assert asyncio.run(scenario()) == []
+
+
+@pytest.mark.parametrize("kind", ["async", "sync"])
+def test_aio_an_error_in_the_callers_frames_reaches_the_caller(server, kind):
+    """Not a bare ``CancelledError``, which would look like the caller's own task was cancelled."""
+    _, addr = server
+
+    async def async_frames():
+        yield _nonces(1, 1)
+        raise ValueError("no more frames")
+
+    def sync_frames():
+        yield _nonces(1, 1)
+        raise ValueError("no more frames")
+
+    async def scenario():
+        async with aio.SeamClient.connect(addr) as client:
+            async for _ in client.run_decisions(
+                (async_frames if kind == "async" else sync_frames)()
+            ):
+                pass
+
+    with pytest.raises(ValueError, match="no more frames"):
+        asyncio.run(scenario())
+
+
+def test_aio_cancelling_the_callers_own_task_still_cancels_it(server):
+    _, addr = server
+
+    async def scenario():
+        first = asyncio.Event()
+
+        async def frames():
+            yield _nonces(1, 1)
+            await asyncio.sleep(30)
+
+        async with aio.SeamClient.connect(addr) as client:
+
+            async def consume():
+                async for _ in client.run_decisions(frames()):
+                    first.set()
+
+            task = asyncio.create_task(consume())
+            await asyncio.wait_for(first.wait(), 10)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, 10)
+
+    asyncio.run(scenario())

@@ -27,7 +27,7 @@ than trusting a summary here.
 
 - `grpc.aio` registers one interceptor object for one call kind, so `AioTenantInterceptor` only ever covered
   unary calls. No streaming call existed on the async client before `run_decisions`. `SeamClient.connect(tenant=)`
-  now covers every kind. If you build your own aio channel, pass `interceptors=aio_tenant_interceptors(tenant)`.
+  now covers every kind. On your own aio channel, pass `interceptors=aio_tenant_interceptors(tenant)`: `AioTenantInterceptor` is now unary only and lost `intercept_unary_stream`, `intercept_stream_unary` and `intercept_stream_stream`.
 
 ### Changed
 

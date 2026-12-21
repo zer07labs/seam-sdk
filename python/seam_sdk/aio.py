@@ -96,10 +96,17 @@ async def _reopen_once_on_drain(attempt: Callable[[], Awaitable[_T]]) -> _T:
 
 class _MappedStream:
     """Wrap a ``grpc.aio`` streaming call so errors raised DURING consumption map to typed
-    ``SeamRpcError``s — streaming failures surface at iteration time, not call time."""
+    ``SeamRpcError``s — streaming failures surface at iteration time, not call time.
+
+    ``grpc.aio`` reports every locally ended call as a bare ``CancelledError``, which reads as "your
+    own task was cancelled". So after :meth:`cancel` the iteration ends cleanly, and an error raised
+    by the caller's request iterable (kept in ``request_error``) is raised as itself. A cancellation
+    of the consuming task still propagates."""
 
     def __init__(self, call):
         self._call = call
+        self._cancelled = False
+        self.request_error: Optional[Exception] = None
 
     def __aiter__(self):
         return self._aiter()
@@ -110,8 +117,18 @@ class _MappedStream:
                 yield item
         except grpc.RpcError as e:
             raise map_rpc_error(e) from e
+        except asyncio.CancelledError:
+            # ``Task.cancelling`` is 3.11+; on 3.10 the two causes are told apart by the flags alone.
+            cancelling = getattr(asyncio.current_task(), "cancelling", None)
+            if cancelling is not None and cancelling():
+                raise
+            if self.request_error is not None:
+                raise self.request_error from None
+            if not self._cancelled:
+                raise
 
     def cancel(self) -> bool:
+        self._cancelled = True
         return self._call.cancel()
 
 
@@ -610,8 +627,24 @@ class SeamClient:
 
         ``timeout`` bounds the WHOLE stream and is absent by default; bound one frame with its
         ``timeout_ms``. Not a coroutine: iterate the result with ``async for``. Its
-        ``cancel()`` ends the call; leaving the loop early does not."""
-        return self._coord.RunDecisions(frames, timeout=timeout)
+        ``cancel()`` ends the call; leaving the loop early does not. An error raised by ``frames``
+        ends the call and is raised, as itself, while you iterate."""
+        stream: Optional[_MappedStream] = None
+
+        async def sent():
+            try:
+                if hasattr(frames, "__aiter__"):
+                    async for frame in frames:
+                        yield frame
+                else:
+                    for frame in frames:
+                        yield frame
+            except Exception as e:
+                stream.request_error = e
+                raise
+
+        stream = self._coord.RunDecisions(sent(), timeout=timeout)
+        return stream
 
     async def run_decision_resending(
         self,
