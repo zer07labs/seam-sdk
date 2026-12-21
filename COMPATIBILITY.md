@@ -959,7 +959,7 @@ only thing a digest does.
 The guard is `uintSlot` (`ts/src/bytes.ts:72`), which already governed the v3 record digest;
 `u64le`/`u32le` (`ts/src/crypto.ts:1095`) now route through it, so v2 and the attestation framing get
 the rule that was always written for them. Python got the same treatment: `_uint_slot`
-(`python/seam_sdk/crypto.py:1119`) was `_v3_uint`, and `record_digest_v2` shared it (both v2 and v3
+(`python/seam_sdk/crypto.py:1124`) was `_v3_uint`, and `record_digest_v2` shared it (both v2 and v3
 are now deleted; `record_digest_v4` uses it). Every
 "before" below was measured against the pre-fix build, not inferred.
 

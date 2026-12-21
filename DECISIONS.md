@@ -716,7 +716,7 @@ wrong answers rather than misses:
 - **In a table row the subject wins.** `PROGRESS.md`'s repo-map row for `python/seam_sdk/crypto.py`
   names `python/seam_sdk/admin.py:153` mid-sentence and then continues with four more bare
   references, all of which are crypto.py. Binding them to the nearer citation reports
-  `python/seam_sdk/crypto.py:1147` as past-EOF — it is `_opt_bytes`, and the claim is true.
+  `python/seam_sdk/crypto.py:1152` as past-EOF — it is `_opt_bytes`, and the claim is true.
 - **Inheritance must not cross a line.** `PROGRESS.md` writes `p1a:103-107` followed by bare
   companions, where `p1a` is a shorthand alias for a sibling-repo spec and not a path at all. A
   paragraph-scoped resolver walks past it and binds those references to whatever file the previous
@@ -3891,7 +3891,7 @@ runtime change that touches either spec or a manifest-tracked message. Tracked i
   majority among the SDKs. The runtime itself has a rule, and six readers that agree with each other but not
   with the runtime still give a caller the wrong answer.
 - **The rule.** `exp` and `iat` are JSON integers in int64 (Go: `exp, ok := jsonInt64(rawClaims["exp"])`,
-  `go/crypto/crypto.go:635`). A token is expired iff `exp < now - 30` and not yet
+  `go/crypto/crypto.go:643`). A token is expired iff `exp < now - 30` and not yet
   valid iff `iat > now + 30`. `ver` is exactly `aitp/0.3`. Source: `aitp-0.25.2/src/tct/verifier.rs`, which the
   runtime calls.
 - **Where the runtime has no rule, the stricter reading wins.** Examples: the runtime's proof parser reads the

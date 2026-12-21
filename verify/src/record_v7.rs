@@ -1291,9 +1291,11 @@ pub(crate) fn statement_signed_by(
     }
     let (payload, sig) = parse_tct(token).ok_or("not a token of the known form (token_header)")?;
     let signed = &token[..token.iter().rposition(|b| *b == b'.').unwrap_or(0)];
-    ed25519_dalek::VerifyingKey::from_bytes(key)
-        .and_then(|k| k.verify_strict(signed, &ed25519_dalek::Signature::from_bytes(&sig)))
+    let vk = ed25519_dalek::VerifyingKey::from_bytes(key)
         .map_err(|e| format!("{e} (token_signature)"))?;
+    if !crate::verify::ed25519_verify_strict(&vk, signed, &sig) {
+        return Err("signature does not verify (token_signature)".into());
+    }
     let claims = crate::commitment::parse_no_duplicate_keys(&payload)
         .map_err(|e| format!("{e} (token_payload)"))?;
     select_from_ext(&claims["ext"]).map_err(|r| r.to_string())
@@ -1429,7 +1431,10 @@ fn check_env_is_the_placements(
     chain_env: Option<&str>,
     decision_id: &str,
 ) -> Result<(), String> {
-    if !matches!(version, CommitmentDigestVersion::V7 | CommitmentDigestVersion::V8) {
+    if !matches!(
+        version,
+        CommitmentDigestVersion::V7 | CommitmentDigestVersion::V8
+    ) {
         return Ok(());
     }
     let placed = DecisionIdV2::parse(decision_id).ok();
