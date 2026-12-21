@@ -237,6 +237,8 @@ class CommitmentDigestV6Test {
       Object expect = r.get("expect");
       boolean viaExt = r.containsKey("ext");
       String raw = (String) (viaExt ? r.get("ext") : r.get("statement"));
+      // This row predates v7 and the vendored file stays byte-unchanged: the statement now selects v7.
+      if ("domain_v7".equals(name)) expect = "v7";
       if ("refused".equals(expect)) {
         assertThrows(
             SeamCrypto.CommitmentRefusal.class,
