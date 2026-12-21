@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -144,8 +143,12 @@ type Commitment struct {
 	// With nil Trailers, VerifyTCT under v6 rebuilds the trailer run from GateBody, GoverningDocSha256 and
 	// Env (ServedCommitmentTrailers) and decodes it under every v6 rule, so field 10 is still its own Gate
 	// digest over the body. v5 refuses either. nil = absent. Setting either beside Trailers is refused.
+	// v7 refuses a GateBody and requires Env.
 	GateBody []byte  `json:"-"`
 	Env      *string `json:"-"`
+	// GateV2 is the exact Gate body v2 or v3 a v7 record seals (`Commitment.gate_v2 = 15` on the wire). v7
+	// requires it and takes field 10 from it; v5 and v6 refuse it (gate_body_v2_outside_v7).
+	GateV2 []byte `json:"-"`
 }
 
 // ExplanationEntry is one sealed explanation entry, in the order the runtime accepted it. Kind is the
@@ -455,49 +458,33 @@ func commitmentExplanationDigest(c Commitment) ([]byte, error) {
 // hashed. v1-v4 are deleted, not dual-verified. Mirrors the runtime
 // byte-for-byte.
 func seamCommitmentDigest(c Commitment) (string, error) {
-	ed, err := commitmentExplanationDigest(c)
-	if err != nil {
+	if _, err := commitmentExplanationDigest(c); err != nil {
 		return "", err
 	}
-	var out []byte
-	for _, f := range []string{CommitmentDigestDomain, c.ID, c.Action, c.Authority} {
-		out = be64Frame(out, []byte(f))
-	}
-	if c.Supersedes == nil {
-		out = append(out, 0x00)
-	} else {
-		out = append(out, 0x01)
-		out = be64Frame(out, []byte(*c.Supersedes))
-	}
-	for _, f := range [][]byte{[]byte(c.AuthMethod), []byte(c.TrustBasis), []byte(c.Committer), ed} {
-		out = be64Frame(out, f)
-	}
-	sel, err := selectionSlot(c)
+	f, err := v5Fields(c)
 	if err != nil {
 		return "", err
 	}
 	for _, slot := range []struct {
 		name string
 		d    []byte
-	}{{"selection_digest", sel}, {"certificate_digest", c.CertificateDigest}, {"governing_doc_sha256", c.GoverningDocSha256}} {
-		if slot.d == nil {
-			out = append(out, 0x00)
-			continue
-		}
-		if len(slot.d) != sha256.Size {
+	}{{"selection_digest", f.SelectionDigest}, {"certificate_digest", f.GateDigest}, {"governing_doc_sha256", f.GoverningDocSha256}} {
+		if slot.d != nil && len(slot.d) != sha256.Size {
 			return "", fmt.Errorf("%s must be %d bytes, got %d", slot.name, sha256.Size, len(slot.d))
 		}
-		out = append(out, 0x01)
-		out = be64Frame(out, slot.d)
 	}
-	sum := sha256.Sum256(out)
-	return hex.EncodeToString(sum[:]), nil
+	return CommitmentDigest(CommitmentV5, c, f)
 }
 
 // hasDuplicateKey reports whether any JSON object anywhere in raw repeats a key, or raw is not exactly
 // one well-formed JSON value. encoding/json keeps the LAST of two equal keys, so a token could carry a
 // statement another parser reads differently; the verifier refuses it instead of picking one.
 func hasDuplicateKey(raw []byte) bool {
+	// json.Valid limits the nesting depth. The walk below recurses, so without this a token of only opening
+	// brackets would exhaust the stack.
+	if !json.Valid(raw) {
+		return true
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	var walk func() bool // false on a duplicate or malformed input
 	walk = func() bool {
@@ -566,15 +553,20 @@ func hasDuplicateKey(raw []byte) bool {
 // ["aitp.attestation"], and `ext` is exactly the statement plus the certificate member, where the
 // statement is {"type": "seam:commitment", "commitment_digest": "<64 lowercase hex>"}, whose digest must
 // equal `seam-commitment-digest:v5` of this exact commitment — the decided content, the committer, and
-// the sealed explanation. A statement that also carries
-// "commitment_digest_domain": "seam-commitment-digest:v6" selects v6 instead (SelectCommitmentVersion),
-// and the digest is recomputed under v6 only, with fields 10-12 from c.Trailers. A repeated JSON key anywhere in the header or payload
+// the sealed explanation. A statement that also carries "commitment_digest_domain" selects the version that
+// domain names instead, "seam-commitment-digest:v6" or "seam-commitment-digest:v7" (SelectCommitmentVersion),
+// and the digest is recomputed under that version only: v6 takes fields 10-12 from c.Trailers, v7 takes them
+// from c.GateV2, c.GoverningDocSha256 and c.Env. A repeated JSON key anywhere in the header or payload
 // refuses the token, and a digest carried in `grants` (the retired v2 shape) does not verify.
+//
 // Explanation entries that disagree with a published ExplanationDigest, an unknown kind, or a
-// non-canonical confidence verify false, and so does an explanation carrying a person_decision entry (a
-// person's decision exists only in a v7 record, which VerifyTCT does not read). When c.Selection is set, the winner is recomputed from
-// c.Explanation (VerifySelection) and must verify; a block with nil Explanation fails closed. Any
-// malformed/forged input fails closed (returns false), never panics.
+// non-canonical confidence verify false. A person's decision exists only in a v7 record: under v5 and v6 an
+// explanation carrying a person_decision entry verifies false. Under v7 the record's voters, its Gate body
+// and its person_decision entry are checked too (CheckPersonDecisionRecord), a nil Explanation is read as no
+// entries, and a record a person decided needs its decision id, so it verifies only through
+// VerifyTCTSealedAt. When c.Selection is set, the winner is recomputed from c.Explanation (VerifySelection)
+// and must verify; a block with nil Explanation fails closed. Any malformed/forged input fails closed
+// (returns false), never panics.
 func VerifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64) bool {
 	return verifyTCT(issuerAID, tctJWS, c, nowS, nil)
 }
@@ -602,86 +594,81 @@ type sealedFor struct {
 	sealedAtMs uint64
 }
 
-func verifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64, sealed *sealedFor) bool {
+// tctEnvelope is what a verified TCT says about its record: the seal second, the raw `jti`, and the raw `ext`
+// that holds the statement.
+type tctEnvelope struct {
+	iat int64
+	jti json.RawMessage
+	ext json.RawMessage
+}
+
+// readTCTEnvelope verifies everything about a TCT except the commitment it seals: VerifyTCT steps 1-4, then
+// the self-attestation shape. It refuses with a *Refusal naming the rule. The statement is not read here.
+func readTCTEnvelope(issuerAID, tctJWS string, nowS int64) (tctEnvelope, error) {
+	var none tctEnvelope
 	parts := strings.Split(tctJWS, ".")
 	if len(parts) != 3 {
-		return false
-	}
-	headerBytes, err := b64urlDecode(parts[0])
-	if err != nil {
-		return false
+		return none, refuse("tct_not_compact_jws")
 	}
 	payloadBytes, err := b64urlDecode(parts[1])
-	if err != nil {
-		return false
+	if err != nil || hasDuplicateKey(payloadBytes) {
+		return none, refuse("tct_unverified")
 	}
-	sig, err := b64urlDecode(parts[2])
-	if err != nil {
-		return false
+	var payload map[string]any
+	var rawClaims map[string]json.RawMessage
+	if json.Unmarshal(payloadBytes, &payload) != nil || json.Unmarshal(payloadBytes, &rawClaims) != nil {
+		return none, refuse("tct_payload_shape")
 	}
-	if hasDuplicateKey(headerBytes) || hasDuplicateKey(payloadBytes) {
-		return false
-	}
-	var header, payload map[string]any
-	if json.Unmarshal(headerBytes, &header) != nil || json.Unmarshal(payloadBytes, &payload) != nil {
-		return false
+	ext, ok := payload["ext"].(map[string]any)
+	if !ok {
+		return none, refuse("tct_payload_shape")
 	}
 	// (1) + (2) The seal-key certificate, read before the signature is checked (the token's signer is
 	// only known once the certificate names it), verified under the PINNED issuer.
-	peekedExt, _ := payload["ext"].(map[string]any)
-	peeked, ok := peekedExt[SealKeyCertExtKey]
+	member, ok := ext[SealKeyCertExtKey]
 	if !ok {
-		return false
+		return none, refuse("tct_unverified")
 	}
-	certBytes, certSig, ok := sealKeyCertMember(peeked)
+	certBytes, certSig, ok := sealKeyCertMember(member)
 	if !ok {
-		return false
+		return none, refuse("tct_unverified")
 	}
 	cert, ok := VerifySealKeyCert(issuerAID, certBytes, certSig)
 	if !ok {
-		return false
+		return none, refuse("seal_key_cert_unverified")
 	}
-	// (3) The token is a self-attestation by the certified seal key.
-	if !ed25519.Verify(ed25519.PublicKey(cert.SealPK[:]), []byte(parts[0]+"."+parts[1]), sig) {
-		return false
+	// (3) The token is a self-attestation by the certified seal key. The signature covers the payload bytes
+	// the certificate member was read from, so the verified ext carries that same member.
+	sig, err := b64urlDecode(parts[2])
+	if err != nil || !ed25519.Verify(ed25519.PublicKey(cert.SealPK[:]), []byte(parts[0]+"."+parts[1]), sig) {
+		return none, refuse("tct_unverified")
+	}
+	headerBytes, err := b64urlDecode(parts[0])
+	if err != nil || hasDuplicateKey(headerBytes) {
+		return none, refuse("tct_unverified")
+	}
+	var header map[string]any
+	if json.Unmarshal(headerBytes, &header) != nil || header["alg"] != "EdDSA" || header["typ"] != "aitp-tct+jwt" {
+		return none, refuse("tct_header")
 	}
 	sealAID := cert.SealAID()
 	iss, _ := payload["iss"].(string)
 	sub, _ := payload["sub"].(string)
 	aud, _ := payload["aud"].(string)
 	if !(iss == sub && sub == aud && aud == sealAID) {
-		return false
+		return none, refuse("tct_subject")
 	}
 	cnf, _ := payload["cnf"].(map[string]any)
 	if jkt, _ := cnf["jkt"].(string); jkt != jwkThumbprint(cert.SealPK[:]) {
-		return false
-	}
-	verifiedExt, _ := payload["ext"].(map[string]any)
-	if !reflect.DeepEqual(verifiedExt[SealKeyCertExtKey], peeked) {
-		return false
+		return none, refuse("tct_cnf")
 	}
 	// (4) iat, an integer literal (never a float spelling), inside the certificate window, no grace.
-	var rawClaims map[string]json.RawMessage
-	if json.Unmarshal(payloadBytes, &rawClaims) != nil {
-		return false
-	}
 	iat, ok := jsonInt64(rawClaims["iat"])
-	if !ok || !cert.Covers(iat) {
-		return false
+	if !ok {
+		return none, refuse("tct_iat")
 	}
-	// Evidence grade (S-4 + P4): iat is the chained seal second and jti names the chained record.
-	if sealed != nil {
-		if sealed.sealedAtMs > math.MaxInt64 || iat != int64(sealed.sealedAtMs/1000) {
-			return false
-		}
-		want, ok := TCTJTI(sealed.decisionID, int64(sealed.sealedAtMs))
-		var jti string
-		if !ok || json.Unmarshal(rawClaims["jti"], &jti) != nil || jti != want {
-			return false
-		}
-	}
-	if header["alg"] != "EdDSA" || header["typ"] != "aitp-tct+jwt" {
-		return false
+	if !cert.Covers(iat) {
+		return none, refuse("tct_iat_outside_cert_window")
 	}
 	// This type assertion is the NORMATIVE `exp` rule for all five SDKs — `exp` must be a JSON
 	// number, so a string, a bool, null, absent, an object or an array all refuse the token. It was
@@ -691,7 +678,7 @@ func verifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64, sealed *seale
 	// TypeScript were brought here; conformance/tct_exp_extended.json is what holds them here.
 	exp, ok := payload["exp"].(float64)
 	if !ok {
-		return false
+		return none, refuse("tct_exp")
 	}
 	// The rule has to be TOTAL, and `int64(exp)` is not: the Go spec leaves the conversion
 	// implementation-defined when the value does not fit. Measured, this arm64 build saturates
@@ -701,44 +688,58 @@ func verifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64, sealed *seale
 	// Bounded explicitly instead — 2^63 is exactly representable as a float64, so this comparison is
 	// itself exact — and Python and TypeScript carry the same bound so all five still agree.
 	if exp >= 9223372036854775808.0 || exp < -9223372036854775808.0 {
-		return false
+		return none, refuse("tct_exp")
 	}
 	// Reject at/after expiry (RFC 7519), TRUNCATING toward zero to whole seconds first: for
 	// exp = N + 0.5, nowS = N is already expired. A float-precise compare would accept it and drift
 	// from the shims; flooring would differ from all four of them on a negative exp.
 	if nowS >= int64(exp) {
-		return false
+		return none, refuse("tct_expired")
 	}
 	grants, ok := payload["grants"].([]any)
 	if !ok || len(grants) != 1 || grants[0] != AttestationGrant {
-		return false
+		return none, refuse("tct_grants")
 	}
 	// Exactly the statement and the certificate member: no other namespace.
-	ext, ok := payload["ext"].(map[string]any)
-	if !ok || len(ext) != 2 {
-		return false
+	if _, ok := ext[CommitmentExtNamespace]; !ok || len(ext) != 2 {
+		return none, refuse("tct_ext_members")
 	}
-	if _, ok := ext[CommitmentExtNamespace]; !ok {
-		return false
-	}
-	// v5 or v6 is chosen by the statement's exact member set, read from the raw ext text
-	// (SelectCommitmentVersion), and the digest is recomputed under that version only: never both, never
-	// a fallback. A 2-member statement is v5, exactly as before; Trailers (if held) are checked under that
-	// version's scheme rules.
-	version, got, err := selectFromExt(rawClaims["ext"])
+	return tctEnvelope{iat: iat, jti: rawClaims["jti"], ext: rawClaims["ext"]}, nil
+}
+
+func verifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64, sealed *sealedFor) bool {
+	env, err := readTCTEnvelope(issuerAID, tctJWS, nowS)
 	if err != nil {
 		return false
 	}
-	// A person's decision (person-decision.v1, explanation kind 6) exists only in a v7 record, read under
-	// its reader rule (CheckPersonDecisionRecord). Under v5/v6 nothing re-checks its record, so an entry
-	// of that kind refuses the token, as Python's and TypeScript's verify_tct do (PersonDecisionUnchecked).
-	for _, e := range c.Explanation {
-		if e.Kind == PersonDecisionKind {
+	// Evidence grade (S-4 + P4): iat is the chained seal second and jti names the chained record.
+	decisionID := ""
+	if sealed != nil {
+		if sealed.sealedAtMs > math.MaxInt64 || env.iat != int64(sealed.sealedAtMs/1000) {
 			return false
 		}
+		want, ok := TCTJTI(sealed.decisionID, int64(sealed.sealedAtMs))
+		var jti string
+		if !ok || json.Unmarshal(env.jti, &jti) != nil || jti != want {
+			return false
+		}
+		decisionID = sealed.decisionID
 	}
-	digest, err := expectedCommitmentDigest(version, c)
+	// The version is chosen by the statement's exact member set, read from the raw ext text
+	// (SelectCommitmentVersion), and the digest is recomputed under that version only: never both, never
+	// a fallback.
+	version, got, err := selectFromExt(env.ext)
+	if err != nil {
+		return false
+	}
+	digest, err := expectedCommitmentDigestFor(version, c, sealed != nil)
 	if err != nil || got != digest {
+		return false
+	}
+	// A person's decision (person-decision.v1, explanation kind 6) exists only in a v7 record. Its voters,
+	// its Gate body and the person's entry are checked together (CheckPersonDecisionRecord). A v5/v6 record
+	// has no GateV2, so there an entry of that kind refuses the token.
+	if !personDecisionHolds(c, issuerAID, decisionID) {
 		return false
 	}
 	// Option selection (runtime 0.90.0, selection-rule.v1 §5 steps 6-9). No block means "not a selection
@@ -751,6 +752,22 @@ func verifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64, sealed *seale
 		return VerifySelection(*c.Selection, c.Explanation, c.Action).OK()
 	}
 	return true
+}
+
+// personDecisionHolds is VerifyTCT's reader rule. A v5/v6 record (no GateV2, whose digest already refused one)
+// may not carry a person_decision entry; a v7 record must pass CheckPersonDecisionRecord. v5/v6 voter records
+// are not checked here, as before v7.
+func personDecisionHolds(c Commitment, issuerAID, decisionID string) bool {
+	if c.GateV2 == nil {
+		for _, e := range c.Explanation {
+			if e.Kind == PersonDecisionKind {
+				return false
+			}
+		}
+		return true
+	}
+	_, err := CheckPersonDecisionRecord(c.GateV2, c.Action, c.Explanation, issuerAID, decisionID, nil)
+	return err == nil
 }
 
 // CallSigV4Context is the domain tag of the `Authorize` per-call proof-of-possession, v4 (#2076, runtime

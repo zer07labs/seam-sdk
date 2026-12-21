@@ -4,8 +4,8 @@ package crypto
 // conformance/v7/person_decision_records.json: each case's `proof` (seamd's REST proof JSON) is read past
 // its TCT, as a v7 reader reads it once the token is verified and bound to the file's decision_id: the
 // Gate body (`gate_v2`), the person-aware voter re-check, the seal-kind cross-check and CheckPersonRoute
-// (CheckPersonDecisionRecord). The TCT / v7 commitment digest is not verified here: the Go SDK reads no v7
-// record (its VerifyTCT stops at v6).
+// (CheckPersonDecisionRecord). The TCT and the v7 commitment digest are checked over the same records in
+// commitment_proof_test.go.
 //
 // Each case is the verdict the runtime's own verifier gives the record: a route, or a rule. The voter
 // failures keep the runtime's names (BadSignature); the two records whose person decision names another
@@ -260,8 +260,7 @@ func signV6TCT(t *testing.T, seedHex string, c Commitment) (issuerAID, jws strin
 	return issuerAID, signRawTCT(t, seedHex, raw)
 }
 
-// A person's decision exists only in a v7 record. VerifyTCT reads v5/v6, where nothing re-checks the
-// entry's record, so an issuer-signed v5 or v6 statement over an explanation carrying one is refused
+// A person's decision exists only in a v7 record. Under v5 and v6 nothing re-checks the entry's record, so an issuer-signed v5 or v6 statement over an explanation carrying one is refused
 // (Python and TypeScript verify_tct: PersonDecisionUnchecked). The control is the same commitment with the
 // entry as an evaluation: the token machinery itself verifies.
 func TestVerifyTCTRefusesAPersonDecisionUnderV5AndV6(t *testing.T) {

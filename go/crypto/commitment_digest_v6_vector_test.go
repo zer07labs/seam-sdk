@@ -359,6 +359,10 @@ func TestCommitmentTrailersSchemeFree(t *testing.T) {
 	}
 }
 
+// The v6 file's `domain_v7` row predates the v7 record format and the file stays byte-unchanged: that
+// statement now selects v7. The v7 vector owns the v7 selection rows.
+const v6RowSupersededByV7 = "domain_v7"
+
 func TestCommitmentStatementSelection(t *testing.T) {
 	v := loadV6(t)
 	for _, r := range v.StatementSelection {
@@ -372,6 +376,12 @@ func TestCommitmentStatementSelection(t *testing.T) {
 				got, err = SelectCommitmentVersion([]byte(*r.Ext))
 			default:
 				t.Fatal("a row carries exactly one of statement / ext")
+			}
+			if r.Name == v6RowSupersededByV7 {
+				if err != nil || got != CommitmentV7 {
+					t.Fatalf("selected %s, %v; want v7", got, err)
+				}
+				return
 			}
 			switch r.Expect {
 			case "refused":
