@@ -3448,7 +3448,9 @@ public final class SeamCrypto {
    * audience)}; when {@code decision} is given, that is the records' own; and each record re-checks
    * ({@link #verifyVoterRecord}). An explanation with no voter-kind entries passes. {@code
    * content_digest} is not re-derived: what it covers is not in the commitment. Twin of Python {@code
-   * verify_commitment_voters}.
+   * verify_commitment_voters}. One component check, not a verdict on a record: {@code true} says
+   * nothing about the token, the commitment digest or a v8 record's content state; that verdict is
+   * {@link #verifyTct}'s or {@link CommitmentProof#verifyCommitmentProof}'s.
    *
    * <p><b>Fails closed on a person's decision</b>: any {@code person_decision} entry is refused here.
    * Only person-decision.v1's reader rule rebuilds its {@code content_digest}; a reader that runs it

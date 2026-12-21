@@ -1406,6 +1406,7 @@ class SeamClient:
         *,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> bool:
+        """Async twin of :meth:`seam_sdk.SeamClient.verify_commitment`: the runtime's answer, relayed."""
         return (
             await self._trust.VerifyCommitment(
                 pb.VerifyCommitmentRequest(
@@ -1492,7 +1493,8 @@ class SeamClient:
     ) -> bool:
         """Async twin of :meth:`seam_sdk.SeamClient.verify_decision` — zero-server-trust local TCT
         verification against the caller-pinned issuer; raises :class:`IssuerMismatchError` on an
-        attempted key substitution. ``sealed_at_ms`` is the evidence-grade binding, as there."""
+        attempted key substitution. ``True`` only when nothing is missing, as there. ``sealed_at_ms`` is
+        the evidence-grade binding, as there."""
         proof = await self.get_commitment_proof(
             decision_id, credential=credential, clearance=clearance, timeout=timeout
         )

@@ -1788,7 +1788,11 @@ class SeamClient:
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> bool:
         """Server-side verification of a rooted commitment (the ``SeamTrust`` path). For zero-server-trust
-        verification prefer :meth:`verify_decision`, which verifies locally against a pinned issuer."""
+        verification prefer :meth:`verify_decision`, which verifies locally against a pinned issuer.
+
+        The runtime's answer, relayed (``VerifyResponse.valid``), not a verdict this SDK reached. The message
+        this sends carries no v8 ``items`` or ``requester`` (fields 16 and 17 are not in these stubs), so the
+        runtime reads none, and ``True`` on a v8 commitment holds only for a record with no items."""
         return self._trust.VerifyCommitment(
             pb.VerifyCommitmentRequest(
                 commitment=commitment, signed_artifact=signed_artifact
@@ -1874,8 +1878,9 @@ class SeamClient:
         cannot substitute its own key. Get the issuer once via `issuer_aid()` and pin it; never trust the
         per-response issuer as the verification anchor.
 
-        Returns ``True`` iff the rooted TCT is cryptographically valid for the pinned issuer, ``False`` for
-        an ordinary invalid decision. Raises :class:`IssuerMismatchError` when the proof's issuer AID does
+        Returns ``True`` iff the rooted TCT is cryptographically valid for the pinned issuer and nothing is
+        missing (:func:`~seam_sdk.crypto.verify_tct`: a v8 record whose items are not shown is ``False``),
+        ``False`` for an ordinary invalid decision. Raises :class:`IssuerMismatchError` when the proof's issuer AID does
         not match `expected_issuer` — a distinct security signal (an attempted key substitution), never
         downgraded to a bland ``False``. Mirrors the Rust reference's distinct ``ClientError::Crypto``.
 

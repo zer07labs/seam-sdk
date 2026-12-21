@@ -670,6 +670,18 @@ impl ContentState {
         }
     }
 
+    /// The words a reader shows for this state (v8 SPEC §10).
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Erased => "erased",
+            Self::UnknownItem => "not verified: unknown item",
+            Self::NotShown => "items present, not shown",
+            Self::Missing => "content missing",
+            Self::NotAvailableNow => "content not available now",
+            Self::Complete => "complete",
+        }
+    }
+
     /// The state another reader reported. `None` for a word from a later version, which is never
     /// complete.
     pub fn from_word(word: &str) -> Option<Self> {

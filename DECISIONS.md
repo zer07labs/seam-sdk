@@ -3943,3 +3943,19 @@ runtime change that touches either spec or a manifest-tracked message. Tracked i
   reported to the format owner; the frozen vectors are unchanged.
 - **An unknown critical item** is a refusal in the SDKs and the state `unknown_item` in the runtime
   (`content_state` in seam-trust-aitp, same branch). Neither is a yes.
+
+## 2026-12-21 — audit 185's seven reader traps, checked in every language (finish-raft/sdk-readers)
+
+- **Two faults on one public form, an unknown item one of them.** The page orders step 3 (route, selection,
+  voters) before step 6 (unknown item); the runtime raises `unknown_item` while the digest is computed
+  (`sealed_v8.rs`), and Go, TS, Java, Kotlin and Python meet it there too. All SDKs keep the runtime's order;
+  either answer is a refusal, never `not_shown` and never a bad signature. A Python reorder to the page's order
+  was tried and dropped: it changed eight frozen public_form cases away from their `digest_mismatch`.
+- **A `raw` of JSON null** in `items` or `requester` is `json_field` in Python too (it read as left out).
+- **Rust CLI exit codes.** `seam-verify` exits 3 for a verified record that is not an answer (`not_shown`) and
+  4 for an unknown critical item; 2 stays the signature and form failure, 0 only verified and complete.
+- **An empty cert or a sig not 64 bytes.** A record that resolves a listed certificate built this way is
+  `record_v7_cert_splice` in Rust: the library checks it (`replay_record_without_binding`), as the page says
+  (sealed-entry-v8 SPEC.md:533), the runtime does (audit-185 F6), and vector `certificate_signature_63_bytes`
+  expects. A certificate entry with such a body stays `record_v7_cert_entry`, as the runtime's entry reader
+  answers. The other five languages read no record body.

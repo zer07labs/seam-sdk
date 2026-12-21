@@ -14,7 +14,8 @@ import { checkProof, readSigned, type TokenReader } from "../src/commitment_proo
 import * as reader from "../src/commitment_reader.js";
 import { toSeamError } from "../src/errors.js";
 import * as seam from "../src/index.js";
-import { readPublicObjects } from "../src/items.js";
+import { ITEMS_HASH_NONE, readPublicObjects, REQUESTER_HASH_NONE } from "../src/items.js";
+import { CommitmentSchema } from "../gen/seam/api/v1/seam_pb.js";
 import { mintSealKeyTct, untaggedAid } from "./seal_key_mint.js";
 
 type Row = Record<string, any>;
@@ -533,5 +534,154 @@ test("errors: 7 cases; a final refusal is typed, and no retry helper sends it ag
       (x) => x === e,
     );
     assert.equal(calls, c.client_may_retry ? 3 : 1, c.reason_code);
+  }
+});
+
+// ── audit 185: the traps an outside audit found in the runtime's v8 readers ─────────────────────────
+
+const caseNamed = (name: string): Row => PUBLIC.find((x) => x.name === name)!;
+const statementOf = (c: Row): Row =>
+  JSON.parse(Buffer.from(c.fields.signed_artifact.split(".")[1], "base64url").toString("utf8")).ext[seam.COMMITMENT_EXT_KEY];
+
+test("audit 185 trap 1 and 7: this SDK decodes no record body and no certificate of an entry; a record export is refused", () => {
+  // There is no reader of a record's bytes here, so no `record_too_long` and no `record_cert_splice` to apply:
+  // the proof reader reads the commitment's JSON (commitmentFrom), and a record export is refused whole.
+  for (const c of [caseNamed("nothing"), caseNamed("raw_items_only")]) {
+    const proof = { ...sealed(c), record_export: [1, 2, 3] };
+    assert.deepEqual(outcome(() => verify(proof)), { rule: "record_export" }, c.name);
+  }
+  for (const name of Object.keys(seam)) assert.doesNotMatch(name, /record_?(body|bytes|export)|unpack|certSplice/i, name);
+});
+
+test("audit 185 trap 2: no yes/no verdict on a v8 commitment is a yes unless the content is complete", () => {
+  // verifyTct reads a Commitment, which carries the items' hash and never their body: a yes only for a record
+  // that sealed no items. The control is a record with none; hidden items, and an unknown item, are a no.
+  const tctOn = (name: string): boolean => {
+    const c = caseNamed(name);
+    const proof = sealed(c);
+    const token = Buffer.from(proof.signed_artifact).toString("utf8");
+    const items = c.new_fields_rest.items as { digest: number[]; critical_types: number[] } | undefined;
+    const view = {
+      ...proof,
+      items_hash: items ? Buffer.from(items.digest).toString("hex") : ITEMS_HASH_NONE,
+      critical_types: items ? items.critical_types : [],
+      requester_hash: REQUESTER_HASH_NONE,
+    } as unknown as seam.Commitment;
+    return seam.verifyTct(ISSUER, token, view, NOW_S);
+  };
+  assert.equal(tctOn("nothing"), true);
+  for (const name of ["hashes_only", "hidden_unknown_item", "raw_unknown_item"]) assert.equal(tctOn(name), false, name);
+  // SeamClient.verifyCommitment relays the runtime's answer for the commitment it sends. The message carries
+  // no `items` (16) and no `requester` (17), so the runtime reads "none" and its digest holds only for a
+  // record that sealed no items: a complete one. Stubs that carry the two fields make this a decision.
+  const numbers = CommitmentSchema.fields.map((f) => f.number);
+  assert.ok(numbers.includes(15) && !numbers.includes(16) && !numbers.includes(17), numbers.join());
+  // The voter check is a check of the voter records only: true on a record whose items are not shown.
+  const hidden = sealed(caseNamed("hashes_only"));
+  const report = verify(hidden);
+  assert.deepEqual([report.verified, report.contentState, report.answer], [true, "not_shown", false]);
+  assert.equal(seam.verifyCommitmentVoters([], ISSUER), true);
+});
+
+test("audit 185 trap 3: an unknown critical type is its own refusal, told apart from a bad token", () => {
+  for (const name of ["hidden_unknown_item", "raw_unknown_item"]) {
+    const proof = sealed(caseNamed(name));
+    assert.deepEqual(outcome(() => verify(proof)), { rule: "unknown_item" }, name);
+    const token = Buffer.from(proof.signed_artifact).toString("utf8");
+    const forged = token.slice(0, -2) + (token.endsWith("AA") ? "AQ" : "AA");
+    const bad = { ...proof, signed_artifact: [...Buffer.from(forged)] };
+    assert.deepEqual(outcome(() => verify(bad)), { rule: "tct_unverified" }, name);
+    assert.throws(() => verify(proof), (e) => e instanceof seam.CommitmentProofRefusedError && e.rule === "unknown_item");
+  }
+});
+
+/** The case with its items hidden (a digest, no `raw`), and a token reader whose statement signs that. */
+function withHiddenItems(c: Row): [string, TokenReader] {
+  const base = restProof(c);
+  const opts = { decisionId: c.decision_id };
+  const { c: commitment } = readSigned(issuerOf(c), JSON.stringify(base), opts, caseToken(c.signing_key));
+  const items = caseNamed("hashes_only").new_fields_rest.items as { digest: number[]; critical_types: number[] };
+  const digest = reader.tctCommitmentDigest(
+    "v8",
+    { ...commitment, items_hash: Buffer.from(items.digest).toString("hex"), critical_types: [], requester_hash: seam.REQUESTER_HASH_NONE },
+    true,
+  );
+  const statement = { ...statementOf(c), commitment_digest: digest };
+  return [JSON.stringify({ ...base, items }), () => ({ statement, bind: () => {} })];
+}
+
+test("audit 185 trap 4: hidden items never answer not_shown for a record whose voters, person, route or selection fail", () => {
+  // The control: a good record with its items hidden is not_shown.
+  const good = caseNamed("person_decided");
+  const [proof, token] = withHiddenItems(good);
+  const r = checkProof(issuerOf(good), proof, { decisionId: good.decision_id }, token);
+  assert.deepEqual([r.verified, r.contentState, r.answer], [true, "not_shown", false]);
+  const broken: Record<string, string> = {
+    person_reason_changed: "BadSignature",
+    person_signed_with_another_key: "BadSignature",
+    person_signed_for_another_decision: "person_decision_content_mismatch",
+    person_route_without_an_entry: "route_without_person",
+    person_two_entries: "person_decisions_too_many",
+    explanation: "Missing",
+    selection: "selection_malformed",
+  };
+  for (const [name, rule] of Object.entries(broken)) {
+    const c = caseNamed(name);
+    const args = [issuerOf(c), JSON.stringify(restProof(c)), { decisionId: c.decision_id }, caseToken(c.signing_key)] as const;
+    assert.deepEqual(outcome(() => checkProof(...args)), { rule }, name);
+    const [hidden, reads] = withHiddenItems(c);
+    assert.deepEqual(outcome(() => checkProof(issuerOf(c), hidden, { decisionId: c.decision_id }, reads)), { rule }, `${name}, items hidden`);
+  }
+});
+
+test("audit 185 trap 5: null, or a missing digest or critical_types, in items and requester is json_field", () => {
+  const proof = sealed(caseNamed("hashes_only"));
+  const edits: Record<string, (p: Row) => void> = {
+    items_null: (p) => (p.items = null),
+    requester_null: (p) => (p.requester = null),
+    items_digest_null: (p) => (p.items.digest = null),
+    items_critical_types_null: (p) => (p.items.critical_types = null),
+    items_raw_null: (p) => (p.items.raw = null),
+    requester_digest_null: (p) => (p.requester.digest = null),
+    requester_raw_null: (p) => (p.requester.raw = null),
+    items_without_critical_types: (p) => delete p.items.critical_types,
+    items_without_digest: (p) => delete p.items.digest,
+    requester_without_digest: (p) => delete p.requester.digest,
+  };
+  for (const [name, edit] of Object.entries(edits)) {
+    const p = structuredClone(proof);
+    edit(p);
+    assert.deepEqual(outcome(() => verify(p)), { rule: "json_field" }, name);
+  }
+  // A member these objects do not define is ignored, `null` too: the control.
+  const p = structuredClone(proof);
+  p.items.later = null;
+  assert.equal(verify(p).contentState, "not_shown");
+});
+
+test("audit 185 trap 6: a doubled member is refused at every depth, also with no items and no requester", () => {
+  for (const name of ["nothing", "selection", "person_decided"]) {
+    const c = caseNamed(name);
+    const proof = sealed(c);
+    const json = JSON.stringify(proof);
+    assert.ok(!json.includes('"items"') && !json.includes('"requester"'), name);
+    const read = (t: string) => outcome(() => seam.verifyCommitmentProof(ISSUER, t, { decisionId: DECISION, nowS: NOW_S }));
+    if (name === "nothing") assert.equal((read(json) as { result?: Row }).result?.verified, true, name);
+    const [first] = Object.keys(proof);
+    const member = JSON.stringify({ [first]: proof[first] }).slice(1, -1);
+    // [once, twice]: the control reads (or is refused for something else); the doubled one is proof_malformed.
+    const pairs: [string, string][] = [
+      [json, `{${member},${json.slice(1)}`],
+      [`{"later":{"a":1},${json.slice(1)}`, `{"later":{"a":1,"a":1},${json.slice(1)}`],
+      [`{"later":[{"b":{"c":1}}],${json.slice(1)}`, `{"later":[{"b":{"c":1,"c":2}}],${json.slice(1)}`],
+    ];
+    if (json.includes('"explanation":[{'))
+      pairs.push([json, json.replace('"explanation":[{', '"explanation":[{"kind":"x","kind":"x",')]);
+    if (json.includes('"selection":{'))
+      pairs.push([json, json.replace('"selection":{', '"selection":{"later":{"a":1,"a":1},')]);
+    for (const [once, twice] of pairs) {
+      assert.notDeepEqual(read(once), { rule: "proof_malformed" }, `${name}: ${once.slice(0, 60)}`);
+      assert.deepEqual(read(twice), { rule: "proof_malformed" }, `${name}: ${twice.slice(0, 60)}`);
+    }
   }
 });

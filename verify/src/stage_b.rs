@@ -1544,6 +1544,9 @@ pub fn verify_record_entry_v7(
     if control.kind != ControlKind::SealKeyCert {
         return Err(RecordEntryV7Refusal::CertEntry);
     }
+    // An empty cert or a sig that is not 64 bytes is a malformed certificate entry, as in the runtime
+    // (its `SealKeyCertBody::decode` is `None` there too); `record_v7_cert_splice` is the refusal of a
+    // record resolving a listed certificate ([`crate::record_v7::replay_record_without_binding`]).
     let cert = SealKeyCertBody::decode(&control.body).ok_or(RecordEntryV7Refusal::CertEntry)?;
     let cert_ref = cert.cert_ref();
     let record = RecordV7::decode(&entry.body, &|r| (*r == cert_ref).then(|| cert.clone()))

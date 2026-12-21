@@ -141,11 +141,18 @@ impl SealKeyCertBody {
         }
         let mut p = 0;
         let cert = u32le_get(rest, &mut p)?;
-        let sig: [u8; 64] = rest.get(p..)?.try_into().ok()?;
+        Self::from_parts(cert, &rest[p..]).ok()
+    }
+
+    /// A listed certificate from its two parts: an empty `cert`, or a `sig` that is not exactly 64
+    /// bytes, is refused `record_v7_cert_splice` (v8 SPEC "Token form 1"). A certificate ENTRY body
+    /// with either is malformed instead ([`Self::decode`] is `None`), as in the runtime.
+    pub fn from_parts(cert: &[u8], sig: &[u8]) -> Result<Self, RecordV7Error> {
+        let sig: [u8; 64] = sig.try_into().map_err(|_| RecordV7Error::CertSplice)?;
         if cert.is_empty() {
-            return None;
+            return Err(RecordV7Error::CertSplice);
         }
-        Some(Self {
+        Ok(Self {
             cert: cert.to_vec(),
             sig,
         })
@@ -770,6 +777,11 @@ impl RecordV7 {
                             return Err(E::CertSplice);
                         }
                         let body = resolve(&r).ok_or(E::CertRefMissing)?;
+                        // An entry with an empty certificate splices nothing back (SPEC §7); the
+                        // fields are public, so the resolver's answer is checked, not trusted.
+                        if body.cert.is_empty() {
+                            return Err(E::CertSplice);
+                        }
                         [
                             &stored[..off],
                             &cert_member_value(&body.cert, &body.sig)[..],
@@ -1333,12 +1345,19 @@ pub(crate) fn check_without_binding(
 /// signing key: for replaying `conformance/v8/`, whose tokens have no real certificate. Never a
 /// verification; that is [`crate::stage_b::verify_record_entry_v7`] or [`verify_record_v7_sealed_for`].
 #[doc(hidden)]
-pub fn replay_record_without_binding(
+pub fn replay_record_without_binding<C: AsRef<[u8]>, S: AsRef<[u8]>>(
     bytes: &[u8],
-    certificates: &[SealKeyCertBody],
+    certificates: &[(C, S)],
     decision_id: &str,
     key: &[u8; 32],
 ) -> Result<(CommitmentDigestVersion, [u8; 32], RecordV7), String> {
+    // The listed certificates as given, `(cert, sig)`: one with an empty cert or a sig that is not 64
+    // bytes refuses the record `record_v7_cert_splice` here, not in each caller.
+    let certificates = certificates
+        .iter()
+        .map(|(c, s)| SealKeyCertBody::from_parts(c.as_ref(), s.as_ref()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
     let rec = RecordV7::decode(bytes, &|r| {
         certificates.iter().find(|c| c.cert_ref() == *r).cloned()
     })

@@ -18,7 +18,10 @@
 //!
 //! # Exit codes
 //!
-//! `0` verified · `1` usage/IO error · `2` **VERIFICATION FAILED**
+//! `0` verified · `1` usage/IO error · `2` **VERIFICATION FAILED** · `3` verified, but **not an
+//! answer**: the v8 content is not complete (v8 SPEC §10 — the yes is verified AND complete) · `4`
+//! **not verified: unknown item** — a critical item this build does not know (v8 SPEC §3.3), which is
+//! neither a pass nor a forgery.
 #![forbid(unsafe_code)]
 
 // The verification logic lives in `lib.rs` so it is EMBEDDABLE, not only invocable: an auditor
@@ -31,6 +34,10 @@ use std::process::ExitCode;
 use wire::Event;
 
 const FAILED: u8 = 2;
+/// Verified, but the content is not complete: no answer to act on (v8 SPEC §10).
+const NOT_AN_ANSWER: u8 = 3;
+/// A critical item this build does not know: "not verified: unknown item" (v8 SPEC §3.3).
+const UNKNOWN_ITEM: u8 = 4;
 
 fn usage() -> ! {
     eprintln!(
@@ -147,7 +154,8 @@ fn usage() -> ! {
                        person_decision_content_mismatch).\n\
          \n\
          EXIT CODES:\n    \
-             0  verified     1  usage/IO error     2  VERIFICATION FAILED"
+             0  verified     1  usage/IO error     2  VERIFICATION FAILED\n    \
+             3  verified, not an answer (content not complete)     4  not verified: unknown item"
     );
     std::process::exit(1);
 }
@@ -189,6 +197,40 @@ fn fail(msg: &str, json: bool, banner: &str) -> ExitCode {
         eprintln!("\n{banner}\n\n{msg}");
     }
     ExitCode::from(FAILED)
+}
+
+/// The exit-4 path: an authentic record holding a critical item this build does not know. It is
+/// reported as v8 SPEC §3.3 words it, "not verified: unknown item", never as a signature failure.
+fn unknown_item(msg: &str, json: bool) -> ExitCode {
+    let verdict = seam_verify::record_v8::ContentState::UnknownItem.text();
+    if json {
+        println!(
+            "{{\"verified\":false,\"content_state\":\"unknown_item\",\"answer\":false,\"verdict\":{},\
+             \"error\":{}}}",
+            q(verdict),
+            q(msg)
+        );
+    } else {
+        eprintln!("\n{verdict}\n\n{msg}");
+    }
+    ExitCode::from(UNKNOWN_ITEM)
+}
+
+/// 0 for a yes; 3 for a verified record that is no answer (v8 SPEC §10). `None` is a bundle that
+/// disclosed no commitment, which has no content to state.
+fn verdict_code(state: Option<seam_verify::record_v8::ContentState>) -> ExitCode {
+    match state {
+        Some(s) if !s.answer(true) => ExitCode::from(NOT_AN_ANSWER),
+        _ => ExitCode::SUCCESS,
+    }
+}
+
+/// The headline of a verified run; a run that is no answer says so in the spec's words.
+fn verified_headline(what: &str, state: Option<seam_verify::record_v8::ContentState>) -> String {
+    match state {
+        Some(s) if !s.answer(true) => format!("{what} — NOT AN ANSWER: {}", s.text()),
+        _ => what.to_owned(),
+    }
 }
 
 /// The exit-1 (usage/IO/parse) path. Under `--json` a CI consumer parses stdout — an error that left
@@ -737,12 +779,8 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
             json,
             "EVIDENCE BUNDLE FAILED VERIFICATION",
         ),
-        // Refused, with its own headline: the record is authentic, and this build is too old for it.
-        Err(e @ seam_verify::BundleError::UnknownItem(_)) => fail(
-            &e.to_string(),
-            json,
-            "EVIDENCE BUNDLE HOLDS AN UNKNOWN CRITICAL ITEM",
-        ),
+        // Not a failure: the record is authentic, and this build is too old for it.
+        Err(e @ seam_verify::BundleError::UnknownItem(_)) => unknown_item(&e.to_string(), json),
         Ok(r) => {
             if json {
                 let checks: Vec<&str> = r.checks.iter().map(String::as_str).collect();
@@ -790,7 +828,13 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     withheld.join(","),
                 );
             } else {
-                println!("EVIDENCE BUNDLE VERIFIED ({})", seam_verify::bundle::FORMAT);
+                println!(
+                    "{}",
+                    verified_headline(
+                        &format!("EVIDENCE BUNDLE VERIFIED ({})", seam_verify::bundle::FORMAT),
+                        r.content_state
+                    )
+                );
                 println!("  decision  : {}", r.decision_id);
                 println!("  tenant    : {}", r.tenant);
                 println!("  head      : {}", verify::hex(&r.head));
@@ -812,7 +856,7 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     println!("  - withheld: {item} ({why})");
                 }
             }
-            ExitCode::SUCCESS
+            verdict_code(r.content_state)
         }
     }
 }
@@ -850,9 +894,7 @@ fn cmd_commitment(
         Ok(r) => r,
         Err(ProofError::Usage(m)) => return io_error(&m, json),
         Err(ProofError::Failed(m)) => return fail(&m, json, "COMMITMENT FAILED VERIFICATION"),
-        Err(ProofError::UnknownItem(m)) => {
-            return fail(&m, json, "COMMITMENT HOLDS AN UNKNOWN CRITICAL ITEM")
-        }
+        Err(ProofError::UnknownItem(m)) => return unknown_item(&m, json),
     };
     let c = &r.commitment;
     let opt = |s: Option<&str>| s.map_or_else(|| "null".to_owned(), q);
@@ -887,7 +929,13 @@ fn cmd_commitment(
             r.answer,
         );
     } else {
-        println!("COMMITMENT VERIFIED ({})", r.input.word());
+        println!(
+            "{}",
+            verified_headline(
+                &format!("COMMITMENT VERIFIED ({})", r.input.word()),
+                Some(r.content_state)
+            )
+        );
         println!("  id          : {}", c.id);
         println!("  committer   : {}", c.committer);
         if let Some(d) = &r.decision_id {
@@ -920,7 +968,7 @@ fn cmd_commitment(
         }
         println!("  issuer      : {issuer}");
     }
-    ExitCode::SUCCESS
+    verdict_code(Some(r.content_state))
 }
 
 fn main() -> ExitCode {

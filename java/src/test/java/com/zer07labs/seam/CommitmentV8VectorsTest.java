@@ -747,4 +747,219 @@ class CommitmentV8VectorsTest {
           k.get("means_seam_is_away").getAsBoolean(), Refusals.isGateOutage(t), k.toString());
     }
   }
+
+  // ── audit 185: the traps a v8 reader can fall into ────────────────────────────────────────────
+
+  /**
+   * Every boolean entry point says no to content not shown, and yes to the same statement with its
+   * content complete: the no is the content state, not the token.
+   */
+  @Test
+  void everyBooleanSaysNoToContentNotShown() {
+    String jti = SeamCrypto.tctJti(DECISION, SealKeyTokens.NOT_BEFORE_MS);
+    long now = SealKeyTokens.IAT;
+    long at = SealKeyTokens.NOT_BEFORE_MS;
+    for (String name :
+        List.of(
+            "hashes_only", "hashes_only_held_content", "raw_items_with_held_content",
+            "raw_items_only", "hash_only_requester")) {
+      JsonObject k = served(name);
+      boolean complete = "complete".equals(text(k.getAsJsonObject("result"), "content_state"));
+      assertEquals(complete, !name.startsWith("hashes_only") && !name.contains("held"), name);
+      CommitmentProof.Parsed p = CommitmentProof.parse(resigned(k, jti));
+      Commitment c = p.commitment();
+      String t = p.token();
+      assertEquals(complete, SeamCrypto.verifyTct(ISSUER, t, c, now), name);
+      assertEquals(complete, SeamCrypto.verifyTct(ISSUER, t, c, now, null), name);
+      assertEquals(complete, SeamCrypto.verifyTctSealedAt(ISSUER, t, c, now, DECISION, at), name);
+      assertEquals(
+          complete, SeamCrypto.verifyTctSealedAt(ISSUER, t, c, now, null, DECISION, at), name);
+      CommitmentProofReport r = verify(resigned(k, jti), DECISION);
+      assertTrue(r.verified(), name);
+      assertEquals(complete, r.answer(), name);
+      assertEquals(complete, r.contentState() == ContentState.COMPLETE, name);
+    }
+  }
+
+  /** An item type this reader does not know is its own refusal, never a bad signature. */
+  @Test
+  void anUnknownItemIsItsOwnRefusal() {
+    String jti = SeamCrypto.tctJti(DECISION, SealKeyTokens.NOT_BEFORE_MS);
+    for (String name : List.of("hidden_unknown_item", "raw_unknown_item")) {
+      JsonObject proof = resigned(served(name), jti);
+      assertEquals("unknown_item", rule(name, () -> verify(proof, DECISION)), name);
+      Commitment c = CommitmentProof.parse(proof).commitment();
+      String t = CommitmentProof.parse(proof).token();
+      assertFalse(SeamCrypto.verifyTct(ISSUER, t, c, SealKeyTokens.IAT), name);
+      // The same statement under a broken signature is the signature's refusal.
+      JsonArray artifact = proof.getAsJsonArray("signed_artifact");
+      int mid = artifact.size() - 20;
+      int was = artifact.get(mid).getAsInt();
+      artifact.set(mid, new com.google.gson.JsonPrimitive((int) (was == 'A' ? 'B' : 'A')));
+      String broken = rule(name, () -> verify(proof, DECISION));
+      assertEquals("tct_unverified", broken, name);
+      assertNotEquals("unknown_item", broken, name);
+    }
+  }
+
+  /** The case with the hidden items of {@code hashes_only} added, read past a digest that holds. */
+  private static JsonElement withHiddenItems(JsonObject k) {
+    JsonObject proof = restProof(k);
+    proof.add("items", restProof(served("hashes_only")).get("items"));
+    CommitmentProof.Parsed p = CommitmentProof.parse(proof);
+    Commitment c = p.commitment();
+    if (p.selection() != null) {
+      c = c.withSelectionDigest(SeamCrypto.selectionDigest(SeamCrypto.selectionBody(p.selection())));
+    }
+    TctEnvelope token = envelope(p.token(), text(k, "signing_key"));
+    Map<String, Object> ext = new TreeMap<>();
+    token.ext().forEach((n, v) -> ext.put((String) n, v));
+    Map<String, Object> statement = new TreeMap<>();
+    ((Map<?, ?>) ext.get(SeamCrypto.COMMITMENT_EXT_NAMESPACE))
+        .forEach((n, v) -> statement.put((String) n, v));
+    statement.put(
+        "commitment_digest", SeamCrypto.recomputeCommitmentDigest(CommitmentVersion.V8, c, true));
+    ext.put(SeamCrypto.COMMITMENT_EXT_NAMESPACE, statement);
+    TctEnvelope hidden = new TctEnvelope(ext, token.iat(), token.jti());
+    CommitmentVersion version = CommitmentProof.matchDigest(p, hidden);
+    return report(
+        hidden,
+        CommitmentProof.readContent(p, version, voterIssuer(k), text(k, "decision_id"), null));
+  }
+
+  /**
+   * Hidden content is not a way around the checks before it: a record whose person signature, route,
+   * voter record or selection fails is refused with that rule, never answered {@code not_shown}.
+   */
+  @Test
+  void hiddenContentNeverHidesARefusal() {
+    Map<String, String> refusals = new TreeMap<>();
+    for (String name :
+        List.of(
+            "person_signed_with_another_key", "person_reason_changed",
+            "person_route_without_an_entry", "person_route_on_an_exploration",
+            "person_route_on_a_delegate_answer", "person_entry_without_a_voter_record",
+            "person_not_signed_by_the_person", "person_accepted_after_the_end",
+            "person_signed_for_another_decision", "person_decided_no_decision_id_named",
+            "selection")) {
+      JsonObject k = served(name);
+      String plain = rule(name, () -> unbound(k));
+      assertEquals(plain, rule(name, () -> withHiddenItems(k)), name);
+      refusals.put(name, plain);
+    }
+    assertEquals(
+        new TreeMap<>(
+            Map.ofEntries(
+                Map.entry("person_signed_with_another_key", "BadSignature"),
+                Map.entry("person_reason_changed", "BadSignature"),
+                Map.entry("person_route_without_an_entry", "route_without_person"),
+                Map.entry("person_route_on_an_exploration", "seal_person_decided_with_explore"),
+                Map.entry("person_route_on_a_delegate_answer", "seal_person_decided_not_escalate"),
+                Map.entry("person_entry_without_a_voter_record", "Missing"),
+                Map.entry("person_not_signed_by_the_person", "UnsupportedMethod"),
+                Map.entry("person_accepted_after_the_end", "Malformed"),
+                Map.entry("person_signed_for_another_decision", "person_decision_content_mismatch"),
+                Map.entry("person_decided_no_decision_id_named", "seal_person_decided_unchecked"),
+                Map.entry("selection", "selection_malformed"))),
+        refusals);
+    // The control: the same items on a record that passes are content not shown.
+    JsonObject shown = (JsonObject) withHiddenItems(served("person_decided"));
+    assertEquals("not_shown", text(shown, "content_state"));
+    assertEquals("no", text(shown, "answer"));
+    assertEquals("complete", text((JsonObject) unbound(served("person_decided")), "content_state"));
+  }
+
+  /** A JSON {@code null} where a sealed object or its member stands is refused, never read as absent. */
+  @Test
+  void aNullOrMissingSealedMemberIsRefused() {
+    String jti = SeamCrypto.tctJti(DECISION, SealKeyTokens.NOT_BEFORE_MS);
+    JsonObject items = resigned(served("raw_items_with_held_content"), jti);
+    JsonObject requester = resigned(served("hash_only_requester"), jti);
+    assertTrue(verify(items, DECISION).verified());
+    assertTrue(verify(requester, DECISION).verified());
+    List<java.util.function.Consumer<JsonObject>> onItems =
+        List.of(
+            o -> o.add("items", com.google.gson.JsonNull.INSTANCE),
+            o -> o.getAsJsonObject("items").add("digest", com.google.gson.JsonNull.INSTANCE),
+            o -> o.getAsJsonObject("items").add("critical_types", com.google.gson.JsonNull.INSTANCE),
+            o -> o.getAsJsonObject("items").add("raw", com.google.gson.JsonNull.INSTANCE),
+            o -> o.getAsJsonObject("items").remove("critical_types"));
+    List<java.util.function.Consumer<JsonObject>> onRequester =
+        List.of(
+            o -> o.add("requester", com.google.gson.JsonNull.INSTANCE),
+            o -> o.getAsJsonObject("requester").add("digest", com.google.gson.JsonNull.INSTANCE),
+            o -> o.getAsJsonObject("requester").add("raw", com.google.gson.JsonNull.INSTANCE));
+    for (var change : onItems) {
+      JsonObject o = items.deepCopy();
+      change.accept(o);
+      assertEquals("json_field", rule(o.toString(), () -> verify(o, DECISION)), o.toString());
+    }
+    for (var change : onRequester) {
+      JsonObject o = requester.deepCopy();
+      change.accept(o);
+      assertEquals("json_field", rule(o.toString(), () -> verify(o, DECISION)), o.toString());
+    }
+  }
+
+  /** {@code e} as JSON text, with {@code member} of {@code target} (by identity) written twice. */
+  private static String doubled(JsonElement e, JsonObject target, String member) {
+    if (e instanceof JsonObject o) {
+      StringBuilder out = new StringBuilder("{");
+      for (Map.Entry<String, JsonElement> m : o.entrySet()) {
+        String one = GSON.toJson(m.getKey()) + ":" + doubled(m.getValue(), target, member);
+        if (out.length() > 1) out.append(',');
+        out.append(one);
+        if (o == target && m.getKey().equals(member)) out.append(',').append(one);
+      }
+      return out.append('}').toString();
+    }
+    if (e instanceof JsonArray a) {
+      StringBuilder out = new StringBuilder("[");
+      for (JsonElement x : a) {
+        if (out.length() > 1) out.append(',');
+        out.append(doubled(x, target, member));
+      }
+      return out.append(']').toString();
+    }
+    return GSON.toJson(e);
+  }
+
+  /** A member named twice is refused at every depth, also in a proof with no items or requester. */
+  @Test
+  void aDoubledMemberIsRefusedAtEveryDepth() {
+    String jti = SeamCrypto.tctJti(DECISION, SealKeyTokens.NOT_BEFORE_MS);
+    JsonObject nothing = resigned(served("nothing"), jti);
+    JsonObject both = restProof(served("selection_with_everything"));
+    JsonObject person = restProof(served("person_decided"));
+    assertFalse(nothing.has("items") || nothing.has("requester"));
+    // The same text written once is read; the refusal is the doubling.
+    assertTrue(verify(JsonParser.parseString(doubled(nothing, null, "")).getAsJsonObject(), DECISION).verified());
+    Map<String, String> texts = new TreeMap<>();
+    texts.put("top level", doubled(nothing, nothing, "action"));
+    texts.put("items", doubled(both, both.getAsJsonObject("items"), "digest"));
+    texts.put("requester", doubled(both, both.getAsJsonObject("requester"), "digest"));
+    texts.put("selection", doubled(both, both.getAsJsonObject("selection"), "rule"));
+    JsonObject entry = person.getAsJsonArray("explanation").get(0).getAsJsonObject();
+    texts.put("explanation entry", doubled(person, entry, "kind"));
+    JsonObject record = null;
+    for (JsonElement x : person.getAsJsonArray("explanation")) {
+      if (x.getAsJsonObject().get("voter_verification") instanceof JsonObject v) record = v;
+    }
+    texts.put("voter record", doubled(person, record, "issuer"));
+    for (Map.Entry<String, String> t : texts.entrySet()) {
+      assertEquals(
+          "proof_malformed",
+          assertThrows(
+                  CommitmentProofRefused.class,
+                  () ->
+                      CommitmentProof.verifyCommitmentProof(
+                          ISSUER, t.getValue(), DECISION, null, SealKeyTokens.IAT))
+              .rule(),
+          t.getKey());
+    }
+  }
+
+  private static String firstName(JsonObject o) {
+    return o.keySet().iterator().next();
+  }
 }

@@ -312,29 +312,29 @@ fn token_binding_cases() {
     });
 }
 
-fn certificates(c: &Value) -> Vec<SealKeyCertBody> {
+/// The listed certificates as the vectors give them, `(cert, sig)`, unchecked: the library refuses one
+/// that cannot be spliced ([`replay_record_without_binding`]).
+fn certificate_parts(c: &Value) -> Vec<(Vec<u8>, Vec<u8>)> {
     c["certificates"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|x| SealKeyCertBody {
-            cert: bytes(x, "cert"),
-            // A signature of another length cannot be held here at all: the chain entry's own reader
-            // (`SealKeyCertBody::decode`) refuses it. An empty certificate then stands in for it.
-            sig: bytes(x, "sig").try_into().unwrap_or([0; 64]),
-        })
+        .map(|x| (bytes(x, "cert"), bytes(x, "sig")))
+        .collect()
+}
+
+/// The listed certificates a resolver can hand out: only those [`SealKeyCertBody::from_parts`] accepts.
+fn certificates(c: &Value) -> Vec<SealKeyCertBody> {
+    certificate_parts(c)
+        .iter()
+        .filter_map(|(cert, sig)| SealKeyCertBody::from_parts(cert, sig).ok())
         .collect()
 }
 
 fn read_record(c: &Value) -> Result<(CommitmentDigestVersion, [u8; 32], RecordV7), String> {
-    for x in c["certificates"].as_array().unwrap() {
-        if text(x, "sig").len() != 128 {
-            return Err("record_cert_splice".into());
-        }
-    }
     replay_record_without_binding(
         &bytes(c, "record"),
-        &certificates(c),
+        &certificate_parts(c),
         text(c, "decision_id"),
         &key32(c, "signing_key"),
     )
@@ -408,6 +408,115 @@ fn records_cases() {
             "content_state_before_parts": before}),
         )
     });
+}
+
+fn named_record(name: &str) -> Value {
+    section("records")
+        .into_iter()
+        .find(|c| c["name"] == name)
+        .unwrap_or_else(|| panic!("no record {name}"))
+}
+
+/// audit 185 trap 1: one constant, 16,777,216 bytes. A record longer than that is refused
+/// `record_too_long` before any other check (here its first byte is not even a version); a record of
+/// exactly that length is not refused for its length.
+#[test]
+fn a_record_over_sixteen_mib_is_refused_for_its_length_first() {
+    assert_eq!(record_v8::RECORD_BYTES_MAX, 16_777_216);
+    let c = named_record("certificate_cut_out");
+    let certs = certificate_parts(&c);
+    let read = |b: &[u8]| {
+        replay_record_without_binding(
+            b,
+            &certs,
+            text(&c, "decision_id"),
+            &key32(&c, "signing_key"),
+        )
+        .map(|_| ())
+    };
+    let mut record = bytes(&c, "record");
+    read(&record).expect("the base record is accepted");
+    record.resize(record_v8::RECORD_BYTES_MAX, 0);
+    let at_max = read(&record).unwrap_err();
+    assert!(!at_max.contains("record_too_long"), "{at_max}");
+    record.push(0);
+    assert!(read(&record).unwrap_err().ends_with("record_too_long"));
+    let junk = vec![0xffu8; record_v8::RECORD_BYTES_MAX + 1];
+    assert!(read(&junk).unwrap_err().ends_with("record_too_long"));
+    assert!(!read(&junk[1..]).unwrap_err().contains("record_too_long"));
+}
+
+/// audit 185 trap 7: a certificate the record resolves to, with an empty `cert`, is refused
+/// `record_cert_splice` (v8 SPEC "Token form 1"); it is never spliced into the token.
+#[test]
+fn a_resolved_empty_certificate_is_a_splice_refusal() {
+    use sha2::{Digest, Sha256};
+    let c = named_record("certificate_cut_out");
+    let cert = SealKeyCertBody::from_parts(
+        &bytes(&c["certificates"][0], "cert"),
+        &bytes(&c["certificates"][0], "sig"),
+    )
+    .unwrap();
+    let mut record = bytes(&c, "record");
+    let r = cert.cert_ref();
+    let at = record.windows(32).position(|w| w == r).unwrap();
+    let empty_ref: [u8; 32] = Sha256::digest([]).into();
+    record[at..at + 32].copy_from_slice(&empty_ref);
+    let empty = SealKeyCertBody {
+        cert: Vec::new(),
+        sig: cert.sig,
+    };
+    let e = RecordV7::decode(&record, &|q| (*q == empty_ref).then(|| empty.clone())).unwrap_err();
+    assert_eq!(e.code(), "record_v7_cert_splice");
+    // The parts reader of the vectors' certificates: empty cert or a sig that is not 64 bytes.
+    let sig = bytes(&c["certificates"][0], "sig");
+    for (cert, sig) in [
+        (&b""[..], &sig[..]),
+        (&b"c"[..], &sig[..63]),
+        (&b"c"[..], &[&sig[..], &[0]].concat()[..]),
+        (&b"c"[..], &b""[..]),
+    ] {
+        assert_eq!(
+            SealKeyCertBody::from_parts(cert, sig).unwrap_err().code(),
+            "record_v7_cert_splice"
+        );
+    }
+}
+
+/// audit 185 trap 7, at the library: a listed certificate with an empty `cert` or a `sig` that is not 64
+/// bytes refuses the record `record_v7_cert_splice` in [`replay_record_without_binding`] itself; a
+/// caller hands the parts as listed and needs no check of its own.
+#[test]
+fn the_library_refuses_a_listed_certificate_that_cannot_be_spliced() {
+    let c = named_record("certificate_signature_63_bytes");
+    let parts = certificate_parts(&c);
+    assert_eq!(parts[0].1.len(), 63);
+    let read = |p: &[(Vec<u8>, Vec<u8>)]| {
+        replay_record_without_binding(
+            &bytes(&c, "record"),
+            p,
+            text(&c, "decision_id"),
+            &key32(&c, "signing_key"),
+        )
+        .map(|_| ())
+        .unwrap_err()
+    };
+    assert!(
+        read(&parts).ends_with("record_v7_cert_splice"),
+        "{}",
+        read(&parts)
+    );
+    let base = certificate_parts(&named_record("certificate_cut_out"));
+    let (cert, sig) = &base[0];
+    for bad in [
+        (Vec::new(), sig.clone()),
+        (cert.clone(), sig[..63].to_vec()),
+        (cert.clone(), [&sig[..], &[0]].concat()),
+        (cert.clone(), Vec::new()),
+    ] {
+        let e = read(&[bad]);
+        assert!(e.ends_with("record_v7_cert_splice"), "{e}");
+    }
 }
 
 /// The whole check refuses every record of the vectors: none has a certificate from a pinned issuer.
@@ -618,6 +727,83 @@ fn public_form_cases_from_json() {
             ),
         )
     });
+}
+
+/// The refusals of spec §12 step 3 (gate, env, explanation digest, selection, a person's route,
+/// signature and voter record) that the vectors carry on a public form.
+const STEP_3: &[&str] = &[
+    "explanation_digest_mismatch",
+    "gate_body_form",
+    "gate_body_version",
+    "gate_v3_person_decided_unit_ref",
+    "person_decision_content_mismatch",
+    "person_decision_malformed",
+    "person_decision_signature",
+    "person_decision_window",
+    "person_decision_without_gate",
+    "person_decision_without_route",
+    "person_decisions_too_many",
+    "public_env_missing",
+    "public_gate_v1",
+    "route_without_person",
+    "seal_answer_on_escalate",
+    "seal_empty_action",
+    "seal_person_decided_not_escalate",
+    "seal_person_decided_unchecked",
+    "seal_person_decided_with_explore",
+    "selection_body",
+];
+
+/// audit 185 trap 4: content that is not shown (items and requester as hashes only, a held item, an
+/// unknown critical item) is a state reported only after everything of step 3 passed. Each step-3
+/// refusal of the vectors, given hidden content as well, is refused with that same refusal: never
+/// `not_shown`, never accepted, never `unknown_item`.
+#[test]
+fn hidden_content_never_hides_a_step_3_refusal() {
+    let all = section("public_form");
+    let hidden = |name: &str| {
+        all.iter()
+            .find(|c| c["name"] == name)
+            .unwrap_or_else(|| panic!("no {name}"))["new_fields_rest"]
+            .clone()
+    };
+    let injections = [
+        hidden("hashes_only"),
+        hidden("hashes_only_held_content"),
+        hidden("hidden_unknown_item"),
+    ];
+    let mut n = 0;
+    for c in all.iter().filter(|c| {
+        c["accept"] == false
+            && c.get("fields").is_some()
+            && STEP_3.contains(&c["rule"].as_str().unwrap_or(""))
+    }) {
+        let run = |f: &Value| {
+            replay_public_json_without_binding(
+                f,
+                &key32(c, "signing_key"),
+                c["decision_id"].as_str(),
+            )
+            .map_err(|e| e.to_string())
+        };
+        let base = rest_form(c);
+        let refused = run(&base).expect_err(text(c, "name"));
+        for inject in &injections {
+            let mut f = base.clone();
+            for k in ["items", "requester"] {
+                f.as_object_mut().unwrap().remove(k);
+                if let Some(o) = inject.get(k) {
+                    f[k] = o.clone();
+                }
+            }
+            match run(&f) {
+                Err(e) => assert_eq!(e, refused, "{}", c["name"]),
+                Ok(r) => panic!("{}: accepted as {}", c["name"], r.content_state.as_str()),
+            }
+        }
+        n += 1;
+    }
+    assert_eq!(n, 44);
 }
 
 /// The public functions refuse every case the replay accepts, and for the certificate alone.

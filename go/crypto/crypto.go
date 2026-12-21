@@ -716,7 +716,8 @@ func verifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64, sealed *seale
 // recordHolds checks the sealed voter records of a commitment whose digest matched. A version that carries the
 // Gate body v2/v3 has its voters, Gate body and person_decision entry checked together
 // (CheckPersonDecisionRecord). In an earlier version a person_decision entry refuses, and the voter records are
-// checked when the entries are given.
+// checked when the entries are given. It is one step of verifyTCT, not a verification: true here says nothing of
+// the token, the content state or the selection, which verifyTCT checks around it.
 func recordHolds(version CommitmentVersion, c Commitment, issuerAID, decisionID string) bool {
 	if row, ok := commitmentRow(version); !ok || !row.gateV2 {
 		return ok && VerifyCommitmentVoters(c.Explanation, issuerAID, nil)

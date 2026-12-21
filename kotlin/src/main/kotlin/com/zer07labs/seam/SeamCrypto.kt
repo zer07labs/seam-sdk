@@ -2501,7 +2501,9 @@ object SeamCrypto {
      * `(tenant, namespace, session_id, opened_at_millis, audience)`; when [decision] is given, that is the
      * records' own; and each record re-checks ([verifyVoterRecord], which branches on the kind). An explanation
      * with no voter-kind entries passes. `content_digest` is not re-derived: what it covers is not in the
-     * commitment. Twin of Python `verify_commitment_voters`.
+     * commitment. Twin of Python `verify_commitment_voters`. One component check, not a verdict on a record: `true`
+     * says nothing about the token, the commitment digest or a v8 record's content state; that verdict is
+     * [verifyTct]'s or [CommitmentProof.verifyCommitmentProof]'s.
      *
      * **Fail closed on a person's decision.** A `person_decision` entry is refused unless [personReader] is
      * `true`: only person-decision.v1's reader rule ([PersonDecision.checkPersonRoute]) rebuilds its

@@ -2146,7 +2146,8 @@ export type CommitmentVoterFailure =
  * Branches on the entry's kind: a `person_decision` entry is re-checked under `seam-person-decision-v1`
  * (Ed25519 or P-256 by the AID, the offline rule with no maximum lifetime); every other kind under
  * `seam-voter-pop-v1`. Whether a person decision's `content_digest` is this record's is the reader rule's
- * ({@link checkPersonRoute}), not this check's. Twin of Python `verify_voter_record`. */
+ * ({@link checkPersonRoute}), not this check's. Signature check only: a `true` says nothing of the
+ * commitment, its digest or its content state, and is never a v8 yes. Twin of Python `verify_voter_record`. */
 export function verifyVoterRecord(entry: ExplanationEntryInput): boolean {
   return voterRecordFailure(entry) === null;
 }
@@ -2216,8 +2217,11 @@ export function commitmentVotersFailure(
  *
  * **Fail closed on a person's decision.** A `person_decision` entry is refused unless
  * `opts.personReader` is `true`: only person-decision.v1's reader rule ({@link checkPersonRoute}) rebuilds
- * its `content_digest`, and without it the entry would verify on any record. Twin of Python
- * `verify_commitment_voters`. */
+ * its `content_digest`, and without it the entry would verify on any record.
+ *
+ * Voter records and their signatures only: a `true` is not a verdict on the commitment, its digest or its
+ * content state, and is never a v8 yes (use `verifyCommitmentProof` or {@link verifyTct}). Twin of
+ * Python `verify_commitment_voters`. */
 export function verifyCommitmentVoters(
   entries: readonly ExplanationEntryInput[],
   issuer: string,

@@ -2534,8 +2534,10 @@ export class SeamClient {
 
   // ── Trust / verification (data plane) ─────────────────────────────────────────────────────────
 
-  /** Server-side verification of a rooted commitment. For zero-server-trust verification prefer
-   * {@link verifyDecision}, which verifies locally against a pinned issuer. */
+  /** The runtime's answer on a rooted commitment, relayed: not a verdict this SDK reached. The message
+   * this sends carries no v8 `items` or `requester` (fields 16 and 17 are not in these stubs), so the
+   * runtime reads none, and a `true` on a v8 commitment holds only for a record with no items. For a
+   * local, zero-server-trust verdict use {@link verifyDecision}, which answers yes only on complete content. */
   async verifyCommitment(
     commitment: Commitment,
     signedArtifact: Uint8Array,

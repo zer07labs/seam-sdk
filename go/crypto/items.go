@@ -347,7 +347,8 @@ func PartProof(salt [32]byte, role uint8, media uint16, plain []byte) [32]byte {
 }
 
 // CheckPartProof reports, in constant time, whether plain is the content the held item was sealed with: its
-// length is the item's PlainLength and its PartProof under salt is the item's Proof.
+// length is the item's PlainLength and its PartProof under salt is the item's Proof. The part only: true says
+// nothing of the record that holds it (VerifyTCT, VerifyCommitmentProof).
 func CheckPartProof(h HeldPart, salt [32]byte, plain []byte) bool {
 	if uint64(len(plain)) != uint64(h.PlainLength) {
 		return false

@@ -319,7 +319,12 @@ def check_content_fields(commitment: dict) -> tuple[str, bool]:
     not shown.
 
     The state is ``"complete"``, or ``"not_shown"`` when the items body is left out or a held part is named:
-    a proof never carries a part's text. An unknown critical item type is a refusal, body or no body."""
+    a proof never carries a part's text. An unknown critical item type is a refusal, body or no body. A
+    ``raw`` left out is a body not shown; a ``raw`` of ``None`` is no spelling of that (``json_field``)."""
+    for name in ("items", "requester"):
+        given = commitment.get(name)
+        if isinstance(given, dict) and "raw" in given and given["raw"] is None:
+            raise CommitmentRefused("json_field", f"{name}.raw is null")
     state = "complete"
     items = commitment.get("items")
     if items is not None:

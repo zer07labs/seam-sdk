@@ -444,6 +444,198 @@ class CommitmentDigestV8Test {
         }
     }
 
+    // ── audit 185: the traps a v8 reader can fall into ─────────────────────────────────────────
+
+    private val auditSeed = ByteArray(32) { 7 }
+    private val auditIssuer = "aid:pubkey:" + SealKeyTokens.b64(SealKeyTokens.pub(auditSeed))
+    private val auditDecision = "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
+    private val auditJti = SeamCrypto.tctJti(auditDecision, SealKeyTokens.NOT_BEFORE_MS)
+
+    private fun served(name: String) = publicForm.first { it.text("name") == name }
+
+    /** The case's commitment under a certified token whose `jti` names [auditDecision]. */
+    private fun certified(name: String): JsonObject {
+        val case = served(name)
+        // The digest the vector's own token states: a refused case has no result to read it from.
+        val digest = tokenOf(case.hex("signing_key")!!)(case["fields"].asJsonObject.text("signed_artifact")).digest
+        return commitment(case).also {
+            it.add("signed_artifact", ints(token(auditSeed, auditIssuer, auditJti, digest).toByteArray()))
+        }
+    }
+
+    private fun auditVerify(proof: String) =
+        CommitmentProof.verifyCommitmentProof(auditIssuer, proof, auditDecision, nowS = SealKeyTokens.IAT + 1)
+
+    /** Every boolean entry point says no to content not shown, and yes to the same statement complete. */
+    @Test
+    fun everyBooleanSaysNoToContentNotShown() {
+        val now = SealKeyTokens.IAT + 1
+        for (name in listOf(
+            "hashes_only", "hashes_only_held_content", "raw_items_with_held_content", "raw_items_only",
+            "hash_only_requester",
+        )) {
+            val complete = served(name)["result"].asJsonObject.text("content_state") == "complete"
+            assertEquals(!name.startsWith("hashes_only") && "held" !in name, complete, name)
+            val proof = certified(name)
+            val c = CommitmentProof.commitmentOf(proof)
+            val jws = String(proof["signed_artifact"].asJsonArray.map { it.asInt.toByte() }.toByteArray())
+            assertEquals(complete, SeamCrypto.verifyTct(auditIssuer, jws, c, now), name)
+            assertEquals(
+                complete,
+                SeamCrypto.verifyTctSealedAt(auditIssuer, jws, c, now, auditDecision, SealKeyTokens.NOT_BEFORE_MS),
+                name,
+            )
+            val r = auditVerify(proof.toString())
+            assertTrue(r.verified, name)
+            assertEquals(complete, r.answer, name)
+            assertEquals(complete, r.contentState == ContentState.COMPLETE, name)
+        }
+    }
+
+    /** An item type this reader does not know is its own refusal, never a bad signature. */
+    @Test
+    fun anUnknownItemIsItsOwnRefusal() {
+        for (name in listOf("hidden_unknown_item", "raw_unknown_item")) {
+            val proof = certified(name)
+            assertEquals("unknown_item", ruleOf { auditVerify(proof.toString()) }, name)
+            val jws = String(proof["signed_artifact"].asJsonArray.map { it.asInt.toByte() }.toByteArray())
+            assertFalse(SeamCrypto.verifyTct(auditIssuer, jws, CommitmentProof.commitmentOf(proof), SealKeyTokens.IAT + 1))
+            // The same statement under a broken signature is the signature's refusal.
+            val artifact = proof["signed_artifact"].asJsonArray
+            val mid = artifact.size() - 20
+            artifact.set(mid, com.google.gson.JsonPrimitive(if (artifact[mid].asInt == 'A'.code) 'B'.code else 'A'.code))
+            val broken = ruleOf { auditVerify(proof.toString()) }
+            assertEquals("tct_unverified", broken, name)
+        }
+    }
+
+    /** The case with the hidden items of `hashes_only` added, read past a digest that holds. */
+    private fun withHiddenItems(case: JsonObject): CommitmentProofReport {
+        val c = commitment(case)
+        c.add("items", commitment(served("hashes_only"))["items"])
+        val digest = SeamCrypto.recomputeCommitmentDigest(CommitmentVersion.V8, CommitmentProof.commitmentOf(c), true)
+        val read = tokenOf(case.hex("signing_key")!!)
+        return CommitmentProof.checkProof(
+            issuerOf(c), c.toString(), case.textOrNull("decision_id"), null,
+            { jws -> read(jws).let { SeamCrypto.TctEnvelope(it.iat, it.jti, it.version, digest) } },
+        ) {}
+    }
+
+    private fun plain(case: JsonObject) = CommitmentProof.checkProof(
+        issuerOf(commitment(case)), commitment(case).toString(), case.textOrNull("decision_id"), null,
+        tokenOf(case.hex("signing_key")!!),
+    ) {}
+
+    /**
+     * Hidden content is not a way around the checks before it: a record whose person signature, route, voter
+     * record or selection fails is refused with that rule, never answered `not_shown`.
+     */
+    @Test
+    fun hiddenContentNeverHidesARefusal() {
+        val refusals = sortedMapOf<String, String>()
+        for (name in listOf(
+            "person_signed_with_another_key", "person_reason_changed", "person_route_without_an_entry",
+            "person_route_on_an_exploration", "person_route_on_a_delegate_answer", "person_entry_without_a_voter_record",
+            "person_not_signed_by_the_person", "person_accepted_after_the_end", "person_signed_for_another_decision",
+            "person_decided_no_decision_id_named", "selection",
+        )) {
+            val case = served(name)
+            val rule = ruleOf { plain(case) }
+            assertEquals(rule, ruleOf { withHiddenItems(case) }, name)
+            refusals[name] = rule
+        }
+        assertEquals(
+            sortedMapOf(
+                "person_signed_with_another_key" to "BadSignature",
+                "person_reason_changed" to "BadSignature",
+                "person_route_without_an_entry" to "route_without_person",
+                "person_route_on_an_exploration" to "seal_person_decided_with_explore",
+                "person_route_on_a_delegate_answer" to "seal_person_decided_not_escalate",
+                "person_entry_without_a_voter_record" to "Missing",
+                "person_not_signed_by_the_person" to "UnsupportedMethod",
+                "person_accepted_after_the_end" to "Malformed",
+                "person_signed_for_another_decision" to "person_decision_content_mismatch",
+                "person_decided_no_decision_id_named" to "seal_person_decided_unchecked",
+                "selection" to "selection_malformed",
+            ),
+            refusals,
+        )
+        // The control: the same items on a record that passes are content not shown.
+        val shown = withHiddenItems(served("person_decided"))
+        assertEquals(ContentState.NOT_SHOWN, shown.contentState)
+        assertFalse(shown.answer)
+        assertEquals(ContentState.COMPLETE, plain(served("person_decided")).contentState)
+    }
+
+    /** A JSON `null` where a sealed object or its member stands is refused, never read as absent. */
+    @Test
+    fun aNullOrMissingSealedMemberIsRefused() {
+        val items = certified("raw_items_with_held_content")
+        val requester = certified("hash_only_requester")
+        assertTrue(auditVerify(items.toString()).verified)
+        assertTrue(auditVerify(requester.toString()).verified)
+        val nul = com.google.gson.JsonNull.INSTANCE
+        val onItems = listOf<(JsonObject) -> Unit>(
+            { it.add("items", nul) },
+            { it["items"].asJsonObject.add("digest", nul) },
+            { it["items"].asJsonObject.add("critical_types", nul) },
+            { it["items"].asJsonObject.add("raw", nul) },
+            { it["items"].asJsonObject.remove("critical_types") },
+        )
+        val onRequester = listOf<(JsonObject) -> Unit>(
+            { it.add("requester", nul) },
+            { it["requester"].asJsonObject.add("digest", nul) },
+            { it["requester"].asJsonObject.add("raw", nul) },
+        )
+        for ((base, changes) in listOf(items to onItems, requester to onRequester)) {
+            for (change in changes) {
+                val o = base.deepCopy().also(change)
+                assertEquals("json_field", ruleOf { auditVerify(o.toString()) }, o.toString())
+            }
+        }
+    }
+
+    /** [e] as JSON text, with [member] of [target] (by identity) written twice. */
+    private fun doubled(e: JsonElement, target: JsonObject?, member: String): String = when {
+        e.isJsonObject -> e.asJsonObject.entrySet().flatMap { (k, v) ->
+            val one = com.google.gson.Gson().toJson(k) + ":" + doubled(v, target, member)
+            if (e === target && k == member) listOf(one, one) else listOf(one)
+        }.joinToString(",", "{", "}")
+        e.isJsonArray -> e.asJsonArray.joinToString(",", "[", "]") { doubled(it, target, member) }
+        else -> com.google.gson.Gson().toJson(e)
+    }
+
+    /** A member named twice is refused at every depth, also in a proof with no items or requester. */
+    @Test
+    fun aDoubledMemberIsRefusedAtEveryDepth() {
+        val nothing = certified("nothing")
+        assertFalse(nothing.has("items") || nothing.has("requester"))
+        // The same text written once is read; the refusal is the doubling.
+        assertTrue(auditVerify(doubled(nothing, null, "")).verified)
+        val both = commitment(served("selection_with_everything"))
+        val person = commitment(served("person_decided"))
+        val entries = person["explanation"].asJsonArray.map { it.asJsonObject }
+        val record = entries.first { it["voter_verification"]?.isJsonObject == true }["voter_verification"].asJsonObject
+        val wrapped = JsonObject().also {
+            it.add("commitment", nothing)
+            it.addProperty("issuer_aid", auditIssuer)
+        }
+        assertTrue(auditVerify(wrapped.toString()).verified)
+        val texts = mapOf(
+            "top level" to doubled(nothing, nothing, "action"),
+            "items" to doubled(both, both["items"].asJsonObject, "digest"),
+            "requester" to doubled(both, both["requester"].asJsonObject, "digest"),
+            "selection" to doubled(both, both["selection"].asJsonObject, "rule"),
+            "explanation entry" to doubled(person, entries[0], "kind"),
+            "voter record" to doubled(person, record, "issuer"),
+            "wrapper" to doubled(wrapped, wrapped, "issuer_aid"),
+            "wrapped commitment" to doubled(wrapped, nothing, "action"),
+        )
+        for ((where, text) in texts) {
+            assertEquals("proof_malformed", ruleOf { auditVerify(text) }, where)
+        }
+    }
+
     private companion object {
         /** The cases of one difference: the vector's name, ours, and the cases that have it. */
         fun named(vector: String, ours: String, vararg cases: String) = cases.associateWith { vector to ours }
