@@ -1,7 +1,6 @@
 //! `conformance/v7/commitment_proof_cases.json`: edited copies of the runtime-minted v7 records, each with the
 //! one result every language's reader gives it. The Python, TypeScript, Go, Java and Kotlin suites replay the
-//! same file. Where this crate says a refusal in words instead of the rule's name, [`PHRASES`] says which words
-//! stand for which rule.
+//! same file. A refusal must carry the rule's name itself: words that stand for a rule once hid a missing one.
 
 use seam_verify::proof::{verify_commitment_document, ProofError};
 use serde_json::Value;
@@ -9,81 +8,13 @@ use serde_json::Value;
 const CASES: &str = include_str!("../../conformance/v7/commitment_proof_cases.json");
 const RECORDS: &str = include_str!("../../conformance/v7/person_decision_records.json");
 
-/// Rule name -> the wording this crate uses for it. A rule that is not listed must appear by name.
-const PHRASES: &[(&str, &[&str])] = &[
-    (
-        "commitment_digest_mismatch",
-        &[
-            "does not bind this record's",
-            "explanation_digest is not the digest of",
-        ],
-    ),
-    ("v7_gate_v2_missing", &["does not bind this record's"]),
-    ("v7_env_missing", &["does not bind this record's"]),
-    ("gate_v1_and_v2", &["v7_refuses_gate_body_v1"]),
-    ("env_not_sandbox_or_live", &["the env is not exactly"]),
-    (
-        "v7_supersedes_not_binary",
-        &["the commitment digest is refused: supersedes"],
-    ),
-    (
-        "record_v7_decision_binding",
-        &["signed token does not name decision"],
-    ),
-    (
-        "seal_key_cert_unverified",
-        &["seal-key certificate names issuer", "is not a usable AID"],
-    ),
-    (
-        "explanation_digest_mismatch",
-        &[
-            "explanation_digest is not the digest of",
-            "is not a known explanation kind",
-            "unknown voter verification method",
-        ],
-    ),
-    (
-        "proof_malformed",
-        &[
-            "is not a byte array",
-            "is neither a byte array",
-            "is not a string",
-            "is not an array",
-            "`selection` is not",
-            "does not bind this record's",
-        ],
-    ),
-    ("commitment_unreadable", &["`selection` is not"]),
-    ("slot_length_not_32", &["is exactly 32"]),
-    ("signed_artifact_missing", &["carries no signed_artifact"]),
-    ("tct_expired", &["the TCT expired at"]),
-    ("tct_not_compact_jws", &["is not a compact JWS"]),
-    ("tct_payload_shape", &["seal-key-cert certificate"]),
-    (
-        "tct_unverified",
-        &[
-            "does not verify against the certified seal key",
-            "seal-key-cert certificate",
-        ],
-    ),
-];
-
-fn says(message: &str, rule: &str) -> bool {
-    message.contains(rule)
-        || PHRASES
-            .iter()
-            .filter(|(r, _)| *r == rule)
-            .flat_map(|(_, words)| words.iter())
-            .any(|w| message.contains(w))
-}
-
 #[test]
 fn every_case_gets_the_result_every_language_gives_it() {
     let file: Value = serde_json::from_str(CASES).unwrap();
     let records: Value = serde_json::from_str(RECORDS).unwrap();
     let mut wrong = Vec::new();
     let cases = file["cases"].as_array().unwrap();
-    assert!(cases.len() > 60, "{} cases", cases.len());
+    assert!(cases.len() > 150, "{} cases", cases.len());
     for case in cases {
         let ask = |key: &str| case.get(key).unwrap_or(&file["defaults"][key]).clone();
         let mut proof = records["cases"]
@@ -110,8 +41,16 @@ fn every_case_gets_the_result_every_language_gives_it() {
         {
             members.remove(k.as_str().unwrap());
         }
+        if let Some(token) = case.get("token").and_then(Value::as_str) {
+            members.insert("signed_artifact".into(), token.as_bytes().into());
+        }
+        let mut text = proof.to_string();
+        // JSON member text no parsed form can hold: a name twice, a number's exact spelling.
+        if let Some(raw) = case.get("raw").and_then(Value::as_str) {
+            text.insert_str(1, &format!("{raw},"));
+        }
         let got = verify_commitment_document(
-            &proof.to_string(),
+            &text,
             ask("issuer_aid").as_str().unwrap(),
             ask("decision_id").as_str(),
             ask("namespace").as_str(),
@@ -124,7 +63,7 @@ fn every_case_gets_the_result_every_language_gives_it() {
                 format!("verified {:?}", r.route.word()),
             ),
             Err(ProofError::Usage(m) | ProofError::Failed(m)) => {
-                (rule != "verified" && says(&m, rule), m)
+                (rule != "verified" && m.contains(rule), m)
             }
         };
         if !right {

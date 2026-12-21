@@ -32,6 +32,7 @@ const check = (proof: Row, edits: Partial<Commitment> = {}, opts: VerifyTctOptio
 
 for (const c of CASES) {
   test(`verifyTct reads the record as the runtime does: ${c.name}`, () => {
+    assert.equal(check(proofOf("valid")), true);
     assert.equal(check(c.proof), c.expect.verified);
   });
 }
@@ -69,7 +70,9 @@ const EDITS: [string, Partial<Commitment>][] = [
 ];
 for (const [name, edits] of EDITS) {
   test(`verifyTct refuses a v7 record when ${name}`, () => {
-    assert.equal(check(proofOf("valid"), edits), false);
+    const proof = proofOf("valid");
+    assert.equal(check(proof), true);
+    assert.equal(check(proof, edits), false);
   });
 }
 
@@ -146,6 +149,8 @@ async function served(proof: Row, decisionId: string, sealedAtMs?: number): Prom
 
 for (const c of CASES) {
   test(`the client reads the record as the runtime does: ${c.name}`, async () => {
+    assert.equal(await served(proofOf("valid"), DECISION, SEAL_MS), true);
+    assert.equal(await served(proofOf("valid"), DECISION), true);
     assert.equal(await served(c.proof, DECISION, SEAL_MS), c.expect.verified);
     assert.equal(await served(c.proof, DECISION), c.expect.verified, "without a seal time");
   });
@@ -153,6 +158,8 @@ for (const c of CASES) {
 
 test("the client refuses a record sealed for another decision", async () => {
   for (const name of ["valid", "gate_disagrees_route_null"]) {
+    assert.equal(await served(proofOf(name), DECISION, SEAL_MS), true, name);
+    assert.equal(await served(proofOf(name), DECISION), true, name);
     assert.equal(await served(proofOf(name), OTHER, SEAL_MS), false, name);
     assert.equal(await served(proofOf(name), OTHER), false, `${name}, without a seal time`);
   }
@@ -160,6 +167,8 @@ test("the client refuses a record sealed for another decision", async () => {
 
 test("the client refuses a person-decided record whose Gate body was dropped", async () => {
   const proof = proofOf("valid");
+  assert.equal(await served(proof, DECISION, SEAL_MS), true);
+  assert.equal(await served(proof, DECISION), true);
   delete proof.gate_v2;
   assert.equal(await served(proof, DECISION, SEAL_MS), false);
   assert.equal(await served(proof, DECISION), false);

@@ -1220,7 +1220,8 @@ public final class SeamCrypto {
         if (r.peek() != JsonToken.NUMBER) return null;
         String lit = r.nextString();
         // A JSON integer: no fraction, no exponent (serde refuses 1.0 and 1e3 as an i64).
-        if (!lit.matches("-?(0|[1-9][0-9]*)")) return null;
+        // `-0` is a float there too.
+        if (lit.equals("-0") || !lit.matches("-?(0|[1-9][0-9]*)")) return null;
         return Long.parseLong(lit);
       }
       return null;
@@ -1240,7 +1241,8 @@ public final class SeamCrypto {
    * {@code iss == sub == aud ==} the seal AID and {@code cnf.jkt} is its thumbprint; (4) {@code
    * not_before <= iat*1000 <= not_after}, no grace. An issuer-signed TCT (every TCT before S-4) is
    * refused: no backward compatibility. The checks below are otherwise unchanged:
-   * {@code exp}; that {@code grants} is
+   * {@code ver} is {@code "aitp/0.3"}; {@code iat} and {@code exp} are JSON integers with {@code iat <=
+   * nowS + 30} and {@code exp >= nowS - 30}, the runtime's own clock allowance; that {@code grants} is
    * exactly {@code ["aitp.attestation"]}; and that {@code ext} is exactly {@code
    * {"com.zer07labs.seam":{"type":"seam:commitment","commitment_digest":<hex>}}} (plus the certificate member) with the hex equal to
    * the recomputed {@code seam-commitment-digest:v5} of this exact commitment (decided content,
@@ -1252,7 +1254,10 @@ public final class SeamCrypto {
    * depth is refused: Gson would keep one of the two, and another parser might keep the other. Any malformed/forged input fails closed (returns {@code false}), never throws
    * — including explanation entries that disagree with the published digest, an unknown kind, or a
    * non-canonical confidence, and a v5 or v6 record carrying a {@code person_decision} entry (a
-   * person's decision exists only in a v7 record).
+   * person's decision exists only in a v7 record). When the entries are given, every vote, ballot and
+   * objection must carry a voter record that verifies for {@code issuerAid} ({@link
+   * #commitmentVotersFailure(List, String, VoterDecisionRef, boolean)}); with only the published digest
+   * there are no entries to check.
    *
    * <p><b>v7 records.</b> A statement with the domain {@code seam-commitment-digest:v7} is read from
    * {@link Commitment#gateV2()} and {@link Commitment#env()}. Null {@link Commitment#explanation()}
@@ -1323,23 +1328,20 @@ public final class SeamCrypto {
       // over the raw payload, so it covers every depth of ext). Recompute under that version only:
       // never two, never a fallback.
       CommitmentVersion version = selectFromExtObject(token.ext());
-      boolean checksContent = DIGEST_ROWS.get(version).checksContent();
-      if (checksContent) {
+      boolean readsGateV2 = readsGateV2(version);
+      if (readsGateV2) {
         // Entries left out are no entries. A published digest alone would hide a person's entry.
         if (c.explanation() == null) c = c.withExplanation(List.of());
-      } else if (c.explanation() != null) {
-        // A person's decision (person-decision.v1, explanation kind 6) exists only in a v7 record, read
-        // under its reader rule (PersonDecision#checkPersonRoute). Under v5/v6 nothing re-checks its
-        // record, so an entry of that kind refuses the token, as Python's and TypeScript's verify_tct do
-        // (PersonDecisionUnchecked).
-        for (ExplanationEntry e : c.explanation()) {
-          if (e != null && PersonDecision.KIND.equals(e.kind())) return false;
-        }
-      }
-      if (!token.commitmentDigest().equals(recomputeCommitmentDigest(version, c, checksContent))) {
+      } else if (c.explanation() != null
+          && commitmentVotersFailure(c.explanation(), issuerAid, null, false) != null) {
+        // Each vote, ballot and objection carries its voter's signed record. A person's decision exists
+        // only in a v7 record, so an entry of that kind is refused here too.
         return false;
       }
-      if (checksContent) {
+      if (!token.commitmentDigest().equals(recomputeCommitmentDigest(version, c, readsGateV2))) {
+        return false;
+      }
+      if (readsGateV2) {
         CommitmentProof.checkContent(
             version, c, issuerAid, sealed == null ? null : sealed.decisionId(), null, null);
       }
@@ -1360,6 +1362,12 @@ public final class SeamCrypto {
     }
   }
 
+  /** The one token version read. */
+  private static final String TCT_VER = "aitp/0.3";
+
+  /** Seconds of clock difference allowed on a token's {@code iat} and {@code exp}, as the runtime. */
+  private static final long TCT_CLOCK_SKEW_S = 30;
+
   /**
    * Every check of a commitment's token that does not need the commitment: the certificate under the
    * pinned issuer, the signature, the claims, the clock and the {@code ext} members.
@@ -1368,8 +1376,14 @@ public final class SeamCrypto {
    */
   static TctEnvelope tctEnvelope(String issuerAid, String tctJws, long nowS) {
     String[] parts = tctJws.split("\\.", -1);
-    if (parts.length != 3) throw refused("tct_not_compact_jws");
-    String payloadJson = tokenJson(parts[1]);
+    if (parts.length != 3 || List.of(parts).contains("")) throw refused("tct_not_compact_jws");
+    byte[] headerRaw = b64urlDecodeStrict(parts[0]);
+    byte[] payloadRaw = b64urlDecodeStrict(parts[1]);
+    byte[] sig = b64urlDecodeStrict(parts[2]);
+    if (headerRaw == null || payloadRaw == null || sig == null) {
+      throw refused("tct_segment_not_base64url");
+    }
+    String payloadJson = tokenJson(payloadRaw, "tct_payload_shape");
     if (!(GSON.fromJson(payloadJson, Object.class) instanceof Map<?, ?> payload)
         || !(payload.get("ext") instanceof Map<?, ?> ext)) {
       throw refused("tct_payload_shape");
@@ -1388,17 +1402,16 @@ public final class SeamCrypto {
     SealKeyCert cert = verifySealKeyCert(issuerAid, certBytes, certSig);
     if (cert == null) throw refused("seal_key_cert_unverified");
     // (3) the token is a self-attestation by the certified seal key.
-    if (!ed25519Verify(
-        cert.sealPk(),
-        (parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII),
-        tokenBytes(parts[2]))) {
+    if (!ed25519VerifyStrict(
+        cert.sealPk(), (parts[0] + "." + parts[1]).getBytes(StandardCharsets.US_ASCII), sig)) {
       throw refused("tct_unverified");
     }
-    if (!(GSON.fromJson(tokenJson(parts[0]), Object.class) instanceof Map<?, ?> header)
+    if (!(GSON.fromJson(tokenJson(headerRaw, "tct_header"), Object.class) instanceof Map<?, ?> header)
         || !"EdDSA".equals(header.get("alg"))
         || !"aitp-tct+jwt".equals(header.get("typ"))) {
       throw refused("tct_header");
     }
+    if (!TCT_VER.equals(payload.get("ver"))) throw refused("tct_ver");
     String sealAid = cert.sealAid();
     if (!(sealAid.equals(payload.get("iss"))
         && sealAid.equals(payload.get("sub"))
@@ -1415,11 +1428,14 @@ public final class SeamCrypto {
       throw refused("tct_iat");
     }
     if (!cert.covers(iat)) throw refused("tct_iat_outside_cert_window");
-    // exp is a JSON number inside i64 (-2^63 and 2^63 are exact doubles), truncated toward zero.
-    if (!(payload.get("exp") instanceof Double exp) || !(exp >= -0x1p63 && exp < 0x1p63)) {
-      throw refused("tct_exp");
-    }
-    if (nowS >= exp.longValue()) throw refused("tct_expired");
+    // exp is a JSON integer too: a float is refused, never rounded.
+    Long exp = topLevelInteger(payloadJson, "exp");
+    if (exp == null) throw refused("tct_exp");
+    // The runtime's own clock allowance, at both ends. The bounds stop at the end of a long.
+    long latest = nowS > Long.MAX_VALUE - TCT_CLOCK_SKEW_S ? Long.MAX_VALUE : nowS + TCT_CLOCK_SKEW_S;
+    long earliest = nowS < Long.MIN_VALUE + TCT_CLOCK_SKEW_S ? Long.MIN_VALUE : nowS - TCT_CLOCK_SKEW_S;
+    if (iat > latest) throw refused("tct_not_yet_valid");
+    if (exp < earliest) throw refused("tct_expired");
     if (!List.of(ATTESTATION_GRANT).equals(payload.get("grants"))) throw refused("tct_grants");
     // ext is exactly the statement and the certificate member, nothing else.
     if (!ext.keySet().equals(Set.of(COMMITMENT_EXT_NAMESPACE, SEAL_KEY_CERT_EXT_KEY))) {
@@ -1428,18 +1444,10 @@ public final class SeamCrypto {
     return new TctEnvelope(ext, iat, payload.get("jti") instanceof String jti ? jti : null);
   }
 
-  private static byte[] tokenBytes(String part) {
-    try {
-      return b64urlDecode(part);
-    } catch (IllegalArgumentException e) {
-      throw refused("tct_unverified");
-    }
-  }
-
-  /** One JSON part of a token: strict UTF-8, one well-formed value, no repeated member name. */
-  private static String tokenJson(String part) {
-    String json = strictUtf8(tokenBytes(part), "tct_unverified");
-    if (hasDuplicateKey(json)) throw refused("tct_unverified");
+  /** One JSON part of a token: strict UTF-8 and strict JSON, else refused as {@code rule}. */
+  private static String tokenJson(byte[] raw, String rule) {
+    String json = strictUtf8(raw, rule);
+    if (!isStrictJson(json)) throw refused(rule);
     return json;
   }
 
@@ -1482,43 +1490,67 @@ public final class SeamCrypto {
     }
   }
 
+  /** The deepest nesting of arrays and objects read, as the runtime's parser. */
+  private static final int MAX_JSON_DEPTH = 127;
+
   /**
-   * True when {@code json} repeats an object key at any depth — or is not a single well-formed JSON
-   * value, which fails closed the same way.
+   * True when {@code json} is one JSON value that every parser reads the same way: no repeated member
+   * name at any depth, no leniency of Gson's (single quotes, {@code NaN}, text after the value), no lone
+   * surrogate, no number past a double, and at most {@value #MAX_JSON_DEPTH} levels.
    */
-  static boolean hasDuplicateKey(String json) {
-    try (JsonReader r = new JsonReader(new StringReader(json))) {
-      r.setStrictness(Strictness.STRICT);
-      return scanForDuplicate(r) || r.peek() != JsonToken.END_DOCUMENT;
-    } catch (IOException | RuntimeException | StackOverflowError e) {
-      return true;
+  static boolean isStrictJson(String json) {
+    try {
+      return !scanStrict(json);
+    } catch (IOException | RuntimeException e) {
+      return false;
     }
   }
 
-  private static boolean scanForDuplicate(JsonReader r) throws IOException {
-    switch (r.peek()) {
+  /** True when a member name repeats. Throws when the text is not strict JSON for another reason. */
+  private static boolean scanStrict(String json) throws IOException {
+    // Gson skips a byte order mark, which is not JSON.
+    if (json.startsWith("\uFEFF")) throw new IOException("byte order mark");
+    try (JsonReader r = new JsonReader(new StringReader(json))) {
+      r.setStrictness(Strictness.STRICT);
+      if (scanValue(r, 0)) return true;
+      if (r.peek() != JsonToken.END_DOCUMENT) throw new IOException("text after the value");
+      return false;
+    }
+  }
+
+  private static boolean scanValue(JsonReader r, int depth) throws IOException {
+    JsonToken token = r.peek();
+    if (depth == MAX_JSON_DEPTH
+        && (token == JsonToken.BEGIN_OBJECT || token == JsonToken.BEGIN_ARRAY)) {
+      throw new IOException("nested too deeply");
+    }
+    switch (token) {
       case BEGIN_OBJECT -> {
         r.beginObject();
         Set<String> seen = new HashSet<>();
         while (r.hasNext()) {
-          if (!seen.add(r.nextName()) || scanForDuplicate(r)) return true;
+          String name = r.nextName();
+          requireUtf8(name);
+          if (!seen.add(name) || scanValue(r, depth + 1)) return true;
         }
         r.endObject();
-        return false;
       }
       case BEGIN_ARRAY -> {
         r.beginArray();
         while (r.hasNext()) {
-          if (scanForDuplicate(r)) return true;
+          if (scanValue(r, depth + 1)) return true;
         }
         r.endArray();
-        return false;
       }
-      default -> {
-        r.skipValue();
-        return false;
+      case STRING -> requireUtf8(r.nextString());
+      case NUMBER -> {
+        if (Double.isInfinite(Double.parseDouble(r.nextString()))) {
+          throw new IOException("a number past a double");
+        }
       }
+      default -> r.skipValue();
     }
+    return false;
   }
 
   // ── seam-commitment-digest:v6 + the Gate block v1 (Flows W2, readers only) ──────────────────
@@ -1836,7 +1868,7 @@ public final class SeamCrypto {
    */
   public static CommitmentTrailers decodeCommitmentTrailers(
       byte[] trailers, CommitmentVersion scheme) {
-    if (scheme == CommitmentVersion.V7) throw refused("v7_trailers_not_read");
+    if (scheme != null && readsGateV2(scheme)) throw refused("v7_trailers_not_read");
     int pos = 0;
     int last = 0;
     byte[] gateBody = null;
@@ -1936,13 +1968,14 @@ public final class SeamCrypto {
 
   /**
    * One digest version. {@code namedInStatement}: the signed statement names the domain (v5's does
-   * not). {@code checksContent}: {@link #verifyTct} checks the voter records, the Gate body and the
-   * person's part of the route after the digest, and reads null entries as none.
+   * not). {@code readsGateV2}: the record carries {@code gate_v2} and its own {@code env}, so {@link
+   * #verifyTct} also checks the seal kind and the person's part of the route after the digest, and reads
+   * null entries as none.
    */
   private record DigestRow(
       String domain,
       boolean namedInStatement,
-      boolean checksContent,
+      boolean readsGateV2,
       EnvRule envRule,
       Projection projection,
       List<FieldEncoder> fields) {}
@@ -2003,6 +2036,11 @@ public final class SeamCrypto {
                   List.of(
                       ID, ACTION, AUTHORITY, SUPERSEDES_BINARY, AUTH_METHOD, TRUST_LEVEL, COMMITTER,
                       EXPLANATION, SELECTION, GATE, GOVERNING_DOC, ENV))));
+
+  /** Whether a record of {@code version} carries {@code gate_v2} and its own {@code env}. */
+  static boolean readsGateV2(CommitmentVersion version) {
+    return DIGEST_ROWS.get(version).readsGateV2();
+  }
 
   private static String hashRow(DigestRow row, Commitment c, CommitmentDigestFields f) {
     ByteArrayOutputStream h = new ByteArrayOutputStream();
@@ -2067,7 +2105,9 @@ public final class SeamCrypto {
    * f}'s). Every refusal of {@code f} is checked before anything is hashed: a present slot that is not
    * 32 bytes ({@code slot_length_not_32}), an env that is not exactly {@code sandbox}/{@code live}
    * ({@code env_not_sandbox_or_live}), under v6 an env without the governing doc ({@code
-   * env_without_governing_doc}), and any env under v5 ({@code v5_refuses_env}). {@link
+   * env_without_governing_doc}), and any env under v5 ({@code v5_refuses_env}). A {@code gateV2} on
+   * {@code c} is refused outside v7 ({@code gate_body_v2_outside_v7}); under v7 it, and an {@code env} on
+   * {@code c}, must be the ones {@code f} names. {@link
    * CommitmentVersion#V5} with no env is byte-for-byte {@code seam-commitment-digest:v5}; {@link
    * CommitmentVersion#V6} is {@code seam-commitment-digest:v6} (v5's framing plus field 12, {@code
    * 0x00} or {@code 0x01 ‖ F(env)}); {@link CommitmentVersion#V7} is {@code
@@ -2085,6 +2125,17 @@ public final class SeamCrypto {
     }
     DigestRow row = DIGEST_ROWS.get(version);
     row.envRule().check(f);
+    // A value on the commitment that this version does not hash would look sealed when it is not.
+    if (c.gateV2() != null) {
+      if (!row.readsGateV2()) throw refused("gate_body_v2_outside_v7");
+      requireAgree("gate_v2", GateBlockV3.gateSealDigest(c.gateV2()), f.gateDigest());
+    }
+    if (c.env() != null && !c.env().equals(f.env())) {
+      row.envRule().check(
+          new CommitmentDigestFields(
+              f.selectionDigest(), f.gateDigest(), f.governingDocSha256(), c.env()));
+      throw new IllegalArgumentException("env given on the commitment disagrees with the field");
+    }
     requireAgree("selection_digest", c.selectionDigest(), f.selectionDigest());
     requireAgree("certificate_digest", c.certificateDigest(), f.gateDigest());
     requireAgree("governing_doc_sha256", c.governingDocSha256(), f.governingDocSha256());
@@ -2262,13 +2313,11 @@ public final class SeamCrypto {
    * name) before any map parse could keep one of the two.
    */
   private static Object parseStatementJson(String raw) {
-    try (JsonReader r = new JsonReader(new StringReader(raw))) {
-      r.setStrictness(Strictness.STRICT);
-      if (scanForDuplicate(r)) throw refused("statement_duplicate_member");
-      if (r.peek() != JsonToken.END_DOCUMENT) throw refused("statement_not_json");
+    try {
+      if (scanStrict(raw)) throw refused("statement_duplicate_member");
     } catch (CommitmentRefusal e) {
       throw e;
-    } catch (IOException | RuntimeException | StackOverflowError e) {
+    } catch (IOException | RuntimeException e) {
       throw refused("statement_not_json");
     }
     return GSON.fromJson(raw, Object.class);

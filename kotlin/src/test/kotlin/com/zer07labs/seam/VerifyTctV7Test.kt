@@ -49,12 +49,14 @@ class VerifyTctV7Test {
 
     @Test
     fun anotherDecisionOrSealTimeIsRefused() {
+        assertTrue(sealedAt(record), "control")
         assertFalse(sealedAt(record, id = file["other_decision_id"].asString))
         assertFalse(sealedAt(record, at = sealMs + 1))
     }
 
     @Test
     fun anEditedRecordIsRefused() {
+        assertTrue(sealedAt(record), "control")
         val edits = mapOf(
             "action" to record.copy(action = "tampered"),
             "gate_v2 missing" to record.copy(gateV2 = null),
@@ -72,6 +74,8 @@ class VerifyTctV7Test {
      */
     @Test
     fun removedEntriesAreRefused() {
+        // The entry_on_* records are refused as they stand, so only this one has a control.
+        assertTrue(sealedAt(record), "control")
         for (name in listOf("valid", "entry_on_gate_disagrees", "entry_on_a_delegate_answer")) {
             val p = proof(name)
             val c = CommitmentProof.commitmentOf(p)
@@ -100,6 +104,8 @@ class VerifyTctV7Test {
     /** Text with no UTF-8 form cannot be hashed, so it must not be replaced and read as something else. */
     @Test
     fun aLoneSurrogateIsRefused() {
+        assertTrue(sealedAt(record), "control")
+        assertTrue(sealedAt(record.copy(explanationDigest = null)), "control: the digest of the entries")
         assertFalse(sealedAt(record.copy(action = record.action + "\ud800")))
         val e = record.explanation!!.first().copy(reason = "\ud800")
         assertFalse(sealedAt(record.copy(explanation = listOf(e), explanationDigest = null)))

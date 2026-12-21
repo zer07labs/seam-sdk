@@ -229,6 +229,10 @@ class SelectionV1Test {
         )
     }
 
+    /** [selectionCommitment] with voter records signed for [iss], as a sealed record has them. */
+    private fun sealedSelection(iss: String): Commitment =
+        selectionCommitment().let { it.copy(explanation = SealKeyTokens.withSignedVoters(it.explanation!!, iss)) }
+
     @Test
     @Suppress("UNCHECKED_CAST")
     fun `a selection commitment frames field 9 from its block`() {
@@ -244,29 +248,34 @@ class SelectionV1Test {
     @Test
     fun `verifyTct recomputes the winner of a selection commitment`() {
         val iss = issuer()
-        val c = selectionCommitment()
+        val c = sealedSelection(iss)
         val jws = tct(iss, SeamCrypto.seamCommitmentDigest(c))
-        assertTrue(SeamCrypto.verifyTct(iss, jws, c, 0))
+        assertTrue(SeamCrypto.verifyTct(iss, jws, c, 1_800_000_000L))
+        // The vector's own entries carry placeholder voter signatures: a token honestly signed over
+        // them is refused.
+        val unsigned = selectionCommitment()
+        assertFalse(SeamCrypto.verifyTct(iss, tct(iss, SeamCrypto.seamCommitmentDigest(unsigned)), unsigned, 1_800_000_000L))
         // A losing action under a valid TCT fails the winner recompute, not the signature.
         val losing = c.copy(action = "rate 5%")
-        assertFalse(SeamCrypto.verifyTct(iss, tct(iss, SeamCrypto.seamCommitmentDigest(losing)), losing, 0))
+        assertFalse(SeamCrypto.verifyTct(iss, tct(iss, SeamCrypto.seamCommitmentDigest(losing)), losing, 1_800_000_000L))
         // A stripped or edited block fails the TCT.
-        assertFalse(SeamCrypto.verifyTct(iss, jws, c.copy(selection = null), 0))
+        assertFalse(SeamCrypto.verifyTct(iss, jws, c.copy(selection = null), 1_800_000_000L))
         val blk = c.selection!!
         val edited = blk.copy(weights = listOf(SelectionWeight("bob", 3u)))
-        assertFalse(SeamCrypto.verifyTct(iss, jws, c.copy(selection = edited), 0))
+        assertFalse(SeamCrypto.verifyTct(iss, jws, c.copy(selection = edited), 1_800_000_000L))
     }
 
     @Test
     fun `a selection block without entries fails closed`() {
         val iss = issuer()
-        val c = selectionCommitment()
+        val c = sealedSelection(iss)
         val jws = tct(iss, SeamCrypto.seamCommitmentDigest(c))
+        assertTrue(SeamCrypto.verifyTct(iss, jws, c, 1_800_000_000L), "control: with the entries")
         val noEntries = c.copy(explanation = null, explanationDigest = SeamCrypto.explanationDigest(c.explanation!!))
         // The digest still matches (the published explanation digest stands in for the entries)…
         assertEquals(SeamCrypto.seamCommitmentDigest(c), SeamCrypto.seamCommitmentDigest(noEntries))
         // …but the winner cannot be recomputed, so the TCT does not verify.
-        assertFalse(SeamCrypto.verifyTct(iss, jws, noEntries, 0))
+        assertFalse(SeamCrypto.verifyTct(iss, jws, noEntries, 1_800_000_000L))
         assertNull(noEntries.explanation)
     }
 }

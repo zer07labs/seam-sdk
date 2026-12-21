@@ -7,6 +7,7 @@ import com.google.gson.stream.JsonToken
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.StringReader
+import java.nio.charset.CharacterCodingException
 import java.math.BigInteger
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -900,21 +901,25 @@ object SeamCrypto {
     }
 
     private val JSON_INTEGER = Regex("-?(0|[1-9][0-9]*)")
-    private const val TWO_POW_63 = 9223372036854775808.0
 
-    /** A top-level JSON number member as its literal text, or `null` if absent or not a number. */
-    private fun topLevelNumber(json: String, name: String): String? =
+    /**
+     * A top-level JSON integer member, or `null` if absent, beyond a `Long` or not a plain integer literal:
+     * no fraction, no exponent (serde refuses 1.0 and 1e3 as an i64). `-0` is a float there too.
+     */
+    private fun topLevelInteger(json: String, name: String): Long? =
         try {
             JsonReader(StringReader(json)).use { r ->
                 r.strictness = Strictness.STRICT
                 r.beginObject()
-                var out: String? = null
+                var out: Long? = null
                 while (r.hasNext()) {
                     if (r.nextName() != name) {
                         r.skipValue()
                         continue
                     }
-                    if (r.peek() == JsonToken.NUMBER) out = r.nextString()
+                    if (r.peek() == JsonToken.NUMBER) {
+                        out = r.nextString().takeIf { it != "-0" && JSON_INTEGER.matches(it) }?.toLongOrNull()
+                    }
                     break
                 }
                 out
@@ -926,24 +931,6 @@ object SeamCrypto {
         }
 
     /**
-     * A top-level JSON integer member, or `null` if absent, beyond a `Long` or not a plain integer literal:
-     * no fraction, no exponent (serde refuses 1.0 and 1e3 as an i64).
-     */
-    private fun topLevelInteger(json: String, name: String): Long? =
-        topLevelNumber(json, name)?.takeIf { JSON_INTEGER.matches(it) }?.toLongOrNull()
-
-    /**
-     * The `exp` of a token in whole seconds, or `null` when it is no number a `Long` can hold. A fraction or
-     * an exponent is read and truncated; a value beyond a `Long` refuses rather than saturating.
-     */
-    private fun expiryOf(json: String): Long? {
-        val lit = topLevelNumber(json, "exp") ?: return null
-        if (JSON_INTEGER.matches(lit)) return lit.toLongOrNull()
-        val d = lit.toDouble()
-        return if (d >= -TWO_POW_63 && d < TWO_POW_63) d.toLong() else null
-    }
-
-    /**
      * Independently verify a sealed commitment's rooted TCT — zero server trust, stock crypto only.
      *
      * **Seal key (seam-runtime #2031, S-4; runtime 0.123.0+).** The TCT is signed by a seal key the
@@ -953,7 +940,8 @@ object SeamCrypto {
      * JWS verifies under the seal key, `iss == sub == aud ==` the seal AID and `cnf.jkt` is its
      * thumbprint; (4) `not_before <= iat*1000 <= not_after`, no grace. An issuer-signed TCT (every TCT
      * before S-4) is refused: no backward compatibility. The checks below are otherwise unchanged:
-     * `exp`; that `grants` is exactly
+     * `ver` is `aitp/0.3`; `iat` and `exp` are JSON integers with `iat <= nowS + 30` and `exp >= nowS - 30`,
+     * the runtime's own clock allowance; that `grants` is exactly
      * `["aitp.attestation"]`; and that `ext` is exactly
      * `{"com.zer07labs.seam":{"type":"seam:commitment","commitment_digest":<hex>}}` with the hex equal
      * to the recomputed `seam-commitment-digest:v5` of this exact commitment (the decided content, the
@@ -965,7 +953,9 @@ object SeamCrypto {
      * any depth is refused: Gson would keep one of the two, and another parser might keep the other. Any malformed/forged input fails closed (returns false),
      * never throws — including explanation entries that disagree with the published
      * `explanationDigest`, an unknown kind, or a non-canonical confidence, and an explanation carrying a
-     * `person_decision` entry under v5 or v6 (a person's decision exists only in a v7 record).
+     * `person_decision` entry under v5 or v6 (a person's decision exists only in a v7 record). When the entries
+     * are given, every vote, ballot and objection must carry a voter record that verifies for [issuerAid]
+     * ([commitmentVotersFailure]); with only the published digest there are no entries to check.
      *
      * **A v7 record** ([Commitment.gateV2] and [Commitment.env] are both required) is additionally checked for
      * its voter records, its seal kind and, for a `person_decided` record, the person route
@@ -1018,7 +1008,7 @@ object SeamCrypto {
                 if (sealed.sealedAtMs < 0 || tct.iat != sealed.sealedAtMs / 1000) return false
                 if (tct.jti != tctJti(sealed.decisionId, sealed.sealedAtMs)) return false
             }
-            if (digestRow(tct.version).readsGateV2) {
+            if (readsGateV2(tct.version)) {
                 // Entries left out are the empty explanation: the published digest is never trusted alone,
                 // so removing a person_decision entry cannot hide it.
                 val c = commitment.copy(explanation = commitment.explanation.orEmpty())
@@ -1029,10 +1019,9 @@ object SeamCrypto {
                 checkContent(tct.version, c, issuerAid, sealed?.decisionId)
                 return true
             }
-            // A person's decision (person-decision.v1, explanation kind 6) exists only in a v7 record. Under
-            // v5/v6 nothing re-checks its record, so an entry of that kind refuses the token, as Python's and
-            // TypeScript's verify_tct do (PersonDecisionUnchecked).
-            if (commitment.explanation.orEmpty().any { it.kind == PersonDecision.KIND }) return false
+            // Each vote, ballot and objection carries its voter's signed record. A person's decision exists
+            // only in a v7 record, so an entry of that kind is refused here too.
+            if (commitment.explanation?.let { commitmentVotersFailure(it, issuerAid) } != null) return false
             if (tct.digest != recomputeCommitmentDigest(tct.version, commitment)) return false
             // Option selection (selection-rule.v1 §5 steps 6-9). No block means "not a selection
             // decision" and nothing more. A block without the entries cannot be checked, so it fails
@@ -1066,14 +1055,21 @@ object SeamCrypto {
             throw CommitmentRefusal("tct_unverified")
         }
 
+    /** The one token version read. */
+    private const val TCT_VER = "aitp/0.3"
+
+    /** Seconds of clock difference allowed on a token's `iat` and `exp`, as the runtime. */
+    private const val TCT_CLOCK_SKEW_S = 30L
+
     private fun readTctEnvelope(issuerAid: String, tctJws: String, nowS: Long): TctEnvelope {
         fun check(ok: Boolean, rule: String) {
             if (!ok) throw CommitmentRefusal(rule)
         }
         val parts = tctJws.split(".")
-        check(parts.size == 3, "tct_not_compact_jws")
-        val payloadJson = String(b64urlDecode(parts[1]), Charsets.UTF_8)
-        check(!hasDuplicateKey(payloadJson), "tct_unverified")
+        check(parts.size == 3 && parts.none { it.isEmpty() }, "tct_not_compact_jws")
+        val (headerRaw, payloadRaw, sig) =
+            parts.map { b64urlDecodeStrict(it) ?: throw CommitmentRefusal("tct_segment_not_base64url") }
+        val payloadJson = tokenJson(payloadRaw, "tct_payload_shape")
         val payload = gson.fromJson(payloadJson, Any::class.java) as? Map<*, *>
         val ext = payload?.get("ext") as? Map<*, *>
         if (payload == null || ext == null) throw CommitmentRefusal("tct_payload_shape")
@@ -1087,11 +1083,10 @@ object SeamCrypto {
             ?: throw CommitmentRefusal("seal_key_cert_unverified")
         // (3) the token is a self-attestation by the certified seal key.
         val signed = "${parts[0]}.${parts[1]}".toByteArray(Charsets.US_ASCII)
-        check(ed25519Verify(cert.sealPk, signed, b64urlDecode(parts[2])), "tct_unverified")
-        val headerJson = String(b64urlDecode(parts[0]), Charsets.UTF_8)
-        check(!hasDuplicateKey(headerJson), "tct_unverified")
-        val header = gson.fromJson(headerJson, Any::class.java) as? Map<*, *>
+        check(ed25519VerifyStrict(cert.sealPk, signed, sig), "tct_unverified")
+        val header = gson.fromJson(tokenJson(headerRaw, "tct_header"), Any::class.java) as? Map<*, *>
         check(header?.get("alg") == "EdDSA" && header["typ"] == "aitp-tct+jwt", "tct_header")
+        check(payload["ver"] == TCT_VER, "tct_ver")
         check(listOf("iss", "sub", "aud").all { payload[it] == cert.sealAid }, "tct_subject")
         check((payload["cnf"] as? Map<*, *>)?.get("jkt") == ed25519Jkt(cert.sealPk), "tct_cnf")
         // (4) iat is a JSON integer inside the certificate window, no grace.
@@ -1100,8 +1095,13 @@ object SeamCrypto {
             throw CommitmentRefusal("tct_iat")
         }
         check(cert.covers(iat), "tct_iat_outside_cert_window")
-        val exp = expiryOf(payloadJson) ?: throw CommitmentRefusal("tct_exp")
-        check(nowS < exp, "tct_expired") // RFC 7519: reject at/after expiry
+        // exp is a JSON integer too: a float is refused, never rounded.
+        val exp = topLevelInteger(payloadJson, "exp") ?: throw CommitmentRefusal("tct_exp")
+        // The runtime's own clock allowance, at both ends. The bounds stop at the end of a Long.
+        val latest = if (nowS > Long.MAX_VALUE - TCT_CLOCK_SKEW_S) Long.MAX_VALUE else nowS + TCT_CLOCK_SKEW_S
+        val earliest = if (nowS < Long.MIN_VALUE + TCT_CLOCK_SKEW_S) Long.MIN_VALUE else nowS - TCT_CLOCK_SKEW_S
+        check(iat <= latest, "tct_not_yet_valid")
+        check(exp >= earliest, "tct_expired")
         check(payload["grants"] == listOf(ATTESTATION_GRANT), "tct_grants")
         // ext is exactly the statement and the certificate member, nothing else.
         check(ext.keys == setOf(COMMITMENT_EXT_NAMESPACE, SEAL_KEY_CERT_EXT_KEY), "tct_ext_members")
@@ -1111,6 +1111,17 @@ object SeamCrypto {
         val version = selectFromExtObject(ext)
         val digest = (ext[COMMITMENT_EXT_NAMESPACE] as Map<*, *>)["commitment_digest"] as String
         return TctEnvelope(iat, payload["jti"], version, digest)
+    }
+
+    /** One JSON part of a token: strict UTF-8 and strict JSON, else refused as [rule]. */
+    private fun tokenJson(raw: ByteArray, rule: String): String {
+        val json = try {
+            Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(raw)).toString()
+        } catch (e: CharacterCodingException) {
+            throw CommitmentRefusal(rule)
+        }
+        if (!isStrictJson(json)) throw CommitmentRefusal(rule)
+        return json
     }
 
     /** Refuses a lone surrogate in any text of [entries]: it has no UTF-8 form and would be hashed as `?`. */
@@ -1166,7 +1177,7 @@ object SeamCrypto {
         // A person_decision record's session is the reader rule's to check (content_mismatch), below.
         commitmentVotersFailure(entries, issuer, session, personReader = true, bindPersonToDecision = false)
             ?.let { throw CommitmentRefusal(it) }
-        val gate = if (digestRow(version).readsGateV2) {
+        val gate = if (readsGateV2(version)) {
             GateBlockV3.decodeGateSealBody(c.gateV2 ?: throw CommitmentRefusal("v7_gate_v2_missing"))
         } else {
             null
@@ -1184,41 +1195,60 @@ object SeamCrypto {
         return Content(gate, route)
     }
 
+    /** The deepest nesting of arrays and objects read, as the runtime's parser. */
+    private const val MAX_JSON_DEPTH = 127
+
     /**
-     * True when [json] repeats an object key at any depth — or is not a single well-formed JSON
-     * value, which fails closed the same way.
+     * True when [json] is one JSON value that every parser reads the same way: no repeated member name at any
+     * depth, no leniency of Gson's (single quotes, `NaN`, text after the value), no lone surrogate, no number
+     * past a double, and at most 127 levels.
      */
-    internal fun hasDuplicateKey(json: String): Boolean =
+    internal fun isStrictJson(json: String): Boolean =
         try {
-            JsonReader(StringReader(json)).use { r ->
-                r.strictness = Strictness.STRICT
-                scanForDuplicate(r) || r.peek() != JsonToken.END_DOCUMENT
-            }
+            !scanStrict(json)
         } catch (e: IOException) {
-            true
+            false
         } catch (e: RuntimeException) {
-            true
-        } catch (e: StackOverflowError) {
-            true // nested too deep to read
+            false
         }
 
-    private fun scanForDuplicate(r: JsonReader): Boolean {
-        when (r.peek()) {
+    /** True when a member name repeats. Throws when the text is not strict JSON for another reason. */
+    private fun scanStrict(json: String): Boolean {
+        // Gson skips a byte order mark, which is not JSON.
+        if (json.startsWith('\uFEFF')) throw IOException("byte order mark")
+        return JsonReader(StringReader(json)).use { r ->
+            r.strictness = Strictness.STRICT
+            val repeated = scanValue(r, 0)
+            if (!repeated && r.peek() != JsonToken.END_DOCUMENT) throw IOException("text after the value")
+            repeated
+        }
+    }
+
+    private fun scanValue(r: JsonReader, depth: Int): Boolean {
+        val token = r.peek()
+        if (depth == MAX_JSON_DEPTH && (token == JsonToken.BEGIN_OBJECT || token == JsonToken.BEGIN_ARRAY)) {
+            throw IOException("nested too deeply")
+        }
+        when (token) {
             JsonToken.BEGIN_OBJECT -> {
                 r.beginObject()
                 val seen = HashSet<String>()
                 while (r.hasNext()) {
-                    if (!seen.add(r.nextName()) || scanForDuplicate(r)) return true
+                    val name = r.nextName()
+                    PersonDecision.utf8(name)
+                    if (!seen.add(name) || scanValue(r, depth + 1)) return true
                 }
                 r.endObject()
             }
             JsonToken.BEGIN_ARRAY -> {
                 r.beginArray()
                 while (r.hasNext()) {
-                    if (scanForDuplicate(r)) return true
+                    if (scanValue(r, depth + 1)) return true
                 }
                 r.endArray()
             }
+            JsonToken.STRING -> PersonDecision.utf8(r.nextString())
+            JsonToken.NUMBER -> if (r.nextString().toDouble().isInfinite()) throw IOException("a number past a double")
             else -> r.skipValue()
         }
         return false
@@ -1423,7 +1453,7 @@ object SeamCrypto {
      * Throws [CommitmentRefusal] (or [IllegalArgumentException]) on any refusal.
      */
     fun decodeCommitmentTrailers(trailers: ByteArray, scheme: CommitmentVersion?): CommitmentTrailers {
-        if (scheme != null && digestRow(scheme).readsGateV2) throw CommitmentRefusal("v7_trailers_not_read")
+        if (scheme != null && readsGateV2(scheme)) throw CommitmentRefusal("v7_trailers_not_read")
         var pos = 0
         var last = 0
         var gateBody: ByteArray? = null
@@ -1575,6 +1605,9 @@ object SeamCrypto {
 
     private fun digestRow(version: CommitmentVersion): DigestRow = DIGEST_ROWS.getValue(version)
 
+    /** Whether a record of [version] carries `gate_v2` and its own `env`. */
+    internal fun readsGateV2(version: CommitmentVersion): Boolean = digestRow(version).readsGateV2
+
     /** The one digest loop: SHA-256 (hex) over the framed domain and then every field of [row]. */
     private fun hashRow(row: DigestRow, input: DigestInput): String {
         val h = ByteArrayOutputStream()
@@ -1642,7 +1675,7 @@ object SeamCrypto {
      * bytes (`slot_length_not_32`), an env that is not exactly `sandbox`/`live`
      * (`env_not_sandbox_or_live`), an env without the governing doc (`env_without_governing_doc`, not under
      * v7), any env under v5 (`v5_refuses_env`), and a [Commitment.gateV2] under v5 or v6
-     * (`gate_body_v2_outside_v7`). [CommitmentVersion.V5] with no env is byte-for-byte
+     * (`gate_body_v2_outside_v7`). A [Commitment.env] must be the one [f] names. [CommitmentVersion.V5] with no env is byte-for-byte
      * `seam-commitment-digest:v5`; [CommitmentVersion.V6] is `seam-commitment-digest:v6` (v5's framing plus
      * field 12, `0x00` or `0x01 ‖ F(env)`); [CommitmentVersion.V7] is `seam-commitment-digest:v7`, whose
      * field 4 is the binary supersedes, field 6 the trust basis without the committer it repeats, and field
@@ -1662,6 +1695,11 @@ object SeamCrypto {
             if (row.envNeedsGoverningDoc && f.governingDocSha256 == null) {
                 throw CommitmentRefusal("env_without_governing_doc")
             }
+        }
+        // An env on the commitment that this version does not hash would look sealed when it is not.
+        if (c.env != null && c.env != f.env) {
+            if (row.refusesEnv != null) throw CommitmentRefusal(row.refusesEnv)
+            throw IllegalArgumentException("env given on the commitment disagrees with the field")
         }
         requireAgree("selection_digest", selectionOf(c), f.selectionDigest)
         requireAgree("certificate_digest", c.certificateDigest, f.gateDigest)
@@ -1781,20 +1819,11 @@ object SeamCrypto {
      */
     private fun parseStatementJson(raw: String): Any? {
         val duplicate = try {
-            JsonReader(StringReader(raw)).use { r ->
-                r.strictness = Strictness.STRICT
-                val dup = scanForDuplicate(r)
-                if (!dup && r.peek() != JsonToken.END_DOCUMENT) throw CommitmentRefusal("statement_not_json")
-                dup
-            }
-        } catch (e: CommitmentRefusal) {
-            throw e
+            scanStrict(raw)
         } catch (e: IOException) {
             throw CommitmentRefusal("statement_not_json")
         } catch (e: RuntimeException) {
             throw CommitmentRefusal("statement_not_json")
-        } catch (e: StackOverflowError) {
-            throw CommitmentRefusal("statement_not_json") // nested too deep to read
         }
         if (duplicate) throw CommitmentRefusal("statement_duplicate_member")
         return gson.fromJson(raw, Any::class.java)

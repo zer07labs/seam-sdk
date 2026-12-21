@@ -17,6 +17,8 @@ const S = conf(V.source);
 const CASE = S.cases.find((c: { name: string }) => c.name === V.over);
 // The published explanation digest without the entries (they carry no voter records), plus the raw
 // trailers: exactly how commitment_digest_v6.test.ts verifies the signed case.
+// After every vector token was signed (their `iat` is 1700000000 or 1767225600) and before any expires.
+const NOW_S = 1_800_000_000;
 const COMMITMENT: Commitment = {
   ...(CASE.commitment as Commitment),
   explanation: undefined,
@@ -26,7 +28,7 @@ const COMMITMENT: Commitment = {
   trailers: CASE.trailers,
 };
 const verify = (sealedAtMs?: bigint | number, decisionId: string | undefined = V.decision_id) =>
-  verifyTct(S.issuer_aid, CASE.signed_artifact, COMMITMENT, 0, {
+  verifyTct(S.issuer_aid, CASE.signed_artifact, COMMITMENT, NOW_S, {
     sealedAtMs,
     decisionId: sealedAtMs === undefined ? undefined : decisionId,
   });
@@ -52,7 +54,8 @@ test("tct sealed_at: every vector case answers its expect", () => {
 
 test("tct sealed_at: the two evidence-grade inputs travel together", () => {
   const s = BigInt(V.iat) * 1000n;
-  const tok = (o: object) => verifyTct(S.issuer_aid, CASE.signed_artifact, COMMITMENT, 0, o);
+  const tok = (o: object) => verifyTct(S.issuer_aid, CASE.signed_artifact, COMMITMENT, NOW_S, o);
+  assert.equal(tok({ sealedAtMs: s, decisionId: V.decision_id }), true, "control: both");
   assert.equal(tok({ sealedAtMs: s }), false, "sealedAtMs without decisionId");
   assert.equal(tok({ decisionId: V.decision_id }), false, "decisionId without sealedAtMs");
   assert.equal(tok({ sealedAtMs: s, decisionId: 7 }), false, "a non-string decisionId");

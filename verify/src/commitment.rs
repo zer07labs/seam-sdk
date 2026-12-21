@@ -287,7 +287,7 @@ pub const EXT_TYPE: &str = "seam:commitment";
 /// parser-differential hole: the signature covers both members, and a consumer that keeps the FIRST
 /// would read a different digest from the same bytes than this verifier does. So the token's claims
 /// are parsed strictly and a duplicate is a refusal, never a choice.
-fn parse_no_duplicate_keys(bytes: &[u8]) -> Result<serde_json::Value, String> {
+pub(crate) fn parse_no_duplicate_keys(bytes: &[u8]) -> Result<serde_json::Value, String> {
     use serde::de::{DeserializeSeed, Deserializer, Error, MapAccess, SeqAccess, Visitor};
     use std::fmt;
 
@@ -643,6 +643,10 @@ fn verify_tct_claims(
     Ok((claims, iat))
 }
 
+/// The clock tolerance on a TCT's `iat` and `exp`, in seconds: aitp-rs's `CLOCK_SKEW_TOLERANCE_SECS`, which
+/// the runtime verifies every TCT under.
+pub const TCT_CLOCK_SKEW_S: i64 = 30;
+
 /// Everything [`verify_tct`] checks except the `ext` statement, in the S-4 order (spec §Seal key, steps
 /// 1–4):
 ///
@@ -654,7 +658,8 @@ fn verify_tct_claims(
 ///    ([`verify_seal_key_cert`]);
 /// 3. the token verifies as a self-attestation by the certified **seal** key: the Ed25519 signature over
 ///    `header.payload`, `ver == "aitp/0.3"`, `iss == aud == sub ==` the seal AID, `cnf.jkt` the seal key's
-///    thumbprint, `grants == ["aitp.attestation"]`, `iat <= now < exp` (integer seconds), and the
+///    thumbprint, `grants == ["aitp.attestation"]`, `iat <= now + 30` and `now - 30 <= exp` (integer
+///    seconds, the runtime's one clock tolerance, [`TCT_CLOCK_SKEW_S`]), and the
 ///    verified `ext` carries the same certificate member;
 /// 4. `not_before_ms ≤ iat·1000 ≤ not_after_ms`, no grace.
 ///
@@ -667,108 +672,117 @@ pub(crate) fn verify_tct_envelope(
     now_secs: u64,
 ) -> Result<(serde_json::Value, i64), String> {
     use base64::Engine;
-    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+    use ed25519_dalek::{Signature, VerifyingKey};
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
     let parts: Vec<&str> = token.split('.').collect();
     let [h64, p64, s64] = parts.as_slice() else {
-        return Err("the TCT is not a compact JWS (three segments)".into());
+        return Err("tct_not_compact_jws: the TCT is not three segments".into());
     };
     if h64.is_empty() || p64.is_empty() || s64.is_empty() {
-        return Err("the TCT has an empty JWS segment".into());
+        return Err("tct_not_compact_jws: the TCT has an empty JWS segment".into());
     }
     let seg = |s: &str, what: &str| {
-        b64.decode(s)
-            .map_err(|e| format!("the TCT's {what} segment is not base64url: {e}"))
+        b64.decode(s).map_err(|e| {
+            format!("tct_segment_not_base64url: the TCT's {what} segment is not base64url: {e}")
+        })
     };
-    let header = parse_no_duplicate_keys(&seg(h64, "header")?)
-        .map_err(|e| format!("the TCT header is not strict JSON: {e}"))?;
+    let header_bytes = seg(h64, "header")?;
     let payload_bytes = seg(p64, "payload")?;
     let sig: [u8; 64] = seg(s64, "signature")?
         .try_into()
-        .map_err(|_| "the TCT signature is not 64 bytes".to_string())?;
-    if header.get("typ").and_then(|v| v.as_str()) != Some("aitp-tct+jwt") {
-        return Err("the TCT header's typ is not aitp-tct+jwt".into());
-    }
-    if header.get("alg").and_then(|v| v.as_str()) != Some("EdDSA") {
-        return Err("the TCT header's alg is not EdDSA".into());
-    }
+        .map_err(|_| "tct_unverified: the TCT signature is not 64 bytes".to_string())?;
 
     // (1) The certificate member, read from the not-yet-verified claims: the signer is only known once
     // the certificate names it. The whole payload has passed the duplicate guard.
     let claims = parse_no_duplicate_keys(&payload_bytes)
-        .map_err(|e| format!("the TCT payload is not strict JSON: {e}"))?;
-    if !claims.is_object() {
-        return Err("the TCT payload is not a JSON object".into());
-    }
-    let member = claims
+        .map_err(|e| format!("tct_payload_shape: the TCT payload is not strict JSON: {e}"))?;
+    let ext = claims
         .get("ext")
-        .and_then(|e| e.get(SEAL_KEY_CERT_EXT_KEY))
-        .cloned()
-        .ok_or_else(|| {
-            format!(
-                "the TCT carries no {SEAL_KEY_CERT_EXT_KEY} certificate (an issuer-signed TCT from \
-                 before runtime 0.123.0 is refused: no backward compatibility)"
-            )
-        })?;
-    let (cert, cert_sig) = seal_key_cert_member(&member).ok_or_else(|| {
+        .and_then(|e| e.as_object())
+        .ok_or("tct_payload_shape: the TCT payload carries no ext object")?;
+    let member = ext.get(SEAL_KEY_CERT_EXT_KEY).ok_or_else(|| {
         format!(
-            "the TCT's {SEAL_KEY_CERT_EXT_KEY} is not exactly {{cert, sig}}, both strict base64url"
+            "tct_unverified: the TCT carries no {SEAL_KEY_CERT_EXT_KEY} certificate (an issuer-signed \
+             TCT from before runtime 0.123.0 is refused: no backward compatibility)"
+        )
+    })?;
+    let (cert, cert_sig) = seal_key_cert_member(member).ok_or_else(|| {
+        format!(
+            "tct_unverified: the TCT's {SEAL_KEY_CERT_EXT_KEY} is not exactly {{cert, sig}}, both \
+             strict base64url"
         )
     })?;
     // (2)
-    let cert = verify_seal_key_cert(pinned_aid, &cert, &cert_sig)?;
+    let cert = verify_seal_key_cert(pinned_aid, &cert, &cert_sig)
+        .map_err(|e| format!("seal_key_cert_unverified: {e}"))?;
     let seal_aid = cert.seal_aid();
 
-    // (3)
-    let vk = VerifyingKey::from_bytes(&cert.seal_pk).map_err(|e| format!("bad seal key: {e}"))?;
+    // (3) The strict check, as the runtime's: a small-order key or R is refused.
+    let vk = VerifyingKey::from_bytes(&cert.seal_pk)
+        .map_err(|e| format!("tct_unverified: bad seal key: {e}"))?;
     let signing_input = &token.as_bytes()[..h64.len() + 1 + p64.len()];
-    vk.verify(signing_input, &Signature::from_bytes(&sig))
+    vk.verify_strict(signing_input, &Signature::from_bytes(&sig))
         .map_err(|_| {
-            "the TCT signature does not verify against the certified seal key".to_string()
+            "tct_unverified: the TCT signature does not verify against the certified seal key"
+                .to_string()
         })?;
+    let header = parse_no_duplicate_keys(&header_bytes)
+        .map_err(|e| format!("tct_header: the TCT header is not strict JSON: {e}"))?;
+    if header.get("typ").and_then(|v| v.as_str()) != Some("aitp-tct+jwt") {
+        return Err("tct_header: the TCT header's typ is not aitp-tct+jwt".into());
+    }
+    if header.get("alg").and_then(|v| v.as_str()) != Some("EdDSA") {
+        return Err("tct_header: the TCT header's alg is not EdDSA".into());
+    }
     let s = |k: &str| claims.get(k).and_then(|v| v.as_str());
     if s("ver") != Some(TCT_VER) {
-        return Err(format!("the TCT's ver is not {TCT_VER}"));
+        return Err(format!("tct_ver: the TCT's ver is not {TCT_VER}"));
     }
     if s("iss") != Some(seal_aid.as_str()) {
-        return Err("the TCT's iss is not the certified seal key".into());
+        return Err("tct_subject: the TCT's iss is not the certified seal key".into());
     }
     if s("aud") != Some(seal_aid.as_str()) || s("sub") != Some(seal_aid.as_str()) {
-        return Err("the TCT is not self-issued to the certified seal key (aud/sub)".into());
-    }
-    let n = |k: &str| claims.get(k).and_then(|v| v.as_u64());
-    let (Some(iat), Some(exp)) = (n("iat"), n("exp")) else {
-        return Err("the TCT's iat/exp are not integer seconds".into());
-    };
-    if now_secs >= exp {
-        return Err(format!("the TCT expired at {exp} (now {now_secs})"));
-    }
-    if iat > now_secs {
-        return Err(format!("the TCT is not valid until {iat} (now {now_secs})"));
+        return Err(
+            "tct_subject: the TCT is not self-issued to the certified seal key (aud/sub)".into(),
+        );
     }
     if claims.pointer("/cnf/jkt").and_then(|v| v.as_str())
         != Some(jwk_thumbprint(&cert.seal_pk).as_str())
     {
-        return Err("the TCT's cnf.jkt is not the thumbprint of the certified seal key".into());
+        return Err(
+            "tct_cnf: the TCT's cnf.jkt is not the thumbprint of the certified seal key".into(),
+        );
+    }
+    let n = |k: &str| {
+        claims
+            .get(k)
+            .and_then(|v| v.as_i64())
+            .ok_or_else(|| format!("tct_{k}: the TCT's {k} is not integer seconds"))
+    };
+    let iat = n("iat")?;
+    // (4)
+    if !cert.covers(iat) {
+        return Err(format!(
+            "tct_iat_outside_cert_window: the TCT's iat {iat} is outside the seal-key certificate \
+             window [{}, {}] ms",
+            cert.not_before_ms, cert.not_after_ms
+        ));
+    }
+    let exp = n("exp")?;
+    let now = i64::try_from(now_secs).unwrap_or(i64::MAX);
+    if iat > now.saturating_add(TCT_CLOCK_SKEW_S) {
+        return Err(format!(
+            "tct_not_yet_valid: the TCT is not valid until {iat} (now {now})"
+        ));
+    }
+    if exp < now.saturating_sub(TCT_CLOCK_SKEW_S) {
+        return Err(format!("tct_expired: the TCT expired at {exp} (now {now})"));
     }
     if claims.get("grants") != Some(&serde_json::json!([ATTESTATION_GRANT])) {
         return Err(format!(
-            "the TCT's grants are not exactly [\"{ATTESTATION_GRANT}\"] (a commitment TCT is a \
-             self-attestation and carries no other grant)"
-        ));
-    }
-    if claims.get("ext").and_then(|e| e.get(SEAL_KEY_CERT_EXT_KEY)) != Some(&member) {
-        return Err(
-            "the verified ext does not carry the certificate the token was read under".into(),
-        );
-    }
-    // (4)
-    let iat = i64::try_from(iat).map_err(|_| "the TCT's iat is beyond i64".to_string())?;
-    if !cert.covers(iat) {
-        return Err(format!(
-            "the TCT's iat {iat} is outside the seal-key certificate window [{}, {}] ms",
-            cert.not_before_ms, cert.not_after_ms
+            "tct_grants: the TCT's grants are not exactly [\"{ATTESTATION_GRANT}\"] (a commitment \
+             TCT is a self-attestation and carries no other grant)"
         ));
     }
     Ok((claims, iat))
@@ -951,23 +965,26 @@ pub fn commitment_digest_under(
     field_10: Option<&[u8]>,
     env: Option<&[u8]>,
 ) -> Result<[u8; 32], CommitmentRefusal> {
-    if version == CommitmentDigestVersion::V7 {
-        return Err(CommitmentRefusal::new(
-            "v7_not_bare",
-            "a v7 commitment digest is computed over a v7 record (record_v7), not framed here",
-        ));
-    }
-    if version == CommitmentDigestVersion::V5 {
-        if env.is_some() {
+    match version {
+        CommitmentDigestVersion::V7 => {
             return Err(CommitmentRefusal::new(
-                "v5_refuses_env",
-                "a v5 commitment digest cannot frame an env",
+                "v7_not_bare",
+                "a v7 commitment digest is computed over a v7 record (record_v7), not framed here",
             ));
         }
-        let mut v5 = c.clone();
-        v5.certificate_digest = field_10.map(<[u8]>::to_vec);
-        return commitment_digest_with_explanation(&v5, explanation)
-            .map_err(|e| CommitmentRefusal::new("slot_length_not_32", e));
+        CommitmentDigestVersion::V5 => {
+            if env.is_some() {
+                return Err(CommitmentRefusal::new(
+                    "v5_refuses_env",
+                    "a v5 commitment digest cannot frame an env",
+                ));
+            }
+            let mut v5 = c.clone();
+            v5.certificate_digest = field_10.map(<[u8]>::to_vec);
+            return commitment_digest_with_explanation(&v5, explanation)
+                .map_err(|e| CommitmentRefusal::new("slot_length_not_32", e));
+        }
+        CommitmentDigestVersion::V6 => {}
     }
     for (name, slot) in [
         ("selection_digest", c.selection_digest.as_deref()),
@@ -1285,7 +1302,7 @@ pub fn decode_commitment_trailers(
                 "v7 trailers are decoded with their record (record_v7), not as a bare commitment",
             ));
         }
-        _ => {}
+        Some(CommitmentDigestVersion::V6) | None => {}
     }
     if let Some(g) = &out.gate {
         if out.env() != Some(g.env.as_str()) {
@@ -1480,12 +1497,12 @@ pub(crate) fn verify_commitment_tct_claims(
     sole_seam_statement(&claims)?;
     let sel = select_from_ext(&claims["ext"])
         .map_err(|r| format!("the TCT's statement selects no commitment digest version: {r}"))?;
-    if sel.version == CommitmentDigestVersion::V7 {
-        return Err(
-            "the TCT's statement selects seam-commitment-digest:v7, which verifies only over a record \
-             format v7 with its chain env (record_v7::verify_record_v7), never a bare commitment"
-                .into(),
-        );
+    const V7_IS_NOT_BARE: &str =
+        "the TCT's statement selects seam-commitment-digest:v7, which verifies only over a record \
+         format v7 with its chain env (record_v7::verify_record_v7), never a bare commitment";
+    match sel.version {
+        CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 => {}
+        CommitmentDigestVersion::V7 => return Err(V7_IS_NOT_BARE.into()),
     }
     let t = decode_commitment_trailers(trailers, Some(sel.version))
         .map_err(|r| format!("the commitment's trailers are refused: {r}"))?;
@@ -1510,7 +1527,7 @@ pub(crate) fn verify_commitment_tct_claims(
                 None,
             )
         }
-        CommitmentDigestVersion::V7 => return Err("a v7 statement is refused above".into()),
+        CommitmentDigestVersion::V7 => return Err(V7_IS_NOT_BARE.into()),
         CommitmentDigestVersion::V6 => {
             if c.certificate_digest.is_some() {
                 return Err(

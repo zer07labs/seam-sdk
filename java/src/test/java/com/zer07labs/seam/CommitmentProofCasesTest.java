@@ -3,15 +3,19 @@ package com.zer07labs.seam;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.zer07labs.seam.CommitmentProof.CommitmentProofRefused;
+import com.zer07labs.seam.CommitmentProof.CommitmentProofReport;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
 
@@ -42,9 +46,24 @@ class CommitmentProofCasesTest {
         c.getAsJsonObject("set").entrySet().forEach(e -> proof.add(e.getKey(), e.getValue()));
       }
       if (c.has("remove")) c.getAsJsonArray("remove").forEach(k -> proof.remove(k.getAsString()));
+      if (c.has("token")) {
+        JsonArray token = new JsonArray();
+        for (byte b : c.get("token").getAsString().getBytes(StandardCharsets.UTF_8)) {
+          token.add(b & 0xff);
+        }
+        proof.add("signed_artifact", token);
+      }
       return proof;
     }
     throw new AssertionError("no record " + c.get("record"));
+  }
+
+  private static String result(Supplier<CommitmentProofReport> read) {
+    try {
+      return "verified " + read.get().route();
+    } catch (CommitmentProofRefused e) {
+      return e.rule();
+    }
   }
 
   @TestFactory
@@ -58,26 +77,39 @@ class CommitmentProofCasesTest {
           DynamicTest.dynamicTest(
               c.get("name").getAsString(),
               () -> {
-                String got;
-                try {
-                  got =
-                      "verified "
-                          + CommitmentProof.verifyCommitmentProof(
+                String expect = c.get("expect").getAsString();
+                String want = expect.equals("verified") ? "verified " + text(c.get("route")) : expect;
+                JsonObject proof = proof(records, c);
+                String json = proof.toString();
+                if (c.has("raw")) {
+                  json = "{" + c.get("raw").getAsString() + "," + json.substring(1);
+                } else {
+                  // Both ways in give the same result.
+                  assertEquals(
+                      want,
+                      result(
+                          () ->
+                              CommitmentProof.verifyCommitmentProof(
                                   text(ask(file, c, "issuer_aid")),
-                                  proof(records, c),
+                                  proof,
                                   text(ask(file, c, "decision_id")),
                                   text(ask(file, c, "namespace")),
-                                  ask(file, c, "now_s").getAsLong())
-                              .route();
-                } catch (CommitmentProofRefused e) {
-                  got = e.rule();
+                                  ask(file, c, "now_s").getAsLong())));
                 }
-                String expect = c.get("expect").getAsString();
+                String document = json;
                 assertEquals(
-                    expect.equals("verified") ? "verified " + text(c.get("route")) : expect, got);
+                    want,
+                    result(
+                        () ->
+                            CommitmentProof.verifyCommitmentProof(
+                                text(ask(file, c, "issuer_aid")),
+                                document,
+                                text(ask(file, c, "decision_id")),
+                                text(ask(file, c, "namespace")),
+                                ask(file, c, "now_s").getAsLong())));
               }));
     }
-    assertTrue(tests.size() > 60, "the shared cases are missing");
+    assertTrue(tests.size() >= 160, "the shared cases are missing");
     return tests;
   }
 }

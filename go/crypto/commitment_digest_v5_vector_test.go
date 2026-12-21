@@ -139,14 +139,14 @@ func TestCommitmentDigestV5Vector(t *testing.T) {
 			if len(vc.SignedArtifact) > 0 {
 				signed++
 				jws := string(intsToBytes(t, vc.SignedArtifact))
-				if !VerifyTCT(v.IssuerAID, jws, c, 0) {
+				if !VerifyTCT(v.IssuerAID, jws, c, vectorNowS) {
 					t.Fatal("signed_artifact must verify against issuer_aid")
 				}
 				tampered := c
 				tampered.Explanation = cloneEntries(c.Explanation)
 				tampered.Explanation[0].Reason += "-x"
 				tampered.ExplanationDigest = nil
-				if VerifyTCT(v.IssuerAID, jws, tampered, 0) {
+				if VerifyTCT(v.IssuerAID, jws, tampered, vectorNowS) {
 					t.Fatal("a tampered explanation must not verify")
 				}
 			}
@@ -453,7 +453,7 @@ func TestEmptyVsAbsentSupersedesDiffer(t *testing.T) {
 // verifies, which is what makes every refusal below about the shape and nothing else.
 func TestCommitmentTCTStatementInExt(t *testing.T) {
 	v := load(t)
-	c := v.TCT.Inputs.Commitment
+	c := publishedOnly(t, v.TCT.Inputs.Commitment)
 	iss := issuerFromSeed(t, v.TCT.Inputs.IssuerSeedHex)
 	raw, _ := json.Marshal(attestationPayload(t, v.TCT.Inputs.IssuerSeedHex, c))
 	if !VerifyTCT(iss, signRawTCT(t, v.TCT.Inputs.IssuerSeedHex, raw), c, 1_700_000_001) {
@@ -463,7 +463,7 @@ func TestCommitmentTCTStatementInExt(t *testing.T) {
 
 func TestCommitmentTCTShapeRefusals(t *testing.T) {
 	v := load(t)
-	c := v.TCT.Inputs.Commitment
+	c := publishedOnly(t, v.TCT.Inputs.Commitment)
 	seed := v.TCT.Inputs.IssuerSeedHex
 	iss := issuerFromSeed(t, seed)
 	digest, err := seamCommitmentDigest(c)
@@ -528,7 +528,7 @@ func TestCommitmentTCTShapeRefusals(t *testing.T) {
 // rather than read one way here and another way by a different parser.
 func TestCommitmentTCTDuplicateKeyRefused(t *testing.T) {
 	v := load(t)
-	c := v.TCT.Inputs.Commitment
+	c := publishedOnly(t, v.TCT.Inputs.Commitment)
 	seed := v.TCT.Inputs.IssuerSeedHex
 	iss := issuerFromSeed(t, seed)
 	digest, err := seamCommitmentDigest(c)
@@ -539,7 +539,7 @@ func TestCommitmentTCTDuplicateKeyRefused(t *testing.T) {
 	sealAID := "aid:pubkey:" + b64urlNoPad(sealPub)
 	member, _ := json.Marshal(certMember(t, seed, sealPub, testNotBeforeMs, testNotAfterMs, iss))
 	certKV := `"` + SealKeyCertExtKey + `":` + string(member)
-	head := `{"iss":"` + sealAID + `","sub":"` + sealAID + `","aud":"` + sealAID + `","cnf":{"jkt":"` + jwkThumbprint(sealPub) +
+	head := `{"ver":"aitp/0.3","iss":"` + sealAID + `","sub":"` + sealAID + `","aud":"` + sealAID + `","cnf":{"jkt":"` + jwkThumbprint(sealPub) +
 		`"},"iat":1700000000,"exp":4853600000,"grants":["aitp.attestation"],`
 	good := `"ext":{` + certKV + `,"com.zer07labs.seam":{"type":"seam:commitment","commitment_digest":"` + digest + `"}}}`
 	if !VerifyTCT(iss, signRawTCT(t, seed, []byte(head+good)), c, 1_700_000_001) {

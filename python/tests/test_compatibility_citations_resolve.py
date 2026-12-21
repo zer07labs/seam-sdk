@@ -611,7 +611,7 @@ ANCHORED = [
         "ts/src/crypto.ts",
         "function isPlainObject(v: object): boolean {",
     ),
-    ("DECISIONS.md", "go/crypto/crypto.go", 'exp, ok := payload["exp"].(float64)'),
+    ("DECISIONS.md", "go/crypto/crypto.go", 'exp, ok := jsonInt64(rawClaims["exp"])'),
     # `authorize()` is where the aliased digest was actually SIGNED, so this is the citation that
     # carries §10's weight — the exported helper is only how a caller reaches the same code on purpose.
     (
@@ -845,8 +845,8 @@ CLAIM_LINES = {
     (
         "DECISIONS.md",
         "go/crypto/crypto.go",
-        'exp, ok := payload["exp"].(float64)',
-    ): "It is the only one with a written rationale",
+        'exp, ok := jsonInt64(rawClaims["exp"])',
+    ): "are JSON integers in int64",
     ("PROGRESS.md", "python/seam_sdk/crypto.py", "def record_digest_v4("): (
         "`verify/src/verify.rs:648`; the 6a/6b"
     ),

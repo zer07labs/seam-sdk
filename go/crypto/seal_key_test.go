@@ -198,7 +198,7 @@ func sealToken(t *testing.T, c Commitment, edit func(o *sealOpts)) (pinned, jws 
 }
 
 func TestVerifyTCTSealKeyRules(t *testing.T) {
-	c := load(t).TCT.Inputs.Commitment
+	c := publishedOnly(t, load(t).TCT.Inputs.Commitment)
 	now := testIat + 1
 	pinned, ok := sealToken(t, c, nil)
 	if !VerifyTCT(pinned, ok, c, now) {
@@ -287,7 +287,7 @@ func TestVerifyTCTSealKeyRules(t *testing.T) {
 // Every TCT minted before S-4 is a self-attestation by the issuer itself, with no certificate: refused
 // (no backward compatibility).
 func TestVerifyTCTRefusesAnIssuerSignedToken(t *testing.T) {
-	c := load(t).TCT.Inputs.Commitment
+	c := publishedOnly(t, load(t).TCT.Inputs.Commitment)
 	digest, err := seamCommitmentDigest(c)
 	if err != nil {
 		t.Fatal(err)

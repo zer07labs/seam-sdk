@@ -76,7 +76,7 @@ def test_bool_is_refused_even_where_int_would_be_accepted() -> None:
     boolean = next(c for c in CASES if c["name"] == "boolean_true")
     assert boolean["now_s"] == 0, (
         "the boolean case must run at now_s = 0; at any clock above 1 it passes vacuously, "
-        "because `now >= 1` expires the token whether or not the type rule exists"
+        "because an `exp` of 1 has long passed (30 s allowed) whether or not the type rule exists"
     )
     assert boolean["expect"] is False
     assert (

@@ -174,6 +174,28 @@ func TestTCTVerifyValidAndTampered(t *testing.T) {
 	}
 }
 
+// The sealed voter records are checked under v5 too: a genuine token over a vote whose record names another
+// issuer, or that carries no record, is refused. The control is the same token without the entries.
+func TestVerifyTCTChecksTheVoterRecordsUnderV5(t *testing.T) {
+	v, i := tctVote(t)
+	c := v.TCT.Inputs.Commitment
+	unsigned := c
+	unsigned.Explanation = cloneEntries(c.Explanation)
+	unsigned.Explanation[i].VoterVerification = nil
+	for name, c := range map[string]Commitment{"WrongIssuer": c, "Missing": unsigned} {
+		iss, jws := signTCT(t, v.TCT.Inputs.IssuerSeedHex, c, 4853600000)
+		if got := CommitmentVotersFailure(c.Explanation, iss, nil, VoterCheckOptions{}); got != name {
+			t.Errorf("%s: got %q", name, got)
+		}
+		if !VerifyTCT(iss, jws, publishedOnly(t, c), testIat+1) {
+			t.Errorf("%s: control: the token without the entries must verify", name)
+		}
+		if VerifyTCT(iss, jws, c, testIat+1) {
+			t.Errorf("%s: must be refused", name)
+		}
+	}
+}
+
 // The vector pins both digests explicitly, not only through the signed grant.
 func TestTCTVectorDigests(t *testing.T) {
 	v := load(t)
@@ -233,7 +255,7 @@ func TestTCTVerifyFailsClosed(t *testing.T) {
 // signTCT builds a minimally-valid TCT JWS over the given commitment with the given exp claim, in the
 // S-4 shape: signed by the seal key of the issuer seed (sealSeedFor), carrying its issuer-signed
 // certificate — a local fixture generator for boundary cases the published vector cannot pin.
-func signTCT(t *testing.T, seedHex string, c Commitment, exp float64) (issuerAID, jws string) {
+func signTCT(t *testing.T, seedHex string, c Commitment, exp int64) (issuerAID, jws string) {
 	t.Helper()
 	issuerAID = issuerFromSeed(t, seedHex)
 	payload := attestationPayload(t, seedHex, c)
@@ -247,6 +269,19 @@ func issuerFromSeed(t *testing.T, seedHex string) string {
 	return AIDFromPubkey(ed25519.NewKeyFromSeed(seedBytes(t, seedHex)).Public().(ed25519.PublicKey))
 }
 
+// publishedOnly is c with its published explanation digest and without the entries. The digest it signs is the
+// same one. The vectors' voter records name another issuer (or are absent), and VerifyTCT checks them whenever
+// the entries are given, so a test about the token itself uses this form.
+func publishedOnly(t *testing.T, c Commitment) Commitment {
+	t.Helper()
+	d, err := ExplanationDigest(c.Explanation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Explanation, c.ExplanationDigest = nil, d[:]
+	return c
+}
+
 func seedBytes(t *testing.T, seedHex string) []byte {
 	t.Helper()
 	seed, err := hex.DecodeString(seedHex)
@@ -255,6 +290,9 @@ func seedBytes(t *testing.T, seedHex string) []byte {
 	}
 	return seed
 }
+
+// vectorNowS is after every vector's `iat`: a token from the future is refused.
+const vectorNowS = int64(1_800_000_000)
 
 // Test seal-key defaults: the UTC hour containing testIat, the way the runtime's SeededSealKeys certifies.
 const (
@@ -321,20 +359,26 @@ func signRawWith(priv ed25519.PrivateKey, payload []byte) string {
 	return signing + "." + b64urlNoPad(ed25519.Sign(priv, []byte(signing)))
 }
 
-// TestTCTExpFractionalBoundary pins the reference truncation semantics shared by every shim: exp is
-// truncated to whole seconds BEFORE the `nowS >= exp` comparison (Python: `int(payload["exp"])`), so
-// for exp = N + 0.5 the token is already expired at nowS = N. A float-precise compare (Go's previous
-// behavior) would still accept it there and drift from Python/Java/Kotlin.
-func TestTCTExpFractionalBoundary(t *testing.T) {
+// TestTCTExpBoundary: exp is an integer literal, and the token is good until 30 s after it. A fraction or an
+// exponent refuses however far away it is.
+func TestTCTExpBoundary(t *testing.T) {
 	v := load(t)
-	c := v.TCT.Inputs.Commitment
-	const n = int64(1_700_000_000)
-	iss, jws := signTCT(t, v.TCT.Inputs.IssuerSeedHex, c, float64(n)+0.5)
-	if VerifyTCT(iss, jws, c, n) {
-		t.Fatal("exp = N + 0.5 must already be expired at nowS = N (truncation semantics)")
+	c := publishedOnly(t, v.TCT.Inputs.Commitment)
+	const n = testIat + 100
+	iss, jws := signTCT(t, v.TCT.Inputs.IssuerSeedHex, c, n)
+	if !VerifyTCT(iss, jws, c, n+30) {
+		t.Fatal("30 s after exp is inside the clock skew")
 	}
-	if !VerifyTCT(iss, jws, c, n-1) {
-		t.Fatal("exp = N + 0.5 must still verify at nowS = N - 1")
+	if VerifyTCT(iss, jws, c, n+31) {
+		t.Fatal("31 s after exp is expired")
+	}
+	for literal, want := range map[string]bool{"4853600000": true, "4853600000.0": false, "4853600000.5": false, "4.8536e9": false} {
+		payload := attestationPayload(t, v.TCT.Inputs.IssuerSeedHex, c)
+		payload["exp"] = json.RawMessage(literal)
+		raw, _ := json.Marshal(payload)
+		if got := VerifyTCT(iss, signRawTCT(t, v.TCT.Inputs.IssuerSeedHex, raw), c, n); got != want {
+			t.Errorf("exp %s: got %v, want %v", literal, got, want)
+		}
 	}
 }
 

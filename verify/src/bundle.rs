@@ -116,7 +116,8 @@ fn read_member(dir: &Path, name: &str, step: u8) -> Result<Vec<u8>, BundleError>
 }
 
 fn parse_json(bytes: &[u8], name: &str, step: u8) -> Result<serde_json::Value, BundleError> {
-    serde_json::from_slice(bytes)
+    // No member twice, at any depth: two readers of such a document may see two documents.
+    crate::commitment::parse_no_duplicate_keys(bytes)
         .map_err(|e| failed(step, format!("{name} is not valid JSON: {e}")))
 }
 
@@ -137,7 +138,8 @@ fn b64_std(s: &str) -> Option<Vec<u8>> {
 }
 
 fn hex_decode(s: &str) -> Option<Vec<u8>> {
-    if !s.is_ascii() || s.len() % 2 != 0 {
+    // Lowercase digits only, as the bundle's writer emits and the runtime's reader takes.
+    if !s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) || s.len() % 2 != 0 {
         return None;
     }
     (0..s.len())
@@ -410,7 +412,7 @@ fn gate_bytes(c: &serde_json::Value, k: &str) -> Result<Option<Vec<u8>>, String>
         None | Some(serde_json::Value::Null) => Ok(None),
         Some(serde_json::Value::String(h)) => hex_decode(h)
             .map(Some)
-            .ok_or_else(|| format!("commitment.json: {k} is not hex")),
+            .ok_or_else(|| format!("commitment.json: {k} is not lowercase hex")),
         Some(_) => Err(format!("commitment.json: {k} is not a hex string")),
     }
 }
@@ -466,7 +468,12 @@ fn project(
     let statement = commitment::select_from_ext(&claims["ext"]).map_err(|e| {
         format!("commitment.json: the TCT's statement selects no digest version ({e})")
     })?;
-    if statement.version != CommitmentDigestVersion::V7 {
+    // Every version is named, so a new one does not compile until it is read here on purpose.
+    let gate_sealed = match statement.version {
+        CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 => false,
+        CommitmentDigestVersion::V7 => true,
+    };
+    if !gate_sealed {
         if gate_v2.is_some() {
             return Err(rule(
                 "gate_body_v2_outside_v7",
@@ -521,14 +528,14 @@ fn project(
     // The env is the chain's, never the projection's word for it: the decision id names the placement.
     let id = DecisionIdV2::parse(decision_id).map_err(|_| {
         format!(
-            "commitment.json: env '{env}' cannot be checked: decision id '{decision_id}' names no \
+            "commitment.json: env_not_the_placements: env '{env}' cannot be checked: decision id '{decision_id}' names no \
              placement (a v7 record's id is a v2 id)"
         )
     })?;
     let placed = id.placement().env().as_str();
     if env != placed {
         return Err(format!(
-            "commitment.json: env '{env}' is not the chain's ('{placed}', from the decision id's \
+            "commitment.json: env_not_the_placements: env '{env}' is not the chain's ('{placed}', from the decision id's \
              placement)"
         ));
     }

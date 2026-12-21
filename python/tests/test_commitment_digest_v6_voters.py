@@ -28,6 +28,8 @@ ROOT = Path(__file__).resolve().parents[2] / "conformance"
 V = json.loads((ROOT / "commitment_digest_v6_voter_vector.json").read_text())
 ISSUER = V["issuer_aid"]
 DECISION = tuple(V["decision"])
+# Inside every token's window.
+NOW = 1_800_000_000
 CASES = {c["name"]: c for c in V["cases"]}
 
 
@@ -60,7 +62,7 @@ def test_case_verifies_with_its_voter_records(case):
     assert case["expect"] == "v6" == select_commitment_version(case["ext"])
     assert explanation_digest(entries) == bytes(c["explanation_digest"])
     assert commitment_digest_v6(c) == case["commitment_digest"]
-    assert verify_tct(ISSUER, case["signed_artifact"], c, now_s=0)
+    assert verify_tct(ISSUER, case["signed_artifact"], c, now_s=NOW)
     assert verify_commitment_voters(entries, ISSUER, DECISION)
     assert _records(entries) == V["voters_verified"]
 
@@ -69,7 +71,7 @@ def test_case_verifies_with_its_voter_records(case):
 def test_negative_is_refused(row):
     assert row["expect"] == "refused" and row["over"] in CASES
     c = _commitment(row)
-    tct_ok = verify_tct(ISSUER, row["signed_artifact"], c, now_s=0)
+    tct_ok = verify_tct(ISSUER, row["signed_artifact"], c, now_s=NOW)
     voters_ok = verify_commitment_voters(c["explanation"], ISSUER, DECISION)
     assert not (tct_ok and voters_ok)
 
@@ -79,7 +81,7 @@ def test_the_decision_binding_is_what_refuses_wrong_decision():
     the verifier knows can refuse it, so dropping that argument must let it through."""
     row = next(r for r in V["negatives"] if r["name"] == "wrong_decision")
     c = _commitment(row)
-    assert verify_tct(ISSUER, row["signed_artifact"], c, now_s=0)
+    assert verify_tct(ISSUER, row["signed_artifact"], c, now_s=NOW)
     assert verify_commitment_voters(c["explanation"], ISSUER)
     assert not verify_commitment_voters(c["explanation"], ISSUER, DECISION)
 
@@ -90,4 +92,4 @@ def test_a_tampered_published_entry_breaks_the_signed_digest():
     row = next(r for r in V["negatives"] if r["name"] == "tampered_published_entry")
     c = _commitment(row)
     assert verify_commitment_voters(c["explanation"], ISSUER, DECISION)
-    assert not verify_tct(ISSUER, row["signed_artifact"], c, now_s=0)
+    assert not verify_tct(ISSUER, row["signed_artifact"], c, now_s=NOW)

@@ -1,11 +1,12 @@
-// Check a commitment proof (seam-runtime `GetCommitmentProof`) offline, from its parsed JSON.
+// Check a commitment proof (seam-runtime `GetCommitmentProof`) offline, from its JSON text or parsed object.
 // Everything is recomputed from the record; nothing the server says about the record is trusted. Twin of
 // Python `verify_commitment_proof`.
 
-import { isJsonObject } from "./bytes.js";
+import { JsonReal, U64_MAX, b64DecodeStrict, isJsonObject, parseJsonStrict } from "./bytes.js";
 import { CommitmentRefusedError } from "./commitment_refused.js";
 import {
   checkContent,
+  checkEnvIsThePlacements,
   commitmentExplanationDigest,
   namesDecision,
   selectFromStatementObject,
@@ -13,11 +14,11 @@ import {
   tctEnvelope,
 } from "./commitment_reader.js";
 import {
-  COMMITMENT_EXT_KEY,
   PERSON_DECISION_KIND,
   type Commitment,
   type CommitmentDigestVersion,
   type ExplanationEntryInput,
+  type SelectionBlock,
   type VoterVerificationInput,
 } from "./crypto.js";
 import type { SealKind } from "./gate_v3.js";
@@ -39,7 +40,7 @@ export interface CommitmentProofOptions {
   /** The namespace the caller expects a person's decision to be in. The record does not name one, so
    * without this option it is not checked. */
   namespace?: string | null;
-  /** The verification time in whole seconds. Default: this machine's clock. */
+  /** The verification time in whole seconds. The token's `iat` and `exp` are each given 30 s. Default: this machine's clock. */
   nowS?: number | null;
 }
 
@@ -60,7 +61,7 @@ export interface CommitmentProofReport {
   personAction: string | null;
 }
 
-const U64_MAX = 18446744073709551615n;
+const U32_MAX = 4294967295n;
 
 function malformed(what: string): never {
   throw new CommitmentProofRefusedError("proof_malformed", what);
@@ -68,14 +69,26 @@ function malformed(what: string): never {
 
 const absent = (v: unknown): v is null | undefined => v === undefined || v === null;
 
-/** Bytes as a proof carries them: a byte array, a JSON number array or hex. */
+/** Bytes as a proof carries them: a byte array, a JSON number array, or canonical padded base64. Never hex:
+ * the same text can be both, with different bytes. */
 function bytes(v: unknown, what: string): Uint8Array | null {
   if (absent(v)) return null;
   if (v instanceof Uint8Array) return v;
-  if (Array.isArray(v) && v.every((x) => typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 255))
+  if (Array.isArray(v) && v.every((x) => Number.isInteger(x) && !Object.is(x, -0) && x >= 0 && x <= 255))
     return Uint8Array.from(v as number[]);
-  if (typeof v === "string" && /^([0-9a-fA-F]{2})*$/.test(v)) return new Uint8Array(Buffer.from(v, "hex"));
-  return malformed(what);
+  if (typeof v !== "string") return malformed(what);
+  try {
+    return b64DecodeStrict(v);
+  } catch {
+    return malformed(what);
+  }
+}
+
+/** A Gate body: the byte forms above but text is lowercase hex, or `{"body": <bytes>}`. */
+function gateBytes(v: unknown, what: string): Uint8Array | null {
+  if (typeof v === "string") return /^([0-9a-f]{2})*$/.test(v) ? new Uint8Array(Buffer.from(v, "hex")) : malformed(what);
+  if (isJsonObject(v) && !(v instanceof Uint8Array)) return bytes(v.body, `${what}.body`) ?? new Uint8Array();
+  return bytes(v, what);
 }
 
 function text(o: Record<string, unknown>, name: string): string {
@@ -85,11 +98,68 @@ function text(o: Record<string, unknown>, name: string): string {
 
 const textOr = <T>(o: Record<string, unknown>, name: string, none: T): string | T => (absent(o[name]) ? none : text(o, name));
 
+/** An unsigned 64-bit member, digit for digit: an integer, or its canonical decimal text. A `number` past the
+ * safe integers may already be rounded, so it is refused; the text path keeps such a value as a `bigint`. */
 function u64(o: Record<string, unknown>, name: string): bigint {
   const v = o[name];
   if (absent(v)) return 0n;
-  const n = typeof v === "bigint" ? v : typeof v === "number" && Number.isSafeInteger(v) ? BigInt(v) : malformed(name);
+  let n: bigint;
+  if (typeof v === "bigint") n = v;
+  else if (typeof v === "number" && Number.isSafeInteger(v) && !Object.is(v, -0)) n = BigInt(v);
+  else if (typeof v === "string" && /^(0|[1-9][0-9]{0,19})$/.test(v)) n = BigInt(v);
+  else return malformed(name);
   return n >= 0n && n <= U64_MAX ? n : malformed(name);
+}
+
+function u32(o: Record<string, unknown>, name: string): number {
+  const n = u64(o, name);
+  return n <= U32_MAX ? Number(n) : malformed(name);
+}
+
+/** An array member whose items all pass `is`. Absent is empty. */
+function list<T>(o: Record<string, unknown>, name: string, is: (x: unknown) => x is T): T[] {
+  const v = o[name];
+  if (absent(v)) return [];
+  return Array.isArray(v) && v.every(is) ? v : malformed(name);
+}
+
+const isText = (v: unknown): v is string => typeof v === "string";
+
+/** The selection block of a proof: the object only. The canonical body as hex is the evidence bundle's form.
+ * Members this reader does not know are ignored, as the Rust verifier does. */
+function selection(v: unknown): SelectionBlock | null {
+  if (absent(v)) return null;
+  if (!isJsonObject(v) || v instanceof Uint8Array) return malformed("selection");
+  const rules = bytes(v.rules_digest, "rules_digest");
+  if (rules === null || rules.length !== 32) return malformed("rules_digest");
+  return {
+    rule: textOr(v, "rule", ""),
+    rule_version: u32(v, "rule_version"),
+    default_weight: u32(v, "default_weight"),
+    weights: list(v, "weights", isJsonObject).map((w) => ({
+      participant: textOr(w, "participant", ""),
+      weight: u32(w, "weight"),
+    })),
+    tie: textOr(v, "tie", ""),
+    abstention: textOr(v, "abstention", ""),
+    min_ballots: u32(v, "min_ballots"),
+    policy_version: textOr(v, "policy_version", ""),
+    rules_digest: rules,
+    participants: list(v, "participants", isText),
+    on_behalf_of: list(v, "on_behalf_of", isText),
+    context: list(v, "context", isJsonObject).map((x) => ({
+      ctx_ref: textOr(x, "ctx_ref", ""),
+      content_hash: textOr(x, "content_hash", ""),
+    })),
+    winner_proposal_id: textOr(v, "winner_proposal_id", ""),
+  };
+}
+
+/** A confidence is a measure, not an integer, so any JSON number will do. */
+function confidence(v: unknown): number | null {
+  if (absent(v)) return null;
+  if (v instanceof JsonReal) return v.value;
+  return typeof v === "number" || typeof v === "bigint" ? Number(v) : malformed("confidence");
 }
 
 /** An enum value as the readers name it: `EXPLANATION_KIND_VOTE` and `vote` are the same kind. */
@@ -119,27 +189,26 @@ function voterRecord(v: unknown): VoterVerificationInput | null {
 
 function entry(v: unknown): ExplanationEntryInput {
   if (!isJsonObject(v)) return malformed("explanation entry");
-  if (!absent(v.confidence) && typeof v.confidence !== "number") malformed("confidence");
   return {
     kind: enumName(text(v, "kind"), "EXPLANATION_KIND_"),
     participant: textOr(v, "participant", ""),
     proposal_id: textOr(v, "proposal_id", ""),
     value: textOr(v, "value", ""),
     reason: textOr(v, "reason", ""),
-    confidence: v.confidence ?? null,
+    confidence: confidence(v.confidence),
     rationale_ref: textOr(v, "rationale_ref", null),
     voter_verification: voterRecord(v.voter_verification),
   } as ExplanationEntryInput;
 }
 
 /** The proof's commitment as the digest reads it. Missing entries read as none, so a record cannot hide an
- * entry by publishing only the digest. */
+ * entry by publishing only the digest. The digest must be there too: without it nothing says entries are missing. */
 function commitmentFrom(r: Record<string, unknown>): Commitment {
   const entries = r.explanation ?? [];
   if (!Array.isArray(entries)) return malformed("explanation");
   if (!absent(r.env) && typeof r.env !== "string") malformed("env");
-  if (!absent(r.selection) && !(r.selection instanceof Uint8Array) && !isJsonObject(r.selection)) malformed("selection");
   const published = bytes(r.explanation_digest, "explanation_digest");
+  if (published === null || published.length === 0) throw new CommitmentProofRefusedError("explanation_digest_missing");
   return {
     id: text(r, "id"),
     action: text(r, "action"),
@@ -149,20 +218,19 @@ function commitmentFrom(r: Record<string, unknown>): Commitment {
     trust_basis: text(r, "trust_basis"),
     committer: textOr(r, "committer", ""),
     explanation: entries.map(entry),
-    explanation_digest: published === null || published.length === 0 ? null : published,
-    selection: r.selection ?? null,
+    explanation_digest: published,
+    selection: selection(r.selection),
     governing_doc_sha256: bytes(r.governing_doc_sha256, "governing_doc_sha256"),
-    gate_body: bytes(r.gate, "gate"),
-    gate_v2: bytes(r.gate_v2, "gate_v2"),
+    gate_body: gateBytes(r.gate, "gate"),
+    gate_v2: gateBytes(r.gate_v2, "gate_v2"),
     env: r.env ?? null,
   } as Commitment;
 }
 
-/** The compact token of a proof: text, or its UTF-8 bytes. */
+/** The compact token of a proof, from its bytes. */
 function tokenOf(v: unknown): string {
-  const raw = typeof v === "string" ? v : bytes(v, "signed_artifact");
+  const raw = bytes(v, "signed_artifact");
   if (raw === null || raw.length === 0) throw new CommitmentProofRefusedError("signed_artifact_missing");
-  if (typeof raw === "string") return raw;
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw);
   } catch {
@@ -181,6 +249,8 @@ function step<T>(rule: string, f: () => T): T {
 }
 
 function check(issuerAid: string, proof: unknown, opts: CommitmentProofOptions): CommitmentProofReport {
+  // Any failure to parse is `proof_malformed`, as every unnamed error of this reader is.
+  if (typeof proof === "string" || proof instanceof Uint8Array) proof = parseJsonStrict(proof);
   if (!isJsonObject(proof)) return malformed("the proof is not an object");
   const { decisionId = null, nowS = null } = opts;
   if (nowS !== null && !Number.isInteger(nowS)) malformed("nowS");
@@ -192,18 +262,20 @@ function check(issuerAid: string, proof: unknown, opts: CommitmentProofOptions):
   const c = commitmentFrom(root);
   const token = tokenOf(root.signed_artifact);
   step("explanation_digest_mismatch", () => commitmentExplanationDigest(c));
-  const payload = step("tct_unverified", () => tctEnvelope(issuerAid, token, nowS ?? undefined));
-  const statement = (payload.ext as Record<string, unknown>)[COMMITMENT_EXT_KEY] as Record<string, unknown>;
+  const { statement, iat, jti } = step("tct_unverified", () => tctEnvelope(issuerAid, token, nowS ?? undefined));
   const [digestVersion, digest] = step("commitment_unreadable", () => {
     const version = selectFromStatementObject(statement);
     return [version, tctCommitmentDigest(version, c, true)] as const;
   });
   if (statement.commitment_digest !== digest) throw new CommitmentProofRefusedError("commitment_digest_mismatch");
-  if (decisionId !== null && !(typeof decisionId === "string" && namesDecision(decisionId, payload.iat as number, payload.jti)))
-    throw new CommitmentProofRefusedError("record_v7_decision_binding");
+  if (decisionId !== null) {
+    if (!(typeof decisionId === "string" && namesDecision(decisionId, iat, jti)))
+      throw new CommitmentProofRefusedError("record_v7_decision_binding");
+    checkEnvIsThePlacements(digestVersion, c, decisionId);
+  }
   const { gate, route } = checkContent(digestVersion, c, issuerAid, decisionId, { namespace: opts.namespace });
   const entries = c.explanation ?? [];
-  const person = entries.find((e) => e.kind === PERSON_DECISION_KIND);
+  const person = route !== "person_decided" ? undefined : entries.find((e) => e.kind === PERSON_DECISION_KIND);
   return {
     verified: true,
     decisionId,
@@ -218,10 +290,15 @@ function check(issuerAid: string, proof: unknown, opts: CommitmentProofOptions):
 
 /** Verify a commitment proof offline under the issuer the caller pins, and say what it proves.
  *
- * `proof` is the parsed JSON of a `GetCommitmentProof` response, with the wire's snake_case names, or of its
- * `commitment` alone. In order: the explanation entries match the published digest; the token verifies
+ * `proof` is a `GetCommitmentProof` response with the wire's snake_case names, or its `commitment` alone: the
+ * JSON text (a string or its UTF-8 bytes), or the parsed object. Prefer the text. It is parsed strictly, and
+ * `JSON.parse` hides a doubled member and rounds an integer past 2^53. A byte member is a number array or
+ * standard base64, never hex; only a Gate body may be lowercase hex.
+ *
+ * In order: the published explanation digest is there and the entries match it; the token verifies
  * under `issuerAid` ({@link verifyTct} states those checks); the commitment has the signed digest, under the
- * one version the statement names; with `opts.decisionId`, the token names that decision; every voter record
+ * one version the statement names; with `opts.decisionId`, the token names that decision, and a v7 record's
+ * `env` is the one that id's placement names (`env_not_the_placements`); every voter record
  * re-checks; the Gate seal kind agrees with the record; a person's decision follows the person rules
  * ({@link checkPersonRoute}); and a selection's winner recomputes.
  *

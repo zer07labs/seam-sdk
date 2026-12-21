@@ -167,7 +167,7 @@ class CommitmentDigestV7Test {
         for (row in rows) {
             val name = row["name"] as String
             val sealMs = (row["seal_ms"] as Double).toLong()
-            val env = SeamCrypto.tctEnvelope(issuer, row["signed_artifact"] as String, 0)
+            val env = SeamCrypto.tctEnvelope(issuer, row["signed_artifact"] as String, 1_800_000_000L)
             assertEquals(CommitmentVersion.V7, env.version, name)
             assertEquals(sealMs / 1000, env.iat, name)
             assertEquals(SeamCrypto.tctJti(row["decision_id"] as String, sealMs), env.jti, name)
@@ -182,7 +182,7 @@ class CommitmentDigestV7Test {
         val rows = vectorRows(signed, "v6_reexpressed")
         assertEquals(3, rows.size)
         for (row in rows) {
-            val env = SeamCrypto.tctEnvelope(signed["issuer_aid"] as String, row["signed_artifact"] as String, 0)
+            val env = SeamCrypto.tctEnvelope(signed["issuer_aid"] as String, row["signed_artifact"] as String, 1_800_000_000L)
             assertEquals(CommitmentVersion.V6, env.version, row["name"] as String)
         }
     }
@@ -191,7 +191,7 @@ class CommitmentDigestV7Test {
     fun anotherIssuerIsRefused() {
         val jws = vectorRows(signed, "v7_signed")[0]["signed_artifact"] as String
         val other = "aid:pubkey:wFDFY3pE-oYp__PMzOIwDLNipj2Z2V_FQUUmb0MyRFo"
-        assertEquals("seal_key_cert_unverified", ruleOf { SeamCrypto.tctEnvelope(other, jws, 0) })
+        assertEquals("seal_key_cert_unverified", ruleOf { SeamCrypto.tctEnvelope(other, jws, 1_800_000_000L) })
     }
 
     /** One envelope serves both readers, so the shared expiry vector must read the same through each. */

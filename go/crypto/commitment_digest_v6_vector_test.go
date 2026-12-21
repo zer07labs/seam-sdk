@@ -458,6 +458,12 @@ func TestCommitmentDigestV6SignedVector(t *testing.T) {
 			if sel, err := SelectCommitmentVersion([]byte(tc.Ext)); err != nil || sel != CommitmentV6 {
 				t.Fatalf("ext selects %v (%v), want v6", sel, err)
 			}
+			// The entries carry no voter records, so with them the token is refused. Everything below uses the
+			// published explanation digest, which is the same field 8.
+			if VerifyTCT(v.IssuerAID, tc.SignedArtifact, c, now) {
+				t.Fatal("entries without voter records must not verify")
+			}
+			c = publishedOnly(t, c)
 			// Trailers alone, and trailers with the agreeing doc carried beside them, both verify.
 			if !VerifyTCT(v.IssuerAID, tc.SignedArtifact, c, now) {
 				t.Fatal("the signed v6 TCT must verify (trailers only)")
@@ -528,7 +534,11 @@ func TestCommitmentDigestV6SignedVector(t *testing.T) {
 			if VerifyTCT(v.IssuerAID, tc.SignedArtifact, both, now) {
 				t.Fatal("a served projection beside raw trailers must be refused")
 			}
-			if VerifyTCT(v.IssuerAID, tc.SignedArtifact, c, 4920825600) {
+			const exp = 4920825600
+			if !VerifyTCT(v.IssuerAID, tc.SignedArtifact, c, exp+30) {
+				t.Fatal("30 s after exp is inside the clock skew")
+			}
+			if VerifyTCT(v.IssuerAID, tc.SignedArtifact, c, exp+31) {
 				t.Fatal("an expired TCT must not verify")
 			}
 			commitments[tc.Name] = c

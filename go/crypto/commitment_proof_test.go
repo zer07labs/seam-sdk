@@ -5,7 +5,7 @@ package crypto
 
 import (
 	"bytes"
-	"encoding/hex"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"math"
@@ -263,10 +263,16 @@ func TestCommitmentProofRefusesAnEditedOrExpiredProof(t *testing.T) {
 		"no env":          {func(p map[string]any) { p["env"] = nil }, "v7_env_missing"},
 		"empty token":     {func(p map[string]any) { p["signed_artifact"] = "" }, "signed_artifact_missing"},
 		"no token":        {func(p map[string]any) { delete(p, "signed_artifact") }, "signed_artifact_missing"},
-		"two-part token":  {func(p map[string]any) { p["signed_artifact"] = "a.b" }, "tct_not_compact_jws"},
+		"two-part token":  {func(p map[string]any) { p["signed_artifact"] = []byte("a.b") }, "tct_not_compact_jws"},
 		"token not UTF-8": {func(p map[string]any) { p["signed_artifact"] = []int{255} }, "tct_not_compact_jws"},
+		"gate_v2 no bytes": {func(p map[string]any) {
+			p["gate_v2"] = map[string]any{"body": []any{}}
+		}, "gate_seal_body_unknown_version"},
+		"decimal text integer": {func(p map[string]any) {
+			p["explanation"].([]any)[0].(map[string]any)["voter_verification"].(map[string]any)["issued_at_ms"] = "1"
+		}, "explanation_digest_mismatch"},
 		"text selection":  {func(p map[string]any) { p["selection"] = "00" }, "proof_malformed"},
-		"empty selection": {func(p map[string]any) { p["selection"] = map[string]any{} }, "commitment_unreadable"},
+		"empty selection": {func(p map[string]any) { p["selection"] = map[string]any{} }, "proof_malformed"},
 	} {
 		p := v.proof(t, "valid")
 		edit.set(p)
@@ -294,6 +300,11 @@ func TestV7StrippedEntriesAreRefused(t *testing.T) {
 				t.Fatal("the published digest is gone, so this checks nothing")
 			}
 			now := int64(v.SealMs / 1000)
+			// The same record with its entries verifies wherever the runtime sealed a good one.
+			whole, wc := tctInputs(t, v.proof(t, name))
+			if got := VerifyTCTSealedAt(v.IssuerAID, whole, wc, now, v.DecisionID, v.SealMs); got != (name == "valid") {
+				t.Fatalf("%s: with its entries got %v", name, got)
+			}
 			if VerifyTCT(v.IssuerAID, jws, c, now) || VerifyTCTSealedAt(v.IssuerAID, jws, c, now, v.DecisionID, v.SealMs) {
 				t.Errorf("%s: a record without its entries verified", name)
 			}
@@ -324,12 +335,14 @@ func TestCommitmentProofRefusesMembersOfTheWrongType(t *testing.T) {
 		"confidence too large": entry("confidence", json.Number("1e999")),
 		"rationale_ref number": entry("rationale_ref", 1), "voter_verification string": entry("voter_verification", "x"),
 		"method null": voter("method", nil), "issued_at_ms array": voter("issued_at_ms", []int{0}),
-		"issued_at_ms string": voter("issued_at_ms", "1"), "issued_at_ms float": voter("issued_at_ms", json.Number("1.0")),
+		"issued_at_ms empty": voter("issued_at_ms", ""), "issued_at_ms leading zero": voter("issued_at_ms", "01"),
+		"issued_at_ms signed": voter("issued_at_ms", "+1"), "issued_at_ms float": voter("issued_at_ms", json.Number("1.0")),
 		"issued_at_ms bool": voter("issued_at_ms", true), "issued_at_ms exponent": voter("issued_at_ms", json.Number("1e3")),
 		"accepted_at_ms over u64": voter("accepted_at_ms", json.Number("18446744073709551616")),
 		"accepted_at_ms negative": voter("accepted_at_ms", -1), "issuer number": voter("issuer", 0),
-		"content_digest object": voter("content_digest", map[string]any{}), "content_digest not hex": voter("content_digest", "zz"),
-		"gate_v2 object": top("gate_v2", map[string]any{"body": []any{}}), "gate_v2 number": top("gate_v2", 3),
+		"content_digest object": voter("content_digest", map[string]any{}), "content_digest hex": voter("content_digest", "zz"),
+		"gate_v2 base64": top("gate_v2", "AA=="), "gate_v2 upper-case hex": top("gate_v2", "AB"),
+		"gate_v2 body hex": top("gate_v2", map[string]any{"body": "ab"}), "gate_v2 number": top("gate_v2", 3),
 		"gate_v2 byte over 255": top("gate_v2", []int{256}), "gate_v2 byte null": top("gate_v2", []any{nil}),
 		"signed_artifact number": top("signed_artifact", 0), "signed_artifact object": top("signed_artifact", map[string]any{}),
 	} {
@@ -338,11 +351,18 @@ func TestCommitmentProofRefusesMembersOfTheWrongType(t *testing.T) {
 		_, err := VerifyCommitmentProof(v.IssuerAID, proofJSON(t, p), v.opts(v.DecisionID))
 		assertProofRule(t, err, "proof_malformed", name)
 	}
-	for _, raw := range []string{
-		``, `null`, `[]`, `"x"`, `0`, `{`, `{} {}`, `{"commitment":{"id":1}}`, `{"commitment":null}`, `{"commitment":[]}`,
+	// The reader takes the bare proof, so a "commitment" wrapper is a proof with no explanation digest.
+	digest := strings.Repeat("1,", 31) + "1"
+	for raw, rule := range map[string]string{
+		``: "proof_malformed", `null`: "proof_malformed", `[]`: "proof_malformed", `"x"`: "proof_malformed",
+		`0`: "proof_malformed", `{`: "proof_malformed", `{} {}`: "proof_malformed",
+		`{"id":1,"explanation_digest":[` + digest + `]}`: "proof_malformed",
+		`{"commitment":{"id":1}}`:                        "explanation_digest_missing",
+		`{"commitment":null}`:                            "explanation_digest_missing",
+		`{"commitment":[]}`:                              "explanation_digest_missing",
 	} {
 		_, err := VerifyCommitmentProof(v.IssuerAID, []byte(raw), v.opts(v.DecisionID))
-		assertProofRule(t, err, "proof_malformed", raw)
+		assertProofRule(t, err, rule, raw)
 	}
 }
 
@@ -361,13 +381,27 @@ func TestDeeplyNestedInputIsRefused(t *testing.T) {
 	deep := bytes.Repeat([]byte("["), 1<<22)
 	_, err := VerifyCommitmentProof(v.IssuerAID, deep, v.opts(v.DecisionID))
 	assertProofRule(t, err, "proof_malformed", "deep proof")
-	if VerifyTCT(v.IssuerAID, "e30."+b64urlNoPad(deep)+".AA", Commitment{}, 0) {
-		t.Error("a deeply nested token verified")
+	_, err = readTCTEnvelope(v.IssuerAID, "e30."+b64urlNoPad(deep)+".AA", 0)
+	assertRule(t, err, "tct_payload_shape", "deep token")
+
+	// The limit itself, on a signed token whose payload carries the nesting in a claim nobody reads.
+	c := publishedOnly(t, load(t).TCT.Inputs.Commitment)
+	seed := load(t).TCT.Inputs.IssuerSeedHex
+	for levels, want := range map[int]bool{127: true, 128: false} {
+		payload := attestationPayload(t, seed, c)
+		var nested any = []any{}
+		for range levels - 2 { // the payload object is level 1 and the innermost array the last
+			nested = []any{nested}
+		}
+		payload["x"] = nested
+		jws := signRawTCT(t, seed, proofJSON(t, payload))
+		if got := VerifyTCT(issuerFromSeed(t, seed), jws, c, testIat+1); got != want {
+			t.Errorf("%d levels: got %v", levels, got)
+		}
 	}
 }
 
-// A lone surrogate is not text the runtime could have sealed: the entry no longer hashes to the published
-// digest, the same rule Python names.
+// A lone surrogate is not text, so the proof is not JSON every reader reads the same way.
 func TestCommitmentProofALoneSurrogateIsRefused(t *testing.T) {
 	v := loadFullProofs(t)
 	for _, k := range []string{"namespace", "tenant"} {
@@ -375,7 +409,7 @@ func TestCommitmentProofALoneSurrogateIsRefused(t *testing.T) {
 		p["explanation"].([]any)[0].(map[string]any)["voter_verification"].(map[string]any)[k] = "SURROGATE"
 		raw := bytes.Replace(proofJSON(t, p), []byte("SURROGATE"), []byte(`\ud800`), 1)
 		_, err := VerifyCommitmentProof(v.IssuerAID, raw, v.opts(v.DecisionID))
-		assertProofRule(t, err, "explanation_digest_mismatch", k)
+		assertProofRule(t, err, "proof_malformed", k)
 	}
 }
 
@@ -454,6 +488,9 @@ func TestVerifyTCTRefusesAnEditedV7Record(t *testing.T) {
 		"selection added":   func(c *Commitment) { c.Selection = &SelectionBlock{} },
 	} {
 		c := valid
+		if !read(c) {
+			t.Fatalf("%s: the record without the edit does not verify", name)
+		}
 		edit(&c)
 		if read(c) {
 			t.Errorf("%s: verified", name)
@@ -503,7 +540,7 @@ func TestCommitmentProofTextIsNotRepaired(t *testing.T) {
 		issuer, jws := sealToken(t, c, nil)
 		return issuer, map[string]any{
 			"id": c.ID, "action": action, "authority": c.Authority, "auth_method": c.AuthMethod,
-			"trust_basis": c.TrustBasis, "explanation_digest": hex.EncodeToString(d[:]), "signed_artifact": jws,
+			"trust_basis": c.TrustBasis, "explanation_digest": d[:], "signed_artifact": []byte(jws),
 			"explanation": []any{map[string]any{"kind": "evaluation", "participant": "p", "value": "APPROVE", "reason": reason}},
 		}
 	}
@@ -511,9 +548,9 @@ func TestCommitmentProofTextIsNotRepaired(t *testing.T) {
 		_, err := VerifyCommitmentProof(issuer, raw, CommitmentProofOptions{NowS: at(testIat + 1)})
 		return err
 	}
-	for _, field := range []struct{ name, action, reason, rule string }{
-		{"action", "x\ufffd", "r", "commitment_unreadable"},
-		{"reason", "x", "r\ufffd", "explanation_digest_mismatch"},
+	for _, field := range []struct{ name, action, reason string }{
+		{"action", "x\ufffd", "r"},
+		{"reason", "x", "r\ufffd"},
 	} {
 		issuer, p := seal(field.action, field.reason)
 		raw := proofJSON(t, p)
@@ -522,7 +559,7 @@ func TestCommitmentProofTextIsNotRepaired(t *testing.T) {
 		}
 		for _, escape := range []string{`\ud800`, `\uDFFF`, `\udc00\ud800`, `\ud800\u0041`} {
 			served := bytes.Replace(raw, []byte("\ufffd"), []byte(escape), 1)
-			assertProofRule(t, verify(issuer, served), field.rule, field.name+" "+escape)
+			assertProofRule(t, verify(issuer, served), "proof_malformed", field.name+" "+escape)
 		}
 		served := bytes.Replace(raw, []byte("\ufffd"), []byte{0xff}, 1)
 		assertProofRule(t, verify(issuer, served), "proof_malformed", field.name+" not UTF-8")
@@ -537,15 +574,16 @@ func TestCommitmentProofTextIsNotRepaired(t *testing.T) {
 
 // A selection's text is not repaired either.
 func TestReadSelectionTextIsNotRepaired(t *testing.T) {
-	block := func(s string) []byte {
-		return []byte(`{"rule":"plurality","rule_version":1,"default_weight":1,"tie":"t","abstention":"a","min_ballots":1,` +
-			`"policy_version":"` + s + `","rules_digest":"` + strings.Repeat("00", 32) + `","participants":["` + s + `"],` +
-			`"on_behalf_of":[],"weights":[],"context":[],"winner_proposal_id":"w"}`)
+	read := func(text string) error {
+		block := `{"selection":{"rule":"plurality","rule_version":1,"default_weight":1,"tie":"t","abstention":"a",` +
+			`"min_ballots":1,"policy_version":"` + text + `","rules_digest":"` +
+			base64.StdEncoding.EncodeToString(make([]byte, 32)) + `","participants":["` + text + `"],` +
+			`"on_behalf_of":[],"weights":[],"context":[],"winner_proposal_id":"w"},"explanation_digest":"AA==",` +
+			`"id":"i","action":"a","authority":"a","auth_method":"m","trust_basis":"t"}`
+		_, err := VerifyCommitmentProof("aid", []byte(block), CommitmentProofOptions{})
+		return err
 	}
-	if readSelection(block("p")) == nil {
-		t.Fatal("the control block must read")
-	}
-	if readSelection(block(`\ud800`)) != nil {
-		t.Error("a lone surrogate was read as text")
-	}
+	// The control reads, and is refused only for the token it does not have.
+	assertProofRule(t, read("p"), "signed_artifact_missing", "the control block")
+	assertProofRule(t, read(`\ud800`), "proof_malformed", "a lone surrogate")
 }

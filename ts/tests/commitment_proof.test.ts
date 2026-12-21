@@ -110,10 +110,20 @@ test("an expired token is refused", () => {
     Buffer.from(tokenOf(proof).split(".")[1], "base64url").toString("utf8"),
   );
   assert.equal(
-    refusal(() => verify(proof, { nowS: exp })),
+    refusal(() => verify(proof, { nowS: exp + 31 })),
     "tct_expired",
   );
-  assert.equal(verify(proof, { nowS: exp - 1 }).verified, true);
+  assert.equal(verify(proof, { nowS: exp + 30 }).verified, true);
+});
+
+test("a token from the future is refused", () => {
+  const proof = proofOf("valid");
+  const { iat } = JSON.parse(Buffer.from(tokenOf(proof).split(".")[1], "base64url").toString("utf8"));
+  assert.equal(
+    refusal(() => verify(proof, { nowS: iat - 31 })),
+    "tct_not_yet_valid",
+  );
+  assert.equal(verify(proof, { nowS: iat - 30 }).verified, true);
 });
 
 test("the plain voter check refuses a person decision it cannot bind", () => {
@@ -204,7 +214,8 @@ for (const name of ["entry_on_gate_disagrees", "entry_on_a_delegate_answer", "va
 }
 
 const VV = ["explanation", 0, "voter_verification"];
-const WRONG_TYPES: [(string | number)[], unknown][] = [
+/** The rule is `proof_malformed` unless a third item names another. */
+const WRONG_TYPES: [(string | number)[], unknown, string?][] = [
   [["action"], null],
   [["action"], 7],
   [["id"], ["x"]],
@@ -226,31 +237,32 @@ const WRONG_TYPES: [(string | number)[], unknown][] = [
   [VV, "x"],
   [[...VV, "method"], null],
   [[...VV, "issued_at_ms"], [0]],
-  [[...VV, "issued_at_ms"], "1"],
+  [[...VV, "issued_at_ms"], "1", "explanation_digest_mismatch"],
   [[...VV, "issued_at_ms"], 1.5],
   [[...VV, "issued_at_ms"], true],
   [[...VV, "accepted_at_ms"], 2 ** 64],
   [[...VV, "accepted_at_ms"], -1],
   [[...VV, "issuer"], 0],
   [[...VV, "content_digest"], {}],
-  [["gate_v2"], { body: [] }],
+  [["gate_v2"], { body: [] }, "gate_seal_body_unknown_version"],
   [["gate_v2"], 3],
   [["signed_artifact"], 0],
 ];
-for (const [path, value] of WRONG_TYPES) {
+for (const [path, value, rule = "proof_malformed"] of WRONG_TYPES) {
   test(`a value of the wrong type is refused: ${path.join(".")} = ${JSON.stringify(value)}`, () => {
     const proof = proofOf("valid");
     let at: any = proof;
     for (const key of path.slice(0, -1)) at = at[key];
+    assert.equal(verify(proof).verified, true);
     at[path[path.length - 1]] = value;
-    assert.notEqual(
+    assert.equal(
       refusal(() => verify(proof)),
-      "accepted",
+      rule,
     );
   });
 }
 
-for (const proof of [null, [], "x", 0, undefined, { commitment: { id: 1 } }]) {
+for (const proof of [null, [], "x", 0, undefined, { commitment: { id: 1, explanation_digest: [0] } }]) {
   test(`a proof that is not a record is refused: ${JSON.stringify(proof)}`, () => {
     assert.equal(
       refusal(() => verify(proof)),
@@ -271,3 +283,64 @@ for (const field of ["namespace", "tenant"] as const) {
     );
   });
 }
+
+test("a proof is read from its text or its bytes, and says the same", () => {
+  const proof = proofOf("valid");
+  const text = JSON.stringify(proof);
+  const report = verify(proof);
+  assert.deepEqual(verify(text), report);
+  assert.deepEqual(verify(` \n${text}\t`), report);
+  assert.deepEqual(verify(new TextEncoder().encode(text)), report);
+  for (const bad of [
+    `{"id":"x",${text.slice(1)}`,
+    `{"\\u0069d":"x",${text.slice(1)}`,
+    `${text}x`,
+    `\ufeff${text}`,
+    text.replaceAll('"', "'"),
+    `{"x":"\\ud800",${text.slice(1)}`,
+    `{"x":1e999,${text.slice(1)}`,
+    `{"x":NaN,${text.slice(1)}`,
+    `{"x":01,${text.slice(1)}`,
+    `{"x":[1,],${text.slice(1)}`,
+    new Uint8Array([...new TextEncoder().encode(text), 0xff]),
+  ])
+    assert.equal(
+      refusal(() => verify(bad)),
+      "proof_malformed",
+    );
+});
+
+test("a proof nests to 127 levels and no further", () => {
+  const text = JSON.stringify(proofOf("valid"));
+  const nested = (levels: number) => `{"x":${"[".repeat(levels - 1)}${"]".repeat(levels - 1)},${text.slice(1)}`;
+  assert.equal(verify(nested(127)).verified, true);
+  for (const levels of [128, 5000, 1_000_000])
+    assert.equal(
+      refusal(() => verify(nested(levels))),
+      "proof_malformed",
+      String(levels),
+    );
+});
+
+test("a parsed number that may be rounded is refused, and a bigint is not", () => {
+  const at = (v: unknown) => {
+    const proof = proofOf("valid");
+    proof.explanation[0].voter_verification.accepted_at_ms = v;
+    return refusal(() => verify(proof));
+  };
+  const own = proofOf("valid").explanation[0].voter_verification.accepted_at_ms as number;
+  assert.equal(at(BigInt(own)), "accepted");
+  assert.equal(at(String(own)), "accepted");
+  for (const v of [2 ** 53, -0, NaN, Infinity, own + 0.5, 2n ** 64n, -1n, `0${own}`, `+${own}`, ""])
+    assert.equal(at(v), "proof_malformed", String(v));
+});
+
+test("a clock that is not a number accepts no token", () => {
+  const proof = proofOf("valid");
+  assert.equal(verify(proof).verified, true);
+  for (const nowS of [NaN, Infinity, -Infinity])
+    assert.equal(
+      refusal(() => verify(proof, { nowS })),
+      "proof_malformed",
+    );
+});

@@ -2,6 +2,8 @@ package crypto
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -9,8 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/zer07labs/seam-sdk/go/ids"
 )
 
 // CommitmentProofRefused is a commitment proof that does not verify. Rule names the first check it fails: a
@@ -31,7 +34,7 @@ type CommitmentProofOptions struct {
 	DecisionID *string
 	// Namespace additionally binds the namespace of a person decision's record.
 	Namespace *string
-	// NowS is the clock, in Unix seconds, for the TCT's `exp`. nil = now.
+	// NowS is the clock, in Unix seconds, for the TCT's `iat` and `exp`, each with 30 s of skew. nil = now.
 	NowS *int64
 }
 
@@ -51,15 +54,19 @@ type CommitmentProofReport struct {
 
 // VerifyCommitmentProof verifies seamd's REST commitment proof (`{"commitment": {...}, "issuer_aid": ...}`, or
 // the bare commitment object) against the PINNED issuerAID, offline. It is the counterpart of `seam-verify
-// commitment <proof> --issuer <AID> [--decision <ID>]`. The proof carries bytes as JSON integer arrays (or
-// hex), `gate_v2` as the exact Gate body v2/v3, and `env` as the chain's env. In order, it checks:
+// commitment <proof> --issuer <AID> [--decision <ID>]`.
 //
-//  1. the published explanation_digest is the entries' own. Absent entries are the EMPTY explanation, so a
+// Pass the response's own JSON text. It is read strictly (strictJSON). The proof carries bytes as JSON integer
+// arrays or padded standard base64, a Gate body (`gate`, `gate_v2`) as lowercase hex, an integer array or
+// {"body": ...}, and `env` as the chain's env. In order, it checks:
+//
+//  1. the explanation_digest is published (explanation_digest_missing) and is the entries' own. Absent entries are the EMPTY explanation, so a
 //     proof whose person_decision entry was stripped does not pass on its published digest;
 //  2. the TCT envelope and its seal-key certificate under the pinned issuer;
 //  3. the statement selects v5, v6 or v7, and the digest is recomputed under that version only;
 //  4. opts.DecisionID, when given, is the decision the TCT's `jti` names at one millisecond of its `iat`
-//     second (a bare proof carries no seal time), else record_v7_decision_binding;
+//     second (a bare proof carries no seal time), else record_v7_decision_binding. A v7
+//     record's env must then be the one that id's placement names (env_not_the_placements);
 //  5. the voter records, scoped to that decision's session, the seal kind against the Gate body, and
 //     person-decision.v1's reader rule (CheckPersonDecisionRecord). Without a decision id a person_decided
 //     seal is refused (seal_person_decided_unchecked);
@@ -73,7 +80,7 @@ func VerifyCommitmentProof(issuerAID string, proof []byte, opts CommitmentProofO
 	if err != nil {
 		return none, err
 	}
-	if _, err := commitmentExplanationDigest(p.commitment); err != nil || p.entriesUnreadable {
+	if _, err := commitmentExplanationDigest(p.commitment); err != nil {
 		return none, proofRefused("explanation_digest_mismatch")
 	}
 	nowS := time.Now().Unix()
@@ -92,9 +99,6 @@ func VerifyCommitmentProof(issuerAID string, proof []byte, opts CommitmentProofO
 	if err != nil {
 		return none, proofRule(err, "commitment_unreadable")
 	}
-	if p.unreadable {
-		return none, proofRefused("commitment_unreadable")
-	}
 	if signed != digest {
 		return none, proofRefused("commitment_digest_mismatch")
 	}
@@ -106,6 +110,11 @@ func VerifyCommitmentProof(issuerAID string, proof []byte, opts CommitmentProofO
 		bound = *opts.DecisionID
 	}
 	c := p.commitment
+	row, _ := commitmentRow(version)
+	// The env is the chain's, never the proof's word for it: the placement in the decision id names it.
+	if row.gateV2 && bound != "" && !envIsThePlacements(*c.Env, bound) {
+		return none, proofRefused("env_not_the_placements")
+	}
 	// GateV2 is nil for a v5/v6 record: their projection refused one.
 	route, err := CheckPersonDecisionRecord(c.GateV2, c.Action, c.Explanation, issuerAID, bound, opts.Namespace)
 	if err != nil {
@@ -117,7 +126,7 @@ func VerifyCommitmentProof(issuerAID string, proof []byte, opts CommitmentProofO
 		}
 	}
 	report := CommitmentProofReport{Verified: true, DecisionID: bound, Route: route, DigestVersion: version.String()}
-	if c.GateV2 != nil {
+	if row.gateV2 {
 		gate, err := DecodeGateSealBody(c.GateV2)
 		if err != nil {
 			return none, proofRule(err, "commitment_unreadable")
@@ -166,22 +175,23 @@ func namesDecision(decisionID string, env tctEnvelope) bool {
 	return false
 }
 
+// envIsThePlacements reports whether decisionID is a v2 id whose placement names env.
+func envIsThePlacements(env, decisionID string) bool {
+	id, err := ids.ParseDecisionID(decisionID)
+	return err == nil && id.Form == 2 && id.Env == env
+}
+
 // parsedProof is a proof whose members all have the right JSON type.
 type parsedProof struct {
 	commitment Commitment
 	tct        string
-	// unreadable is a member the runtime could not have sealed: text with a lone surrogate, or a selection
-	// that is not a block (commitment then has no Selection). The proof is refused once no earlier rule has
-	// refused it. entriesUnreadable is the same for the text of the explanation.
-	unreadable, entriesUnreadable bool
 }
 
 // parseCommitmentProof reads the proof JSON. Member names are matched exactly: a struct decode would also
 // accept another letter case, and would drop a member it does not know.
 func parseCommitmentProof(issuerAID string, proof []byte) (parsedProof, error) {
 	var out parsedProof
-	// encoding/json reads bytes that are not UTF-8 as U+FFFD, which is other text than was served.
-	if !utf8.Valid(proof) || hasDuplicateKey(proof) {
+	if !strictJSON(proof) {
 		return out, proofRefused("proof_malformed")
 	}
 	root, ok := jsonObject(proof)
@@ -198,7 +208,16 @@ func parseCommitmentProof(issuerAID string, proof []byte) (parsedProof, error) {
 		root = inner
 	}
 	r := &proofReader{}
-	c := Commitment{
+	entries := r.array(root, "explanation")
+	env := r.optionalText(root, "env")
+	published := r.bytes(root, "explanation_digest")
+	if r.bad {
+		return out, proofRefused("proof_malformed")
+	}
+	if len(published) == 0 {
+		return out, proofRefused("explanation_digest_missing")
+	}
+	out.commitment = Commitment{
 		ID:                 r.requiredText(root, "id"),
 		Action:             r.requiredText(root, "action"),
 		Authority:          r.requiredText(root, "authority"),
@@ -206,51 +225,27 @@ func parseCommitmentProof(issuerAID string, proof []byte) (parsedProof, error) {
 		TrustBasis:         r.requiredText(root, "trust_basis"),
 		Supersedes:         r.optionalText(root, "supersedes"),
 		Committer:          r.text(root, "committer"),
-		ExplanationDigest:  r.bytes(root, "explanation_digest"),
+		ExplanationDigest:  published,
 		Explanation:        []ExplanationEntry{},
 		GoverningDocSha256: r.bytes(root, "governing_doc_sha256"),
-		GateBody:           r.bytes(root, "gate"),
-		GateV2:             r.bytes(root, "gate_v2"),
-		Env:                r.optionalText(root, "env"),
+		Selection:          r.selection(root),
+		GateBody:           r.gateBytes(root, "gate"),
+		GateV2:             r.gateBytes(root, "gate_v2"),
+		Env:                env,
 	}
-	if len(c.ExplanationDigest) == 0 {
-		c.ExplanationDigest = nil // served as [] when unpublished
+	for _, raw := range entries {
+		out.commitment.Explanation = append(out.commitment.Explanation, r.entry(raw))
 	}
-	entries := &proofReader{}
-	for _, raw := range r.array(root, "explanation") {
-		c.Explanation = append(c.Explanation, entries.entry(raw))
-	}
-	r.bad = r.bad || entries.bad
-	out.unreadable, out.entriesUnreadable = r.notText, entries.notText
-	if raw, ok := present(root, "selection"); ok {
-		if raw[0] == '{' {
-			c.Selection = readSelection(raw)
-			out.unreadable = out.unreadable || c.Selection == nil
-		} else {
-			r.bad = true
-		}
-	}
-	if r.bad {
+	token := r.bytes(root, "signed_artifact")
+	switch {
+	case r.bad:
 		return out, proofRefused("proof_malformed")
-	}
-	out.commitment = c
-	if raw, ok := present(root, "signed_artifact"); ok {
-		if raw[0] == '"' {
-			out.tct = r.text(root, "signed_artifact")
-		} else {
-			b := r.intArray(raw)
-			if !r.bad && !utf8.Valid(b) {
-				return out, proofRefused("tct_not_compact_jws")
-			}
-			out.tct = string(b)
-		}
-	}
-	if r.bad {
-		return out, proofRefused("proof_malformed")
-	}
-	if out.tct == "" {
+	case !utf8.Valid(token):
+		return out, proofRefused("tct_not_compact_jws")
+	case len(token) == 0:
 		return out, proofRefused("signed_artifact_missing")
 	}
+	out.tct = string(token)
 	return out, nil
 }
 
@@ -273,9 +268,8 @@ func present(obj map[string]json.RawMessage, key string) (json.RawMessage, bool)
 }
 
 // proofReader reads members by their exact JSON type. The first wrong type sets bad, and the caller refuses
-// the whole proof. notText is a string with a lone surrogate, which has no UTF-8 form: encoding/json reads it
-// as U+FFFD, and the runtime never sealed it.
-type proofReader struct{ bad, notText bool }
+// the whole proof.
+type proofReader struct{ bad bool }
 
 // str is a JSON string.
 func (r *proofReader) str(raw json.RawMessage) string {
@@ -283,37 +277,14 @@ func (r *proofReader) str(raw json.RawMessage) string {
 	if raw[0] != '"' || json.Unmarshal(raw, &s) != nil {
 		r.bad = true
 	}
-	r.notText = r.notText || hasLoneSurrogate(raw)
 	return s
 }
 
-// hasLoneSurrogate reports a \uD800-\uDFFF escape that is not half of a pair in raw, a well-formed JSON string.
-func hasLoneSurrogate(raw []byte) bool {
-	unit := func(i int) rune {
-		if i+6 > len(raw) || raw[i] != '\\' || raw[i+1] != 'u' {
-			return -1
-		}
-		n, err := strconv.ParseUint(string(raw[i+2:i+6]), 16, 16)
-		if err != nil {
-			return -1
-		}
-		return rune(n)
-	}
-	for i := 0; i < len(raw); i++ {
-		if raw[i] != '\\' {
-			continue
-		}
-		u := unit(i)
-		switch {
-		case !utf16.IsSurrogate(u):
-			i++ // the escaped character
-		case utf16.DecodeRune(u, unit(i+6)) == utf8.RuneError:
-			return true
-		default:
-			i += 11
-		}
-	}
-	return false
+// object is a JSON object. Its members read as absent when it is not one.
+func (r *proofReader) object(raw json.RawMessage) map[string]json.RawMessage {
+	obj, ok := jsonObject(raw)
+	r.bad = r.bad || !ok
+	return obj
 }
 
 func (r *proofReader) optionalText(obj map[string]json.RawMessage, key string) *string {
@@ -343,7 +314,7 @@ func (r *proofReader) requiredText(obj map[string]json.RawMessage, key string) s
 }
 
 // uint is an unsigned integer literal of at most bits bits, never a float spelling or a string.
-func (r *proofReader) uint(raw json.RawMessage, bits int) uint64 {
+func (r *proofReader) uint(raw []byte, bits int) uint64 {
 	n, err := strconv.ParseUint(string(raw), 10, bits)
 	if err != nil {
 		r.bad = true
@@ -351,13 +322,29 @@ func (r *proofReader) uint(raw json.RawMessage, bits int) uint64 {
 	return n
 }
 
-// u64 is an unsigned integer member; absent or null is 0.
-func (r *proofReader) u64(obj map[string]json.RawMessage, key string) uint64 {
+// uintMember is an unsigned integer member: a JSON integer, or its canonical decimal text, which is how
+// protobuf JSON writes a 64-bit integer. Absent or null is 0.
+func (r *proofReader) uintMember(obj map[string]json.RawMessage, key string, bits int) uint64 {
 	raw, ok := present(obj, key)
 	if !ok {
 		return 0
 	}
-	return r.uint(raw, 64)
+	if raw[0] != '"' {
+		return r.uint(raw, bits)
+	}
+	s := r.str(raw)
+	if len(s) > 1 && s[0] == '0' {
+		r.bad = true
+	}
+	return r.uint([]byte(s), bits)
+}
+
+func (r *proofReader) u64(obj map[string]json.RawMessage, key string) uint64 {
+	return r.uintMember(obj, key, 64)
+}
+
+func (r *proofReader) u32(obj map[string]json.RawMessage, key string) uint32 {
+	return uint32(r.uintMember(obj, key, 32))
 }
 
 // array is an array member; absent or null is empty.
@@ -387,7 +374,8 @@ func (r *proofReader) intArray(raw json.RawMessage) []byte {
 	return out
 }
 
-// bytes is an integer-array or hex member; absent or null is nil, and an empty one is not nil.
+// bytes is a byte member: an array of integers, or standard base64 with its padding. Never hex, which is only
+// for a Gate body (gateBytes). Absent or null is nil, and an empty one is not nil.
 func (r *proofReader) bytes(obj map[string]json.RawMessage, key string) []byte {
 	raw, ok := present(obj, key)
 	if !ok {
@@ -396,11 +384,37 @@ func (r *proofReader) bytes(obj map[string]json.RawMessage, key string) []byte {
 	if raw[0] != '"' {
 		return r.intArray(raw)
 	}
-	b, err := hex.DecodeString(r.text(obj, key))
-	if err != nil {
+	s := r.str(raw)
+	b, err := base64.StdEncoding.DecodeString(s)
+	// The decoder skips line breaks and ignores loose trailing bits. The re-encoding shows both.
+	if err != nil || base64.StdEncoding.EncodeToString(b) != s {
 		r.bad = true
 	}
 	return b
+}
+
+// gateBytes is a Gate body: lowercase hex, an integer array, or {"body": <byte member>}.
+func (r *proofReader) gateBytes(obj map[string]json.RawMessage, key string) []byte {
+	raw, ok := present(obj, key)
+	if !ok {
+		return nil
+	}
+	switch raw[0] {
+	case '"':
+		s := r.str(raw)
+		b, err := hex.DecodeString(s)
+		if err != nil || hex.EncodeToString(b) != s {
+			r.bad = true
+		}
+		return b
+	case '{':
+		inner, _ := jsonObject(raw)
+		if b := r.bytes(inner, "body"); b != nil {
+			return b
+		}
+		return []byte{}
+	}
+	return r.intArray(raw)
 }
 
 // word is a digest word, given as itself or as the proto enum name (EXPLANATION_KIND_VOTE,
@@ -414,11 +428,7 @@ func (r *proofReader) word(obj map[string]json.RawMessage, key, prefix string) s
 }
 
 func (r *proofReader) entry(raw json.RawMessage) ExplanationEntry {
-	obj, ok := jsonObject(raw)
-	if !ok {
-		r.bad = true
-		return ExplanationEntry{}
-	}
+	obj := r.object(raw)
 	e := ExplanationEntry{
 		Kind:         r.word(obj, "kind", "EXPLANATION_KIND_"),
 		Participant:  r.text(obj, "participant"),
@@ -441,11 +451,7 @@ func (r *proofReader) entry(raw json.RawMessage) ExplanationEntry {
 }
 
 func (r *proofReader) voter(raw json.RawMessage) *VoterVerification {
-	obj, ok := jsonObject(raw)
-	if !ok {
-		r.bad = true
-		return nil
-	}
+	obj := r.object(raw)
 	return &VoterVerification{
 		Method:            r.word(obj, "method", "VOTER_VERIFICATION_"),
 		Principal:         r.text(obj, "principal"),
@@ -464,58 +470,43 @@ func (r *proofReader) voter(raw json.RawMessage) *VoterVerification {
 	}
 }
 
-// readSelection reads a served selection block, or nil when it is not one the runtime could have sealed.
-// Every member is required; only a context pair's content_hash may be null.
-func readSelection(raw json.RawMessage) *SelectionBlock {
-	obj, ok := jsonObject(raw)
+// selection is the served selection block, an object only; absent or null is nil. A member the block leaves out
+// is empty, except rules_digest, which must be 32 bytes. Whether the block can be sealed is SelectionBody's to
+// say when the digest is computed.
+func (r *proofReader) selection(root map[string]json.RawMessage) *SelectionBlock {
+	raw, ok := present(root, "selection")
 	if !ok {
 		return nil
 	}
-	r := &proofReader{}
-	u32 := func(o map[string]json.RawMessage, key string) uint32 { return uint32(r.uint(o[key], 32)) }
-	list := func(key string) []json.RawMessage {
-		if _, ok := present(obj, key); !ok {
-			r.bad = true
-		}
-		return r.array(obj, key)
-	}
+	obj := r.object(raw)
 	texts := func(key string) []string {
 		var out []string
-		for _, raw := range list(key) {
+		for _, raw := range r.array(obj, key) {
 			out = append(out, r.str(raw))
 		}
 		return out
 	}
-	b := SelectionBlock{
-		Rule:             r.requiredText(obj, "rule"),
-		RuleVersion:      u32(obj, "rule_version"),
-		DefaultWeight:    u32(obj, "default_weight"),
-		Tie:              r.requiredText(obj, "tie"),
-		Abstention:       r.requiredText(obj, "abstention"),
-		MinBallots:       u32(obj, "min_ballots"),
-		PolicyVersion:    r.requiredText(obj, "policy_version"),
+	b := &SelectionBlock{
+		Rule:             r.text(obj, "rule"),
+		RuleVersion:      r.u32(obj, "rule_version"),
+		DefaultWeight:    r.u32(obj, "default_weight"),
+		Tie:              r.text(obj, "tie"),
+		Abstention:       r.text(obj, "abstention"),
+		MinBallots:       r.u32(obj, "min_ballots"),
+		PolicyVersion:    r.text(obj, "policy_version"),
 		RulesDigest:      r.bytes(obj, "rules_digest"),
 		Participants:     texts("participants"),
 		OnBehalfOf:       texts("on_behalf_of"),
-		WinnerProposalID: r.requiredText(obj, "winner_proposal_id"),
+		WinnerProposalID: r.text(obj, "winner_proposal_id"),
 	}
-	for _, raw := range list("weights") {
-		w, _ := jsonObject(raw)
-		b.Weights = append(b.Weights, SelectionWeight{Participant: r.requiredText(w, "participant"), Weight: u32(w, "weight")})
+	r.bad = r.bad || len(b.RulesDigest) != sha256.Size
+	for _, raw := range r.array(obj, "weights") {
+		w := r.object(raw)
+		b.Weights = append(b.Weights, SelectionWeight{Participant: r.text(w, "participant"), Weight: r.u32(w, "weight")})
 	}
-	for _, raw := range list("context") {
-		x, _ := jsonObject(raw)
-		b.Context = append(b.Context, SelectionContext{CtxRef: r.requiredText(x, "ctx_ref"), ContentHash: r.text(x, "content_hash")})
+	for _, raw := range r.array(obj, "context") {
+		x := r.object(raw)
+		b.Context = append(b.Context, SelectionContext{CtxRef: r.text(x, "ctx_ref"), ContentHash: r.text(x, "content_hash")})
 	}
-	if r.bad || r.notText {
-		return nil
-	}
-	body, err := SelectionBody(b)
-	if err != nil {
-		return nil
-	}
-	if _, err := DecodeSelectionBody(body); err != nil {
-		return nil
-	}
-	return &b
+	return b
 }

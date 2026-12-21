@@ -58,7 +58,8 @@ type CommitmentDigestFields struct {
 //
 // It refuses (a *Refusal) before hashing: a present slot not 32 bytes (slot_length_not_32), an env other than
 // "sandbox"/"live" (env_not_sandbox_or_live), an env without a doc under v6 (env_without_governing_doc), and
-// any env under v5 (v5_refuses_env). Under v5 with no env it reproduces v5 exactly.
+// any env under v5 (v5_refuses_env), and a commitment holding a GateV2 under v5 or v6
+// (gate_body_v2_outside_v7). Under v5 with no env it reproduces v5 exactly.
 //
 // v7 is v6 with two fields encoded differently: supersedes as `0x01 ‖ F(session) ‖ digest32` (any other form
 // refuses, v7_supersedes_not_binary) and trust_basis as `0x00 ‖ F(level)` when it is "<committer>:<level>",
@@ -67,6 +68,9 @@ func CommitmentDigest(version CommitmentVersion, c Commitment, f CommitmentDiges
 	row, ok := commitmentRow(version)
 	if !ok {
 		return "", refuse("unknown_commitment_version")
+	}
+	if err := row.refuseGateV2(c); err != nil {
+		return "", err
 	}
 	if err := row.check(f); err != nil {
 		return "", err
@@ -437,6 +441,9 @@ func expectedCommitmentDigestFor(version CommitmentVersion, c Commitment, person
 	row, ok := commitmentRow(version)
 	if !ok {
 		return "", refuse("unknown_commitment_version")
+	}
+	if err := row.refuseGateV2(c); err != nil {
+		return "", err
 	}
 	c, f, err := row.project(c, personReader)
 	if err != nil {

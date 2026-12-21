@@ -124,7 +124,10 @@ class SealKeyTest {
         return SealKeyTokens.jws(signer, payload)
     }
 
-    private fun verify(jws: String) = SeamCrypto.verifyTct(issuer, jws, commitment(), nowS)
+    private fun verify(jws: String, at: Long = nowS) = SeamCrypto.verifyTct(issuer, jws, commitment(), at)
+
+    /** The verdict on a token issued at [iat], read at that second so only the window decides. */
+    private fun issuedAt(iat: Long, member: Any?) = verify(ok(iat, member), iat)
 
     private fun member(nb: Long, na: Long) =
         SealKeyTokens.member(issuerSeed, SealKeyTokens.cert(SealKeyTokens.pub(seal), nb, na, issuer))
@@ -161,15 +164,17 @@ class SealKeyTest {
     @Test
     fun iatMustLieInTheWindowWithNoGrace() {
         val m = member(nb, na)
-        assertTrue(verify(ok(nb / 1000, m)), "not_before")
-        assertTrue(verify(ok(na / 1000, m)), "not_after")
-        assertFalse(verify(ok(nb / 1000 - 1, m)), "one second before")
-        assertFalse(verify(ok(na / 1000 + 1, m)), "one second after")
-        assertFalse(verify(ok(nb / 1000, member(nb + 1, na))), "iat*1000 one ms before not_before")
+        assertTrue(issuedAt(nb / 1000, m), "not_before")
+        assertTrue(issuedAt(na / 1000, m), "not_after")
+        assertFalse(issuedAt(nb / 1000 - 1, m), "one second before")
+        assertFalse(issuedAt(na / 1000 + 1, m), "one second after")
+        assertFalse(issuedAt(nb / 1000, member(nb + 1, na)), "iat*1000 one ms before not_before")
+        assertTrue(issuedAt(nb / 1000 + 1, member(nb + 1, na)), "control: the next whole second is inside")
+        assertTrue(verify(token(seal, seal, "1700000000", m, "")), "control: the integer literal")
         for (lit in listOf(null, "\"1700000000\"", "1700000000.0", "1.7e9", "true", "null")) {
             assertFalse(verify(token(seal, seal, lit, m, "")), "iat $lit")
         }
-        assertFalse(verify(ok(Long.MAX_VALUE, member(Long.MAX_VALUE - 1000, Long.MAX_VALUE))), "iat*1000 overflows")
+        assertFalse(issuedAt(Long.MAX_VALUE, member(Long.MAX_VALUE - 1000, Long.MAX_VALUE)), "iat*1000 overflows")
     }
 
     @Test
@@ -179,7 +184,12 @@ class SealKeyTest {
         assertFalse(verify(ok(iat, SealKeyTokens.member(otherSeed, SealKeyTokens.cert(pk, nb, na, issuer)))))
         val forged = ok(iat, SealKeyTokens.member(otherSeed, SealKeyTokens.cert(pk, nb, na, other)))
         assertFalse(verify(forged))
-        assertTrue(SeamCrypto.verifyTct(other, forged, commitment(), nowS), "control: under its own pin")
+        // The voter records of the entries are signed for the real issuer, so this reads the digest only.
+        val full = commitment()
+        val digestOnly = full.copy(explanation = null, explanationDigest = SeamCrypto.explanationDigest(full.explanation!!))
+        assertFalse(SeamCrypto.verifyTct(issuer, forged, digestOnly, nowS))
+        assertTrue(SeamCrypto.verifyTct(other, forged, digestOnly, nowS), "control: under its own pin")
+        assertFalse(SeamCrypto.verifyTct(other, forged, full, nowS), "with entries: their voter records are another issuer's")
         assertFalse(
             SeamCrypto.verifyTct(SeamCrypto.aidFromPubkey(SealKeyTokens.pub(issuerSeed)), ok(iat, member(nb, na)), commitment(), nowS),
         )

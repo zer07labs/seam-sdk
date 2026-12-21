@@ -81,4 +81,28 @@ internal object SealKeyTokens {
         val input = b64("""{"alg":"EdDSA","typ":"aitp-tct+jwt"}""".toByteArray()) + "." + b64(payloadJson.toByteArray())
         return input + "." + b64(sign(sealSeed, input.toByteArray(Charsets.US_ASCII)))
     }
+
+    /**
+     * The same entries with voter records that verify: each vote, ballot and objection is signed for
+     * [issuer] by a key made up for its participant, over the content digest it already names. Vectors
+     * that only freeze bytes carry placeholder signatures, which a verified token refuses.
+     */
+    fun withSignedVoters(entries: List<ExplanationEntry>, issuer: String): List<ExplanationEntry> {
+        val target = VoterPopTarget(issuer, "acme", "support", "s-1", 7uL)
+        val at = 1_700_000_000_000uL
+        return entries.map { e ->
+            if (e.kind !in setOf("vote", "ballot", "objection")) return@map e.copy(voterVerification = null)
+            val content = e.voterVerification!!.contentDigest
+            val entry = VoteEntry(e.kind, e.participant, e.proposalId, e.value, e.reason, e.confidence, e.rationaleRef)
+            val p = SeamCrypto.signVoterPop(sha256(e.participant.toByteArray()), target, content, entry, at, at + 1000uL)
+            e.copy(
+                voterVerification = VoterVerification(
+                    method = "pop", principal = p.voterAid, contentDigest = content, issuedAtMs = at,
+                    expiresAtMs = at + 1000uL, signature = p.signature, tenant = target.tenant,
+                    namespace = target.namespace, sessionId = target.sessionId, openedAtMillis = target.openedAtMillis,
+                    issuer = issuer, audience = target.audience, acceptedAtMs = at,
+                ),
+            )
+        }
+    }
 }

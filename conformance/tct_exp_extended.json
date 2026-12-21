@@ -5,15 +5,15 @@
     "conformance/vectors.json is the byte-identity contract with seam-runtime and is",
     "not edited from this repo; this file covers a claim that fixture does not.",
     "",
-    "RULE (Go's, normative -- see DECISIONS.md): `exp` MUST be a JSON number. String,",
-    "boolean, null, absent, object and array all refuse the token. The number is",
-    "TRUNCATED TOWARD ZERO to whole seconds, then expired iff `now_s >= trunc(exp)`.",
+    "RULE (the runtime's): `exp` MUST be a JSON integer in the i64 range. A string,",
+    "boolean, null, absent, object, array, or a number with a fraction or exponent",
+    "refuses the token. It is expired iff `exp < now_s - 30`.",
     "",
     "CONTRACT: an implementation MUST return `expect` for every case, using `now_s` as",
     "its clock. The signature is valid and the statement matches in EVERY case, so a",
     "`false` is always the `exp` rule and never anything else.",
     "",
-    "Note the `now_s` values. Every type case pins `now_s = 0` on purpose: `exp: true`",
+    "Note the `now_s` values. The type cases pin `now_s = 0` or `-1`: `exp: true`",
     "coerces to 1 in Python and JS, so at a realistic clock it reads as expired and a",
     "vector written that way would assert agreement that was accidental. At 0 a wrongly",
     "typed truthy `exp` is ACCEPTED unless the type rule is real.",
@@ -55,30 +55,39 @@
     },
     {
       "name": "integer_exactly_now",
-      "why": "RFC 7519 rejects AT expiry, not only after",
+      "why": "at `exp` itself: inside the 30 s",
       "exp": 1000,
       "exp_absent": false,
       "now_s": 1000,
       "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOjEwMDB9.YAQzDoqh7KZMEiwhCgD1s8Mn5TGdfyaNaXUnI_ny1i-5gsXQ0-2E-r6WRpgSBU2V3EQZOLWvAHUugJPL105qDQ",
+      "expect": true
+    },
+    {
+      "name": "expired_30_seconds_ago",
+      "why": "the last second the runtime still takes",
+      "exp": 1000,
+      "exp_absent": false,
+      "now_s": 1030,
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOjEwMDB9.YAQzDoqh7KZMEiwhCgD1s8Mn5TGdfyaNaXUnI_ny1i-5gsXQ0-2E-r6WRpgSBU2V3EQZOLWvAHUugJPL105qDQ",
+      "expect": true
+    },
+    {
+      "name": "expired_31_seconds_ago",
+      "why": "the first one it refuses",
+      "exp": 1000,
+      "exp_absent": false,
+      "now_s": 1031,
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOjEwMDB9.YAQzDoqh7KZMEiwhCgD1s8Mn5TGdfyaNaXUnI_ny1i-5gsXQ0-2E-r6WRpgSBU2V3EQZOLWvAHUugJPL105qDQ",
       "expect": false
     },
     {
-      "name": "fractional_half_second_past_now",
-      "why": "truncation, the whole point: trunc(1000.5) is 1000, so `now >= 1000` is already expired. A float-precise compare accepts it and drifts from every other shim",
-      "exp": 1000.5,
+      "name": "fractional",
+      "why": "serde refuses a fraction in an i64; far in the future, so only the type rule refuses it",
+      "exp": 2000000000.5,
       "exp_absent": false,
       "now_s": 1000,
-      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOjEwMDAuNX0.8mgXo4NxS0m3ocbtQECA-SlAPBqlYd7Hkf3gMbr1gAcv8G12RtFqHY-2gvVOsM9lCfNoJ6ApGk4xA_FGg-k6AQ",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOjIwMDAwMDAwMDAuNX0.3TtmvWQEoOTVeXbArmGUB9WXI7JGBKO0M6JRhEBWyv4LDOxsrzVor6mv6WlUn8UJ6BXqRGz_M-tFxFVjzeb0Ag",
       "expect": false
-    },
-    {
-      "name": "fractional_negative_truncates_toward_zero",
-      "why": "truncation must be toward ZERO, not floor -- and the CLOCK is what makes that checkable. trunc(-1.5) is -1 and floor(-1.5) is -2, so only a `now` BETWEEN them tells the two apart: at now = -2, truncation leaves the token valid and flooring expires it. At now = 0 both expire it and the case asserts nothing, which is what the first draft of this vector did",
-      "exp": -1.5,
-      "exp_absent": false,
-      "now_s": -2,
-      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOi0xLjV9.-9W1oOpp-IuOPW-2KOVa-F5oPSs5xYIfsDz041V1hS4fZYPoK2tdaWmN0BJ65DbQ5h0fWzFgNb17L48N9jfjBQ",
-      "expect": true
     },
     {
       "name": "numeric_string_integer_form",
@@ -136,34 +145,61 @@
     },
     {
       "name": "zero",
-      "why": "`now >= 0` at now = 0 is expired \u2014 the boundary from the other side",
+      "why": "an integer like any other: inside the 30 s at now = 0, so a truthiness test on it is wrong",
       "exp": 0,
       "exp_absent": false,
       "now_s": 0,
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOjB9.sgIDLcAjrNdqoJqZx7dY82D1kOsgjACJBF1lE8gj7bRdibF_6je77eJ4D5PdzRC0MAizfX3RQ-koxbYBF19YDQ",
+      "expect": true
+    },
+    {
+      "name": "zero_31_seconds_ago",
+      "why": "and expired like any other",
+      "exp": 0,
+      "exp_absent": false,
+      "now_s": 31,
       "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOjB9.sgIDLcAjrNdqoJqZx7dY82D1kOsgjACJBF1lE8gj7bRdibF_6je77eJ4D5PdzRC0MAizfX3RQ-koxbYBF19YDQ",
       "expect": false
     },
     {
       "name": "negative",
-      "why": "a negative expiry is in the past at any non-negative clock",
+      "why": "negative integers parse; -1 < 0, so it is expired",
       "exp": -1,
       "exp_absent": false,
-      "now_s": 0,
+      "now_s": 30,
       "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOi0xfQ.JyYt8TkCPxIxTdL1TDXmKXlQdODzBlk7Zyt56LXwCfZoqscbPa5g_W_VL44qOdiohtNxP3veXjF3AJmIq3dDAw",
       "expect": false
     },
     {
+      "name": "negative_inside_the_skew",
+      "why": "-1 is not before 29 - 30",
+      "exp": -1,
+      "exp_absent": false,
+      "now_s": 29,
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOi0xfQ.JyYt8TkCPxIxTdL1TDXmKXlQdODzBlk7Zyt56LXwCfZoqscbPa5g_W_VL44qOdiohtNxP3veXjF3AJmIq3dDAw",
+      "expect": true
+    },
+    {
       "name": "float_integral",
-      "why": "a float that IS an integer must behave as that integer",
+      "why": "a whole number written with a fraction is still a float to serde; a parser that keeps no difference between the two forms must read the text",
       "exp": 2000000000.0,
       "exp_absent": false,
       "now_s": 1000,
       "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOjIwMDAwMDAwMDAuMH0.CheZPkakHF5u0RlLLaGbP-K37MjuXfJXtNu1N3BMNJOOjUT6Ev61fq_CHXvbyTHn-GnhAxso3-6k9vkaUK6HCg",
-      "expect": true
+      "expect": false
     },
     {
       "name": "beyond_int64",
-      "why": "the rule must be TOTAL, and Go's `int64(exp)` is not: the spec leaves the conversion implementation-defined when the value does not fit. Measured, arm64 saturates to MaxInt64 and VERIFIES this token; amd64's CVTTSD2SQ yields INT64_MIN and refuses it. A normative rule whose answer depends on the checker's architecture is not a rule, so all five bound `exp` to int64 explicitly",
+      "why": "one past i64::MAX, a refusal in serde",
+      "exp": 9223372036854775808,
+      "exp_absent": false,
+      "now_s": 0,
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOjkyMjMzNzIwMzY4NTQ3NzU4MDh9.RieHKMN7mzofjR5Edxq_tSyJt977Xher8cqLWjT-zDBdSCriPwqsEJTXDc3pYWT0XUdqN-eSyatUTD49oa3OAg",
+      "expect": false
+    },
+    {
+      "name": "float_huge",
+      "why": "a float, and far beyond i64",
       "exp": 1e+300,
       "exp_absent": false,
       "now_s": 0,
@@ -171,12 +207,12 @@
       "expect": false
     },
     {
-      "name": "just_below_int64_max",
-      "why": "the accepting side of that bound, so it is a bound and not a blanket refusal of large exp",
-      "exp": 9.2e+18,
+      "name": "int64_max",
+      "why": "the accepting side of that bound, digit for digit: as a double it rounds up to 2**63",
+      "exp": 9223372036854775807,
       "exp_absent": false,
       "now_s": 0,
-      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOjkuMmUrMTh9.h6dCiOvLeP5LiYwCZqLt003ng9CSPapITIY9a9MzXG1L2kWOxDjgnzdDiN0dTfIlC5ZHpvI0wik5FJXYUiZkDg",
+      "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOjkyMjMzNzIwMzY4NTQ3NzU4MDd9.Vpsw7CRnWlIjIF3YMiU9uOFy3WcmENOZxpUCczgeAOfgUV-ZeVAN8WHSl3VeYSCmfZfRry4R7YrCVfYIzAiDDg",
       "expect": true
     },
     {

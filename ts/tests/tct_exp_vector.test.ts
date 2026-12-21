@@ -1,21 +1,10 @@
-// `verifyTct` must decode `exp` the way Go, Java and Kotlin already did — pinned by a shared vector.
+// `verifyTct` reads `exp` as the runtime does, pinned by a vector every SDK shares.
 //
-// TypeScript was the loosest of the five SDKs here, and by some distance. `now >= (payload.exp ?? 0)`
-// hands `exp` straight to JavaScript's relational operator, which coerces almost anything to a
-// number rather than refusing it. Measured by running the pre-change build and this one over the
-// same 18 signed tokens, TS ACCEPTED six shapes Go refuses:
+// `exp` must be a JSON integer in the i64 range. JavaScript's `>=` would coerce the string "10000000000",
+// `true` and `[2000000000]` to a number, and an object to NaN, which never compares as expired. A fraction
+// is refused too, `2000000000.0` included: `JSON.parse` cannot tell that one from an integer.
 //
-//   exp = "10000000000"   ->  ToNumber("10000000000")  ->  10000000000   accepted
-//   exp = "1e10"          ->  ToNumber("1e10")         ->  10000000000   accepted
-//   exp = true            ->  ToNumber(true)           ->  1             accepted at now = 0
-//   exp = [2000000000]    ->  ToPrimitive -> "2000000000"                accepted
-//   exp = {seconds: ...}  ->  NaN, and `0 >= NaN` is false               accepted
-//   exp = N + 0.5         ->  float-precise compare, no truncation       accepted at now = N
-//
-// Every row is a capability token a verifier honoured that its peers rejected. The object case is
-// the sharpest: `exp` was garbage, the comparison was NaN, and NaN comparisons are false — so the
-// "is it expired?" test answered "no" and the token sailed through. A guard whose false branch is
-// the permissive one fails open on every input it cannot understand.
+// A token is expired only when `exp < now - 30`, the clock difference the runtime allows.
 //
 // The vector is SDK-owned and machine-emitted by `scripts/emit_tct_exp_vectors.py`, which derives
 // each `expect` from the RULE rather than from any implementation. `go/crypto/tct_exp_vector_test.go`
@@ -76,20 +65,26 @@ for (const c of vector.cases) {
 }
 
 test("the boolean case runs at a clock where the bug is visible", () => {
-  // `ToNumber(true)` is 1, so `exp: true` reads as expired at any clock above 1 second and the case
-  // asserts nothing. It only catches the coercion at now = 0. Pinning that here means a later edit
-  // to the vector cannot quietly make this case vacuous while leaving it green.
+  // `ToNumber(true)` is 1, which reads as expired at any clock above 31. The case tests the type rule only
+  // at an earlier clock.
   const boolean = vector.cases.find((c) => c.name === "boolean_true");
   assert.ok(boolean, "the vector must carry a boolean exp case");
-  assert.equal(boolean.now_s, 0, "at any clock above 1 this case passes whether or not the rule exists");
+  assert.equal(boolean.now_s, 0, "at any clock above 31 this case passes whether or not the rule exists");
   assert.equal(boolean.expect, false);
 });
 
-test("truncation is toward zero, and the vector proves it rather than assuming it", () => {
-  // trunc(-1.5) is -1; floor(-1.5) is -2. Only a clock BETWEEN them tells the two apart, so the
-  // case pins now = -2: truncation leaves the token valid, flooring expires it.
-  const neg = vector.cases.find((c) => c.name === "fractional_negative_truncates_toward_zero");
-  assert.ok(neg, "the vector must carry a negative fractional exp case");
-  assert.equal(neg.now_s, -2, "at now = 0 both truncation and flooring expire it; the case would be vacuous");
-  assert.equal(neg.expect, true);
+test("a number with a fraction is refused, even a zero one, where its integer verifies", () => {
+  const at = (name: string) => vector.cases.find((c) => c.name === name)!;
+  const [whole, zero, half] = ["integer_future", "float_integral", "fractional"].map(at);
+  assert.deepEqual([whole.expect, zero.expect, half.expect], [true, false, false]);
+  assert.deepEqual([zero.now_s, half.now_s], [whole.now_s, whole.now_s]);
+  const payload = Buffer.from(zero.jws.split(".")[1], "base64url").toString("utf8");
+  assert.match(payload, /"exp":2000000000\.0[,}]/, "the literal must keep its fraction");
+});
+
+test("a clock that is not a number verifies no token", () => {
+  const whole = vector.cases.find((c) => c.name === "integer_future")!;
+  const at = (nowS: number) => verifyTct(vector.issuer_aid, whole.jws, vector.commitment, nowS);
+  assert.equal(at(whole.now_s), true);
+  for (const nowS of [NaN, Infinity, -Infinity]) assert.equal(at(nowS), false);
 });

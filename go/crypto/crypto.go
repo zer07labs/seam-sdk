@@ -476,59 +476,6 @@ func seamCommitmentDigest(c Commitment) (string, error) {
 	return CommitmentDigest(CommitmentV5, c, f)
 }
 
-// hasDuplicateKey reports whether any JSON object anywhere in raw repeats a key, or raw is not exactly
-// one well-formed JSON value. encoding/json keeps the LAST of two equal keys, so a token could carry a
-// statement another parser reads differently; the verifier refuses it instead of picking one.
-func hasDuplicateKey(raw []byte) bool {
-	// json.Valid limits the nesting depth. The walk below recurses, so without this a token of only opening
-	// brackets would exhaust the stack.
-	if !json.Valid(raw) {
-		return true
-	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	var walk func() bool // false on a duplicate or malformed input
-	walk = func() bool {
-		tok, err := dec.Token()
-		if err != nil {
-			return false
-		}
-		switch tok {
-		case json.Delim('{'):
-			seen := map[string]bool{}
-			for dec.More() {
-				kt, err := dec.Token()
-				if err != nil {
-					return false
-				}
-				k, ok := kt.(string)
-				if !ok || seen[k] {
-					return false
-				}
-				seen[k] = true
-				if !walk() {
-					return false
-				}
-			}
-			_, err = dec.Token() // '}'
-			return err == nil
-		case json.Delim('['):
-			for dec.More() {
-				if !walk() {
-					return false
-				}
-			}
-			_, err = dec.Token() // ']'
-			return err == nil
-		}
-		return true
-	}
-	if !walk() {
-		return true
-	}
-	_, err := dec.Token()
-	return err == nil // trailing content after the value
-}
-
 // VerifyTCT independently verifies a sealed commitment's rooted TCT against the PINNED issuer AID — zero
 // server trust, stock crypto.
 //
@@ -542,7 +489,9 @@ func hasDuplicateKey(raw []byte) bool {
 //  3. verify the JWS under the seal key, with iss == sub == aud == the seal key's untagged AID and
 //     `cnf.jkt` its thumbprint; the verified `ext` must carry the same certificate member;
 //  4. `iat` must be an integer with not_before_ms ≤ iat·1000 ≤ not_after_ms, no grace;
-//  5. the statement and digest checks below, unchanged.
+//  5. `ver` is "aitp/0.3", and `iat` and `exp` are JSON integers read against nowS with the runtime's 30 s
+//     clock skew: refused when iat > nowS+30 or exp < nowS-30;
+//  6. the statement and digest checks below.
 //
 // No backward compatibility: a TCT signed directly by the issuer (every TCT before 0.123.0) is refused.
 // This proves a key the pinned issuer certified signed the statement, claiming an `iat` inside the
@@ -560,8 +509,10 @@ func hasDuplicateKey(raw []byte) bool {
 // refuses the token, and a digest carried in `grants` (the retired v2 shape) does not verify.
 //
 // Explanation entries that disagree with a published ExplanationDigest, an unknown kind, or a
-// non-canonical confidence verify false. A person's decision exists only in a v7 record: under v5 and v6 an
-// explanation carrying a person_decision entry verifies false. Under v7 the record's voters, its Gate body
+// non-canonical confidence verify false. Under v5 and v6 the sealed voter records are
+// checked whenever the entries are given (VerifyCommitmentVoters): each vote, ballot and objection carries a
+// record that names this issuer and verifies. A person's decision exists only in a v7 record: under v5 and v6
+// an explanation carrying a person_decision entry verifies false. Under v7 the record's voters, its Gate body
 // and its person_decision entry are checked too (CheckPersonDecisionRecord), a nil Explanation is read as no
 // entries, and a record a person decided needs its decision id, so it verifies only through
 // VerifyTCTSealedAt. When c.Selection is set, the winner is recomputed from c.Explanation (VerifySelection)
@@ -594,6 +545,12 @@ type sealedFor struct {
 	sealedAtMs uint64
 }
 
+// tctVer is the `ver` claim of every TCT this SDK reads.
+const tctVer = "aitp/0.3"
+
+// tctClockSkewS is the runtime's clock skew, in seconds, for a TCT's `iat` and `exp`.
+const tctClockSkewS = 30
+
 // tctEnvelope is what a verified TCT says about its record: the seal second, the raw `jti`, and the raw `ext`
 // that holds the statement.
 type tctEnvelope struct {
@@ -607,12 +564,17 @@ type tctEnvelope struct {
 func readTCTEnvelope(issuerAID, tctJWS string, nowS int64) (tctEnvelope, error) {
 	var none tctEnvelope
 	parts := strings.Split(tctJWS, ".")
-	if len(parts) != 3 {
+	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
 		return none, refuse("tct_not_compact_jws")
 	}
-	payloadBytes, err := b64urlDecode(parts[1])
-	if err != nil || hasDuplicateKey(payloadBytes) {
-		return none, refuse("tct_unverified")
+	headerBytes, ok1 := b64urlStrict(parts[0])
+	payloadBytes, ok2 := b64urlStrict(parts[1])
+	sig, ok3 := b64urlStrict(parts[2])
+	if !ok1 || !ok2 || !ok3 {
+		return none, refuse("tct_segment_not_base64url")
+	}
+	if !strictJSON(payloadBytes) {
+		return none, refuse("tct_payload_shape")
 	}
 	var payload map[string]any
 	var rawClaims map[string]json.RawMessage
@@ -639,17 +601,15 @@ func readTCTEnvelope(issuerAID, tctJWS string, nowS int64) (tctEnvelope, error) 
 	}
 	// (3) The token is a self-attestation by the certified seal key. The signature covers the payload bytes
 	// the certificate member was read from, so the verified ext carries that same member.
-	sig, err := b64urlDecode(parts[2])
-	if err != nil || !ed25519.Verify(ed25519.PublicKey(cert.SealPK[:]), []byte(parts[0]+"."+parts[1]), sig) {
-		return none, refuse("tct_unverified")
-	}
-	headerBytes, err := b64urlDecode(parts[0])
-	if err != nil || hasDuplicateKey(headerBytes) {
+	if !ed25519VerifyStrict(cert.SealPK[:], []byte(parts[0]+"."+parts[1]), sig) {
 		return none, refuse("tct_unverified")
 	}
 	var header map[string]any
-	if json.Unmarshal(headerBytes, &header) != nil || header["alg"] != "EdDSA" || header["typ"] != "aitp-tct+jwt" {
+	if !strictJSON(headerBytes) || json.Unmarshal(headerBytes, &header) != nil || header["alg"] != "EdDSA" || header["typ"] != "aitp-tct+jwt" {
 		return none, refuse("tct_header")
+	}
+	if payload["ver"] != tctVer {
+		return none, refuse("tct_ver")
 	}
 	sealAID := cert.SealAID()
 	iss, _ := payload["iss"].(string)
@@ -664,36 +624,23 @@ func readTCTEnvelope(issuerAID, tctJWS string, nowS int64) (tctEnvelope, error) 
 	}
 	// (4) iat, an integer literal (never a float spelling), inside the certificate window, no grace.
 	iat, ok := jsonInt64(rawClaims["iat"])
-	if !ok {
+	if !ok || iat > math.MaxInt64/1000 || iat < math.MinInt64/1000 {
 		return none, refuse("tct_iat")
 	}
 	if !cert.Covers(iat) {
 		return none, refuse("tct_iat_outside_cert_window")
 	}
-	// This type assertion is the NORMATIVE `exp` rule for all five SDKs — `exp` must be a JSON
-	// number, so a string, a bool, null, absent, an object or an array all refuse the token. It was
-	// adopted (rather than Python's or TypeScript's looser reading) because Java and Kotlin already
-	// matched it, making it the standing 3-of-5 majority, and because it is the strictest of the
-	// three shapes that were in the tree — the safe direction for a token verifier. Python and
-	// TypeScript were brought here; conformance/tct_exp_extended.json is what holds them here.
-	exp, ok := payload["exp"].(float64)
+	// exp is an integer literal too. The runtime reads both as i64, so a fraction, an exponent or a value
+	// outside i64 refuses, and neither is ever read through a float64, which would round it.
+	exp, ok := jsonInt64(rawClaims["exp"])
 	if !ok {
 		return none, refuse("tct_exp")
 	}
-	// The rule has to be TOTAL, and `int64(exp)` is not: the Go spec leaves the conversion
-	// implementation-defined when the value does not fit. Measured, this arm64 build saturates
-	// (`int64(1e300)` is `MaxInt64`, so the token verifies); amd64's CVTTSD2SQ yields INT64_MIN, so
-	// the same token is REFUSED there. A normative rule whose answer depends on the architecture of
-	// whoever is checking is not a rule, and it would have made CI's own machine the arbiter.
-	// Bounded explicitly instead — 2^63 is exactly representable as a float64, so this comparison is
-	// itself exact — and Python and TypeScript carry the same bound so all five still agree.
-	if exp >= 9223372036854775808.0 || exp < -9223372036854775808.0 {
-		return none, refuse("tct_exp")
+	// The runtime's clock skew applies to both ends. The clock is clamped first, so the sum cannot wrap.
+	if iat > min(nowS, math.MaxInt64-tctClockSkewS)+tctClockSkewS {
+		return none, refuse("tct_not_yet_valid")
 	}
-	// Reject at/after expiry (RFC 7519), TRUNCATING toward zero to whole seconds first: for
-	// exp = N + 0.5, nowS = N is already expired. A float-precise compare would accept it and drift
-	// from the shims; flooring would differ from all four of them on a negative exp.
-	if nowS >= int64(exp) {
+	if exp < max(nowS, math.MinInt64+tctClockSkewS)-tctClockSkewS {
 		return none, refuse("tct_expired")
 	}
 	grants, ok := payload["grants"].([]any)
@@ -736,10 +683,7 @@ func verifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64, sealed *seale
 	if err != nil || got != digest {
 		return false
 	}
-	// A person's decision (person-decision.v1, explanation kind 6) exists only in a v7 record. Its voters,
-	// its Gate body and the person's entry are checked together (CheckPersonDecisionRecord). A v5/v6 record
-	// has no GateV2, so there an entry of that kind refuses the token.
-	if !personDecisionHolds(c, issuerAID, decisionID) {
+	if !recordHolds(version, c, issuerAID, decisionID) {
 		return false
 	}
 	// Option selection (runtime 0.90.0, selection-rule.v1 §5 steps 6-9). No block means "not a selection
@@ -754,17 +698,13 @@ func verifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64, sealed *seale
 	return true
 }
 
-// personDecisionHolds is VerifyTCT's reader rule. A v5/v6 record (no GateV2, whose digest already refused one)
-// may not carry a person_decision entry; a v7 record must pass CheckPersonDecisionRecord. v5/v6 voter records
-// are not checked here, as before v7.
-func personDecisionHolds(c Commitment, issuerAID, decisionID string) bool {
-	if c.GateV2 == nil {
-		for _, e := range c.Explanation {
-			if e.Kind == PersonDecisionKind {
-				return false
-			}
-		}
-		return true
+// recordHolds checks the sealed voter records of a commitment whose digest matched. A version that carries the
+// Gate body v2/v3 has its voters, Gate body and person_decision entry checked together
+// (CheckPersonDecisionRecord). In an earlier version a person_decision entry refuses, and the voter records are
+// checked when the entries are given.
+func recordHolds(version CommitmentVersion, c Commitment, issuerAID, decisionID string) bool {
+	if row, ok := commitmentRow(version); !ok || !row.gateV2 {
+		return ok && VerifyCommitmentVoters(c.Explanation, issuerAID, nil)
 	}
 	_, err := CheckPersonDecisionRecord(c.GateV2, c.Action, c.Explanation, issuerAID, decisionID, nil)
 	return err == nil

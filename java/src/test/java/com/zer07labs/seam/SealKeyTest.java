@@ -148,7 +148,16 @@ class SealKeyTest {
   }
 
   private static boolean verify(String jws) throws Exception {
-    return SeamCrypto.verifyTct(ISSUER, jws, commitment(), NOW_S);
+    return verifyAt(jws, NOW_S);
+  }
+
+  private static boolean verifyAt(String jws, long nowS) throws Exception {
+    return SeamCrypto.verifyTct(ISSUER, jws, commitment(), nowS);
+  }
+
+  /** The verdict on a token issued at {@code iat}, read at that second so only the window decides. */
+  private static boolean issuedAt(long iat, Map<String, Object> member) throws Exception {
+    return verifyAt(ok(iat, member), iat);
   }
 
   private static Map<String, Object> member(long nb, long na) {
@@ -192,18 +201,20 @@ class SealKeyTest {
   @Test
   void iatMustLieInTheWindowWithNoGrace() throws Exception {
     Map<String, Object> m = member(NB, NA);
-    assertTrue(verify(ok(NB / 1000, m)), "not_before");
-    assertTrue(verify(ok(NA / 1000, m)), "not_after");
-    assertFalse(verify(ok(NB / 1000 - 1, m)), "one second before");
-    assertFalse(verify(ok(NA / 1000 + 1, m)), "one second after");
+    assertTrue(issuedAt(NB / 1000, m), "not_before");
+    assertTrue(issuedAt(NA / 1000, m), "not_after");
+    assertFalse(issuedAt(NB / 1000 - 1, m), "one second before");
+    assertFalse(issuedAt(NA / 1000 + 1, m), "one second after");
     // A window whose edge is not on a second: iat*1000 must still be inside.
     Map<String, Object> odd = member(NB + 1, NA);
-    assertFalse(verify(ok(NB / 1000, odd)), "iat*1000 one ms before not_before");
+    assertFalse(issuedAt(NB / 1000, odd), "iat*1000 one ms before not_before");
+    assertTrue(issuedAt(NB / 1000 + 1, odd), "control: the next whole second is inside");
     // iat is a JSON integer, nothing else.
+    assertTrue(verify(token(SEAL, SEAL, "1700000000", m, "")), "control: the integer literal");
     for (String lit : new String[] {null, "\"1700000000\"", "1700000000.0", "1.7e9", "true", "null"}) {
       assertFalse(verify(token(SEAL, SEAL, lit, m, "")), "iat " + lit);
     }
-    assertFalse(verify(ok(Long.MAX_VALUE, member(Long.MAX_VALUE - 1000, Long.MAX_VALUE))), "iat*1000 overflows");
+    assertFalse(issuedAt(Long.MAX_VALUE, member(Long.MAX_VALUE - 1000, Long.MAX_VALUE)), "iat*1000 overflows");
   }
 
   @Test
@@ -216,7 +227,13 @@ class SealKeyTest {
     // A forger certifies their own key under their own AID: verifies only under that AID.
     String forged = ok(SealKeyTokens.IAT, SealKeyTokens.member(OTHER_SEED, SealKeyTokens.cert(pk, NB, NA, OTHER)));
     assertFalse(verify(forged));
-    assertTrue(SeamCrypto.verifyTct(OTHER, forged, commitment(), NOW_S), "control: under its own pin");
+    // The voter records of the entries are signed for the real issuer, so this reads the digest only.
+    SeamCrypto.Commitment digestOnly = ConformanceTest.digestOnly(commitment());
+    assertFalse(SeamCrypto.verifyTct(ISSUER, forged, digestOnly, NOW_S));
+    assertTrue(SeamCrypto.verifyTct(OTHER, forged, digestOnly, NOW_S), "control: under its own pin");
+    assertFalse(
+        SeamCrypto.verifyTct(OTHER, forged, commitment(), NOW_S),
+        "with entries: their voter records are another issuer's");
     // The tagged form of the pinned key is a different AID string.
     assertFalse(SeamCrypto.verifyTct(SeamCrypto.aidFromPubkey(SealKeyTokens.pub(ISSUER_SEED)), ok(SealKeyTokens.IAT, member(NB, NA)), commitment(), NOW_S));
   }

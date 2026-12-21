@@ -7,16 +7,9 @@ import (
 	"testing"
 )
 
-// Go is the NORMATIVE implementation of the `exp` rule in conformance/tct_exp_extended.json — the
-// rule was adopted from this file (`payload["exp"].(float64)` + `int64(exp)`) because Java and
-// Kotlin already agreed with it, making it the existing 3-of-5 majority, and because it is the
-// strictest of the three shapes that were in the tree.
-//
-// Which is exactly why this test exists rather than being skipped as redundant. "Go is the
-// reference" is a claim about the vector, and an unchecked claim is how a reference drifts away
-// from the thing referencing it: someone edits VerifyTCT, the shims still agree with a vector that
-// no longer describes any implementation, and the divergence reopens silently in the one language
-// nobody re-measured. This binds them together.
+// conformance/tct_exp_extended.json holds the token rules every language gives one verdict on. `exp` and `iat`
+// are JSON integers in i64, never a fraction or an exponent and never rounded. Both have 30 s of clock skew:
+// expired when exp < now-30, from the future when iat > now+30.
 type tctExpVector struct {
 	IssuerAID  string `json:"issuer_aid"`
 	Commitment struct {

@@ -34,7 +34,8 @@ const V = conf("commitment_digest_v6_vector.json");
 const S = conf("commitment_digest_v6_signed_vector.json");
 const G = conf("gate_block_vector.json");
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
-const NOW_S = 0; // every vector `exp` is far in the future (see verifyTct's `exp` comment)
+// After every vector token was signed (their `iat` is 1700000000 or 1767225600) and before any expires.
+const NOW_S = 1_800_000_000;
 
 type Row = Record<string, any>;
 const caseNamed = (name: string): Row => {

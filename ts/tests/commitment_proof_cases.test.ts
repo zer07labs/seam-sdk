@@ -22,10 +22,13 @@ for (const c of FILE.cases as Row[]) {
     const ask = (k: string) => (k in c ? c[k] : FILE.defaults[k]);
     const proof: Row = { ...proofOf(c.record), ...c.set };
     for (const member of c.remove ?? []) delete proof[member];
+    if ("token" in c) proof.signed_artifact = [...Buffer.from(c.token, "utf8")];
+    // `raw` is member text no serializer writes (a doubled name, `1.0`), so that proof is read as text.
+    const given = "raw" in c ? `{${c.raw},${JSON.stringify(proof).slice(1)}` : proof;
     let result: string;
     let route: unknown;
     try {
-      const report = seam.verifyCommitmentProof(ask("issuer_aid"), proof, {
+      const report = seam.verifyCommitmentProof(ask("issuer_aid"), given, {
         decisionId: ask("decision_id"),
         namespace: ask("namespace"),
         nowS: ask("now_s"),

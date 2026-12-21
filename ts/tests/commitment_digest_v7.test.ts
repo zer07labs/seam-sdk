@@ -143,33 +143,36 @@ test("a person-decided seal is refused until the signed person entry is checked"
   );
 });
 
+// After every vector token was signed (their `iat` is before it) and before any expires.
+const NOW_S = 1_800_000_000;
+
 test("the signed vector file has every case", () => {
   assert.deepEqual([SIGNED.v6_reexpressed.length, SIGNED.v7_signed.length], [3, 5]);
 });
 
 for (const c of SIGNED.v7_signed) {
   test(`a signed v7 token names its version, decision and digest: ${c.name}`, () => {
-    const payload = reader.tctEnvelope(SIGNED.issuer_aid, c.signed_artifact, 0) as any;
-    assert.equal(seam.selectCommitmentVersion(JSON.stringify(payload.ext)), "v7");
-    assert.equal(payload.iat, Math.floor(c.seal_ms / 1000));
-    assert.equal(payload.jti, seam.tctJti(c.decision_id, c.seal_ms));
-    assert.ok(reader.namesDecision(c.decision_id, payload.iat, payload.jti));
-    assert.ok(!reader.namesDecision(`${c.decision_id}x`, payload.iat, payload.jti));
-    const digest = payload.ext[seam.COMMITMENT_EXT_KEY].commitment_digest as string;
+    const { statement, iat, jti } = reader.tctEnvelope(SIGNED.issuer_aid, c.signed_artifact, NOW_S);
+    assert.equal(seam.selectCommitmentVersion(JSON.stringify({ [seam.COMMITMENT_EXT_KEY]: statement })), "v7");
+    assert.equal(iat, BigInt(Math.floor(c.seal_ms / 1000)));
+    assert.equal(jti, seam.tctJti(c.decision_id, c.seal_ms));
+    assert.ok(reader.namesDecision(c.decision_id, iat, jti));
+    assert.ok(!reader.namesDecision(`${c.decision_id}x`, iat, jti));
+    const digest = statement.commitment_digest as string;
     assert.ok(Buffer.from(c.record_v7, "hex").includes(Buffer.from(digest, "utf8")));
   });
 }
 
 for (const c of SIGNED.v6_reexpressed) {
   test(`a v6 token stays v6: ${c.name}`, () => {
-    const payload = reader.tctEnvelope(SIGNED.issuer_aid, c.signed_artifact, 0) as any;
-    assert.equal(seam.selectCommitmentVersion(JSON.stringify(payload.ext)), "v6");
+    const { statement } = reader.tctEnvelope(SIGNED.issuer_aid, c.signed_artifact, NOW_S);
+    assert.equal(seam.selectCommitmentVersion(JSON.stringify({ [seam.COMMITMENT_EXT_KEY]: statement })), "v6");
   });
 }
 
 test("a token is refused under another issuer", () => {
   assert.equal(
-    ruleOf(() => reader.tctEnvelope(RECORDS.issuer_aid, SIGNED.v7_signed[0].signed_artifact, 0)),
+    ruleOf(() => reader.tctEnvelope(RECORDS.issuer_aid, SIGNED.v7_signed[0].signed_artifact, NOW_S)),
     "seal_key_cert_unverified",
   );
 });
@@ -187,3 +190,33 @@ test("the envelope check gives the same answer as verifyTct on the expiry vector
     assert.equal(accepted, c.expect, c.name);
   }
 });
+
+// Only v7 carries `gate_v2` and `env`. Ignoring one under another version would digest a different record.
+const plain: seam.Commitment = {
+  id: "c",
+  action: "pay",
+  authority: "treasury",
+  supersedes: null,
+  auth_method: "pinned-key",
+  trust_basis: "attested",
+  committer: "",
+  explanation: [],
+};
+for (const version of ["v5", "v6"] as const) {
+  test(`a ${version} digest refuses the members only v7 carries`, () => {
+    assert.match(seam.commitmentDigestUnder(version, plain), /^[0-9a-f]{64}$/);
+    assert.equal(
+      ruleOf(() => seam.commitmentDigestUnder(version, { ...plain, gate_v2: [1] })),
+      "gate_body_v2_outside_v7",
+    );
+    for (const [member, rule] of [
+      [{ env: "live" }, "v5_refuses_env"],
+      [{ gate_body: [1] }, "v5_refuses_gate_block"],
+    ] as const) {
+      const digest = () => seam.commitmentDigestUnder(version, { ...plain, ...member });
+      if (version === "v5") assert.equal(ruleOf(digest), rule);
+      // v6 has both fields, but takes them as its own argument or from the trailers.
+      else assert.throws(digest, /not as commitment members/);
+    }
+  });
+}

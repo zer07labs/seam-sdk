@@ -48,6 +48,7 @@ def test_every_record_verifies_as_the_runtime_reads_it(name):
 
 def test_a_person_decision_needs_the_decision_it_is_read_for():
     proof = CASES["valid"]["proof"]
+    assert _tct(proof) is True  # each refusal below differs from this in one argument
     assert _tct(proof, decision_id=None, sealed_at_ms=None) is False
     assert _tct(proof, decision_id=OTHER) is False
     assert _tct(proof, sealed_at_ms=SEAL_MS + 1) is False
@@ -69,7 +70,9 @@ def test_a_person_decision_needs_the_decision_it_is_read_for():
     ids=lambda e: "-".join(f"{k}={v!r}" for k, v in e.items()),
 )
 def test_an_edited_record_is_refused(edit):
-    c = {**copy.deepcopy(_commitment_of(CASES["valid"]["proof"])), **edit}
+    whole = copy.deepcopy(_commitment_of(CASES["valid"]["proof"]))
+    assert _tct(CASES["valid"]["proof"], whole) is True
+    c = {**whole, **edit}
     assert _tct(CASES["valid"]["proof"], c) is False
 
 
@@ -147,5 +150,6 @@ def test_verify_decision_reads_every_record(at_the_seal, ask, name, kw):
 @pytest.mark.parametrize("ask", [_sync, _async])
 @pytest.mark.parametrize("name", ["valid", "gate_disagrees_route_null"])
 def test_verify_decision_refuses_another_decisions_record(at_the_seal, ask, name):
+    assert ask(_proto(name), DECISION) is True
     assert ask(_proto(name), OTHER) is False
     assert ask(_proto(name), OTHER, sealed_at_ms=SEAL_MS) is False

@@ -26,6 +26,10 @@ def test_every_case_gets_the_result_every_language_gives_it(case):
     proof.update(case.get("set", {}))
     for member in case.get("remove", []):
         del proof[member]
+    if "token" in case:
+        proof["signed_artifact"] = list(case["token"].encode())
+    if "raw" in case:
+        proof = "{" + case["raw"] + "," + json.dumps(proof)[1:]
     issuer = ask.pop("issuer_aid")
     if case["expect"] == "verified":
         report = verify_commitment_proof(issuer, proof, **ask)

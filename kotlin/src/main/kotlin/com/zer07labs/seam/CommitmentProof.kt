@@ -6,13 +6,13 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
+import java.util.Base64
 
 /**
  * Checks a served commitment proof offline: the JSON the runtime returns for one sealed commitment, against a
  * pinned issuer. Same checks, order and rule names as Python's `verify_commitment_proof` and `seam-verify`.
  */
 object CommitmentProof {
-    private const val HEX = "0123456789abcdef"
     private val INTEGER = Regex("0|[1-9][0-9]*")
 
     /**
@@ -25,8 +25,13 @@ object CommitmentProof {
      * (`record_v7_decision_binding` otherwise). Without one, a `person_decided` record is refused, because its
      * signature is about one decision. [namespace], when given, must be the one the person signed for.
      *
-     * An absent or `null` `explanation` is the empty explanation: the published `explanation_digest` is never
-     * trusted alone, so a proof whose entries were removed is refused.
+     * With a decision id, a v7 record's `env` must be the one the id's placement names
+     * (`env_not_the_placements`).
+     *
+     * The text is read strictly: a repeated member name, a number past a double, a lone surrogate or nesting
+     * past 127 levels is `proof_malformed`. `explanation_digest` is required (`explanation_digest_missing`). An
+     * absent or `null` `explanation` is the empty explanation: the published digest is never trusted alone, so
+     * a proof whose entries were removed is refused.
      *
      * Throws [CommitmentProofRefused] naming the rule, and nothing else, whatever the input.
      */
@@ -48,7 +53,7 @@ object CommitmentProof {
         } catch (e: RuntimeException) {
             throw malformed()
         } catch (e: StackOverflowError) {
-            throw malformed() // nested too deep to read
+            throw malformed()
         }
 
     private fun verify(
@@ -58,8 +63,7 @@ object CommitmentProof {
         namespace: String?,
         nowS: Long,
     ): CommitmentProofReport {
-        // A repeated member could be read one way here and another way elsewhere.
-        if (SeamCrypto.hasDuplicateKey(proof)) throw malformed()
+        if (!SeamCrypto.isStrictJson(proof)) throw malformed()
         val outer = JsonParser.parseString(proof) as? JsonObject ?: throw malformed()
         val root = outer["commitment"] as? JsonObject
         if (root != null) {
@@ -70,22 +74,27 @@ object CommitmentProof {
         }
         val served = root ?: outer
         val plain = fieldsOf(served)
+        val c = plain.copy(selection = selectionOf(served))
         val token = signedArtifactOf(served)
-        val entries = plain.explanation.orEmpty()
-        orRefuse("explanation_digest_mismatch") {
-            SeamCrypto.requireEntriesUtf8(entries)
-            SeamCrypto.commitmentExplanationDigest(plain)
-        }
+        val entries = c.explanation.orEmpty()
+        orRefuse("explanation_digest_mismatch") { SeamCrypto.commitmentExplanationDigest(c) }
         val tct = SeamCrypto.tctEnvelope(issuerAid, token, nowS)
-        lateinit var c: Commitment
         val expected = orRefuse("commitment_unreadable") {
-            c = plain.copy(selection = selectionOf(served))
-            SeamCrypto.requireFieldsUtf8(c)
-            SeamCrypto.recomputeCommitmentDigest(tct.version, c, personReader = true)
+            // The record's own rules come first, then its selection block, which field 9 is computed from.
+            val unselected = SeamCrypto.recomputeCommitmentDigest(tct.version, plain, personReader = true)
+            if (c.selection == null) {
+                unselected
+            } else {
+                SeamCrypto.recomputeCommitmentDigest(tct.version, c, personReader = true)
+            }
         }
         if (tct.digest != expected) throw CommitmentProofRefused("commitment_digest_mismatch")
         if (decisionId != null && !namesDecision(decisionId, tct)) {
             throw CommitmentProofRefused("record_v7_decision_binding")
+        }
+        // The proof does not get to say its env: the record's own id names it.
+        if (decisionId != null && SeamCrypto.readsGateV2(tct.version) && placementEnv(decisionId) != c.env) {
+            throw CommitmentProofRefused("env_not_the_placements")
         }
         val content = SeamCrypto.checkContent(tct.version, c, issuerAid, decisionId, namespace = namespace)
         val person = if (content.route == "person_decided") entries.first { it.kind == PersonDecision.KIND } else null
@@ -125,13 +134,24 @@ object CommitmentProof {
         }
     }
 
+    /** The environment a v2 decision id's placement names; `null` when the text is not a v2 id. */
+    private fun placementEnv(decisionId: String): String? =
+        try {
+            SeamIds.parseDecisionId(decisionId).takeIf { it.form == 2 }?.env
+        } catch (e: SeamIds.InvalidDecisionIdException) {
+            null
+        }
+
     /** The served commitment as [Commitment]. Every member is type-checked (`proof_malformed`). */
     internal fun commitmentOf(c: JsonObject): Commitment = fieldsOf(c).copy(selection = selectionOf(c))
 
-    /** [commitmentOf] without the selection block, whose content is read only when the digest is recomputed. */
+    /** [commitmentOf] without the selection block. */
     private fun fieldsOf(c: JsonObject): Commitment {
-        val selection = c.given("selection")
-        if (selection != null && !selection.isJsonObject) throw malformed()
+        val explanation = c.given("explanation")?.let(::array)
+        val env = c.optionalText("env")
+        // Required, and never trusted alone, or removed entries would go unseen.
+        val published = c.bytes("explanation_digest")?.takeIf { it.isNotEmpty() }
+            ?: throw CommitmentProofRefused("explanation_digest_missing")
         return Commitment(
             id = c.requiredText("id"),
             action = c.requiredText("action"),
@@ -140,26 +160,22 @@ object CommitmentProof {
             authMethod = c.requiredText("auth_method"),
             trustBasis = c.requiredText("trust_basis"),
             committer = c.text("committer"),
-            explanation = c.given("explanation")?.let { array(it).map(::entryOf) } ?: emptyList(),
-            explanationDigest = c.bytes("explanation_digest")?.takeIf { it.isNotEmpty() },
+            explanation = explanation?.map(::entryOf).orEmpty(),
+            explanationDigest = published,
             governingDocSha256 = c.bytes("governing_doc_sha256"),
-            gateBody = c.bytes("gate"),
-            env = c.optionalText("env"),
-            gateV2 = c.bytes("gate_v2"),
+            gateBody = c.gateBytes("gate"),
+            env = env,
+            gateV2 = c.gateBytes("gate_v2"),
         )
     }
 
-    /** The token text: a string, or the array of its UTF-8 bytes. */
+    /** The token, from its UTF-8 bytes. */
     internal fun signedArtifactOf(c: JsonObject): String {
-        val v = c.given("signed_artifact")
-        val text = when {
-            v == null -> ""
-            v.isString() -> v.asString
-            else -> try {
-                Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(byteArray(array(v)))).toString()
-            } catch (e: CharacterCodingException) {
-                throw CommitmentProofRefused("tct_not_compact_jws")
-            }
+        val raw = c.bytes("signed_artifact") ?: ByteArray(0)
+        val text = try {
+            Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(raw)).toString()
+        } catch (e: CharacterCodingException) {
+            throw CommitmentProofRefused("tct_not_compact_jws")
         }
         if (text.isEmpty()) throw CommitmentProofRefused("signed_artifact_missing")
         return text
@@ -168,7 +184,7 @@ object CommitmentProof {
     private fun entryOf(e: JsonElement): ExplanationEntry {
         val o = e as? JsonObject ?: throw malformed()
         val confidence = o.given("confidence")
-        if (confidence != null && !(confidence.isJsonPrimitive && confidence.asJsonPrimitive.isNumber)) throw malformed()
+        if (confidence != null && !confidence.isNumber()) throw malformed()
         return ExplanationEntry(
             kind = word(o.requiredText("kind"), "EXPLANATION_KIND_"),
             participant = o.text("participant"),
@@ -201,43 +217,30 @@ object CommitmentProof {
         )
     }
 
+    /** The `selection` block, an object only; `null` when absent. */
     private fun selectionOf(c: JsonObject): SelectionBlock? {
         val v = c.given("selection") ?: return null
-        val o = v as? JsonObject ?: throw malformedSelection()
-        fun u32(from: JsonObject, key: String): UInt =
-            from.given(key)?.let { integerLiteral(it).toUIntOrNull() } ?: throw malformedSelection()
+        val o = v as? JsonObject ?: throw malformed()
         fun texts(key: String): List<String> =
-            o.given(key)?.let(::array)?.toList().orEmpty().map { if (it.isString()) it.asString else throw malformedSelection() }
+            o.given(key)?.let(::array)?.map { if (it.isString()) it.asString else throw malformed() }.orEmpty()
         fun objects(key: String): List<JsonObject> =
-            o.given(key)?.let(::array)?.toList().orEmpty().map { it as? JsonObject ?: throw malformedSelection() }
-        return orUnreadable {
-            SelectionBlock(
-                rule = o.requiredText("rule"),
-                ruleVersion = u32(o, "rule_version"),
-                defaultWeight = u32(o, "default_weight"),
-                weights = objects("weights").map { SelectionWeight(it.requiredText("participant"), u32(it, "weight")) },
-                tie = o.requiredText("tie"),
-                abstention = o.requiredText("abstention"),
-                minBallots = u32(o, "min_ballots"),
-                policyVersion = o.requiredText("policy_version"),
-                rulesDigest = o.bytes("rules_digest")?.takeIf { it.size == 32 } ?: throw malformedSelection(),
-                participants = texts("participants"),
-                onBehalfOf = texts("on_behalf_of"),
-                context = objects("context").map { SelectionContext(it.requiredText("ctx_ref"), it.text("content_hash")) },
-                winnerProposalId = o.requiredText("winner_proposal_id"),
-            )
-        }
+            o.given(key)?.let(::array)?.map { it as? JsonObject ?: throw malformed() }.orEmpty()
+        return SelectionBlock(
+            rule = o.text("rule"),
+            ruleVersion = o.u32("rule_version"),
+            defaultWeight = o.u32("default_weight"),
+            weights = objects("weights").map { SelectionWeight(it.text("participant"), it.u32("weight")) },
+            tie = o.text("tie"),
+            abstention = o.text("abstention"),
+            minBallots = o.u32("min_ballots"),
+            policyVersion = o.text("policy_version"),
+            rulesDigest = o.bytes("rules_digest")?.takeIf { it.size == 32 } ?: throw malformed(),
+            participants = texts("participants"),
+            onBehalfOf = texts("on_behalf_of"),
+            context = objects("context").map { SelectionContext(it.text("ctx_ref"), it.text("content_hash")) },
+            winnerProposalId = o.text("winner_proposal_id"),
+        )
     }
-
-    /** A selection block that does not read is an unreadable commitment, not a malformed proof. */
-    private inline fun <T> orUnreadable(body: () -> T): T =
-        try {
-            body()
-        } catch (e: CommitmentProofRefused) {
-            throw malformedSelection()
-        }
-
-    private fun malformedSelection() = CommitmentProofRefused("commitment_unreadable")
 
     private fun malformed() = CommitmentProofRefused("proof_malformed")
 
@@ -245,6 +248,8 @@ object CommitmentProof {
 
     /** The member, or `null` when it is absent or JSON `null`. */
     private fun JsonObject.given(key: String): JsonElement? = this[key]?.takeUnless { it.isJsonNull }
+
+    private fun JsonElement.isNumber(): Boolean = isJsonPrimitive && asJsonPrimitive.isNumber
 
     private fun JsonElement.isString(): Boolean = isJsonPrimitive && asJsonPrimitive.isString
 
@@ -259,27 +264,46 @@ object CommitmentProof {
 
     private fun array(e: JsonElement): JsonArray = e as? JsonArray ?: throw malformed()
 
-    /** The digits of a non-negative integer literal; `1.0`, `1e3` and `true` are not one. */
-    private fun integerLiteral(e: JsonElement): String {
-        if (!e.isJsonPrimitive || !e.asJsonPrimitive.isNumber || !INTEGER.matches(e.asString)) throw malformed()
-        return e.asString
+    /** Digits only: no sign, fraction, exponent or leading zero. */
+    private fun digits(text: String): String = if (INTEGER.matches(text)) text else throw malformed()
+
+    /** A JSON integer, or its decimal text as protobuf's JSON writes a 64-bit one. Absent is 0. */
+    private fun JsonObject.u64(key: String): ULong {
+        val e = given(key) ?: return 0uL
+        if (!e.isString() && !e.isNumber()) throw malformed()
+        return digits(e.asString).toULongOrNull() ?: throw malformed()
     }
 
-    private fun JsonObject.u64(key: String): ULong =
-        given(key)?.let { integerLiteral(it).toULongOrNull() ?: throw malformed() } ?: 0uL
+    private fun JsonObject.u32(key: String): UInt =
+        u64(key).let { if (it <= UInt.MAX_VALUE) it.toUInt() else throw malformed() }
 
     private fun byteArray(a: JsonArray): ByteArray =
         ByteArray(a.size()) { i ->
-            integerLiteral(a[i]).toIntOrNull()?.takeIf { it <= 255 }?.toByte() ?: throw malformed()
+            val digits = if (a[i].isNumber()) digits(a[i].asString) else throw malformed()
+            digits.toIntOrNull()?.takeIf { it <= 255 }?.toByte() ?: throw malformed()
         }
 
-    /** Bytes as an array of 0..255 or as hex text; `null` when absent. */
+    /** Bytes as an array of integers or as padded standard base64; `null` when absent. */
     private fun JsonObject.bytes(key: String): ByteArray? {
         val v = given(key) ?: return null
         if (!v.isString()) return byteArray(array(v))
-        val hex = v.asString.map { if (it in 'A'..'F') it.lowercaseChar() else it }
-        if (hex.size % 2 != 0 || hex.any { it !in HEX }) throw malformed()
-        return ByteArray(hex.size / 2) { (HEX.indexOf(hex[2 * it]) * 16 + HEX.indexOf(hex[2 * it + 1])).toByte() }
+        val b = try {
+            Base64.getDecoder().decode(v.asString)
+        } catch (e: IllegalArgumentException) {
+            throw malformed()
+        }
+        // Java's decoder also takes missing padding and stray trailing bits.
+        return if (Base64.getEncoder().encodeToString(b) == v.asString) b else throw malformed()
+    }
+
+    /** A Gate body: lowercase hex, an array of integers, or an object whose `body` is bytes. */
+    private fun JsonObject.gateBytes(key: String): ByteArray? {
+        val v = given(key) ?: return null
+        if (v is JsonObject) return v.bytes("body") ?: ByteArray(0)
+        if (!v.isString()) return byteArray(array(v))
+        val hex = v.asString
+        if (hex.length % 2 != 0 || hex.any { it !in '0'..'9' && it !in 'a'..'f' }) throw malformed()
+        return ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
     }
 
     /** The word of a generated enum name (`EXPLANATION_KIND_VOTE` is `vote`); any other text is unchanged. */

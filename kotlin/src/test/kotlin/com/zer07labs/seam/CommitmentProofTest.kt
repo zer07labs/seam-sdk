@@ -141,12 +141,21 @@ class CommitmentProofTest {
             "action" to "null", "action" to "7", "id" to """["x"]""", "supersedes" to "0", "committer" to "1",
             "env" to "18446744073709551616", "env" to "true", "selection" to "0", "selection" to "\"x\"",
             "explanation" to "\"x\"", "explanation" to "{}", "explanation" to """["x"]""",
-            "gate_v2" to """{"body":[]}""", "gate_v2" to "3", "gate_v2" to "[256]", "gate_v2" to "[1.0]",
-            "gate_v2" to "\"0x\"", "signed_artifact" to "0", "signed_artifact" to "null", "signed_artifact" to "[]",
+            "gate_v2" to "3", "gate_v2" to "[256]", "gate_v2" to "[1.0]",
+            "gate_v2" to "\"0x\"", "signed_artifact" to "0",
         )
         for ((key, json) in top) {
             val p = proof().apply { add(key, JsonParser.parseString(json)) }
-            ruleOf { verify(p) }
+            assertEquals("proof_malformed", ruleOf { verify(p) }, "$key=$json")
+        }
+        val ownRule = listOf(
+            Triple("gate_v2", """{"body":[]}""", "gate_seal_body_unknown_version"),
+            Triple("signed_artifact", "null", "signed_artifact_missing"),
+            Triple("signed_artifact", "[]", "signed_artifact_missing"),
+        )
+        for ((key, json, rule) in ownRule) {
+            val p = proof().apply { add(key, JsonParser.parseString(json)) }
+            assertEquals(rule, ruleOf { verify(p) }, "$key=$json")
         }
         val entry = listOf(
             "kind" to "1", "participant" to "5", "confidence" to "\"0.5\"", "confidence" to "true",
@@ -157,7 +166,7 @@ class CommitmentProofTest {
             assertEquals("proof_malformed", ruleOf { verify(p) }, "$key=$json")
         }
         val voter = listOf(
-            "method" to "null", "issued_at_ms" to "[0]", "issued_at_ms" to "\"1\"", "issued_at_ms" to "1.0",
+            "method" to "null", "issued_at_ms" to "[0]", "issued_at_ms" to "\"01\"", "issued_at_ms" to "\"+1\"", "issued_at_ms" to "1.0",
             "issued_at_ms" to "true", "accepted_at_ms" to "18446744073709551616", "accepted_at_ms" to "-1",
             "issuer" to "0", "content_digest" to "{}",
         )
@@ -168,11 +177,65 @@ class CommitmentProofTest {
         }
     }
 
+    /** A u64 may be decimal text; what it says is then checked like the number. */
+    @Test
+    fun aTimeMayBeDecimalText() {
+        val p = proof()
+        val record = p["explanation"].asJsonArray[0].asJsonObject["voter_verification"].asJsonObject
+        record.addProperty("issued_at_ms", record["issued_at_ms"].asString)
+        assertTrue(verify(p).verified)
+        record.addProperty("issued_at_ms", "1")
+        assertEquals("explanation_digest_mismatch", ruleOf { verify(p) })
+    }
+
+    /** The proof object is level one. Deeper than 127 is refused, and never exhausts the stack. */
+    @Test
+    fun aProofNestedDeeperThan127IsRefused() {
+        fun read(depth: Int) = CommitmentProof.verifyCommitmentProof(
+            issuer,
+            proof().toString().dropLast(1) + ",\"ext\":" + "[".repeat(depth - 1) + "]".repeat(depth - 1) + "}",
+            decision, null, nowS,
+        )
+        assertTrue(read(127).verified)
+        for (depth in listOf(128, 5000, 200_000)) assertEquals("proof_malformed", ruleOf { read(depth) }, "$depth")
+    }
+
+    /** A deeply nested token is refused by name, not by a stack overflow. */
+    @Test
+    fun aDeeplyNestedTokenIsRefused() {
+        for (deep in listOf("[".repeat(200_000) + "]".repeat(200_000), "{\"a\":".repeat(100_000) + "1" + "}".repeat(100_000))) {
+            val token = SealKeyTokens.jws(SealKeyTokens.SEAL_SEED, deep)
+            val p = proof().apply { addProperty("signed_artifact", base64(token)) }
+            assertEquals("tct_payload_shape", ruleOf { verify(p) }, deep.take(12))
+            assertFalse(SeamCrypto.verifyTct(issuer, token, CommitmentProof.commitmentOf(proof()), nowS), deep.take(12))
+        }
+    }
+
+    /** The Gate v2 body and the environment exist only in the v7 layout. */
+    @Test
+    fun theDigestRefusesV7FieldsUnderAnEarlierVersion() {
+        val c = CommitmentProof.commitmentOf(proof())
+        for (v in listOf(CommitmentVersion.V5, CommitmentVersion.V6)) {
+            val f = CommitmentDigestFields(governingDocSha256 = c.governingDocSha256)
+            assertEquals(64, SeamCrypto.commitmentDigest(v, c.copy(gateV2 = null, env = null), f).length)
+            val gate = assertThrows(CommitmentRefusal::class.java) { SeamCrypto.commitmentDigest(v, c.copy(env = null), f) }
+            assertEquals("gate_body_v2_outside_v7", gate.rule)
+            assertThrows(IllegalArgumentException::class.java) { SeamCrypto.commitmentDigest(v, c.copy(gateV2 = null), f) }
+        }
+    }
+
+    private fun base64(text: String): String = java.util.Base64.getEncoder().encodeToString(text.toByteArray())
+
     @Test
     fun aProofThatIsNotOneObjectIsRefused() {
+        // The entries' digest is looked for before the other fields.
+        assertEquals(
+            "explanation_digest_missing",
+            ruleOf { CommitmentProof.verifyCommitmentProof(issuer, """{"commitment":{"id":1}}""", decision, null, nowS) },
+        )
         val nested = "[".repeat(200_000)
         val twice = proof().toString().dropLast(1) + ""","action":"loan.approved"}"""
-        for (raw in listOf("null", "[]", "\"x\"", "0", """{"commitment":{"id":1}}""", "", "{", "{} {}", nested, twice)) {
+        for (raw in listOf("null", "[]", "\"x\"", "0", "", "{", "{} {}", nested, twice)) {
             assertEquals(
                 "proof_malformed",
                 ruleOf { CommitmentProof.verifyCommitmentProof(issuer, raw, decision, null, nowS) },
@@ -181,12 +244,13 @@ class CommitmentProofTest {
         }
     }
 
-    /** seamd serves the artifact as text or as bytes; both are the same token. */
+    /** seamd serves the artifact as base64 text or as bytes; both are the same token. */
     @Test
     fun theArtifactReadsAsTextOrBytes() {
         val token = CommitmentProof.signedArtifactOf(proof())
         val bytes = JsonArray().apply { token.toByteArray().forEach { add(it.toInt()) } }
-        assertTrue(verify(proof().apply { addProperty("signed_artifact", token) }).verified)
+        assertTrue(verify(proof().apply { addProperty("signed_artifact", base64(token)) }).verified)
+        assertEquals("proof_malformed", ruleOf { verify(proof().apply { addProperty("signed_artifact", token) }) })
         assertTrue(verify(proof().apply { add("signed_artifact", bytes) }).verified)
         assertEquals("signed_artifact_missing", ruleOf { verify(proof().apply { remove("signed_artifact") }) })
         val notText = JsonArray().apply { add(0xff) }
@@ -197,8 +261,8 @@ class CommitmentProofTest {
     @Test
     fun aLoneSurrogateIsRefused() {
         val action = proof().apply { addProperty("action", "\ud800") }
-        assertEquals("commitment_unreadable", ruleOf { verify(action) })
+        assertEquals("proof_malformed", ruleOf { verify(action) })
         val reason = proof().apply { get("explanation").asJsonArray[0].asJsonObject.addProperty("reason", "\ud800") }
-        assertEquals("explanation_digest_mismatch", ruleOf { verify(reason) })
+        assertEquals("proof_malformed", ruleOf { verify(reason) })
     }
 }

@@ -1455,6 +1455,8 @@ pub enum RecordEntryV7Refusal {
     /// A record carrying a `person_decision` entry whose voter records do not re-verify from the header's
     /// decision's session (`person_decision_voter_record`).
     PersonVoter(crate::voter::VoterFailure),
+    /// The Gate body's seal kind disagrees with its answer, `unit_ref` or action (its own rule name).
+    SealKind(crate::gate_answer::SealKindError),
 }
 
 impl RecordEntryV7Refusal {
@@ -1468,6 +1470,7 @@ impl RecordEntryV7Refusal {
             Self::DecisionBinding => "record_v7_decision_binding",
             Self::PersonRoute(e) => e.rule(),
             Self::PersonVoter(_) => "person_decision_voter_record",
+            Self::SealKind(e) => e.rule(),
         }
     }
 }
@@ -1500,7 +1503,8 @@ pub struct VerifiedRecordEntryV7 {
 /// decision id ([`check_record_person_rule`]): a `person_decided` seal (kind 6) rebuilds its person's
 /// decision, a `person_decision` entry on any other kind and an `answer` seal over `escalate` are refused,
 /// and a record carrying a `person_decision` entry has its voter records re-verified from the decision's
-/// session. Not checked: the entry's inclusion under its chain head, anything else inside a Gate block, and
+/// session. An `explore` or `explore_prepared` seal is held to the runtime's rule for its kind
+/// ([`crate::gate_answer::check_record_seal_kind`]). Not checked: the entry's inclusion under its chain head, anything else inside a Gate block, and
 /// the voter records of a record without a person's decision (callers run them on `record.commitment`).
 pub fn verify_record_entry_v7(
     pinned_aid: &str,
@@ -1538,6 +1542,7 @@ pub fn verify_record_entry_v7(
         match e {
             RecordPersonRefusal::Route(r) => RecordEntryV7Refusal::PersonRoute(r),
             RecordPersonRefusal::Voter(v) => RecordEntryV7Refusal::PersonVoter(v.failure),
+            RecordPersonRefusal::SealKind(e) => RecordEntryV7Refusal::SealKind(e),
         }
     })?;
     Ok(VerifiedRecordEntryV7 {

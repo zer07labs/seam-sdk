@@ -239,7 +239,7 @@ class CommitmentDigestV7Test {
     for (Map<String, Object> k : rows) {
       String name = (String) k.get("name");
       long sealMs = ((Number) k.get("seal_ms")).longValue();
-      TctEnvelope e = SeamCrypto.tctEnvelope(issuer, (String) k.get("signed_artifact"), 0);
+      TctEnvelope e = SeamCrypto.tctEnvelope(issuer, (String) k.get("signed_artifact"), 1_800_000_000L);
       assertEquals(
           CommitmentVersion.V7,
           SeamCrypto.selectCommitmentVersion(new com.google.gson.Gson().toJson(e.ext())),
@@ -255,7 +255,7 @@ class CommitmentDigestV7Test {
           "seal_key_cert_unverified",
           rule(
               () ->
-                  SeamCrypto.tctEnvelope(ANOTHER_ISSUER, (String) k.get("signed_artifact"), 0)),
+                  SeamCrypto.tctEnvelope(ANOTHER_ISSUER, (String) k.get("signed_artifact"), 1_800_000_000L)),
           name);
     }
   }
@@ -268,7 +268,7 @@ class CommitmentDigestV7Test {
     for (Map<String, Object> k : rows) {
       TctEnvelope e =
           SeamCrypto.tctEnvelope(
-              (String) v.get("issuer_aid"), (String) k.get("signed_artifact"), 0);
+              (String) v.get("issuer_aid"), (String) k.get("signed_artifact"), 1_800_000_000L);
       assertEquals(
           CommitmentVersion.V6,
           SeamCrypto.selectCommitmentVersion(new com.google.gson.Gson().toJson(e.ext())));

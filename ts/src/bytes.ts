@@ -130,12 +130,12 @@ export function utf8Field(s: string, what: string): Uint8Array {
 }
 
 export function isJsonObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
+  return typeof v === "object" && v !== null && !Array.isArray(v) && !(v instanceof JsonReal);
 }
 
 /** True when any JSON object in `text` repeats a key. `JSON.parse` silently keeps the LAST duplicate,
- * so two parsers can read two different statements from one signed payload; this scan is what lets
- * {@link verifyTct} refuse such a payload, as Python's `object_pairs_hook` does. Keys are compared after
+ * so two parsers can read two different statements from one signed text; this scan is what lets
+ * {@link selectCommitmentVersion} name the duplicate as its own rule. Keys are compared after
  * unescaping (`"a"` and `"a"` are the same key). Assumes `text` is valid JSON — the caller parses
  * it with `JSON.parse` as well, which refuses anything malformed. */
 export function jsonHasDuplicateKey(text: string): boolean {
@@ -174,14 +174,136 @@ export function jsonHasDuplicateKey(text: string): boolean {
   return false;
 }
 
-/** `JSON.parse` that refuses a duplicate object key anywhere in the document. */
-export function parseJsonNoDuplicates(text: string): unknown {
-  const value: unknown = JSON.parse(text);
-  if (jsonHasDuplicateKey(text)) throw new SyntaxError("duplicate JSON key");
-  return value;
+/** A JSON number that is not an integer literal: `1.0`, `1e3`, `-0`, or an integer past 64 bits. It is its
+ * own type so that no integer member can take it for a whole number. */
+export class JsonReal {
+  constructor(readonly value: number) {}
 }
 
+/** The deepest nesting {@link parseJsonStrict} reads. The runtime's parser stops at the same level. */
+const MAX_JSON_DEPTH = 127;
+
+const JSON_NUMBER = /(-?(?:0|[1-9][0-9]*))((?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)/y;
+const JSON_SPACE = /[ \t\n\r]*/y;
+
+/** Parse JSON as the runtime's parser does, and stricter where that one picks silently: UTF-8 only, no
+ * doubled member name, no number past a double, no lone surrogate, at most 127 levels. Throws otherwise.
+ *
+ * An integer literal within 64 bits becomes a `number` when that is exact and a `bigint` when it is not. Every
+ * other number becomes a {@link JsonReal}. `JSON.parse` loses all three facts. */
+export function parseJsonStrict(raw: string | Uint8Array): unknown {
+  const text = typeof raw === "string" ? raw : new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(raw);
+  let at = 0;
+  const fail = (why: string): never => {
+    throw new SyntaxError(`${why} at ${at}`);
+  };
+  const space = () => {
+    JSON_SPACE.lastIndex = at;
+    JSON_SPACE.exec(text);
+    at = JSON_SPACE.lastIndex;
+  };
+  /** Step over `ch` and the space after it, when `ch` is next. */
+  const take = (ch: string): boolean => {
+    if (text[at] !== ch) return false;
+    at++;
+    space();
+    return true;
+  };
+
+  const string = (): string => {
+    if (text[at] !== '"') return fail("expected a string");
+    let end = at + 1;
+    while (end < text.length && text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
+    if (end >= text.length) return fail("unterminated string");
+    // One string literal has a single reading, so the built-in parser unescapes and checks it.
+    const s = JSON.parse(text.slice(at, end + 1)) as string;
+    if (hasLoneSurrogate(s)) return fail("lone surrogate");
+    at = end + 1;
+    return s;
+  };
+
+  const number = (): number | bigint | JsonReal => {
+    JSON_NUMBER.lastIndex = at;
+    const m = JSON_NUMBER.exec(text);
+    if (m === null) return fail("unexpected character");
+    at = JSON_NUMBER.lastIndex;
+    const [literal, whole, rest] = m;
+    // No 64-bit integer is longer than 20 characters.
+    if (rest === "" && whole !== "-0" && whole.length <= 20) {
+      const n = BigInt(whole);
+      if (n >= -I64_MAX - 1n && n <= U64_MAX) return Number.isSafeInteger(Number(n)) ? Number(n) : n;
+    }
+    const value = Number(literal);
+    return Number.isFinite(value) ? new JsonReal(value) : fail("number out of range");
+  };
+
+  const value = (depth: number): unknown => {
+    const ch = text[at];
+    if (ch === '"') return string();
+    if (ch === "{" || ch === "[") {
+      if (depth === MAX_JSON_DEPTH) return fail(`nested deeper than ${MAX_JSON_DEPTH} levels`);
+      return ch === "{" ? object(depth) : array(depth);
+    }
+    for (const [word, v] of [["true", true], ["false", false], ["null", null]] as const)
+      if (text.startsWith(word, at)) {
+        at += word.length;
+        return v;
+      }
+    return number();
+  };
+
+  const object = (depth: number): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    take("{");
+    if (text[at] === "}") {
+      at++;
+      return out;
+    }
+    do {
+      const name = string();
+      if (Object.prototype.hasOwnProperty.call(out, name)) return fail("duplicate member name");
+      space();
+      if (!take(":")) return fail("expected ':'");
+      // A plain assignment to `__proto__` would set the prototype instead of a member.
+      Object.defineProperty(out, name, { value: value(depth + 1), writable: true, enumerable: true, configurable: true });
+      space();
+    } while (take(","));
+    if (text[at] !== "}") return fail("expected '}'");
+    at++;
+    return out;
+  };
+
+  const array = (depth: number): unknown[] => {
+    const out: unknown[] = [];
+    take("[");
+    if (text[at] === "]") {
+      at++;
+      return out;
+    }
+    do {
+      out.push(value(depth + 1));
+      space();
+    } while (take(","));
+    if (text[at] !== "]") return fail("expected ']'");
+    at++;
+    return out;
+  };
+
+  space();
+  const out = value(0);
+  space();
+  return at === text.length ? out : fail("trailing data");
+}
+
+export const U64_MAX = 18446744073709551615n;
 export const I64_MAX = 9223372036854775807n;
+
+/** Strict standard base64: the `+/` alphabet, `=` padding, zero trailing bits, no whitespace. */
+export function b64DecodeStrict(s: string): Uint8Array {
+  const b = Buffer.from(s, "base64");
+  if (b.toString("base64") !== s) throw new Error("not canonical base64");
+  return new Uint8Array(b);
+}
 
 /** Strict unpadded base64url (the runtime's `base64url::decode_strict`): the URL-safe alphabet only, no
  * `=`, no impossible length, and canonical trailing bits (the decoded bytes re-encode to the input).

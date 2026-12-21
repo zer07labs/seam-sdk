@@ -242,7 +242,7 @@ class CommitmentProofTest {
       {"action", "null"}, {"action", "7"}, {"id", "[\"x\"]"}, {"supersedes", "0"},
       {"committer", "1"}, {"env", "18446744073709551616"}, {"env", "true"}, {"selection", "0"},
       {"explanation", "\"x\""}, {"explanation", "{}"}, {"explanation", "[\"x\"]"},
-      {"gate_v2", "{\"body\":[]}"}, {"gate_v2", "3"}, {"gate_v2", "[1.0]"}, {"gate_v2", "[256]"},
+      {"gate_v2", "3"}, {"gate_v2", "[1.0]"}, {"gate_v2", "[256]"},
       {"gate_v2", "[true]"}, {"signed_artifact", "0"}, {"governing_doc_sha256", "\"zz\""},
     };
     String[][] entry = {
@@ -250,7 +250,8 @@ class CommitmentProofTest {
       {"rationale_ref", "1"}, {"voter_verification", "\"x\""},
     };
     String[][] voter = {
-      {"method", "null"}, {"issued_at_ms", "[0]"}, {"issued_at_ms", "\"1\""},
+      {"method", "null"}, {"issued_at_ms", "[0]"}, {"issued_at_ms", "\"01\""},
+      {"issued_at_ms", "\"+1\""}, {"issued_at_ms", "\"\""},
       {"issued_at_ms", "1.0"}, {"issued_at_ms", "true"},
       {"accepted_at_ms", "18446744073709551616"}, {"accepted_at_ms", "-1"}, {"issuer", "0"},
       {"content_digest", "{}"},
@@ -273,9 +274,80 @@ class CommitmentProofTest {
     }
   }
 
+  /** These read well, so the next rule is the one that refuses them. */
+  @Test
+  void aWellFormedButWrongFieldIsRefusedByItsOwnRule() {
+    JsonObject emptyGate = proof("valid");
+    emptyGate.add("gate_v2", json("{\"body\":[]}"));
+    assertEquals("gate_seal_body_unknown_version", refused(emptyGate, DECISION));
+    // A u64 may be decimal text; this one is not the sealed time.
+    JsonObject time = proof("valid");
+    JsonObject record =
+        time.getAsJsonArray("explanation").get(0).getAsJsonObject()
+            .getAsJsonObject("voter_verification");
+    String sealed = record.get("issued_at_ms").getAsString();
+    record.addProperty("issued_at_ms", sealed);
+    assertTrue(verify(time, DECISION).verified());
+    record.addProperty("issued_at_ms", "1");
+    assertEquals("explanation_digest_mismatch", refused(time, DECISION));
+  }
+
+  private static String nested(int depth) {
+    String p = proof("valid").toString();
+    return p.substring(0, p.length() - 1)
+        + ",\"ext\":" + "[".repeat(depth - 1) + "]".repeat(depth - 1) + "}";
+  }
+
+  /** The proof object is level one. Deeper than 127 is refused, and never exhausts the stack. */
+  @Test
+  void aProofNestedDeeperThan127IsRefused() {
+    assertTrue(
+        CommitmentProof.verifyCommitmentProof(ISSUER, nested(127), DECISION, null, NOW_S)
+            .verified());
+    for (int depth : new int[] {128, 5000, 200_000}) {
+      assertEquals(
+          "proof_malformed",
+          assertThrows(
+                  CommitmentProofRefused.class,
+                  () ->
+                      CommitmentProof.verifyCommitmentProof(
+                          ISSUER, nested(depth), DECISION, null, NOW_S))
+              .rule(),
+          "" + depth);
+    }
+  }
+
+  /** The Gate v2 body and the environment exist only in the v7 layout. */
+  @Test
+  void theDigestRefusesV7FieldsUnderAnEarlierVersion() {
+    Commitment c = commitment("valid");
+    Commitment plain =
+        edited(c, c.action(), c.explanation(), null, null, null, null);
+    Commitment withGate =
+        edited(c, c.action(), c.explanation(), null, null, null, c.gateV2());
+    Commitment withEnv =
+        edited(c, c.action(), c.explanation(), null, null, c.env(), null);
+    for (CommitmentVersion v : List.of(CommitmentVersion.V5, CommitmentVersion.V6)) {
+      SeamCrypto.CommitmentDigestFields f =
+          new SeamCrypto.CommitmentDigestFields(null, null, c.governingDocSha256(), null);
+      assertEquals(64, SeamCrypto.commitmentDigest(v, plain, f).length());
+      assertEquals(
+          "gate_body_v2_outside_v7",
+          assertThrows(
+                  CommitmentRefusal.class, () -> SeamCrypto.commitmentDigest(v, withGate, f))
+              .rule());
+      assertThrows(
+          IllegalArgumentException.class, () -> SeamCrypto.commitmentDigest(v, withEnv, f));
+    }
+  }
+
   @Test
   void aProofThatIsNotAProofIsRefused() {
-    for (String s : List.of("null", "[]", "\"x\"", "0", "{\"commitment\":{\"id\":1}}", "{}")) {
+    // The entries' digest is looked for before the other fields.
+    for (String s : List.of("{}", "{\"commitment\":{\"id\":1}}")) {
+      assertEquals("explanation_digest_missing", refused(json(s), null), s);
+    }
+    for (String s : List.of("null", "[]", "\"x\"", "0")) {
       assertEquals("proof_malformed", refused(json(s), null), s);
     }
     assertEquals("proof_malformed", refused(null, null));
@@ -286,7 +358,8 @@ class CommitmentProofTest {
     String[][] rows = {
       {"null", "signed_artifact_missing"}, {"[]", "signed_artifact_missing"},
       {"\"\"", "signed_artifact_missing"}, {"[255]", "tct_not_compact_jws"},
-      {"\"a.b\"", "tct_not_compact_jws"}, {"\"a.b.c\"", "tct_unverified"},
+      {"\"a.b\"", "proof_malformed"},
+      {"[97,46,98]", "tct_not_compact_jws"}, {"[97,46,98,46,99]", "tct_segment_not_base64url"},
     };
     for (String[] row : rows) {
       JsonObject p = proof("valid");
@@ -306,8 +379,10 @@ class CommitmentProofTest {
         }) {
       String jws = SealKeyTokens.jws(SealKeyTokens.SEAL_SEED, deep);
       JsonObject p = proof("valid");
-      p.addProperty("signed_artifact", jws);
-      assertEquals("tct_unverified", refused(p, DECISION), deep.substring(0, 12));
+      p.addProperty(
+          "signed_artifact",
+          java.util.Base64.getEncoder().encodeToString(jws.getBytes(StandardCharsets.US_ASCII)));
+      assertEquals("tct_payload_shape", refused(p, DECISION), deep.substring(0, 12));
       assertFalse(SeamCrypto.verifyTct(ISSUER, jws, commitment("valid"), NOW_S), deep.substring(0, 12));
     }
   }
@@ -318,14 +393,14 @@ class CommitmentProofTest {
     String block =
         "{\"rule\":\"r\",\"rule_version\":1,\"default_weight\":1,\"weights\":[],\"tie\":\"t\","
             + "\"abstention\":\"a\",\"min_ballots\":0,\"policy_version\":\"\",\"rules_digest\":\""
-            + "00".repeat(32) + "\",\"participants\":[],\"on_behalf_of\":[],\"context\":[],"
+            + "A".repeat(43) + "=\",\"participants\":[],\"on_behalf_of\":[],\"context\":[],"
             + "\"winner_proposal_id\":\"p\"}";
     JsonObject p = proof("gate_disagrees_route_null");
     p.add("selection", json(block));
     assertEquals("commitment_digest_mismatch", refused(p, null));
     for (String bad : List.of("{}", block.replace(":1,", ":true,"))) {
       p.add("selection", json(bad));
-      assertEquals("commitment_unreadable", refused(p, null), bad);
+      assertEquals("proof_malformed", refused(p, null), bad);
     }
     for (String bad : List.of("[]", "\"x\"", "1")) {
       p.add("selection", json(bad));

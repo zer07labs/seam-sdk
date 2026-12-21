@@ -36,10 +36,8 @@ v7 digest, beside Python and `seam-verify`, against the same vectors in `conform
 
 ### Fixed — found by replaying one set of proof cases in all six languages
 
-`conformance/v7/commitment_proof_cases.json` holds 71 good and bad proofs with one expected result each.
+`conformance/v7/commitment_proof_cases.json` holds 160 good and bad proofs with one expected result each.
 
-- `seam-verify` accepted a token in the very second it expires. A token is expired from `exp` on
-  (`now >= exp`), as in the other five languages.
 - `seam-verify` accepted a Gate seal kind that contradicts the answer it seals, for example `explore_refused`
   over an answer without `explore`. A proof and a bundle are now refused with the rule the other languages name.
 - Go overflowed its stack, and Kotlin and Java threw `StackOverflowError`, on deeply nested JSON inside a
@@ -47,6 +45,23 @@ v7 digest, beside Python and `seam-verify`, against the same vectors in `conform
 - The Java and Python token parsers are stricter for v5 and v6 tokens too, not only for v7.
 - A commitment token signed under a small-order seal key is refused in every language, as the runtime refuses it.
   Such a key accepts a signature nobody made.
+
+### Changed — every reader refuses what the runtime refuses
+
+All six languages now give one verdict on every shared case. COMPATIBILITY §11 has the full list and what it
+costs you.
+
+- **Token times.** `exp` and `iat` are whole numbers written as integers. Both have the runtime's 30 seconds of
+  clock skew: a token is expired once `exp` is more than 30 seconds in the past, and refused while `iat` is more
+  than 30 seconds in the future. `ver` must be `aitp/0.3`. This replaces the older `now >= trunc(exp)` rule.
+- **Commitment proofs.** `gate_v2`, `env` and `explanation_digest` are required on a v7 proof, and `env` must be
+  the environment the decision id names. A REST proof carries `selection` as an object, an evidence bundle as
+  lowercase hex.
+- **One written form.** Doubled JSON names, uppercase or padded encodings and rounded numbers are refused.
+- **Strict Ed25519.** Commitment and voter signatures are checked strictly, as in the runtime. Go, Java and
+  Kotlin now also check the voter records of v5 and v6 tokens.
+- **New names.** TypeScript exports `TCT_VER`, `TCT_CLOCK_SKEW_S` and `ed25519VerifyStrict`. Java
+  `verifyCommitmentProof` also takes the proof as text.
 
 ### Added — `RunDecisions`, many decisions on one stream
 

@@ -41,6 +41,8 @@ func TestCommitmentProofCases(t *testing.T) {
 			Record string         `json:"record"`
 			Set    map[string]any `json:"set"`
 			Remove []string       `json:"remove"`
+			Token  *string        `json:"token"`
+			Raw    *string        `json:"raw"`
 			Expect string         `json:"expect"`
 			Route  *string        `json:"route"`
 		}
@@ -60,7 +62,19 @@ func TestCommitmentProofCases(t *testing.T) {
 			for _, k := range c.Remove {
 				delete(proof, k)
 			}
-			got, err := VerifyCommitmentProof(c.IssuerAID, proofJSON(t, proof), CommitmentProofOptions{
+			if c.Token != nil {
+				octets := make([]int, len(*c.Token))
+				for i := range octets {
+					octets[i] = int((*c.Token)[i])
+				}
+				proof["signed_artifact"] = octets
+			}
+			text := proofJSON(t, proof)
+			if c.Raw != nil {
+				// Text, not values: a map cannot hold a repeated name or a bad escape.
+				text = []byte("{" + *c.Raw + "," + string(text[1:]))
+			}
+			got, err := VerifyCommitmentProof(c.IssuerAID, text, CommitmentProofOptions{
 				DecisionID: c.DecisionID, Namespace: c.Namespace, NowS: &c.NowS,
 			})
 			if c.Expect == "verified" {

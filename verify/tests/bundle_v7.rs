@@ -1,7 +1,9 @@
 //! `bundle` over commitment digests v6 and v7: the TCT's statement selects the version, and only that
 //! version's digest is recomputed.
 //!
-//! The runtime commits no v6 or v7 evidence bundle, so each one here is assembled around a signed vector:
+//! `fixtures/evidence-bundle/gated-v7/` is the runtime's own export of a gated v7 seal
+//! (`seam-runtime/crates/seam-verify/tests/fixtures/gated_v7_bundle/`), read here as it stands. The other
+//! bundles are assembled around a signed vector, so that one member at a time can be altered:
 //! `conformance/v7/person_decision_records.json` (issuer seed `[81; 32]`) for v7, and the `minimal` fixture's
 //! Commitment with the Gate body of `conformance/commitment_digest_v6_signed_vector.json` for v6 (issuer seed
 //! `[7; 32]`). The chain window, the anchor and the binding around it are signed here with the same published
@@ -361,6 +363,23 @@ fn refused(tag: &str, case: &Case, step: u8, needle: &str) {
 
 // ----- the cases ----------------------------------------------------------------------------------
 
+/// The voter records as a bundle writes them: u64s as numbers, and every byte field, an empty one too.
+fn bundle_voters(c: &mut Value) {
+    for e in c["explanation"].as_array_mut().unwrap() {
+        let Some(v) = e["voter_verification"].as_object_mut() else {
+            continue;
+        };
+        for (k, x) in v.iter_mut() {
+            if k.ends_with("_ms") || k.ends_with("_millis") {
+                if let Some(n) = x.as_str() {
+                    *x = n.parse::<u64>().unwrap().into();
+                }
+            }
+        }
+        v.entry("signer_certificate").or_insert(json!([]));
+    }
+}
+
 /// A v7 vector as a bundle: the proof's JSON in `commitment.json`'s spelling.
 fn v7_case(name: &str) -> Case {
     let doc = read_json("../conformance/v7/person_decision_records.json");
@@ -377,20 +396,7 @@ fn v7_case(name: &str) -> Case {
     }
     c.as_object_mut().unwrap().remove("explanation_digest");
     c["signed_artifact"] = token.clone().into();
-    // The bundle writes u64s as numbers and every byte field, an empty one too.
-    for e in c["explanation"].as_array_mut().unwrap() {
-        let Some(v) = e["voter_verification"].as_object_mut() else {
-            continue;
-        };
-        for (k, x) in v.iter_mut() {
-            if k.ends_with("_ms") || k.ends_with("_millis") {
-                if let Some(n) = x.as_str() {
-                    *x = n.parse::<u64>().unwrap().into();
-                }
-            }
-        }
-        v.entry("signer_certificate").or_insert(json!([]));
-    }
+    bundle_voters(&mut c);
     Case {
         seed: V7_SEED,
         decision_id: doc["decision_id"].as_str().unwrap().into(),
@@ -399,6 +405,38 @@ fn v7_case(name: &str) -> Case {
         commitment: c,
         bound_digest: stated_digest(&token),
     }
+}
+
+/// A case of the shared `commitment_proof_cases.json` as a bundle: its record with the case's fields set, in
+/// `commitment.json`'s spelling (bytes as lowercase hex, no `explanation_digest`).
+fn shared_case(name: &str) -> Case {
+    let doc = read_json("../conformance/v7/commitment_proof_cases.json");
+    let shared = doc["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap_or_else(|| panic!("no shared case {name}"));
+    let mut case = v7_case(shared["record"].as_str().unwrap());
+    for (k, v) in shared["set"].as_object().unwrap() {
+        case.commitment[k.as_str()] = match v {
+            Value::Array(_) if k == "signed_artifact" => {
+                String::from_utf8(bytes(v)).unwrap().into()
+            }
+            Value::Array(_) if k != "explanation" => hex(&bytes(v)).into(),
+            other => other.clone(),
+        };
+    }
+    case.commitment
+        .as_object_mut()
+        .unwrap()
+        .remove("explanation_digest");
+    bundle_voters(&mut case.commitment);
+    if let Some(token) = shared["token"].as_str() {
+        case.commitment["signed_artifact"] = token.into();
+    }
+    case.bound_digest = stated_digest(case.commitment["signed_artifact"].as_str().unwrap());
+    case
 }
 
 /// The `minimal` fixture's Commitment (v5) in an assembled bundle.
@@ -575,15 +613,18 @@ fn an_altered_gate_v2_is_refused() {
         c
     };
     // Each single altered byte is refused: by the decoder, or by the digest the TCT signs.
+    // The header bytes the decoder reads name their own rule; every other byte leaves a body that decodes.
     for i in 0..body.len() {
         let mut b = body.clone();
         b[i] ^= 1;
-        refused(
-            &format!("gate-{i}"),
-            &with(hex(&b).into()),
-            4,
-            "commitment.json: ",
-        );
+        let rule = match i {
+            1 => "gate_v3_status_invalid",
+            10 => "gate_v3_on_outage_invalid",
+            19 => "seal_prepared_with_action",
+            20 => "gate_v3_unit_ref_invalid",
+            _ => "commitment_digest_mismatch",
+        };
+        refused(&format!("gate-{i}"), &with(hex(&b).into()), 4, rule);
     }
     let mut version = body.clone();
     version[0] = 9;
@@ -603,7 +644,12 @@ fn an_altered_gate_v2_is_refused() {
     );
     refused("gate-cut", &with(hex(&body[..15]).into()), 4, "gate_");
     refused("gate-none", &with(Value::Null), 4, "v7_gate_v2_missing");
-    refused("gate-hex", &with("zz".into()), 4, "gate_v2 is not hex");
+    refused(
+        "gate-hex",
+        &with("zz".into()),
+        4,
+        "gate_v2 is not lowercase hex",
+    );
     refused(
         "gate-type",
         &with(7.into()),
@@ -612,12 +658,10 @@ fn an_altered_gate_v2_is_refused() {
     );
 }
 
-/// The digest is recomputed over the served fields under the selected version, so an edited field breaks it.
 /// A Gate seal kind the sealed answer contradicts is refused in a bundle, as it is in a proof. The two shared
 /// cases are sealed for exactly this, so the digest and the signature hold.
 #[test]
 fn a_seal_kind_the_answer_contradicts_is_refused() {
-    let doc = read_json("../conformance/v7/commitment_proof_cases.json");
     for (name, rule) in [
         (
             "seal_kind_explore_refused_without_explore",
@@ -628,47 +672,21 @@ fn a_seal_kind_the_answer_contradicts_is_refused() {
             "seal_prepared_with_action",
         ),
     ] {
-        let shared = doc["cases"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|c| c["name"] == name)
-            .unwrap();
-        let mut case = v7_case(shared["record"].as_str().unwrap());
-        for (k, v) in shared["set"].as_object().unwrap() {
-            case.commitment[k.as_str()] = match v {
-                Value::Array(_) if k == "signed_artifact" => {
-                    String::from_utf8(bytes(v)).unwrap().into()
-                }
-                Value::Array(_) => hex(&bytes(v)).into(),
-                other => other.clone(),
-            };
-        }
-        case.bound_digest = stated_digest(case.commitment["signed_artifact"].as_str().unwrap());
-        refused(name, &case, 4, rule);
+        refused(name, &shared_case(name), 4, rule);
     }
 }
 
+/// The digest is recomputed over the served fields under the selected version, so an edited field breaks it.
 #[test]
 fn an_edited_field_breaks_the_selected_digest() {
     for (tag, mut c) in [("v6", v6_case()), ("v7", v7_case("valid"))] {
         c.commitment["authority"] = "someone else".into();
-        refused(
-            &format!("edit-{tag}"),
-            &c,
-            4,
-            "commitment.json: the TCT does not verify",
-        );
+        refused(&format!("edit-{tag}"), &c, 4, "commitment_digest_mismatch");
     }
     // The env is framed by v6.
     let mut c = v6_ungated_case();
     c.commitment["env"] = "sandbox".into();
-    refused(
-        "edit-v6-env",
-        &c,
-        4,
-        "commitment.json: the TCT does not verify",
-    );
+    refused("edit-v6-env", &c, 4, "commitment_digest_mismatch");
 }
 
 #[test]
@@ -710,10 +728,14 @@ fn a_gate_body_of_the_wrong_generation_is_refused() {
     v6.commitment["gate_v2"] = v2.clone();
     refused("v2-on-v6", &v6, 4, "gate_body_v2_outside_v7");
     // v5 frames none of the three: each is refused, never ignored.
-    for (k, v) in [("gate", v1), ("gate_v2", v2), ("env", "live".into())] {
+    for (k, v, rule) in [
+        ("gate", v1, "v5_refuses_gate_block"),
+        ("gate_v2", v2, "gate_body_v2_outside_v7"),
+        ("env", "live".into(), "v5_refuses_governing_body_v2"),
+    ] {
         let mut c = v5_case();
         c.commitment[k] = v;
-        refused(&format!("v5-{k}"), &c, 4, "commitment.json: ");
+        refused(&format!("v5-{k}"), &c, 4, rule);
     }
 }
 
@@ -770,17 +792,147 @@ fn a_v7_seal_of_another_record_is_refused() {
 /// Malformed tokens and Gate bodies refuse, and none panics.
 #[test]
 fn malformed_input_refuses_without_a_panic() {
-    for t in ["x", "..", "a.b.c", "\u{e9}.e30.e30", "eyJ9.e30."] {
+    for (t, rule) in [
+        ("x", "tct_not_compact_jws"),
+        ("..", "tct_not_compact_jws"),
+        ("a.b.c", "tct_segment_not_base64url"),
+        ("\u{e9}.e30.e30", "tct_segment_not_base64url"),
+        ("eyJ9.e30.", "tct_not_compact_jws"),
+    ] {
         let mut c = v7_case("valid");
         c.commitment["signed_artifact"] = t.into();
-        refused("token", &c, 4, "commitment.json: ");
+        refused("token", &c, 4, rule);
     }
-    for g in ["", "0", "03", "\u{e9}\u{e9}", "01"] {
+    for (g, v2_rule, v1_rule) in [
+        ("", "gate_seal_body_unknown_version", "gate_body_empty"),
+        (
+            "0",
+            "gate_v2 is not lowercase hex",
+            "gate is not lowercase hex",
+        ),
+        ("03", "gate_v3_truncated", "gate_body_unknown_version"),
+        (
+            "\u{e9}\u{e9}",
+            "gate_v2 is not lowercase hex",
+            "gate is not lowercase hex",
+        ),
+        (
+            "01",
+            "gate_seal_body_unknown_version",
+            "gate_body_truncated",
+        ),
+    ] {
         let mut c = v7_case("valid");
         c.commitment["gate_v2"] = g.into();
-        refused("gate", &c, 4, "commitment.json: ");
+        refused("gate", &c, 4, v2_rule);
         let mut c = v6_case();
         c.commitment["gate"] = g.into();
-        refused("gate-v1", &c, 4, "commitment.json: ");
+        refused("gate-v1", &c, 4, v1_rule);
+    }
+}
+
+/// A bundle writes `selection` as the block's bytes in lowercase hex. The proof's object form is refused here,
+/// as the hex form is refused in a proof.
+#[test]
+fn a_selection_is_read_from_lowercase_hex() {
+    let hex_form = shared_case("selection_as_hex");
+    let r = passes("selection-hex", &hex_form, "v7");
+    assert!(r.selection.is_some());
+    let block = hex_form.commitment["selection"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut upper = shared_case("selection_as_hex");
+    upper.commitment["selection"] = block.to_uppercase().into();
+    refused(
+        "selection-upper",
+        &upper,
+        4,
+        "'selection' is not a non-empty, even-length lowercase hex string",
+    );
+    refused(
+        "selection-object",
+        &shared_case("selection_object"),
+        4,
+        "'selection' is not a string or null",
+    );
+}
+
+// ----- the runtime's own bundle -------------------------------------------------------------------
+
+/// The `binding.json` issuer of the runtime's fixture (`gated_v7_bundle.issuer` beside it).
+const RUNTIME_ISSUER: &str = "aid:pubkey:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw";
+
+/// The runtime's bundle with `commitment.json` rewritten by `edit` and listed again in the manifest.
+fn runtime_bundle(tag: &str, edit: impl FnOnce(&mut Value)) -> Result<BundleReport, BundleError> {
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/evidence-bundle/gated-v7");
+    let dir = std::env::temp_dir().join(format!("seam-gated-v7-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in std::fs::read_dir(&from).unwrap() {
+        let f = f.unwrap();
+        std::fs::copy(f.path(), dir.join(f.file_name())).unwrap();
+    }
+    let read = |n: &str| -> Value {
+        serde_json::from_slice(&std::fs::read(dir.join(n)).unwrap()).unwrap()
+    };
+    let mut c = read("commitment.json");
+    edit(&mut c);
+    let body = serde_json::to_vec(&c).unwrap();
+    std::fs::write(dir.join("commitment.json"), &body).unwrap();
+    let mut m = read("manifest.json");
+    m["files"]["commitment.json"] =
+        json!({"sha256": hex(&Sha256::digest(&body)), "bytes": body.len()});
+    std::fs::write(dir.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+    let out = verify_bundle(&dir, RUNTIME_ISSUER, NOW);
+    std::fs::remove_dir_all(&dir).unwrap();
+    out
+}
+
+#[test]
+fn the_runtime_s_gated_bundle_verifies() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/evidence-bundle/gated-v7");
+    let r = verify_bundle(&dir, RUNTIME_ISSUER, NOW).unwrap();
+    assert_eq!(r.tct_verified, Some(true));
+    assert!(
+        r.checks
+            .iter()
+            .any(|c| c.contains("binds its seam-commitment-digest:v7")),
+        "{:?}",
+        r.checks
+    );
+    // The rewrite alone changes nothing, so each refusal below is its edit's.
+    runtime_bundle("same", |_| {}).unwrap();
+}
+
+#[test]
+fn the_runtime_s_gated_bundle_altered_is_refused() {
+    type Edit = fn(&mut Value);
+    let rows: [(&str, Edit, &str); 3] = [
+        (
+            "flip",
+            |c| {
+                let mut h = c["gate_v2"].as_str().unwrap().to_owned();
+                let last = h.pop().unwrap();
+                h.push(if last == '0' { '1' } else { '0' });
+                c["gate_v2"] = h.into();
+            },
+            "commitment_digest_mismatch",
+        ),
+        ("env", |c| c["env"] = "sandbox".into(), "is not the chain's"),
+        (
+            "no-gate",
+            |c| {
+                c.as_object_mut().unwrap().remove("gate_v2");
+            },
+            "v7_gate_v2_missing",
+        ),
+    ];
+    for (tag, edit, needle) in rows {
+        match runtime_bundle(tag, edit) {
+            Err(BundleError::Failed { step: 4, message }) => {
+                assert!(message.contains(needle), "{tag}: {message}");
+            }
+            other => panic!("{tag}: not refused at step 4: {other:?}"),
+        }
     }
 }

@@ -29,7 +29,9 @@ type commitmentVersionRow struct {
 	name    string
 	domain  string
 	// named is whether the TCT statement names the domain. v5's does not: its statement has two members.
-	named  bool
+	named bool
+	// gateV2 is whether the record carries the exact Gate body v2/v3, with the chain's env always beside it.
+	gateV2 bool
 	fields []fieldEncoder
 	// check refuses fields 9-12 values the version cannot carry, before anything is hashed.
 	check func(CommitmentDigestFields) error
@@ -58,7 +60,7 @@ var commitmentVersions = []commitmentVersionRow{
 		check: checkV6Fields, project: projectV6,
 	},
 	{
-		version: CommitmentV7, name: "v7", domain: CommitmentDigestDomainV7, named: true,
+		version: CommitmentV7, name: "v7", domain: CommitmentDigestDomainV7, named: true, gateV2: true,
 		fields: []fieldEncoder{
 			encDomain, encID, encAction, encAuthority, encSupersedesV7, encAuthMethod, encTrustBasisV7,
 			encCommitter, encExplanation, encSelection, encGate, encGoverningDoc, encEnv,
@@ -74,6 +76,14 @@ func commitmentRow(version CommitmentVersion) (commitmentVersionRow, bool) {
 		}
 	}
 	return commitmentVersionRow{}, false
+}
+
+// refuseGateV2 refuses a Gate body v2/v3 in a version that does not carry one.
+func (row commitmentVersionRow) refuseGateV2(c Commitment) error {
+	if c.GateV2 != nil && !row.gateV2 {
+		return refuse("gate_body_v2_outside_v7")
+	}
+	return nil
 }
 
 // namedCommitmentRow is the version whose statement names this domain.
@@ -179,9 +189,6 @@ func v5Fields(c Commitment) (CommitmentDigestFields, error) {
 // source of the governing document.
 func projectV5(c Commitment, _ bool) (Commitment, CommitmentDigestFields, error) {
 	var none CommitmentDigestFields
-	if c.GateV2 != nil {
-		return c, none, refuse("gate_body_v2_outside_v7")
-	}
 	if c.GateBody != nil {
 		return c, none, refuse("v5_refuses_gate_block")
 	}
@@ -207,9 +214,6 @@ func projectV5(c Commitment, _ bool) (Commitment, CommitmentDigestFields, error)
 // nothing beside it is compared.
 func projectV6(c Commitment, _ bool) (Commitment, CommitmentDigestFields, error) {
 	var none CommitmentDigestFields
-	if c.GateV2 != nil {
-		return c, none, refuse("gate_body_v2_outside_v7")
-	}
 	sel, err := selectionSlot(c)
 	if err != nil {
 		return c, none, err

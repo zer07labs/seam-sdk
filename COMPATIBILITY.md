@@ -44,7 +44,7 @@ the SDK against the runtime release that **dispatches** it. It cannot see the im
 runs.
 
 This has already happened. The pinned-key admission proof's timestamp changed from big-endian to
-ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2244`). The release gate held that SDK until runtime 0.33.2,
+ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2259`). The release gate held that SDK until runtime 0.33.2,
 the first runtime whose verifier accepts both forms, dispatched `wire_framing_version: 3`. A deployment that
 kept a runtime image built before 0.33.2, while moving to an SDK at or above it, rejects **every**
 admission with `pinned_key signature invalid`. seam-adapters' partner quickstart failed exactly this way
@@ -81,10 +81,10 @@ older. Move the SDK pin and the runtime image pin together across this boundary.
 ### `Authorize` `call_sig` v4 replaces v3, with no v3 path, and needs the R5 runtime (seam-runtime #2076)
 
 This SDK signs every `Authorize` call with `call_sig` **v4** (`seam-authorize-call-v4`) and can no
-longer sign v3. The tag is pinned in all five languages: `python/seam_sdk/crypto.py:1500`,
-`ts/src/crypto.ts:1604`, `go/crypto/crypto.go:779`,
-`java/src/main/java/com/zer07labs/seam/SeamCrypto.java:2287` and
-`kotlin/src/main/kotlin/com/zer07labs/seam/SeamCrypto.kt:235`. The framing is the runtime's
+longer sign v3. The tag is pinned in all five languages: `python/seam_sdk/crypto.py:1488`,
+`ts/src/crypto.ts:1618`, `go/crypto/crypto.go:719`,
+`java/src/main/java/com/zer07labs/seam/SeamCrypto.java:2336` and
+`kotlin/src/main/kotlin/com/zer07labs/seam/SeamCrypto.kt:236`. The framing is the runtime's
 `docs/specs/authorize.v1.md` "`call_sig` v4". Each port reproduces
 `conformance/call_sig_v4_payload_vector.json`, a byte-identical copy of the runtime's fixture, case for
 case. v4 is the v3 body without the retired `subject` slot, plus two frames that bind
@@ -458,7 +458,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3278-3305`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3293-3320`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was
@@ -891,7 +891,7 @@ patch, so the callouts have to live here rather than in a version number.
 ### The accepted integer set widened, and that is irreversible
 
 `jcs_canonicalize` previously refused any `int` with `|v| > 2^53`. It now accepts an integer iff JCS
-renders it as itself (`python/seam_sdk/crypto.py:463`, `ts/src/bytes.ts:150`). Practically:
+renders it as itself (`python/seam_sdk/crypto.py:523`, `ts/src/bytes.ts:150`). Practically:
 
 | value | before | now | why |
 |---|---|---|---|
@@ -957,16 +957,16 @@ values reached one digest. Measured against the pre-fix build, `recordDigestV2({
 only thing a digest does.
 
 The guard is `uintSlot` (`ts/src/bytes.ts:72`), which already governed the v3 record digest;
-`u64le`/`u32le` (`ts/src/crypto.ts:1081`) now route through it, so v2 and the attestation framing get
+`u64le`/`u32le` (`ts/src/crypto.ts:1095`) now route through it, so v2 and the attestation framing get
 the rule that was always written for them. Python got the same treatment: `_uint_slot`
-(`python/seam_sdk/crypto.py:1127`) was `_v3_uint`, and `record_digest_v2` shared it (both v2 and v3
+(`python/seam_sdk/crypto.py:1115`) was `_v3_uint`, and `record_digest_v2` shared it (both v2 and v3
 are now deleted; `record_digest_v4` uses it). Every
 "before" below was measured against the pre-fix build, not inferred.
 
 **Read the `now` column as the record-digest arm.** In the chain-head **attestation** arm every one
 of these refusals was observed as `false` rather than as a thrown error, because
 `verifyChainHeadAttestation` wrapped its whole body in a catch that returned `false`
-(`const digest = chainHeadAttestationDigest({ ...a, attestedHead, issuerAid }, framingTenant);`, `ts/src/crypto.ts:1589`). The
+(`const digest = chainHeadAttestationDigest({ ...a, attestedHead, issuerAid }, framingTenant);`, `ts/src/crypto.ts:1603`). The
 distinction mattered for the `true` row in particular, where the attestation arm showed no
 caller-visible change at all — `false` before, `false` after — even though what it was refusing had
 changed. **§10 closed that**: the type checks now run before the `try`, so a wrong type throws there
@@ -993,7 +993,7 @@ Python never had it. What Python had was three smaller defects in the same code:
 
 - `verify_chain_head_attestation` let that `struct.error` escape a function documented to return
   `False` on any tamper, so an out-of-range length **crashed** a caller instead of being rejected. It
-  now returns `False` (`python/seam_sdk/crypto.py:1341-1467`).
+  now returns `False` (`python/seam_sdk/crypto.py:1329-1455`).
 - `attested_len`, `attested_at` and `digest_schema` are now required to be `int`. Previously
   `True` was digested as `1` (`bool` subclasses `int`) and `5.0` raised `struct.error` — a *third*
   answer from a function that should only ever give two. Both now raise `TypeError`.
@@ -1064,7 +1064,10 @@ pre-change implementations and the new ones over the same 16 signed tokens
 | `{...}` or `[2000000000]` | refused | refused | **valid** | refused |
 | `null`, absent, `0`, `-1` | refused | refused | refused | refused |
 
-Go's rule is now normative in all five: **`exp` must be a JSON number**, truncated toward zero to
+> **Replaced by §11.** The table and the rule below describe the versions before §11. Today every
+> reader applies the runtime's rule: a whole-number `exp`, with 30 seconds of clock skew.
+
+Go's rule became normative in all five: **`exp` must be a JSON number**, truncated toward zero to
 whole seconds, and the token is expired iff `now >= trunc(exp)`. Go was adopted rather than either of
 the two that changed because Java and Kotlin already implemented it — a standing 3-of-5 majority —
 and because it is the strictest, which is the safe direction for a token verifier.
@@ -1115,7 +1118,7 @@ writes without thinking about it.
 
 The guard is a rule, not a denylist: an object is accepted iff its prototype is a root — `null`, or
 something whose own prototype is `null` (`function isPlainObject(v: object): boolean {`,
-`ts/src/crypto.ts:891`). An enumeration of
+`ts/src/crypto.ts:905`). An enumeration of
 `Date | Map | Set | ...` is only correct until the next exotic type. Testing the prototype chain's
 *depth* rather than `proto === Object.prototype` is also what keeps objects from other realms (`vm`
 contexts, iframes) working — they have their own `Object.prototype`, and an identity check would
@@ -1248,6 +1251,43 @@ pins to one number and refuses an upper bound, so neither half can drift alone.
 tested.
 
 ---
+
+## 11. Every reader refuses what the runtime refuses
+
+The runtime's own rule decides here. Where the runtime has no rule, the stricter reading is taken. All six
+readers give the same verdict on every case in `conformance/v7/commitment_proof_cases.json` and
+`conformance/tct_exp_extended.json`. No digest and no emitted byte changed.
+
+### Token times and token version
+
+| claim | before | now |
+|---|---|---|
+| `exp` | five SDKs: any JSON number, cut to whole seconds, expired from `exp` on | a whole number written as an integer; expired once `exp` is more than 30 seconds in the past |
+| `iat` | not checked, except by `seam-verify` | a whole number written as an integer; at most 30 seconds in the future |
+| `ver` | not checked, except by `seam-verify` | exactly `aitp/0.3` |
+
+**What this costs you:** a token with `"exp": 1700000000.5` or `"exp": 1.7e9` is refused. A token stays valid
+for 30 seconds longer than before, as at the runtime. A test that verifies a token at a clock before its `iat`
+now gets a refusal.
+
+### Commitment proofs
+
+| input | now |
+|---|---|
+| a v7 proof without `gate_v2` or `env` | refused |
+| `env` that is not `sandbox` or `live`, or not the environment the decision id names | refused |
+| a proof without `explanation_digest`, or with an empty one | refused |
+| `selection` in the other document's form | refused: a REST proof carries an object, a bundle carries lowercase hex |
+| the same member twice in one JSON object | refused |
+| uppercase hex, padded base64url, whitespace inside either | refused |
+| a number that would have to be rounded | refused |
+| a signature or a key that only the loose Ed25519 check accepts | refused |
+| v5 or v6 voter records that do not verify | refused |
+
+**What this costs you:** the runtime writes none of these forms. A proof you copied out of a REST answer
+unchanged still verifies. If you rebuild a proof yourself, keep `explanation_digest` and write hex in lowercase.
+In TypeScript, pass the proof as text or bytes where you can: once it is parsed, a doubled name and `1.0` are
+no longer visible.
 
 ## Changing this document
 

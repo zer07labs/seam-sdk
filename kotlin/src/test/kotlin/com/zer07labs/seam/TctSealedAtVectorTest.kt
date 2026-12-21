@@ -23,8 +23,15 @@ class TctSealedAtVectorTest {
         val k = vectorRows(s, "cases").named(v["over"] as String)
         val issuer = s["issuer_aid"] as String
         val jws = k["signed_artifact"] as String
-        val c = commitmentFromJson(k["commitment"] as Map<String, Any?>).copy(trailers = unhex(k["trailers"]))
-        assertTrue(SeamCrypto.verifyTct(issuer, jws, c, 0), "control")
+        // The v6 vector's entries carry no voter records, so its token is read with their digest alone.
+        val c = commitmentFromJson(k["commitment"] as Map<String, Any?>).let {
+            it.copy(
+                trailers = unhex(k["trailers"]),
+                explanation = null,
+                explanationDigest = SeamCrypto.explanationDigest(it.explanation!!),
+            )
+        }
+        assertTrue(SeamCrypto.verifyTct(issuer, jws, c, 1_800_000_000L), "control")
 
         val rows = vectorRows(v, "cases")
         val names = rows.map { it["name"] as String }.toSet()
@@ -46,14 +53,14 @@ class TctSealedAtVectorTest {
             val arg = if (ms > longMax) ms.toLong() else ms.longValueExact()
             assertEquals(
                 row["expect"] == "verified",
-                SeamCrypto.verifyTctSealedAt(issuer, jws, c, 0, row["decision_id"] as String, arg),
+                SeamCrypto.verifyTctSealedAt(issuer, jws, c, 1_800_000_000L, row["decision_id"] as String, arg),
                 row["name"] as String,
             )
         }
         val id = v["decision_id"] as String
-        assertFalse(SeamCrypto.verifyTctSealedAt(issuer, jws, c, 0, id, -1L))
+        assertFalse(SeamCrypto.verifyTctSealedAt(issuer, jws, c, 1_800_000_000L, id, -1L))
         val ok = (s["seal_ms"] as Number).toLong()
-        assertTrue(SeamCrypto.verifyTctSealedAt(issuer, jws, c, 0, id, ok), "the verified row")
+        assertTrue(SeamCrypto.verifyTctSealedAt(issuer, jws, c, 1_800_000_000L, id, ok), "the verified row")
     }
 
     @Suppress("UNCHECKED_CAST")

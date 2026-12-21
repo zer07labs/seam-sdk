@@ -269,7 +269,7 @@ func TestV7EverySignedTokenVerifiesAndNamesItsDecision(t *testing.T) {
 	}
 	for _, c := range v.V7Signed {
 		t.Run(c.Name, func(t *testing.T) {
-			env, err := readTCTEnvelope(v.IssuerAID, c.SignedArtifact, 0)
+			env, err := readTCTEnvelope(v.IssuerAID, c.SignedArtifact, vectorNowS)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -300,7 +300,7 @@ func TestV7AV6TokenReexpressedStillSelectsV6(t *testing.T) {
 		t.Fatalf("%d records", len(v.V6Reexpressed))
 	}
 	for _, c := range v.V6Reexpressed {
-		env, err := readTCTEnvelope(v.IssuerAID, c.SignedArtifact, 0)
+		env, err := readTCTEnvelope(v.IssuerAID, c.SignedArtifact, vectorNowS)
 		if err != nil {
 			t.Fatalf("%s: %v", c.Name, err)
 		}
@@ -313,6 +313,6 @@ func TestV7AV6TokenReexpressedStillSelectsV6(t *testing.T) {
 func TestAnotherIssuerRefusesTheEnvelope(t *testing.T) {
 	var v v7SignedVector
 	readConformance(t, "v7/commitment_digest_v7_signed_vector.json", &v)
-	_, err := readTCTEnvelope("aid:pubkey:wFDFY3pE-oYp__PMzOIwDLNipj2Z2V_FQUUmb0MyRFo", v.V7Signed[0].SignedArtifact, 0)
+	_, err := readTCTEnvelope("aid:pubkey:wFDFY3pE-oYp__PMzOIwDLNipj2Z2V_FQUUmb0MyRFo", v.V7Signed[0].SignedArtifact, vectorNowS)
 	assertRule(t, err, "seal_key_cert_unverified", "other issuer")
 }

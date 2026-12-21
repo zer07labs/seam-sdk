@@ -6,11 +6,9 @@
 // Code that runs at load here uses this file's own values and the leaf modules only; what comes from
 // `crypto.ts` is used inside function bodies, because the two modules import each other.
 
-import { ed25519 } from "@noble/curves/ed25519";
 import { sha256 } from "@noble/hashes/sha256";
 import {
   I64_MAX,
-  b64urlDecode,
   b64urlDecodeStrict,
   b64urlNoPad,
   concat,
@@ -18,7 +16,7 @@ import {
   enc,
   frame,
   isJsonObject,
-  parseJsonNoDuplicates,
+  parseJsonStrict,
   utf8Field,
 } from "./bytes.js";
 import { CommitmentRefusedError, refuse } from "./commitment_refused.js";
@@ -28,8 +26,11 @@ import {
   COMMITMENT_EXT_KEY,
   FLOW_ENVS,
   SEAL_KEY_CERT_EXT_KEY,
+  TCT_CLOCK_SKEW_S,
+  TCT_VER,
   commitmentDigestUnder,
   commitmentVotersFailure,
+  ed25519VerifyStrict,
   explanationDigest,
   sealAid,
   selectionBody,
@@ -41,13 +42,14 @@ import {
   verifySelection,
   type Commitment,
   type CommitmentDigestVersion,
+  type TrailerScheme,
   type DigestBytes,
   type FlowEnv,
   type VerifyTctOptions,
 } from "./crypto.js";
 import { factsOf } from "./gate_facts.js";
 import { checkSealKind, decodeGateSealBody, gateSealDigest, type GateSealBody } from "./gate_v3.js";
-import { InvalidDecisionIdError, parseDecisionId } from "./ids.js";
+import { InvalidDecisionIdError, parseDecisionId, type DecisionIdV2 } from "./ids.js";
 import { checkPersonRoute, type PersonRoute } from "./person_decision.js";
 
 /** Domain tag of `seam-commitment-digest:v5` (field 0). */
@@ -229,8 +231,9 @@ interface DigestRow {
   fields: readonly Field[];
   /** The digest of a served record. `personReader` is `true` when the caller runs the person rules. */
   served: (c: Commitment, personReader: boolean) => string;
-  /** Whether the record carries a Gate seal body (v2 or v3), and with it a seal kind. */
-  sealBody: boolean;
+  /** Whether the record carries `gate_v2` (a Gate seal body, v2 or v3) and its `env`. Both are then required,
+   * and refused under any other version. */
+  gateV2AndEnv: boolean;
 }
 
 const ROWS: Readonly<Record<CommitmentDigestVersion, DigestRow>> = {
@@ -239,27 +242,31 @@ const ROWS: Readonly<Record<CommitmentDigestVersion, DigestRow>> = {
     namedInStatement: false,
     fields: V5_FIELDS,
     served: servedV5,
-    sealBody: false,
+    gateV2AndEnv: false,
   },
   v6: {
     domain: COMMITMENT_DIGEST_DOMAIN_V6,
     namedInStatement: true,
     fields: V6_FIELDS,
     served: servedV6,
-    sealBody: false,
+    gateV2AndEnv: false,
   },
   v7: {
     domain: COMMITMENT_DIGEST_DOMAIN_V7,
     namedInStatement: true,
     fields: V7_FIELDS,
     served: (c, personReader) => commitmentDigestV7(v7Projected(c, personReader)),
-    sealBody: true,
+    gateV2AndEnv: true,
   },
 };
 
 export function isDigestVersion(v: unknown): v is CommitmentDigestVersion {
   return typeof v === "string" && Object.prototype.hasOwnProperty.call(ROWS, v);
 }
+
+/** Whether a record of this version carries `gate_v2` and its `env`. */
+export const carriesGateV2AndEnv = (version: CommitmentDigestVersion): version is Exclude<CommitmentDigestVersion, TrailerScheme> =>
+  ROWS[version].gateV2AndEnv;
 
 /** The digest (hex) of one row: `sha256(F(domain) ‖ field 1 ‖ field 2 ‖ …)`. */
 export function hashRow(version: CommitmentDigestVersion, x: DigestInput): string {
@@ -328,7 +335,7 @@ export function commitmentDigestV7(c: Commitment): string {
  * for a caller that also runs {@link checkContent}. */
 export function tctCommitmentDigest(version: CommitmentDigestVersion, c: Commitment, personReader = false): string {
   const row = ROWS[version];
-  if (!row.sealBody && present(c.gate_v2)) refuse("gate_body_v2_outside_v7");
+  if (!row.gateV2AndEnv && present(c.gate_v2)) refuse("gate_body_v2_outside_v7");
   return row.served(c, personReader);
 }
 
@@ -364,15 +371,36 @@ function under<T>(rule: string, f: () => T): T {
   }
 }
 
-/** The payload of a sealed commitment's token, once everything but its statement holds: the certificate under
- * the pinned issuer, the signature under the certified seal key, the header, the self-attestation, the
- * window, the expiry, the grant and the exact `ext` members. Throws {@link CommitmentRefusedError}. */
-export function tctEnvelope(issuerAid: string, tctJws: string, nowS?: number): Record<string, unknown> {
+/** A JSON integer within i64, digit for digit, or a refusal. A `JsonReal` such as `1.0` is not one. */
+function i64Member(v: unknown, rule: string): bigint {
+  const n = typeof v === "bigint" ? v : typeof v === "number" && Number.isSafeInteger(v) ? BigInt(v) : refuse(rule);
+  return n >= -I64_MAX - 1n && n <= I64_MAX ? n : refuse(rule);
+}
+
+/** The verification time in whole seconds, as an integer: the caller's, or this machine's clock. */
+function clockSeconds(nowS: number | undefined): bigint {
+  const now = nowS ?? Date.now() / 1000;
+  return typeof now === "number" && Number.isFinite(now) ? BigInt(Math.floor(now)) : refuse("tct_expired", "the clock is not a number");
+}
+
+/** What {@link tctEnvelope} read from a token that holds. */
+export interface TctEnvelope {
+  /** The statement under {@link COMMITMENT_EXT_KEY}. */
+  statement: Record<string, unknown>;
+  /** The second the token says it was signed. */
+  iat: bigint;
+  jti: unknown;
+}
+
+/** Read a sealed commitment's token, once everything but its statement holds: three strict base64url segments,
+ * the certificate under the pinned issuer, the strict signature under the certified seal key, the header, the
+ * version, the self-attestation, the certificate window, the two times, the grant and the exact `ext` members.
+ * Throws {@link CommitmentRefusedError}. */
+export function tctEnvelope(issuerAid: string, tctJws: string, nowS?: number): TctEnvelope {
   const parts = tctJws.split(".");
-  if (parts.length !== 3) refuse("tct_not_compact_jws");
-  const [h, p, s] = parts;
-  const parse = (b64: string) => under("tct_unverified", () => parseJsonNoDuplicates(Buffer.from(b64, "base64url").toString()));
-  const payload = parse(p);
+  if (parts.length !== 3 || parts.some((x) => x === "")) refuse("tct_not_compact_jws");
+  const [headerRaw, payloadRaw, sig] = under("tct_segment_not_base64url", () => parts.map(b64urlDecodeStrict));
+  const payload = under("tct_payload_shape", () => parseJsonStrict(payloadRaw));
   // S-4 (1) + (2): the seal-key certificate, read from the not-yet-verified payload (the signer is
   // only known once the certificate names it), verified under the PINNED issuer it must name.
   if (!isJsonObject(payload) || !isJsonObject(payload.ext)) return refuse("tct_payload_shape");
@@ -381,63 +409,38 @@ export function tctEnvelope(issuerAid: string, tctJws: string, nowS?: number): R
   const cert = verifySealKeyCert(issuerAid, member.cert, member.sig);
   if (cert === null) return refuse("seal_key_cert_unverified");
   // (3) the token is a self-attestation by the certified seal key.
-  // zip215:false → RFC 8032 strictness, matching the Python/Rust verifiers (no non-canonical sigs).
-  const signed = under("tct_unverified", () =>
-    ed25519.verify(b64urlDecode(s), enc.encode(`${h}.${p}`), cert.sealPk, { zip215: false }),
-  );
-  if (!signed) refuse("tct_unverified");
-  const header = parse(h);
-  if (!isJsonObject(header)) return refuse("tct_unverified");
-  if (header.alg !== "EdDSA" || header.typ !== "aitp-tct+jwt") refuse("tct_header");
+  if (!ed25519VerifyStrict(sig, enc.encode(`${parts[0]}.${parts[1]}`), cert.sealPk)) refuse("tct_unverified");
+  const header = under("tct_header", () => parseJsonStrict(headerRaw));
+  if (!isJsonObject(header) || header.alg !== "EdDSA" || header.typ !== "aitp-tct+jwt") refuse("tct_header");
+  if (payload.ver !== TCT_VER) refuse("tct_ver");
   if (!(payload.iss === payload.sub && payload.sub === payload.aud && payload.aud === sealAid(cert.sealPk)))
     refuse("tct_subject");
   if (!isJsonObject(payload.cnf) || payload.cnf.jkt !== ed25519Jkt(cert.sealPk)) refuse("tct_cnf");
-  // (4) `iat` is a JSON integer and `not_before_ms ≤ iat·1000 ≤ not_after_ms`, no grace. A JS number is
-  // exact only within ±2^53, so an `iat` beyond `Number.MAX_SAFE_INTEGER` (≈ year 285 million) is
-  // refused rather than rounded; the runtime's i64 bound is wider, and no real token gets near either.
-  const iat = payload.iat;
-  if (typeof iat !== "number" || !Number.isSafeInteger(iat)) return refuse("tct_iat");
-  const t = BigInt(iat) * 1000n;
+  // (4) `iat` is a JSON integer and `not_before_ms ≤ iat·1000 ≤ not_after_ms`, no grace.
+  const iat = i64Member(payload.iat, "tct_iat");
+  const t = iat * 1000n;
   if (t > I64_MAX || t < -I64_MAX - 1n) refuse("tct_iat");
   if (!(cert.notBeforeMs <= t && t <= cert.notAfterMs)) refuse("tct_iat_outside_cert_window");
-  const now = nowS ?? Math.floor(Date.now() / 1000);
-  // `exp` must be a JSON NUMBER, and is truncated to whole seconds before the comparison. Both
-  // halves are load-bearing, and neither was true here before:
-  //
-  //   * `now >= payload.exp` let JS coerce. A string `exp` compares by numeric coercion, so
-  //     `"1e10"` and `"10000000000"` were both ACCEPTED — Go's `payload["exp"].(float64)` and
-  //     Java's `instanceof Number` refuse a string outright. Worse, `true` coerces to `1`: at any
-  //     `now` below 1 the token VERIFIED. That last one is invisible at a realistic clock, which
-  //     is why the shared vector pins `now = 0`.
-  //   * the comparison was float-precise, so `exp = N + 0.5` was still valid at `now = N` while
-  //     every other shim had already expired it. Go's comment calls this out by name: a
-  //     float-precise compare "would accept it and drift from the shims".
-  //
-  // Go's rule is normative because Java and Kotlin already implement it, making it the 3-of-5
-  // majority; it is the only one with a written rationale; and it is the strictest, which is the
-  // safe direction for a token verifier. See DECISIONS.md.
-  const exp = payload.exp;
-  if (typeof exp !== "number" || !Number.isFinite(exp)) return refuse("tct_exp");
-  // Bounded to int64 because the normative rule is: Go's `int64(exp)` is implementation-defined
-  // when the value does not fit, and `exp: 1e300` verified on arm64 (saturating to MaxInt64) while
-  // amd64 refused the identical token. JavaScript has no such hazard — `Math.trunc` is total — so
-  // this bound buys TypeScript nothing alone. It is here so all five SDKs answer the same thing.
-  // 2^63 is exactly representable as a double, so the comparison is exact.
-  if (exp >= 9223372036854775808 || exp < -9223372036854775808) refuse("tct_exp");
-  if (!(now < Math.trunc(exp))) refuse("tct_expired"); // RFC 7519: reject at/after expiry
+  // `exp` is an integer as `iat` is: never a string, never a fraction, never rounded. Both times allow the
+  // clock difference the runtime allows.
+  const exp = i64Member(payload.exp, "tct_exp");
+  const now = clockSeconds(nowS);
+  if (iat > now + TCT_CLOCK_SKEW_S) refuse("tct_not_yet_valid");
+  if (exp < now - TCT_CLOCK_SKEW_S) refuse("tct_expired");
   const grants = payload.grants;
   if (!Array.isArray(grants) || grants.length !== 1 || grants[0] !== ATTESTATION_GRANT) refuse("tct_grants");
   // Exactly the statement and the certificate member: no other namespace (this verifier's older,
   // stricter rule, kept under S-4).
-  if (Object.keys(ext).length !== 2 || !isJsonObject(ext[COMMITMENT_EXT_KEY])) refuse("tct_ext_members");
-  return payload;
+  const statement = ext[COMMITMENT_EXT_KEY];
+  if (Object.keys(ext).length !== 2 || !isJsonObject(statement)) return refuse("tct_ext_members");
+  return { statement, iat, jti: payload.jti };
 }
 
 /** Whether `jti` names `decisionId` at some millisecond of the second `iat`. The seal time itself is not in
  * the token, so a reader that holds only the decision id looks for it here. */
-export function namesDecision(decisionId: string, iat: number, jti: unknown): boolean {
+export function namesDecision(decisionId: string, iat: bigint, jti: unknown): boolean {
   for (let k = 0n; k < 1000n; k++) {
-    const ms = BigInt(iat) * 1000n + k;
+    const ms = iat * 1000n + k;
     if (ms >= 0n && ms <= I64_MAX && tctJti(decisionId, ms) === jti) return true;
   }
   return false;
@@ -445,15 +448,21 @@ export function namesDecision(decisionId: string, iat: number, jti: unknown): bo
 
 // ── the record's own content ─────────────────────────────────────────────────────────────────────────
 
-/** The `[tenant, session]` a v2 decision id names, or `null` for any other id. */
-function sessionOf(decisionId: string): readonly [tenant: string, sessionId: string] | null {
+/** A v2 decision id parsed, or `null` for any other id. */
+function decisionIdV2(decisionId: string): DecisionIdV2 | null {
   try {
     const p = parseDecisionId(decisionId);
-    return "form" in p && p.form === 2 ? [p.tenant, p.sessionId] : null;
+    return "form" in p && p.form === 2 ? p : null;
   } catch (e) {
     if (e instanceof InvalidDecisionIdError) return null;
     throw e;
   }
+}
+
+/** The env of a record that carries one is the chain's, never the record's word for it: its decision id is a v2
+ * id, and the placement in that id names the env. */
+export function checkEnvIsThePlacements(version: CommitmentDigestVersion, c: Commitment, decisionId: string): void {
+  if (carriesGateV2AndEnv(version) && decisionIdV2(decisionId)?.env !== c.env) refuse("env_not_the_placements");
 }
 
 /** The checks on a record whose digest is already verified: its voter records, its Gate seal kind, the person
@@ -467,7 +476,8 @@ export function checkContent(
   opts: { decision?: readonly [tenant: string, sessionId: string]; namespace?: string | null } = {},
 ): { gate: GateSealBody | null; route: PersonRoute } {
   const entries = c.explanation ?? [];
-  const named = bound === null ? null : sessionOf(bound);
+  const id = bound === null ? null : decisionIdV2(bound);
+  const named = id === null ? null : ([id.tenant, id.sessionId] as const);
   const asked = opts.decision;
   // Two names for one decision must agree, or one of them is for another record.
   if (named !== null && asked !== undefined && (named[0] !== asked[0] || named[1] !== asked[1])) refuse("WrongDecision");
@@ -478,7 +488,7 @@ export function checkContent(
   });
   if (voters !== null) refuse(voters);
   const gate =
-    ROWS[version].sealBody && present(c.gate_v2) ? decodeGateSealBody(digestBytes(c.gate_v2, "gate_v2")) : null;
+    ROWS[version].gateV2AndEnv && present(c.gate_v2) ? decodeGateSealBody(digestBytes(c.gate_v2, "gate_v2")) : null;
   if (gate !== null && bound !== null && gate.seal_kind !== null && gate.seal_kind !== "person_decided") {
     const facts = factsOf(gate);
     if (facts !== null) checkSealKind(gate.seal_kind, bound, gate.unit_ref, c.action, facts);
@@ -504,26 +514,24 @@ export function verifyTctAsked(
 ): boolean {
   // Any malformed/forged input must fail closed (return false), never throw.
   try {
-    const payload = tctEnvelope(issuerAid, tctJws, nowS);
-    const iat = payload.iat as number;
+    const { statement: stmt, iat, jti } = tctEnvelope(issuerAid, tctJws, nowS);
     // Evidence grade (S-4 + P4): iat is the chained seal second and jti names the chained record. The
     // two inputs travel together; one without the other is a caller error, refused closed.
     if ((opts?.sealedAtMs === undefined) !== (opts?.decisionId === undefined)) return false;
     if (opts?.sealedAtMs !== undefined) {
-      if (!iatIsSealSecond(BigInt(iat), opts.sealedAtMs)) return false;
+      if (!iatIsSealSecond(iat, opts.sealedAtMs)) return false;
       if (typeof opts.decisionId !== "string") return false;
-      if (payload.jti !== tctJti(opts.decisionId, opts.sealedAtMs)) return false;
+      if (jti !== tctJti(opts.decisionId, opts.sealedAtMs)) return false;
     }
-    const stmt = (payload.ext as Record<string, unknown>)[COMMITMENT_EXT_KEY] as Record<string, unknown>;
     // Flows W2 (A18): the statement selects ONE version, and the digest is recomputed under that version
     // only, never both and never as a fallback.
     const version = selectFromStatementObject(stmt);
-    if (ROWS[version].sealBody) {
+    if (ROWS[version].gateV2AndEnv) {
       // Missing entries read as none, so a record cannot hide an entry by publishing only the digest.
       const c: Commitment = { ...commitment, explanation: commitment.explanation ?? [] };
       if (stmt.commitment_digest !== tctCommitmentDigest(version, c, true)) return false;
       const bound = opts?.decisionId ?? askedDecisionId;
-      if (bound !== undefined && !namesDecision(bound, iat, payload.jti)) return false;
+      if (bound !== undefined && !namesDecision(bound, iat, jti)) return false;
       checkContent(version, c, issuerAid, bound ?? null, { decision: opts?.decision });
       return true;
     }

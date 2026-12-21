@@ -17,6 +17,8 @@ bytes as JSON integer arrays, ``gate_v2`` = the exact Gate body v2/v3, ``env`` =
 
 from __future__ import annotations
 
+import base64
+import re
 from dataclasses import dataclass
 from typing import Any, Optional
 
@@ -29,8 +31,10 @@ from .crypto import (
     CommitmentRefused,
     _commitment_explanation_digest,
     _commitment_voters_failure,
+    _COMMITMENT_VERSIONS,
     _select_statement_version,
     _selection_block,
+    _strict_json,
     _tct_commitment_digest,
     _tct_envelope,
     tct_jti,
@@ -46,6 +50,8 @@ __all__ = [
 
 _I64_MAX = 2**63 - 1
 _U64_MAX = 2**64 - 1
+_U32_MAX = 2**32 - 1
+_DECIMAL = re.compile(r"0|[1-9][0-9]{0,19}")
 
 
 class CommitmentProofRefused(CommitmentRefused):
@@ -73,7 +79,9 @@ class CommitmentProofReport:
     person_action: Optional[str] = None
 
 
-def _bytes(v: Any, name: str, *, hex_ok: bool = True) -> Optional[bytes]:
+def _bytes(v: Any, name: str) -> Optional[bytes]:
+    """A byte member as seam-verify reads it: a JSON array of byte integers, or standard base64 (padded,
+    canonical). Never hex: only the Gate body is hex, in :func:`_gate_bytes`."""
     if v is None:
         return None
     if isinstance(v, (bytes, bytearray, memoryview)):
@@ -82,18 +90,28 @@ def _bytes(v: Any, name: str, *, hex_ok: bool = True) -> Optional[bytes]:
         if not all(
             isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= 255 for x in v
         ):
-            raise CommitmentProofRefused(
-                "proof_malformed", f"{name} is not a byte array"
-            )
+            raise _malformed(f"{name} is not a byte array")
         return bytes(v)
-    if isinstance(v, str) and hex_ok:
+    if isinstance(v, str):
         try:
-            return bytes.fromhex(v)
+            raw = base64.b64decode(v.encode("ascii"), validate=True)
         except ValueError:
-            raise CommitmentProofRefused(
-                "proof_malformed", f"{name} is not hex"
-            ) from None
-    raise CommitmentProofRefused("proof_malformed", f"{name} is not bytes")
+            raise _malformed(f"{name} is not base64") from None
+        if base64.b64encode(raw).decode("ascii") != v:
+            raise _malformed(f"{name} is not canonical base64")
+        return raw
+    raise _malformed(f"{name} is not bytes")
+
+
+def _gate_bytes(v: Any, name: str) -> Optional[bytes]:
+    """A Gate body: bytes, a byte array, lowercase hex, or ``{"body": <byte member>}``."""
+    if isinstance(v, str):
+        if len(v) % 2 or any(c not in "0123456789abcdef" for c in v):
+            raise _malformed(f"{name} is not lowercase hex")
+        return bytes.fromhex(v)
+    if isinstance(v, dict):
+        return _bytes(v.get("body"), f"{name}.body") or b""
+    return _bytes(v, name)
 
 
 def _word(v: Any, prefix: str) -> Any:
@@ -125,10 +143,13 @@ def _opt_text(obj: dict, key: str) -> Optional[str]:
 
 
 def _u64(obj: dict, key: str) -> int:
-    """An unsigned 64-bit member: a JSON integer (never a bool, float or string); absent is 0."""
+    """An unsigned 64-bit member: a JSON integer, or its canonical decimal text (protobuf JSON writes a
+    64-bit integer so); never a bool or a float. Absent is 0."""
     v = obj.get(key)
     if v is None:
         return 0
+    if isinstance(v, str) and _DECIMAL.fullmatch(v):
+        v = int(v)
     if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= _U64_MAX:
         raise _malformed(f"{key} is not an unsigned 64-bit integer")
     return v
@@ -176,11 +197,61 @@ def _entry(e: Any) -> dict:
     }
 
 
+def _u32(obj: dict, key: str) -> int:
+    n = _u64(obj, key)
+    if n > _U32_MAX:
+        raise _malformed(f"{key} is not an unsigned 32-bit integer")
+    return n
+
+
+def _list(obj: dict, key: str, of: type) -> list:
+    """An array member whose items are all ``of``; absent is empty."""
+    v = obj.get(key)
+    if v is None:
+        return []
+    if not isinstance(v, list) or not all(isinstance(x, of) for x in v):
+        raise _malformed(f"{key} is not an array of its type")
+    return v
+
+
+def _selection(v: Any) -> Optional[dict]:
+    """The selection block of a proof: the ``SelectionRecord`` object. The canonical body as hex is the
+    evidence bundle's form, not a proof's. Unknown members are ignored, as seam-verify does."""
+    if v is None:
+        return None
+    if not isinstance(v, dict):
+        raise _malformed("selection is not an object")
+    rules = _bytes(v.get("rules_digest"), "rules_digest") or b""
+    if len(rules) != 32:
+        raise _malformed("rules_digest is not 32 bytes")
+    return {
+        "rule": _text(v, "rule"),
+        "rule_version": _u32(v, "rule_version"),
+        "default_weight": _u32(v, "default_weight"),
+        "weights": [
+            {"participant": _text(w, "participant"), "weight": _u32(w, "weight")}
+            for w in _list(v, "weights", dict)
+        ],
+        "tie": _text(v, "tie"),
+        "abstention": _text(v, "abstention"),
+        "min_ballots": _u32(v, "min_ballots"),
+        "policy_version": _text(v, "policy_version"),
+        "rules_digest": rules,
+        "participants": _list(v, "participants", str),
+        "on_behalf_of": _list(v, "on_behalf_of", str),
+        "context": [
+            {"ctx_ref": _text(x, "ctx_ref"), "content_hash": _text(x, "content_hash")}
+            for x in _list(v, "context", dict)
+        ],
+        "winner_proposal_id": _text(v, "winner_proposal_id"),
+    }
+
+
 def _commitment_of(c: dict) -> dict:
     """seamd's proof JSON as the dict the digest, voter and route checks read. Every member is type-checked
     (``proof_malformed``). The entries are mandatory: an absent or ``null`` ``explanation`` is the EMPTY
     explanation, as seam-verify reads it, so the published ``explanation_digest`` must then be the empty
-    one; it is never trusted alone (stripping the entries would hide a ``person_decision`` entry)."""
+    one. That digest is mandatory (``explanation_digest_missing``) and never trusted alone (stripping the entries would hide a ``person_decision`` entry)."""
     if not isinstance(c, dict):
         raise _malformed("the commitment is not an object")
     entries = c.get("explanation")
@@ -191,9 +262,9 @@ def _commitment_of(c: dict) -> dict:
     env = c.get("env")
     if env is not None and not isinstance(env, str):
         raise _malformed("env is not a string")
-    selection = c.get("selection")
-    if selection is not None and not isinstance(selection, (str, list, dict)):
-        raise _malformed("selection is not a selection body")
+    published = _bytes(c.get("explanation_digest"), "explanation_digest")
+    if not published:
+        raise CommitmentProofRefused("explanation_digest_missing")
     return {
         "id": _text(c, "id", required=True),
         "action": _text(c, "action", required=True),
@@ -202,15 +273,14 @@ def _commitment_of(c: dict) -> dict:
         "trust_basis": _text(c, "trust_basis", required=True),
         "supersedes": _opt_text(c, "supersedes"),
         "committer": _text(c, "committer"),
-        "explanation_digest": _bytes(c.get("explanation_digest"), "explanation_digest")
-        or None,
+        "explanation_digest": published,
         "explanation": [_entry(e) for e in entries],
         "governing_doc_sha256": _bytes(
             c.get("governing_doc_sha256"), "governing_doc_sha256"
         ),
-        "selection": selection,
-        "gate_body": _bytes(c.get("gate"), "gate"),
-        "gate_v2": _bytes(c.get("gate_v2"), "gate_v2"),
+        "selection": _selection(c.get("selection")),
+        "gate_body": _gate_bytes(c.get("gate"), "gate"),
+        "gate_v2": _gate_bytes(c.get("gate_v2"), "gate_v2"),
         "env": env,
     }
 
@@ -224,6 +294,17 @@ def _names_decision(decision_id: str, iat: int, jti: Any) -> bool:
         if 0 <= ms <= _I64_MAX and tct_jti(decision_id, ms) == jti:
             return True
     return False
+
+
+def _check_env_is_the_placements(env: str, decision_id: str) -> None:
+    """The env is the chain's, never the proof's word for it: a v7 record's decision id is a v2 id, and
+    its placement names the env."""
+    try:
+        parsed = parse_decision_id(decision_id)
+    except InvalidDecisionIdError:
+        parsed = None
+    if not isinstance(parsed, DecisionIdV2) or parsed.env != env:
+        raise CommitmentProofRefused("env_not_the_placements")
 
 
 def _check_content(
@@ -260,7 +341,7 @@ def _check_content(
         raise CommitmentProofRefused(failure)
 
     gate = None
-    if version == "v7":
+    if _COMMITMENT_VERSIONS[version].gate_sealed:
         gate = decode_gate_seal_body(c["gate_v2"])
         kind = gate.seal_kind
         # Kind 6 is cross-checked inside the reader rule; the others here, when the block reads.
@@ -285,6 +366,7 @@ def _check_content(
 
 
 def _verify_v7_statement(
+    version: str,
     digest: str,
     commitment: dict,
     issuer_aid: str,
@@ -296,11 +378,11 @@ def _verify_v7_statement(
     """:func:`verify_tct`'s v7 half, by this reader's own checks. Refuses by raising or ``False``."""
     # Entries left out are the empty explanation, so a person_decision entry cannot be stripped.
     c = {**commitment, "explanation": commitment.get("explanation") or []}
-    if digest != _tct_commitment_digest("v7", c, person_reader=True):
+    if digest != _tct_commitment_digest(version, c, person_reader=True):
         return False
     if decision_id is not None and not _names_decision(decision_id, iat, jti):
         return False
-    _check_content("v7", c, issuer_aid, decision_id, decision=decision)
+    _check_content(version, c, issuer_aid, decision_id, decision=decision)
     return True
 
 
@@ -309,7 +391,7 @@ _crypto._verify_v7_statement = _verify_v7_statement
 
 def verify_commitment_proof(
     issuer_aid: str,
-    proof: dict,
+    proof: dict | str | bytes,
     *,
     decision_id: Optional[str] = None,
     namespace: Optional[str] = None,
@@ -319,13 +401,17 @@ def verify_commitment_proof(
     commitment object) against the PINNED ``issuer_aid``, offline. Returns a
     :class:`CommitmentProofReport`; raises :class:`CommitmentProofRefused` naming the first rule broken.
 
+    Pass the response's own JSON text (``str`` or ``bytes``) where you have it: it is then parsed strictly,
+    and a doubled member name is refused, which a parser that keeps the last one hides.
+
     ``decision_id`` is the decision the caller expects this record to be (e.g. the id it committed
     under). It is bound only when the verified TCT's ``jti`` names it at one millisecond of its ``iat``
     second, else ``record_v7_decision_binding``; it then scopes the voter records to its session and
     rebuilds a person's decision. Without it a ``person_decided`` seal is refused
     (``seal_person_decided_unchecked``): a reader never reads kind 6 without rebuilding the person's
     ``content``. ``namespace`` (SDK addition) additionally binds a person decision's record namespace.
-    ``now_s`` is the clock for the TCT's ``exp`` (default: now).
+    With it, a v7 record's ``env`` must be the one the id's placement names (``env_not_the_placements``).
+    ``now_s`` is the clock for the TCT's ``iat`` and ``exp`` (default: now), each with the runtime's 30 s.
 
     Every malformed input (a member of the wrong JSON type, an out-of-range integer, an unreadable Gate
     body) is refused, as ``proof_malformed`` when no more specific rule names it: never a raw exception."""
@@ -349,6 +435,11 @@ def _verify_commitment_proof(
     namespace: Optional[str],
     now_s: Optional[int],
 ) -> CommitmentProofReport:
+    if isinstance(proof, (str, bytes)):
+        try:
+            proof = _strict_json(proof)
+        except ValueError as e:
+            raise _malformed(str(e)) from None
     if not isinstance(proof, dict):
         raise _malformed("the proof is not an object")
     if now_s is not None and (isinstance(now_s, bool) or not isinstance(now_s, int)):
@@ -365,17 +456,10 @@ def _verify_commitment_proof(
     else:
         root = proof
     c = _commitment_of(root)
-    sa = root.get("signed_artifact")
-    tct = (
-        sa
-        if isinstance(sa, str)
-        else (_bytes(sa, "signed_artifact", hex_ok=False) or b"")
-    )
-    if isinstance(tct, bytes):
-        try:
-            tct = tct.decode("utf-8")
-        except UnicodeDecodeError:
-            raise CommitmentProofRefused("tct_not_compact_jws") from None
+    try:
+        tct = (_bytes(root.get("signed_artifact"), "signed_artifact") or b"").decode()
+    except UnicodeDecodeError:
+        raise CommitmentProofRefused("tct_not_compact_jws") from None
     if not tct:
         raise CommitmentProofRefused("signed_artifact_missing")
     try:
@@ -409,6 +493,8 @@ def _verify_commitment_proof(
                 "the record's signed token does not name this decision",
             )
         bound = decision_id
+        if _COMMITMENT_VERSIONS[version].gate_sealed:
+            _check_env_is_the_placements(c["env"], bound)
     gate, route = _check_content(version, c, issuer_aid, bound, namespace=namespace)
 
     entries = c["explanation"]

@@ -27,6 +27,7 @@ import {
 } from "./bytes.js";
 import { CommitmentRefusedError, refuse } from "./commitment_refused.js";
 import {
+  carriesGateV2AndEnv,
   commitmentDigestV7,
   envOfString,
   envSlot,
@@ -338,6 +339,10 @@ export function explanationDigest(entries: readonly ExplanationEntryInput[]): Ui
  * Mirrors the runtime byte-for-byte; normative: `seam-runtime/docs/specs/seam-commitment-digest.v5.md`
  * (v4 plus field 11; `.v4.md` holds the framing v5 does not restate). */
 export function seamCommitmentDigest(c: Commitment): string {
+  // Neither is a v5 field. Ignoring one would digest a different record from the one given.
+  if (c.gate_v2 !== undefined && c.gate_v2 !== null) refuse("gate_body_v2_outside_v7");
+  if (c.gate_body !== undefined && c.gate_body !== null) refuse("v5_refuses_gate_block");
+  if (c.env !== undefined && c.env !== null) refuse("v5_refuses_env");
   return hashRow("v5", {
     c,
     selection: selectionSlot(c),
@@ -623,6 +628,10 @@ export function verifySelection(block: SelectionBlock, entries: readonly Explana
 export const COMMITMENT_EXT_KEY = "com.zer07labs.seam";
 /** The only grant a commitment self-attestation TCT may carry. */
 export const ATTESTATION_GRANT = "aitp.attestation";
+/** The one TCT version a commitment self-attestation carries. */
+export const TCT_VER = "aitp/0.3";
+/** How far, in seconds, the runtime lets two clocks differ when it reads a TCT's `iat` and `exp`. */
+export const TCT_CLOCK_SKEW_S = 30n;
 
 /** The TCT `ext` member that carries the seal-key certificate (seam-runtime #2031, deep-cleanup S-4),
  * beside the commitment statement under {@link COMMITMENT_EXT_KEY}. */
@@ -707,7 +716,7 @@ const SMALL_ORDER_ENCODINGS = new Set([
 
 /** Ed25519 verification with ed25519-dalek `verify_strict` semantics: a 64-byte signature, RFC 8032
  * strictness (`zip215: false`), and neither the key nor `R` of small order. Never throws. */
-function ed25519VerifyStrict(sig: Uint8Array, msg: Uint8Array, pk: Uint8Array): boolean {
+export function ed25519VerifyStrict(sig: Uint8Array, msg: Uint8Array, pk: Uint8Array): boolean {
   try {
     if (sig.length !== 64 || pk.length !== 32) return false;
     const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
@@ -756,14 +765,19 @@ export interface VerifyTctOptions {
  * `"com.zer07labs.seam.seal-key-cert": {"cert", "sig"}`. Verification, each step fail-closed:
  * (1) read that member (exactly `{cert, sig}`, both strict base64url); (2) verify the certificate under the
  * pinned `issuerAid`, which it must name ({@link verifySealKeyCert}: parse rules, the 1 h + 30 s window cap,
- * strict Ed25519 over `sha256(cert)`); (3) verify the JWS under the certified seal key, with
+ * strict Ed25519 over `sha256(cert)`); (3) verify the JWS (strict Ed25519 too) under the certified seal key, with
  * `iss == sub == aud ==` the seal AID ({@link sealAid}) and `cnf.jkt` its thumbprint, the verified member
  * equal to the one read; (4) require `not_before_ms ≤ iat·1000 ≤ not_after_ms`, no grace. No backward
  * compatibility: a TCT signed directly by the issuer (every token before runtime 0.123.0) verifies `false`.
  * This proves a certified key signed the statement claiming an `iat` in its window; it does not prove
  * when the token was made (evidence-grade binding to the chained `sealed_at` is the bundle verifier's).
  *
- * Then: `typ`, `exp`, that `grants` is exactly
+ * The three segments must be non-empty strict unpadded base64url, and the header and payload strict JSON.
+ * `ver` must be `"aitp/0.3"`. `iat` and `exp` must be JSON integers. With the runtime's 30 s of allowed clock
+ * difference, a token whose `exp` is before `nowS - 30` is expired, and one whose `iat` is after `nowS + 30` is
+ * not yet valid. `nowS` is the verification time in whole seconds (default: this machine's clock).
+ *
+ * Then: `typ`, that `grants` is exactly
  * `["aitp.attestation"]`, and that `ext` is exactly
  * `{"com.zer07labs.seam": <statement>, "com.zer07labs.seam.seal-key-cert": …}`, whose exact member set and domain select v5, v6 or v7 ({@link selectCommitmentVersion}),
  * and whose digest is that one version's digest ({@link commitmentDigestUnder}) of this exact commitment — its decided content, its committer and its
@@ -2856,6 +2870,10 @@ export interface CommitmentDigestV6Fields {
  * which v6 replaces with `gate_digest`), and a commitment carrying `trailers` (derive those with
  * {@link commitmentDigestUnder}, never beside them). */
 export function seamCommitmentDigestV6(c: Commitment, fields: CommitmentDigestV6Fields = {}): string {
+  if (c.gate_v2 !== undefined && c.gate_v2 !== null) refuse("gate_body_v2_outside_v7");
+  // This function takes the Gate and the env as its own argument. Ignoring them here would digest another record.
+  if ((c.gate_body !== undefined && c.gate_body !== null) || (c.env !== undefined && c.env !== null))
+    throw new TypeError("a v6 digest takes the Gate digest and env as fields or trailers, not as commitment members");
   if (c.trailers !== undefined && c.trailers !== null)
     throw new TypeError("a commitment carrying trailers is digested by commitmentDigestUnder, which derives fields 10-12 from them");
   if (c.certificate_digest !== undefined && c.certificate_digest !== null)
@@ -2909,7 +2927,7 @@ export function commitmentDigestUnder(
   if (!isDigestVersion(version)) throw new TypeError(`unknown commitment digest version ${String(version)}`);
   const hasFields =
     (fields.env !== undefined && fields.env !== null) || (fields.gate_digest !== undefined && fields.gate_digest !== null);
-  if (version === "v7") {
+  if (carriesGateV2AndEnv(version)) {
     if (hasFields) throw new TypeError("a v7 commitment carries its own gate_v2 and env");
     return tctCommitmentDigest(version, c);
   }

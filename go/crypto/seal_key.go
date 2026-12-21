@@ -231,7 +231,7 @@ func jwkThumbprint(pk []byte) string {
 	return b64urlNoPad(sum[:])
 }
 
-// jsonInt64 reads a raw JSON value as an integer literal only: a float spelling (`1.0`, `1e3`), a
+// jsonInt64 reads a raw JSON value as an integer literal only: a float spelling (`1.0`, `1e3`), `-0`, a
 // string, a bool, null or an absent member refuses.
 func jsonInt64(raw []byte) (int64, bool) {
 	raw = bytes.TrimSpace(raw)
@@ -247,8 +247,8 @@ func jsonInt64(raw []byte) (int64, bool) {
 	if raw[0] == '-' {
 		digits = raw[1:]
 	}
-	if len(digits) == 0 || (len(digits) > 1 && digits[0] == '0') {
-		return 0, false // JSON forbids leading zeros
+	if len(digits) == 0 || (len(raw) > 1 && digits[0] == '0') {
+		return 0, false // JSON forbids leading zeros, and -0 is a float in the runtime
 	}
 	v, err := strconv.ParseInt(string(raw), 10, 64)
 	return v, err == nil

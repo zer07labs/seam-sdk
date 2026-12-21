@@ -28,6 +28,8 @@ from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 from seam_sdk.client import commitment_view
 from seam_sdk.crypto import _seam_commitment_digest
 
+# After every vector's `iat`: a token from the future is refused.
+NOW = 1_800_000_000
 ROOT = Path(__file__).resolve().parents[2] / "conformance"
 V5 = json.loads((ROOT / "commitment_digest_v5_signed_vector.json").read_text())
 SLOTS = json.loads((ROOT / "commitment_digest_v5_vector.json").read_text())
@@ -87,7 +89,7 @@ def test_the_signed_vector_has_one_governed_and_one_ungoverned_case():
 def test_reference_vector_signed_case_verifies(case):
     c = case["commitment"]
     assert verify_tct(
-        V5["issuer_aid"], bytes(c["signed_artifact"]).decode(), c, now_s=0
+        V5["issuer_aid"], bytes(c["signed_artifact"]).decode(), c, now_s=NOW
     )
 
 
@@ -98,14 +100,14 @@ def test_a_governed_tct_does_not_verify_with_field_11_dropped_or_changed():
     c = case["commitment"]
     jws = bytes(c["signed_artifact"]).decode()
     assert not verify_tct(
-        V5["issuer_aid"], jws, {**c, "governing_doc_sha256": None}, now_s=0
+        V5["issuer_aid"], jws, {**c, "governing_doc_sha256": None}, now_s=NOW
     )
     other = bytes(c["governing_doc_sha256"])[:-1] + b"\x00"
     assert not verify_tct(
-        V5["issuer_aid"], jws, {**c, "governing_doc_sha256": other}, now_s=0
+        V5["issuer_aid"], jws, {**c, "governing_doc_sha256": other}, now_s=NOW
     )
     assert not verify_tct(
-        V5["issuer_aid"], jws, {**c, "governing_doc_sha256": b""}, now_s=0
+        V5["issuer_aid"], jws, {**c, "governing_doc_sha256": b""}, now_s=NOW
     )
 
 
@@ -200,7 +202,7 @@ def test_entries_that_disagree_with_the_published_digest_fail_closed():
     c = TCT["inputs"]["commitment"]
     wrong = {**c, "explanation_digest": bytes(32)}
     assert (
-        verify_tct(TCT["issuer_aid"], TCT["signed_artifact_jws"], wrong, now_s=0)
+        verify_tct(TCT["issuer_aid"], TCT["signed_artifact_jws"], wrong, now_s=NOW)
         is False
     )
 
@@ -208,14 +210,17 @@ def test_entries_that_disagree_with_the_published_digest_fail_closed():
 def test_published_digest_alone_verifies_who_and_what():
     c = {k: v for k, v in TCT["inputs"]["commitment"].items() if k != "explanation"}
     c["explanation_digest"] = TCT["explanation_digest_hex"]
-    assert verify_tct(TCT["issuer_aid"], TCT["signed_artifact_jws"], c, now_s=0) is True
+    assert (
+        verify_tct(TCT["issuer_aid"], TCT["signed_artifact_jws"], c, now_s=NOW) is True
+    )
 
 
 def test_a_bad_entry_fails_closed_inside_verify():
     c = TCT["inputs"]["commitment"]
     bad = {**c, "explanation": [{**c["explanation"][0], "kind": "nope"}]}
     assert (
-        verify_tct(TCT["issuer_aid"], TCT["signed_artifact_jws"], bad, now_s=0) is False
+        verify_tct(TCT["issuer_aid"], TCT["signed_artifact_jws"], bad, now_s=NOW)
+        is False
     )
 
 
@@ -288,13 +293,14 @@ def test_commitment_view_of_the_served_proto_verifies():
     assert view["explanation"][0]["confidence"] is None
     assert view["explanation"][1]["confidence"] == 0.0
     assert (
-        verify_tct(TCT["issuer_aid"], TCT["signed_artifact_jws"], view, now_s=0) is True
+        verify_tct(TCT["issuer_aid"], TCT["signed_artifact_jws"], view, now_s=NOW)
+        is True
     )
 
     m.explanation[0].ClearField("rationale_ref")
     assert (
         verify_tct(
-            TCT["issuer_aid"], TCT["signed_artifact_jws"], commitment_view(m), now_s=0
+            TCT["issuer_aid"], TCT["signed_artifact_jws"], commitment_view(m), now_s=NOW
         )
         is False
     )
@@ -315,15 +321,15 @@ def test_commitment_view_carries_field_11_with_explicit_presence(case):
         bytes(c["governing_doc_sha256"]) if governed else None
     )
     jws = bytes(c["signed_artifact"]).decode()
-    assert verify_tct(V5["issuer_aid"], jws, view, now_s=0) is True
+    assert verify_tct(V5["issuer_aid"], jws, view, now_s=NOW) is True
     if governed:
         m.ClearField("governing_doc_sha256")
-        assert verify_tct(V5["issuer_aid"], jws, commitment_view(m), now_s=0) is False
+        assert verify_tct(V5["issuer_aid"], jws, commitment_view(m), now_s=NOW) is False
         m.governing_doc_sha256 = (
             b""  # present-empty is NOT absent: refused, never hashed
         )
         assert commitment_view(m)["governing_doc_sha256"] == b""
-        assert verify_tct(V5["issuer_aid"], jws, commitment_view(m), now_s=0) is False
+        assert verify_tct(V5["issuer_aid"], jws, commitment_view(m), now_s=NOW) is False
 
 
 def test_unspecified_kind_from_the_wire_fails_closed():
@@ -331,7 +337,7 @@ def test_unspecified_kind_from_the_wire_fails_closed():
     m.explanation[0].kind = pb.EXPLANATION_KIND_UNSPECIFIED
     assert (
         verify_tct(
-            TCT["issuer_aid"], TCT["signed_artifact_jws"], commitment_view(m), now_s=0
+            TCT["issuer_aid"], TCT["signed_artifact_jws"], commitment_view(m), now_s=NOW
         )
         is False
     )
@@ -371,7 +377,7 @@ def _vector_claims():
 
 def _verify(commitment, header, payload) -> bool:
     jws = _sign(json.dumps(header).encode(), json.dumps(payload).encode())
-    return verify_tct(V5["issuer_aid"], jws, commitment, now_s=0)
+    return verify_tct(V5["issuer_aid"], jws, commitment, now_s=NOW)
 
 
 def test_the_resigned_vector_still_verifies():
@@ -435,14 +441,17 @@ def test_a_duplicate_json_key_fails_closed():
     forged = body[:-1] + ', "grants": ["aitp.attestation"]}'
     assert (
         verify_tct(
-            V5["issuer_aid"], _sign(json.dumps(h).encode(), forged.encode()), c, now_s=0
+            V5["issuer_aid"],
+            _sign(json.dumps(h).encode(), forged.encode()),
+            c,
+            now_s=NOW,
         )
         is False
     )
     dup_header = json.dumps(h)[:-1] + ', "typ": "aitp-tct+jwt"}'
     assert (
         verify_tct(
-            V5["issuer_aid"], _sign(dup_header.encode(), body.encode()), c, now_s=0
+            V5["issuer_aid"], _sign(dup_header.encode(), body.encode()), c, now_s=NOW
         )
         is False
     )
@@ -479,7 +488,7 @@ def test_an_unspecified_voter_method_fails_closed():
     m.explanation_digest = bytes.fromhex(TCT["explanation_digest_hex"])
     assert (
         verify_tct(
-            TCT["issuer_aid"], TCT["signed_artifact_jws"], commitment_view(m), now_s=0
+            TCT["issuer_aid"], TCT["signed_artifact_jws"], commitment_view(m), now_s=NOW
         )
         is False
     )

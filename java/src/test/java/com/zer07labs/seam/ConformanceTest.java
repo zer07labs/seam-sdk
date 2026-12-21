@@ -78,6 +78,19 @@ class ConformanceTest {
         ((Number) v.get("accepted_at_ms")).longValue());
   }
 
+  /**
+   * The same commitment as a holder of the proof alone has it: the explanation digest, no entries.
+   * The commitment digest does not change. The checks that read entries have nothing to read.
+   */
+  static SeamCrypto.Commitment digestOnly(SeamCrypto.Commitment c) {
+    byte[] digest =
+        c.explanation() == null ? c.explanationDigest() : SeamCrypto.explanationDigest(c.explanation());
+    return new SeamCrypto.Commitment(
+        c.id(), c.action(), c.authority(), c.supersedes(), c.authMethod(), c.trustBasis(),
+        c.committer(), digest, null, c.selectionDigest(), c.certificateDigest(),
+        c.governingDocSha256(), c.trailers(), c.gateBody(), c.env(), c.gateV2());
+  }
+
   /** Build a commitment from a vector's JSON projection (absent confidence/rationale_ref = null). */
   @SuppressWarnings("unchecked")
   static SeamCrypto.Commitment commitment(Map<String, Object> c) {
