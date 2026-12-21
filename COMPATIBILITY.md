@@ -44,7 +44,7 @@ the SDK against the runtime release that **dispatches** it. It cannot see the im
 runs.
 
 This has already happened. The pinned-key admission proof's timestamp changed from big-endian to
-ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2197`). The release gate held that SDK until runtime 0.33.2,
+ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2225`). The release gate held that SDK until runtime 0.33.2,
 the first runtime whose verifier accepts both forms, dispatched `wire_framing_version: 3`. A deployment that
 kept a runtime image built before 0.33.2, while moving to an SDK at or above it, rejects **every**
 admission with `pinned_key signature invalid`. seam-adapters' partner quickstart failed exactly this way
@@ -81,10 +81,10 @@ older. Move the SDK pin and the runtime image pin together across this boundary.
 ### `Authorize` `call_sig` v4 replaces v3, with no v3 path, and needs the R5 runtime (seam-runtime #2076)
 
 This SDK signs every `Authorize` call with `call_sig` **v4** (`seam-authorize-call-v4`) and can no
-longer sign v3. The tag is pinned in all five languages: `python/seam_sdk/crypto.py:1479`,
-`ts/src/crypto.ts:1921`, `go/crypto/crypto.go:762`,
-`java/src/main/java/com/zer07labs/seam/SeamCrypto.java:2020` and
-`kotlin/src/main/kotlin/com/zer07labs/seam/SeamCrypto.kt:231`. The framing is the runtime's
+longer sign v3. The tag is pinned in all five languages: `python/seam_sdk/crypto.py:1500`,
+`ts/src/crypto.ts:1604`, `go/crypto/crypto.go:779`,
+`java/src/main/java/com/zer07labs/seam/SeamCrypto.java:2287` and
+`kotlin/src/main/kotlin/com/zer07labs/seam/SeamCrypto.kt:235`. The framing is the runtime's
 `docs/specs/authorize.v1.md` "`call_sig` v4". Each port reproduces
 `conformance/call_sig_v4_payload_vector.json`, a byte-identical copy of the runtime's fixture, case for
 case. v4 is the v3 body without the retired `subject` slot, plus two frames that bind
@@ -343,6 +343,12 @@ and recomputes under that version only, so it verifies every v5 TCT exactly as b
 runtime writes them. A runtime release that switches the writer to v6 needs an SDK carrying this change;
 pin at or after the SDK version whose CHANGELOG lists "commitment digest v6".
 
+**Commitment digest v7 is verify-only here, in all six languages** (Python, TypeScript, Go, Java, Kotlin and
+`seam-verify`). The TCT's statement selects v5, v6 or v7 and the digest is recomputed under that version only.
+A v7 statement was refused by every SDK before the version whose CHANGELOG lists "every language reads a v7
+sealed record", so pin at or after that one to check v7 records. Only `seam-verify` decodes the binary v7
+record itself; the SDKs check the served commitment and the proof document.
+
 **SDK v0.88.1 pairs with runtime 0.88.0.** SDK v0.88.0 was tagged at `e7e9780` and never published: the
 runtime's 0.88.0 release dispatch (seam-runtime#1740) tagged it before this repo had merged commitment digest
 v5 (#357), so CI on that commit failed against the v5 runtime and `publish.yml` refused. A public tag is not
@@ -452,7 +458,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3231-3258`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3259-3286`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was
@@ -885,7 +891,7 @@ patch, so the callouts have to live here rather than in a version number.
 ### The accepted integer set widened, and that is irreversible
 
 `jcs_canonicalize` previously refused any `int` with `|v| > 2^53`. It now accepts an integer iff JCS
-renders it as itself (`python/seam_sdk/crypto.py:463`, `ts/src/crypto.ts:726`). Practically:
+renders it as itself (`python/seam_sdk/crypto.py:463`, `ts/src/bytes.ts:150`). Practically:
 
 | value | before | now | why |
 |---|---|---|---|
@@ -950,8 +956,8 @@ values reached one digest. Measured against the pre-fix build, `recordDigestV2({
 `b566fdea56b8487bc5ebc26d1d6585339e9ab2a3a499247bd7230e4f20f05d7f`. That is a digest failing at the
 only thing a digest does.
 
-The guard is `uintSlot` (`ts/src/crypto.ts:1627`), which already governed the v3 record digest;
-`u64le`/`u32le` (`ts/src/crypto.ts:1342`) now route through it, so v2 and the attestation framing get
+The guard is `uintSlot` (`ts/src/bytes.ts:72`), which already governed the v3 record digest;
+`u64le`/`u32le` (`ts/src/crypto.ts:1081`) now route through it, so v2 and the attestation framing get
 the rule that was always written for them. Python got the same treatment: `_uint_slot`
 (`python/seam_sdk/crypto.py:1127`) was `_v3_uint`, and `record_digest_v2` shared it (both v2 and v3
 are now deleted; `record_digest_v4` uses it). Every
@@ -960,7 +966,7 @@ are now deleted; `record_digest_v4` uses it). Every
 **Read the `now` column as the record-digest arm.** In the chain-head **attestation** arm every one
 of these refusals was observed as `false` rather than as a thrown error, because
 `verifyChainHeadAttestation` wrapped its whole body in a catch that returned `false`
-(`const digest = chainHeadAttestationDigest({ ...a, attestedHead, issuerAid }, framingTenant);`, `ts/src/crypto.ts:1906`). The
+(`const digest = chainHeadAttestationDigest({ ...a, attestedHead, issuerAid }, framingTenant);`, `ts/src/crypto.ts:1589`). The
 distinction mattered for the `true` row in particular, where the attestation arm showed no
 caller-visible change at all — `false` before, `false` after — even though what it was refusing had
 changed. **§10 closed that**: the type checks now run before the `try`, so a wrong type throws there
@@ -1109,7 +1115,7 @@ writes without thinking about it.
 
 The guard is a rule, not a denylist: an object is accepted iff its prototype is a root — `null`, or
 something whose own prototype is `null` (`function isPlainObject(v: object): boolean {`,
-`ts/src/crypto.ts:1152`). An enumeration of
+`ts/src/crypto.ts:891`). An enumeration of
 `Date | Map | Set | ...` is only correct until the next exotic type. Testing the prototype chain's
 *depth* rather than `proto === Object.prototype` is also what keeps objects from other realms (`vm`
 contexts, iframes) working — they have their own `Object.prototype`, and an identity check would

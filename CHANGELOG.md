@@ -16,6 +16,34 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — every language reads a v7 sealed record
+
+TypeScript, Go, Java and Kotlin stopped at `seam-commitment-digest:v6` and refused v7. They now recompute the
+v7 digest, beside Python and `seam-verify`, against the same vectors in `conformance/v7/`.
+
+- **The digest.** `seamCommitmentDigestV7` (TS), `CommitmentDigestV7` (Go), and the v7 selection in Java's and
+  Kotlin's `verifyTct`. The signed statement picks the version and nothing falls back to another one. An unknown
+  domain or an extra statement member is refused with the same rule name as before (`statement_domain_not_v6`).
+- **The proof document.** `verifyCommitmentProof` (Go `VerifyCommitmentProof`, Java and Kotlin
+  `CommitmentProof.verifyCommitmentProof`) reads a commitment proof document as Python's
+  `verify_commitment_proof` does. A refusal carries the rule name.
+- **Python `verify_tct` and `verify_decision`** check a v7 record; they stopped at v6.
+- **`seam-verify`** reads record header 2 and evidence bundles whose TCT is sealed under v6 or v7; `bundle`
+  stopped at v5.
+- **A person-decided v7 record needs its decision id.** Without it the seal is
+  `seal_person_decided_unchecked` or `false`. In Java call `verifyTctSealedAt`; the plain `verifyTct` answers
+  `false` for such a record.
+
+### Fixed — found by replaying one set of proof cases in all six languages
+
+`conformance/v7/commitment_proof_cases.json` holds 68 good and bad proofs with one expected result each.
+
+- `seam-verify` accepted a token in the very second it expires. A token is expired from `exp` on
+  (`now >= exp`), as in the other five languages.
+- Go overflowed its stack, and Kotlin threw `StackOverflowError`, on deeply nested JSON inside a token. Both
+  refuse it now. Kotlin also accepted an `exp` of `1e300`.
+- The Java and Python token parsers are stricter for v5 and v6 tokens too, not only for v7.
+
 ## 0.242.2 — 2026-12-15
 
 ### Added — a person's decision (Gate seal kind 6) read in Go, Java, Kotlin and TypeScript

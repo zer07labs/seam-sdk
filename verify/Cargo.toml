@@ -47,7 +47,8 @@ categories = ["command-line-utilities", "cryptography"]
 # `tests/person_decision_records.rs` too (they read `../conformance/v7/gate_block_v3_vector.json`,
 # `../conformance/person_decision_v1_vector.json` and `../conformance/v7/person_decision_records.json`); Gate
 # body v3's, the seal-kind rule's and the person route rule's unit tests are in `src/gate_v3.rs`,
-# `src/gate_answer.rs` and `src/person.rs`, which ship.
+# `src/gate_answer.rs` and `src/person.rs`, which ship. `tests/commitment_proof_cases.rs` too (it reads
+# `../conformance/v7/commitment_proof_cases.json`, the cases all six languages replay).
 exclude = [
     "tests/conformance.rs",
     "tests/commitment_vectors.rs",
