@@ -441,7 +441,7 @@ EVIDENCE BUNDLE VERIFIED (seam-evidence-bundle.v2)
   - window authenticated from the issuer-signed anchor (base_len 2): 4 link(s), 1 covering attestation(s)
   - decision 'dec:d1' is a chained link of tenant 'design-partner' inside the authenticated window
   - 2 voter verification record(s) re-verify offline (seam-voter-pop-v1), all addressed to the pinned issuer from this decision's session
-  - the Commitment's TCT verifies against the pinned issuer and binds its seam-commitment-digest:v5
+  - the Commitment's TCT verifies against the pinned issuer's certified seal key, binds its seam-commitment-digest:v5 and names the chained record (its decision_id and seal time)
   - the issuer's signed binding ties this Commitment to the decision's chain link
   - context.json recomputes the chained context_digest
   - SHA-256(policy.json) is the chained policy_rules_digest
@@ -474,7 +474,13 @@ The six steps run in the spec's order and the first failure refuses with exit 2,
    0.123.0: the pinned issuer certifies a seal key, the seal key signs the TCT with `iss == sub == aud` = the
    seal AID, its `iat` lies in the certificate window and equals `floor(sealed_at / 1000)` of the chained
    record, and its `jti` is the TCT `jti` derivation over the chained record's `decision_id` and `sealed_at`
-   (runtime 0.127.0 P4: another record's genuine seal is refused); grants exactly `["aitp.attestation"]`) and its `ext` binding carries the recomputed `seam-commitment-digest:v5` (the
+   (runtime 0.127.0 P4: another record's genuine seal is refused); grants exactly `["aitp.attestation"]`) and its `ext` statement selects the digest version (`seam-commitment-digest:v5`, `v6` or `v7`; any other
+   domain is refused) and carries the digest recomputed under that version alone. `commitment.json` carries
+   what the later versions frame: `gate` (hex Gate body v1), `gate_v2` (hex of the exact Gate body v2 or v3)
+   and `env`. A v7 statement needs `gate_v2` and an `env` equal to the placement env of the chained decision
+   id; `gate_v2` under v5/v6, and any of the three without a TCT, is refused. A `person_decided` Gate body
+   takes the `person-decision.v1` reader rule, and the report names the route. The digest binds the whole
+   Commitment (the
    sealed explanation, voter records included, under `seam-explanation-digest:v2`, so a re-worded reason
    fails; field 9 is framed only from this verifier's own `selection_digest` over the disclosed `selection`
    block (a stated `selection_digest` is refused), and field 10 must be absent; field 11,
@@ -490,9 +496,7 @@ The six steps run in the spec's order and the first failure refuses with exit 2,
    winner's option byte for byte (`selection_action_mismatch`), every vote's signed content digest links to
    the sealed option it credits (`selection_vote_unverified`, `selection_content_link_mismatch`), and
    participants and principals pair one-to-one (`selection_principal_not_one_to_one`). The output names the
-   winner and how many votes linked. A `seam-commitment-digest:v6` binding is refused here: `commitment.json`
-   projects no Gate block, governing trailer or env yet (the library's `verify_commitment_tct` verifies v6
-   from the raw trailers). A Commitment with no TCT (`identity: local-sealed`) is bound
+   winner and how many votes linked. A Commitment with no TCT (`identity: local-sealed`) is bound
    by step 5 alone, and the output says so.
 5. **Binding** — the `seam.evidence-binding.v1` signature verifies against the pinned AID, and it names
    this decision, tenant, chain link and Commitment digest.

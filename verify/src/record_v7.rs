@@ -607,6 +607,26 @@ fn push_u32le_run(out: &mut Vec<u8>, marker: u8, body: &[u8]) {
 }
 
 impl RecordV7 {
+    /// A record rebuilt from a served projection (a public proof, a bundle's `commitment.json`), not from
+    /// record bytes: `gate_governing_run` is the v5/v6 `0x05`/`0x06` run (empty under v7).
+    pub(crate) fn of_projection(
+        commitment: Commitment,
+        gate_v2: Option<(GateSealBody, Vec<u8>)>,
+        gate_governing_run: Vec<u8>,
+    ) -> Self {
+        Self {
+            signed_artifact: commitment.signed_artifact.as_bytes().to_vec(),
+            commitment,
+            commitment_wire: Vec::new(),
+            env: None,
+            governing_v2: true,
+            gate_v1: None,
+            gate_v2,
+            v6_trailers: Vec::new(),
+            gate_governing_run,
+        }
+    }
+
     /// Decode a record v7. `resolve` maps a stored certificate reference to the `seal_key_cert` control
     /// entry body it names (`None` when the chain has none: `record_v7_cert_ref_missing`). The caller's
     /// resolver is trusted only to find bytes: what it returns is spliced into the payload the TCT

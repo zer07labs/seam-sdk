@@ -510,17 +510,7 @@ fn verify_proof(
             })?;
         (None, run)
     };
-    let rec = RecordV7 {
-        signed_artifact: commitment.signed_artifact.as_bytes().to_vec(),
-        commitment,
-        commitment_wire: Vec::new(),
-        env: None,
-        governing_v2: true,
-        gate_v1: None,
-        gate_v2,
-        v6_trailers: Vec::new(),
-        gate_governing_run,
-    };
+    let rec = RecordV7::of_projection(commitment, gate_v2, gate_governing_run);
     verify_record_v7_tct(pinned, &rec, chain_env, now_secs).map_err(|e| {
         failed(format!(
             "the TCT does not verify against the pinned issuer, or it binds a different commitment: {e}"

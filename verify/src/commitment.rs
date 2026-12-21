@@ -831,6 +831,17 @@ pub enum CommitmentDigestVersion {
     V7,
 }
 
+impl CommitmentDigestVersion {
+    /// The digest's domain string, as a report names it.
+    pub(crate) fn domain(self) -> &'static str {
+        match self {
+            Self::V5 => "seam-commitment-digest:v5",
+            Self::V6 => "seam-commitment-digest:v6",
+            Self::V7 => "seam-commitment-digest:v7",
+        }
+    }
+}
+
 /// A refusal of the whole commitment, before anything is hashed. `rule` is the spec's rule name, which is
 /// **advisory** (spec §Refusal rules): where an input breaks more than one rule, another applicable name
 /// is equally conforming. Only the refusal is normative.
@@ -1527,11 +1538,7 @@ pub(crate) fn verify_commitment_tct_claims(
     }
     .map_err(|r| format!("the commitment digest is refused: {r}"))?;
     if digest != sel.commitment_digest {
-        let tag = match sel.version {
-            CommitmentDigestVersion::V5 => "seam-commitment-digest:v5",
-            CommitmentDigestVersion::V6 => "seam-commitment-digest:v6",
-            CommitmentDigestVersion::V7 => "seam-commitment-digest:v7",
-        };
+        let tag = sel.version.domain();
         return Err(format!(
             "the TCT's ext does not bind this Commitment's {tag} (commitment_digest_mismatch: forged \
              token, an edited field, or a statement naming the wrong version)"

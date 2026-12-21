@@ -13,7 +13,10 @@
 //!    the checksum names, and `chain_index` / `batch_boundary` put every window link of that chain on its
 //!    side of the S-3 history boundary.
 //! 4. **Commitment** — the TCT (when present) verifies against the pinned AID and binds this
-//!    Commitment's `seam-commitment-digest:v5` (after every voter record re-verifies, `src/voter.rs`); `supersedes` matches the chained payload's.
+//!    Commitment's `seam-commitment-digest` under the one version its signed statement selects (v5, v6 or
+//!    v7; v7 with `gate_v2` and the chain's own env), after the person-decision reader rule and every voter
+//!    record re-verifies (`src/voter.rs`); `supersedes` matches the chained payload's. Without a TCT the
+//!    version is v5, and a Gate body or an env is refused: nothing signed selects the version that frames it.
 //!    A `selection` block (option selection) is strictly decoded, frames field 9, and its winner, action,
 //!    vote content links and participant ↔ principal pairing re-verify (`src/selection.rs`); without one,
 //!    the decision is reported as "not a selection decision", never as passed.
@@ -29,8 +32,13 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
-use crate::commitment::{self, Commitment, ExplanationEntry, VoterVerification};
+use crate::commitment::{
+    self, Commitment, CommitmentDigestVersion, ExplanationEntry, VoterVerification,
+};
+use crate::gate_v3::GateSealBody;
+use crate::record_v7::{verify_record_v7_sealed_for, RecordV7};
 use crate::selection;
+use crate::stage_b::DecisionIdV2;
 use crate::verify;
 use crate::wire::{Attestation, Event};
 
@@ -394,6 +402,149 @@ pub fn parse_selection(
         format!("commitment.json: 'selection' does not decode as a selection block: {r}")
     })?;
     Ok(Some((block, selection::selection_digest(&body))))
+}
+
+/// One Gate body of `commitment.json` (`gate`, `gate_v2`): the exact body as a hex string, or `null`/absent.
+fn gate_bytes(c: &serde_json::Value, k: &str) -> Result<Option<Vec<u8>>, String> {
+    match c.get(k) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(h)) => hex_decode(h)
+            .map(Some)
+            .ok_or_else(|| format!("commitment.json: {k} is not hex")),
+        Some(_) => Err(format!("commitment.json: {k} is not a hex string")),
+    }
+}
+
+/// `commitment.json` under the digest version its TCT's signed statement selects.
+struct Projected {
+    rec: RecordV7,
+    /// The version and digest the statement names; `None` without a TCT (v5, `identity: local-sealed`).
+    statement: Option<commitment::SelectedStatement>,
+    /// The env a v7 digest frames: checked to be the chain's.
+    chain_env: Option<String>,
+}
+
+/// Select the version from the signed statement, then take the Gate body and env where that version, and
+/// only that version, has them. `decision_id` is the chained record's.
+fn project(
+    raw: &serde_json::Value,
+    c: Commitment,
+    pinned: &str,
+    now_secs: u64,
+    decision_id: &str,
+) -> Result<Projected, String> {
+    let rule = |r: &str, why: &str| format!("commitment.json: {r}: {why}");
+    let gate_v1 = gate_bytes(raw, "gate")?;
+    let gate_v2 = gate_bytes(raw, "gate_v2")?;
+    let env = match raw.get("env") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::String(e)) => Some(e.as_str()),
+        Some(_) => return Err("commitment.json: env is not a string".into()),
+    };
+    if gate_v1.is_some() && gate_v2.is_some() {
+        return Err(rule(
+            "gate_v1_and_v2",
+            "a record carries one Gate body, never both",
+        ));
+    }
+    if c.signed_artifact.is_empty() {
+        if gate_v1.is_some() || gate_v2.is_some() || env.is_some() {
+            return Err(
+                "commitment.json: no commitment digest version applies: a record carrying a Gate body \
+                 or an env needs its TCT"
+                    .into(),
+            );
+        }
+        return Ok(Projected {
+            rec: RecordV7::of_projection(c, None, Vec::new()),
+            statement: None,
+            chain_env: None,
+        });
+    }
+    let (claims, _) = commitment::verify_tct_envelope(pinned, &c.signed_artifact, now_secs)
+        .map_err(tct_failed)?;
+    let statement = commitment::select_from_ext(&claims["ext"]).map_err(|e| {
+        format!("commitment.json: the TCT's statement selects no digest version ({e})")
+    })?;
+    if statement.version != CommitmentDigestVersion::V7 {
+        if gate_v2.is_some() {
+            return Err(rule(
+                "gate_body_v2_outside_v7",
+                "a Gate body v2/v3 (gate_v2) under a v5/v6 statement",
+            ));
+        }
+        // v5 frames neither a Gate body nor an env. When one is there the run carries it, and the v5
+        // trailer rules refuse it.
+        let run = if statement.version == CommitmentDigestVersion::V5
+            && gate_v1.is_none()
+            && env.is_none()
+        {
+            Vec::new()
+        } else {
+            let doc = c
+                .governing_doc_sha256
+                .as_deref()
+                .map(<[u8; 32]>::try_from)
+                .transpose()
+                .map_err(|_| "commitment.json: 'governing_doc_sha256' is not 32 bytes")?;
+            commitment::served_commitment_trailers(gate_v1.as_deref(), doc.as_ref(), env)
+                .map_err(|e| format!("commitment.json: malformed Gate block / env ({e})"))?
+        };
+        return Ok(Projected {
+            rec: RecordV7::of_projection(c, None, run),
+            statement: Some(statement),
+            chain_env: None,
+        });
+    }
+    if gate_v1.is_some() {
+        return Err(rule(
+            "v7_refuses_gate_body_v1",
+            "a v7 statement takes its Gate body from gate_v2, never gate",
+        ));
+    }
+    let body = gate_v2.ok_or_else(|| {
+        rule(
+            "v7_gate_v2_missing",
+            "a v7 statement without the Gate body it binds",
+        )
+    })?;
+    let gate = GateSealBody::decode(&body)
+        .map_err(|e| rule(e.rule(), "the Gate body (gate_v2) does not decode"))?;
+    let env =
+        env.ok_or_else(|| rule("v7_env_missing", "a v7 statement without the chain's env"))?;
+    if env != "sandbox" && env != "live" {
+        return Err(rule(
+            "env_not_sandbox_or_live",
+            &format!("env {env:?} is not exactly sandbox or live"),
+        ));
+    }
+    // The env is the chain's, never the projection's word for it: the decision id names the placement.
+    let id = DecisionIdV2::parse(decision_id).map_err(|_| {
+        format!(
+            "commitment.json: env '{env}' cannot be checked: decision id '{decision_id}' names no \
+             placement (a v7 record's id is a v2 id)"
+        )
+    })?;
+    let placed = id.placement().env().as_str();
+    if env != placed {
+        return Err(format!(
+            "commitment.json: env '{env}' is not the chain's ('{placed}', from the decision id's \
+             placement)"
+        ));
+    }
+    Ok(Projected {
+        rec: RecordV7::of_projection(c, Some((gate, body)), Vec::new()),
+        statement: Some(statement),
+        chain_env: Some(env.to_owned()),
+    })
+}
+
+/// The one refusal of a TCT that is not this Commitment's seal.
+fn tct_failed(e: impl std::fmt::Display) -> String {
+    format!(
+        "commitment.json: the TCT does not verify against the pinned issuer for this Commitment as the \
+         chained record's seal: {e}"
+    )
 }
 
 /// Fail closed on a field 9/10 block: absent (or `null`) is the only shape the bundle spec defines.
@@ -858,13 +1009,28 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
         )?;
         let c = parse_commitment(&raw).map_err(|e| failed(4, e))?;
         let block = parse_selection(&raw).map_err(|e| failed(4, e))?;
-        let digest = commitment::commitment_digest(&c).map_err(|e| failed(4, e))?;
+        let Projected {
+            rec,
+            statement,
+            chain_env,
+        } = project(&raw, c, pinned, now_secs, &payload.decision_id).map_err(|e| failed(4, e))?;
+        let c = &rec.commitment;
+        let gate = rec.gate_v2.as_ref().map(|(g, _)| g);
         // #1687: every vote, ballot and objection carries a voter record addressed to the pinned
-        // issuer, all from ONE session, and that session is this decision's (`dec:{tenant}:{session}`).
-        let session = decision_id
-            .strip_prefix("dec:")
-            .and_then(|r| r.strip_prefix(tenant.as_str()))
-            .and_then(|r| r.strip_prefix(':'))
+        // issuer, all from ONE session, and that session is this decision's.
+        // A v2 id names its session inside the id; an older id is `dec:{tenant}:<session>`.
+        let v2_session = DecisionIdV2::parse(&decision_id)
+            .ok()
+            .filter(|d| d.tenant() == tenant)
+            .map(|d| d.session().to_string());
+        let session = v2_session
+            .as_deref()
+            .or_else(|| {
+                decision_id
+                    .strip_prefix("dec:")
+                    .and_then(|r| r.strip_prefix(tenant.as_str()))
+                    .and_then(|r| r.strip_prefix(':'))
+            })
             .ok_or_else(|| {
                 failed(
                     4,
@@ -874,54 +1040,68 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
                     ),
                 )
             })?;
-        // person-decision.v1: the bundle's `commitment.json` projects no Gate body (fields 9/10 beyond
-        // `selection` are refused above), so it cannot carry a `person_decided` seal. The reader rule then
-        // refuses any `person_decision` entry as `person_decision_without_route`, before the voter check.
-        crate::person::check_person_route(None, &c, Some(&decision_id), None)
+        // person-decision.v1's reader rule, under the Gate body the TCT binds. The bundle names no approver
+        // namespace, so none is expected.
+        let route = crate::person::check_person_route(gate, c, Some(&decision_id), None)
             .map_err(|e| failed(4, format!("commitment.json: {}", e.explain())))?;
-        let voters = crate::voter::verify_commitment_voters(
+        let voters = crate::voter::verify_commitment_voters_with_person(
             &c.explanation,
             pinned,
             Some((tenant.as_str(), session)),
         )
-        .map_err(|e| failed(4, format!("commitment.json: voter verification: {e}")))?;
+        .map_err(|e| {
+            failed(
+                4,
+                format!("commitment.json: voter verification: {e} ({:?})", e.failure),
+            )
+        })?;
         voters_verified = Some(voters);
         checks.push(format!(
             "{voters} voter verification record(s) re-verify offline (seam-voter-pop-v1), all addressed to \
              the pinned issuer from this decision's session"
         ));
-        if c.signed_artifact.is_empty() {
-            tct_verified = Some(false);
-            checks.push(
-                "the Commitment has no TCT (sealed under `identity: local-sealed`); it is bound to the \
-                 chain by the issuer's binding signature only"
-                    .into(),
-            );
-        } else {
-            // S-4 (seam-runtime #2031): the TCT's self-asserted `iat` must be the chained link's
-            // `sealed_at` (record-digest bound), so a token backdated with a leaked seal key does not
-            // verify here (evidence-bundle.v1 step 4, commitment-digest v6 §Seal key step 6).
-            commitment::verify_tct_sealed_at(
-                pinned,
-                &c.signed_artifact,
-                &digest,
-                now_secs,
-                &payload.decision_id,
-                payload.sealed_at,
-            )
-            .map_err(|e| {
-                failed(
-                    4,
-                    format!(
-                        "commitment.json: the TCT does not verify against the pinned issuer for this \
-                         Commitment as the chained record's seal: {e}"
-                    ),
+        let digest = match statement {
+            None => {
+                tct_verified = Some(false);
+                checks.push(
+                    "the Commitment has no TCT (sealed under `identity: local-sealed`); it is bound to the \
+                     chain by the issuer's binding signature only"
+                        .into(),
+                );
+                commitment::commitment_digest(c).map_err(|e| failed(4, e))?
+            }
+            Some(st) => {
+                // S-4 (seam-runtime #2031): the TCT's self-asserted `iat` must be the chained link's
+                // `sealed_at` (record-digest bound), so a token backdated with a leaked seal key does not
+                // verify here (evidence-bundle.v1 step 4, commitment-digest v6 §Seal key step 6). It also
+                // recomputes the digest under the selected version, so the statement's is this record's.
+                let version = verify_record_v7_sealed_for(
+                    pinned,
+                    &rec,
+                    chain_env.as_deref(),
+                    now_secs,
+                    &payload.decision_id,
+                    payload.sealed_at,
                 )
-            })?;
-            tct_verified = Some(true);
+                .map_err(|e| failed(4, tct_failed(e)))?;
+                tct_verified = Some(true);
+                checks.push(format!(
+                    "the Commitment's TCT verifies against the pinned issuer's certified seal key, binds \
+                     its {} and names the chained record (its decision_id and seal time)",
+                    version.domain()
+                ));
+                if let Some(env) = &chain_env {
+                    checks.push(format!(
+                        "a gated (v7) seal: its Gate body is bound by the TCT on the '{env}' chain"
+                    ));
+                }
+                st.commitment_digest
+            }
+        };
+        if route == crate::person::PersonRoute::PersonDecided {
             checks.push(
-                "the Commitment's TCT verifies against the pinned issuer's certified seal key, binds its \
-                 seam-commitment-digest:v5 and names the chained record (its decision_id and seal time)"
+                "route: person_decided, a person's signed decision on the routed case, rebuilt from the \
+                 record for this decision"
                     .into(),
             );
         }

@@ -749,7 +749,7 @@ pub fn entry_digest(envelope: &EntryEnvelope) -> [u8; 32] {
 /// A refused entry payload; [`PayloadError::code`] is the vectors' word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PayloadError {
-    /// The version byte is not 1.
+    /// The version byte is not one the payload has, or a version 1 Record payload is labelled 2.
     Version,
     /// Truncated, an overrun frame, or text that is not UTF-8.
     Malformed,
@@ -771,7 +771,8 @@ pub enum PayloadError {
     EmptyKeyRef,
     /// Subject tags not strictly ascending.
     TagOrder,
-    /// The trust-basis tag presence byte is not 0 or 1.
+    /// The trust-basis tag presence byte is not one the header version has, its index is out of range, or a
+    /// version 2 header writes a subject tag again in full.
     TagPresence,
     /// An empty Record body.
     EmptyBody,
@@ -828,7 +829,7 @@ impl<'a> Reader<'a> {
             Some(_) => Err(PayloadError::Version),
         }
     }
-    /// Starts after a version byte that must be one of `versions`; only the control decoder takes two.
+    /// Starts after a version byte that must be one of `versions`.
     fn versioned_in(b: &'a [u8], versions: &[u8]) -> Result<(u8, Self), PayloadError> {
         match b.first() {
             None => Err(PayloadError::Malformed),
@@ -896,14 +897,43 @@ impl fmt::Display for ErasureTag {
     }
 }
 
-/// The clear Record header v1: `01 ‖ be32 id_day ‖ be64 admitted_at_ms ‖ P(decision_id) ‖ P(key_ref) ‖
-/// be32 n ‖ n × tag ‖ (00 | 01 ‖ tag)`.
+/// The Record payload versions this build decodes: 1 (the frozen vectors) and 2 (every seal since
+/// seam-runtime's slim entry).
+const RECORD_VERSIONS: &[u8] = &[PAYLOAD_VERSION_V1, PAYLOAD_VERSION_V2];
+
+/// Run a Record decode. A payload labelled 2 that fails, but reads whole under label 1, is refused as
+/// [`PayloadError::Version`] (version 1 bytes with the wrong label), never as whatever the version 2 read
+/// tripped on.
+fn version_refusal<T>(
+    bytes: &[u8],
+    decode: impl Fn(&[u8]) -> Result<T, PayloadError>,
+) -> Result<T, PayloadError> {
+    match decode(bytes) {
+        Err(e) if bytes.first() == Some(&PAYLOAD_VERSION_V2) => {
+            let mut v1 = bytes.to_vec();
+            v1[0] = PAYLOAD_VERSION_V1;
+            Err(if decode(&v1).is_ok() {
+                PayloadError::Version
+            } else {
+                e
+            })
+        }
+        other => other,
+    }
+}
+
+/// The clear Record header, version 1 or 2: `version ‖ be32 id_day ‖ be64 admitted_at_ms ‖
+/// (v2: facts_digest[32]) ‖ P(decision_id) ‖ P(key_ref) ‖ be32 n ‖ n × tag ‖ trust tag`. The trust tag is
+/// `00`, `01 ‖ tag`, or in version 2 `02 ‖ u8 index` into the subject tags. A version 2 header must use the
+/// index for one of its first 256 subject tags, so each header has one encoding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordHeaderV1 {
     /// The decision id (v2).
     pub decision_id: DecisionIdV2,
     /// The admission millisecond. Not authenticated offline (the chain link covers it).
     pub admitted_at_ms: u64,
+    /// The SHA-256 of the seal-time facts (version 2); `None` in a version 1 header.
+    pub facts_digest: Option<[u8; 32]>,
     /// The data-key reference.
     pub key_ref: String,
     /// The subject tags, strictly ascending.
@@ -925,9 +955,14 @@ impl RecordHeaderV1 {
             && chain.placement() == Some(self.decision_id.placement())
     }
 
-    fn read(r: &mut Reader<'_>) -> Result<Self, PayloadError> {
+    fn read(version: u8, r: &mut Reader<'_>) -> Result<Self, PayloadError> {
         let id_day = r.be32()?;
         let admitted_at_ms = r.be64()?;
+        let facts_digest = if version == PAYLOAD_VERSION_V2 {
+            Some(r.fixed()?)
+        } else {
+            None
+        };
         let decision_id = DecisionIdV2::parse(r.text()?).map_err(|_| PayloadError::DecisionId)?;
         if decision_id.session().id_day() != id_day {
             return Err(PayloadError::IdDay);
@@ -950,12 +985,25 @@ impl RecordHeaderV1 {
         }
         let trust_basis_tag = match r.u8()? {
             0 => None,
-            1 => Some(ErasureTag::read(r)?),
+            1 => {
+                let t = ErasureTag::read(r)?;
+                if version == PAYLOAD_VERSION_V2 && subject_tags.iter().take(256).any(|s| *s == t) {
+                    return Err(PayloadError::TagPresence);
+                }
+                Some(t)
+            }
+            2 if version == PAYLOAD_VERSION_V2 => Some(
+                subject_tags
+                    .get(usize::from(r.u8()?))
+                    .copied()
+                    .ok_or(PayloadError::TagPresence)?,
+            ),
             _ => return Err(PayloadError::TagPresence),
         };
         Ok(Self {
             decision_id,
             admitted_at_ms,
+            facts_digest,
             key_ref: key_ref.to_owned(),
             subject_tags,
             trust_basis_tag,
@@ -964,10 +1012,12 @@ impl RecordHeaderV1 {
 
     /// Decode a header standing alone.
     pub fn decode(bytes: &[u8]) -> Result<Self, PayloadError> {
-        let mut r = Reader::versioned(bytes)?;
-        let h = Self::read(&mut r)?;
-        r.end()?;
-        Ok(h)
+        version_refusal(bytes, |b| {
+            let (v, mut r) = Reader::versioned_in(b, RECORD_VERSIONS)?;
+            let h = Self::read(v, &mut r)?;
+            r.end()?;
+            Ok(h)
+        })
     }
 
     /// [`RecordHeaderV1::decode`], then [`RecordHeaderV1::names_chain`] (`wrong_chain`).
@@ -981,7 +1031,7 @@ impl RecordHeaderV1 {
     }
 }
 
-/// The Record entry payload v1: the header, then `P(body)` (a record format v7, in clear).
+/// The Record entry payload, version 1 or 2: the header, then `P(body)` (a record format v7, in clear).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordV1 {
     /// The clear header.
@@ -993,14 +1043,30 @@ pub struct RecordV1 {
 impl RecordV1 {
     /// Decode strictly.
     pub fn decode(bytes: &[u8]) -> Result<Self, PayloadError> {
-        let mut r = Reader::versioned(bytes)?;
-        let header = RecordHeaderV1::read(&mut r)?;
-        let body = r.frame()?.to_vec();
-        r.end()?;
-        if body.is_empty() {
-            return Err(PayloadError::EmptyBody);
-        }
-        Ok(Self { header, body })
+        version_refusal(bytes, |b| {
+            let (v, mut r) = Reader::versioned_in(b, RECORD_VERSIONS)?;
+            let header = RecordHeaderV1::read(v, &mut r)?;
+            let body = r.frame()?.to_vec();
+            r.end()?;
+            if body.is_empty() {
+                return Err(PayloadError::EmptyBody);
+            }
+            Ok(Self { header, body })
+        })
+    }
+
+    /// Check a whole payload as strictly as [`RecordV1::decode`] and return its header only, without
+    /// copying the body.
+    pub fn decode_header(bytes: &[u8]) -> Result<RecordHeaderV1, PayloadError> {
+        version_refusal(bytes, |b| {
+            let (v, mut r) = Reader::versioned_in(b, RECORD_VERSIONS)?;
+            let header = RecordHeaderV1::read(v, &mut r)?;
+            if r.frame()?.is_empty() {
+                return Err(PayloadError::EmptyBody);
+            }
+            r.end()?;
+            Ok(header)
+        })
     }
 
     /// [`RecordV1::decode`], then the header must name `chain` (`wrong_chain`).
