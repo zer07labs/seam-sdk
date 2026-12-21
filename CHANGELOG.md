@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.242.3 — 2026-12-21
+
 ### Added — Python `report_outcome` sends the outcome label fields
 
 `SeamClient.report_outcome` and its async twin take four new keyword-only arguments, the
