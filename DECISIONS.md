@@ -724,7 +724,7 @@ wrong answers rather than misses:
   line happened to mention.
 
 So: same line only, subject cell first, and an alias with no extension binds nothing. The rule is in
-`python/tests/test_compatibility_citations_resolve.py:1305`, and both failure modes are pinned by
+`python/tests/test_compatibility_citations_resolve.py:1306`, and both failure modes are pinned by
 mutation tests rather than described in prose.
 
 **The 94 references that bind to nothing are not a backlog.** They are mostly two kinds that must
@@ -1221,7 +1221,7 @@ destroy the bad artifacts, which is the narrower question answered above.
   hedge was deleted rather than softened because the evidence made it false.
 - **The precedent that covered worse has since been reversed.** This bullet is amended rather than
   deleted, because the reversal removes its *support* without touching its *conclusion*. As
-  originally written it argued: `CHANGELOG.md:3245-3272` records no-yank for 0.7.13-0.7.19, which
+  originally written it argued: `CHANGELOG.md:3250-3277` records no-yank for 0.7.13-0.7.19, which
   failed *harder* — 0.7.13-0.7.15 were unimportable for everyone, and 0.7.16-0.7.19 failed every
   `authorize()` with an actively misleading "admission ticket is not valid" when the ticket was
   fine — so deleting the milder defect while documenting the worse ones would invert the precedent
@@ -2051,7 +2051,7 @@ any of them, and two of the analyses corrected me rather than the other way roun
 - **Correction to the code's own rationale:** the comment justified the age spread as a hedge against
   a **retention** sweep. No retention sweep has ever run here. The real yank predicate is "named in an
   advisory as unconditionally broken" — `yank.yml`'s 27 runs deleted only 0.7.7 and 0.7.13–0.7.19, the
-  exact scope of issue #43, and `CHANGELOG.md:3279` records that the *older* 0.7.39–0.7.43 band was
+  exact scope of issue #43, and `CHANGELOG.md:3284` records that the *older* 0.7.39–0.7.43 band was
   deliberately not deleted. A wrong reason in that comment is how the next editor re-points the roster
   badly; it now states the real predicate.
 - **Status:** CONFIRMED from recorded evidence. Present-tense presence remains inferred, not observed.
@@ -2489,7 +2489,7 @@ stated trigger mechanism was wrong.
   order.
 
   The real reason to keep it adjacent rather than moving it to true EOF isn't "the file has no
-  rule" — it's that `PROGRESS.md:218-230` already recorded what the *wrong* alternative costs:
+  rule" — it's that `PROGRESS.md:225-237` already recorded what the *wrong* alternative costs:
   a prior 75-line prepend to the top of this file "silently invalidated anchors throughout
   this file's repo map and the plan," because `python/tests/test_compatibility_citations_resolve.py`'s
   structural check on `DECISIONS.md` only asserts a cited line is within the file's length —

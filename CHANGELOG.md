@@ -16,15 +16,20 @@ than trusting a summary here.
 
 ## Unreleased
 
-### `SeamCoordination/RunDecisions` (seam-runtime#2823) — carried, not wired
+### Added — `RunDecisions`, many decisions on one stream
 
-The contract gained `RunDecisions`, batch intake: one long-lived stream of `DecisionStreamRequest` /
-`DecisionStreamResponse` frames (`NonceBlockRequest`, `NonceBlock`, `FrameRefusal`), each decision frame
-running exactly the code a unary `RunDecision` runs. It is a client-facing verb, not a server-to-server one,
-but the hand-written clients add no method for it in this release: wrapping it is its own change (frame ids,
-completion-order answers, per-frame refusals mapped to the unary errors, nonce blocks spent once). Until then
-it arrives only as generated-stub passthrough, and `run_decision` / `runDecision` are unchanged.
-`contract/rpc-manifest.txt` and `contract/field-manifest.txt` record it so the contract gate is honest.
+- **`run_decisions`** (Python sync and aio) and **`runDecisions`** (TS) pass your `DecisionStreamRequest` frames
+  through and yield one `DecisionStreamResponse` per frame, by `id`, in completion order. A refused frame is an
+  answer, not an error; the stream's own failure is typed. Nothing is resent or reopened. Go, Java and Kotlin
+  carry the call on their generated stubs. See the README, "Many decisions on one stream".
+
+### Fixed — the tenant header on an aio channel's streams
+
+- `grpc.aio` registers one interceptor object for one call kind, so `AioTenantInterceptor` only ever covered
+  unary calls. No streaming call existed on the async client before `run_decisions`. `SeamClient.connect(tenant=)`
+  now covers every kind. On your own aio channel, pass `interceptors=aio_tenant_interceptors(tenant)`: `AioTenantInterceptor` is now unary only and lost `intercept_unary_stream`, `intercept_stream_unary` and `intercept_stream_stream`.
+
+### Changed
 
 - The Python `protobuf` floor is raised to `>=7.37.1`: the regeneration emitted 7.37.1 gencode.
 - `verify/docs/seam-event.v1.md` is re-pinned to runtime 1e61e1b0d (text only for `seam-verify`).

@@ -8,12 +8,10 @@ The sync one (``SeamAdminClient.stream_events``) is live: it is how an operator 
 ``seam-event.v1`` governance stream by chain position. An untyped error escaping mid-drain is the case where "how many events did I actually get before it broke" is a
 question with consequences.
 
-The aio one (``seam_sdk.aio._MappedStream``) is currently **unreachable through the public API** —
-the only server-streaming RPC in the contract is ``SeamEvents.StreamEvents``, and the aio client does
-not stub ``SeamEvents``. It is tested here anyway, and the reason is worth stating plainly: it is
-dispatched by TYPE in ``_AioMappedStub.__getattr__``, so the day any existing RPC becomes
-server-streaming, this code goes live with no diff to review. Untested code that activates on
-somebody else's schema change is the kind that fails in production first.
+The aio one (``seam_sdk.aio._MappedStream``) is dispatched by TYPE in ``_AioMappedStub.__getattr__``.
+Its one public user is ``run_decisions`` (``RunDecisions``, covered over a real server by
+``test_run_decisions.py``). It is tested on its own here because any other RPC that becomes streaming
+goes through it with no diff to review.
 """
 
 from __future__ import annotations
