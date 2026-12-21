@@ -23,7 +23,7 @@ v7 digest, beside Python and `seam-verify`, against the same vectors in `conform
 
 - **The digest.** `seamCommitmentDigestV7` (TS), `CommitmentDigestV7` (Go), and the v7 selection in Java's and
   Kotlin's `verifyTct`. The signed statement picks the version and nothing falls back to another one. An unknown
-  domain or an extra statement member is refused with the same rule name as before (`statement_domain_not_v6`).
+  domain is refused as before (`statement_domain_not_v6`), and so is an extra member (`statement_member_set`).
 - **The proof document.** `verifyCommitmentProof` (Go `VerifyCommitmentProof`, Java and Kotlin
   `CommitmentProof.verifyCommitmentProof`) reads a commitment proof document as Python's
   `verify_commitment_proof` does. A refusal carries the rule name.
@@ -36,12 +36,14 @@ v7 digest, beside Python and `seam-verify`, against the same vectors in `conform
 
 ### Fixed — found by replaying one set of proof cases in all six languages
 
-`conformance/v7/commitment_proof_cases.json` holds 68 good and bad proofs with one expected result each.
+`conformance/v7/commitment_proof_cases.json` holds 70 good and bad proofs with one expected result each.
 
 - `seam-verify` accepted a token in the very second it expires. A token is expired from `exp` on
   (`now >= exp`), as in the other five languages.
-- Go overflowed its stack, and Kotlin threw `StackOverflowError`, on deeply nested JSON inside a token. Both
-  refuse it now. Kotlin also accepted an `exp` of `1e300`.
+- `seam-verify` accepted a Gate seal kind that contradicts the answer it seals, for example `explore_refused`
+  over an answer without `explore`. A proof and a bundle are now refused with the rule the other languages name.
+- Go overflowed its stack, and Kotlin and Java threw `StackOverflowError`, on deeply nested JSON inside a
+  token. All three refuse it now. Kotlin and Java also accepted an `exp` of `1e300`.
 - The Java and Python token parsers are stricter for v5 and v6 tokens too, not only for v7.
 
 ## 0.242.2 — 2026-12-15

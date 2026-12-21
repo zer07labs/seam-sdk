@@ -14,7 +14,7 @@
 //!
 //! Then, on both: the reader rule for a person's decision ([`crate::person::check_person_route`]) under the
 //! bound decision, the voter records ([`crate::voter::verify_commitment_voters_with_person`]) scoped to that
-//! decision's session, and option selection when a block is carried. The route rule runs **before** the
+//! decision's session, the Gate seal kind against its answer, and option selection when a block is carried. The route rule runs **before** the
 //! voter check, so a person's decision signed for another decision reports
 //! `person_decision_content_mismatch` (the runtime's REST path reports the voter check's prose first).
 //!
@@ -118,7 +118,7 @@ fn decision_session(decision_id: &str) -> Option<(String, String)> {
 /// `(winner_proposal_id, votes_linked)`.
 type Checked = (PersonRoute, usize, Option<(String, usize)>);
 
-/// The route rule, then the voters under the bound decision's session, then option selection.
+/// The route rule, the voters under the bound decision's session, the Gate seal kind, then option selection.
 fn check_record(
     c: &Commitment,
     gate: Option<&GateSealBody>,
@@ -154,6 +154,8 @@ fn check_record(
             if prose.is_empty() { "" } else { "; it " }
         ))
     })?;
+    crate::gate_answer::check_record_seal_kind(gate, bound, &c.action)
+        .map_err(|e| failed(e.to_string()))?;
     let selection = match selection_block {
         None => None,
         Some(block) => {

@@ -5637,7 +5637,7 @@ Repo map:
 - `contract/field-manifest.txt`, `contract/event-field-manifest.txt`, `scripts/check-contract.sh` — contract gate.
 - `verify/docs/seam-event.v1.md` + `scripts/check_vendored_spec.py` — stale vendored spec (pin `4ee4d27`).
 - `conformance/` — shared vectors; per-language loaders (py `test_conformance.py`, ts `conformance.test.ts`, go `crypto_test.go`, java/kotlin `ConformanceTest`).
-- `verify/src/bundle.rs:1046-1062`, `verify/src/commitment.rs:815` — PR 2 (v7) scope, untouched here.
+- `verify/src/bundle.rs:1046-1064`, `verify/src/commitment.rs:815` — PR 2 (v7) scope, untouched here.
 
 Checkpoints:
 - plan written; phases P1–P5 TODO.
@@ -5665,4 +5665,5 @@ Repo map: `ts/src/commitment_reader.ts`, `go/crypto/commitment_proof.go`, Java a
 `python/seam_sdk/crypto.py`, `verify/src/commitment.rs`; shared cases `conformance/v7/commitment_proof_cases.json`.
 - Python, `seam-verify`, Go, Kotlin, Java and TypeScript read v7: DONE.
 - Shared proof cases replayed in all six languages: DONE.
+- Fresh Opus review: three code faults (Go text repair, Java stack overflow, Rust seal kind), fixed red-first: DONE.
 - Next: digest v8, when its vectors arrive. It is one new row in each language's field table.

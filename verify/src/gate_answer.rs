@@ -10,8 +10,9 @@
 //! verifier never read a Gate block's payload (seam-gate-block.v2 "What a verifier checks offline"), and
 //! `seam-verify` still reports a block's contents as not checked. These are the reader functions the vectors
 //! replay, so this port reads the same block the other five SDK ports read. [`check_seal_kind`]
-//! (seam-gate-block.v3) is the runtime's seal-kind rule over a v3 body. The record path reaches it only
-//! through the person route rule (`crate::person`), as the runtime's does. The walk stops at `policy_digest`: it neither verifies decision-api's
+//! (seam-gate-block.v3) is the runtime's seal-kind rule over a v3 body. The record path reaches it through
+//! the person route rule (`crate::person`) for a person's decision and [`check_record_seal_kind`] for every
+//! other kind. The walk stops at `policy_digest`: it neither verifies decision-api's
 //! signature or anchor nor checks canonical form.
 
 use sha2::{Digest, Sha256};
@@ -431,6 +432,27 @@ pub fn check_seal_kind(
         }
     }
     Ok(())
+}
+
+/// [`check_seal_kind`] over a sealed record that no person decided: `crate::person` owns that kind. A body
+/// without a kind, an answer that does not read, or a record whose decision id is unknown or not v2 leaves
+/// nothing to cross-check, as in the SDKs.
+pub fn check_record_seal_kind(
+    gate: Option<&GateSealBody>,
+    decision_id: Option<&str>,
+    sealed_action: &str,
+) -> Result<(), SealKindError> {
+    let Some(gate) = gate else { return Ok(()) };
+    let Some(kind) = gate.seal_kind().filter(|k| *k != SealKind::PersonDecided) else {
+        return Ok(());
+    };
+    let Some(record) = decision_id.and_then(|d| DecisionIdV2::parse(d).ok()) else {
+        return Ok(());
+    };
+    match facts_of(gate) {
+        Some(answer) => check_seal_kind(kind, &record, gate.unit_ref(), sealed_action, &answer),
+        None => Ok(()),
+    }
 }
 
 /// The answer facts a Gate seal body carries: its block is tag `0x02` with a compact answer that walks.

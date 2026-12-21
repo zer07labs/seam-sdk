@@ -1,6 +1,7 @@
 package com.zer07labs.seam;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -76,6 +77,7 @@ class CommitmentProofCasesTest {
                     expect.equals("verified") ? "verified " + text(c.get("route")) : expect, got);
               }));
     }
+    assertTrue(tests.size() > 60, "the shared cases are missing");
     return tests;
   }
 }

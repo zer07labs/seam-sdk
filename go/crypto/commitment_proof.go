@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -72,7 +73,7 @@ func VerifyCommitmentProof(issuerAID string, proof []byte, opts CommitmentProofO
 	if err != nil {
 		return none, err
 	}
-	if _, err := commitmentExplanationDigest(p.commitment); err != nil {
+	if _, err := commitmentExplanationDigest(p.commitment); err != nil || p.entriesUnreadable {
 		return none, proofRefused("explanation_digest_mismatch")
 	}
 	nowS := time.Now().Unix()
@@ -91,7 +92,7 @@ func VerifyCommitmentProof(issuerAID string, proof []byte, opts CommitmentProofO
 	if err != nil {
 		return none, proofRule(err, "commitment_unreadable")
 	}
-	if p.selectionUnreadable {
+	if p.unreadable {
 		return none, proofRefused("commitment_unreadable")
 	}
 	if signed != digest {
@@ -169,16 +170,18 @@ func namesDecision(decisionID string, env tctEnvelope) bool {
 type parsedProof struct {
 	commitment Commitment
 	tct        string
-	// selectionUnreadable is a selection that is not a block the runtime could have sealed. commitment then
-	// has no Selection, and the proof is refused once no earlier rule has refused it.
-	selectionUnreadable bool
+	// unreadable is a member the runtime could not have sealed: text with a lone surrogate, or a selection
+	// that is not a block (commitment then has no Selection). The proof is refused once no earlier rule has
+	// refused it. entriesUnreadable is the same for the text of the explanation.
+	unreadable, entriesUnreadable bool
 }
 
 // parseCommitmentProof reads the proof JSON. Member names are matched exactly: a struct decode would also
 // accept another letter case, and would drop a member it does not know.
 func parseCommitmentProof(issuerAID string, proof []byte) (parsedProof, error) {
 	var out parsedProof
-	if hasDuplicateKey(proof) {
+	// encoding/json reads bytes that are not UTF-8 as U+FFFD, which is other text than was served.
+	if !utf8.Valid(proof) || hasDuplicateKey(proof) {
 		return out, proofRefused("proof_malformed")
 	}
 	root, ok := jsonObject(proof)
@@ -213,13 +216,16 @@ func parseCommitmentProof(issuerAID string, proof []byte) (parsedProof, error) {
 	if len(c.ExplanationDigest) == 0 {
 		c.ExplanationDigest = nil // served as [] when unpublished
 	}
+	entries := &proofReader{}
 	for _, raw := range r.array(root, "explanation") {
-		c.Explanation = append(c.Explanation, r.entry(raw))
+		c.Explanation = append(c.Explanation, entries.entry(raw))
 	}
+	r.bad = r.bad || entries.bad
+	out.unreadable, out.entriesUnreadable = r.notText, entries.notText
 	if raw, ok := present(root, "selection"); ok {
 		if raw[0] == '{' {
 			c.Selection = readSelection(raw)
-			out.selectionUnreadable = c.Selection == nil
+			out.unreadable = out.unreadable || c.Selection == nil
 		} else {
 			r.bad = true
 		}
@@ -267,18 +273,55 @@ func present(obj map[string]json.RawMessage, key string) (json.RawMessage, bool)
 }
 
 // proofReader reads members by their exact JSON type. The first wrong type sets bad, and the caller refuses
-// the whole proof.
-type proofReader struct{ bad bool }
+// the whole proof. notText is a string with a lone surrogate, which has no UTF-8 form: encoding/json reads it
+// as U+FFFD, and the runtime never sealed it.
+type proofReader struct{ bad, notText bool }
+
+// str is a JSON string.
+func (r *proofReader) str(raw json.RawMessage) string {
+	var s string
+	if raw[0] != '"' || json.Unmarshal(raw, &s) != nil {
+		r.bad = true
+	}
+	r.notText = r.notText || hasLoneSurrogate(raw)
+	return s
+}
+
+// hasLoneSurrogate reports a \uD800-\uDFFF escape that is not half of a pair in raw, a well-formed JSON string.
+func hasLoneSurrogate(raw []byte) bool {
+	unit := func(i int) rune {
+		if i+6 > len(raw) || raw[i] != '\\' || raw[i+1] != 'u' {
+			return -1
+		}
+		n, err := strconv.ParseUint(string(raw[i+2:i+6]), 16, 16)
+		if err != nil {
+			return -1
+		}
+		return rune(n)
+	}
+	for i := 0; i < len(raw); i++ {
+		if raw[i] != '\\' {
+			continue
+		}
+		u := unit(i)
+		switch {
+		case !utf16.IsSurrogate(u):
+			i++ // the escaped character
+		case utf16.DecodeRune(u, unit(i+6)) == utf8.RuneError:
+			return true
+		default:
+			i += 11
+		}
+	}
+	return false
+}
 
 func (r *proofReader) optionalText(obj map[string]json.RawMessage, key string) *string {
 	raw, ok := present(obj, key)
 	if !ok {
 		return nil
 	}
-	var s string
-	if json.Unmarshal(raw, &s) != nil {
-		r.bad = true
-	}
+	s := r.str(raw)
 	return &s
 }
 
@@ -439,12 +482,7 @@ func readSelection(raw json.RawMessage) *SelectionBlock {
 	texts := func(key string) []string {
 		var out []string
 		for _, raw := range list(key) {
-			var s *string
-			if json.Unmarshal(raw, &s) != nil || s == nil {
-				r.bad = true
-				continue
-			}
-			out = append(out, *s)
+			out = append(out, r.str(raw))
 		}
 		return out
 	}
@@ -469,7 +507,7 @@ func readSelection(raw json.RawMessage) *SelectionBlock {
 		x, _ := jsonObject(raw)
 		b.Context = append(b.Context, SelectionContext{CtxRef: r.requiredText(x, "ctx_ref"), ContentHash: r.text(x, "content_hash")})
 	}
-	if r.bad {
+	if r.bad || r.notText {
 		return nil
 	}
 	body, err := SelectionBody(b)

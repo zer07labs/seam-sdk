@@ -5,11 +5,13 @@ package crypto
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -482,5 +484,68 @@ func TestTheEnvelopeAgreesWithVerifyTCT(t *testing.T) {
 		if whole != c.Expect || (err == nil) != c.Expect {
 			t.Errorf("%s: VerifyTCT %v, envelope %v, want %v", c.Name, whole, err, c.Expect)
 		}
+	}
+}
+
+// A record whose text really holds U+FFFD must not be served back with bytes Go would read as U+FFFD: that
+// is other text than the one sealed, and every other language refuses it.
+func TestCommitmentProofTextIsNotRepaired(t *testing.T) {
+	seal := func(action, reason string) (string, map[string]any) {
+		c := Commitment{
+			ID: "c1", Action: action, Authority: "a", AuthMethod: "open", TrustBasis: "t",
+			Explanation: []ExplanationEntry{{Kind: "evaluation", Participant: "p", Value: "APPROVE", Reason: reason}},
+		}
+		d, err := ExplanationDigest(c.Explanation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.ExplanationDigest = d[:]
+		issuer, jws := sealToken(t, c, nil)
+		return issuer, map[string]any{
+			"id": c.ID, "action": action, "authority": c.Authority, "auth_method": c.AuthMethod,
+			"trust_basis": c.TrustBasis, "explanation_digest": hex.EncodeToString(d[:]), "signed_artifact": jws,
+			"explanation": []any{map[string]any{"kind": "evaluation", "participant": "p", "value": "APPROVE", "reason": reason}},
+		}
+	}
+	verify := func(issuer string, raw []byte) error {
+		_, err := VerifyCommitmentProof(issuer, raw, CommitmentProofOptions{NowS: at(testIat + 1)})
+		return err
+	}
+	for _, field := range []struct{ name, action, reason, rule string }{
+		{"action", "x\ufffd", "r", "commitment_unreadable"},
+		{"reason", "x", "r\ufffd", "explanation_digest_mismatch"},
+	} {
+		issuer, p := seal(field.action, field.reason)
+		raw := proofJSON(t, p)
+		if err := verify(issuer, raw); err != nil {
+			t.Errorf("%s: the sealed U+FFFD itself: %v", field.name, err)
+		}
+		for _, escape := range []string{`\ud800`, `\uDFFF`, `\udc00\ud800`, `\ud800\u0041`} {
+			served := bytes.Replace(raw, []byte("\ufffd"), []byte(escape), 1)
+			assertProofRule(t, verify(issuer, served), field.rule, field.name+" "+escape)
+		}
+		served := bytes.Replace(raw, []byte("\ufffd"), []byte{0xff}, 1)
+		assertProofRule(t, verify(issuer, served), "proof_malformed", field.name+" not UTF-8")
+	}
+	// A surrogate pair is text, and an escaped backslash before "ud800" is no escape.
+	issuer, p := seal("x\U0001F600", `r\ud800`)
+	raw := bytes.Replace(proofJSON(t, p), []byte("\U0001F600"), []byte(`\ud83d\uDE00`), 1)
+	if err := verify(issuer, raw); err != nil {
+		t.Errorf("a surrogate pair: %v", err)
+	}
+}
+
+// A selection's text is not repaired either.
+func TestReadSelectionTextIsNotRepaired(t *testing.T) {
+	block := func(s string) []byte {
+		return []byte(`{"rule":"plurality","rule_version":1,"default_weight":1,"tie":"t","abstention":"a","min_ballots":1,` +
+			`"policy_version":"` + s + `","rules_digest":"` + strings.Repeat("00", 32) + `","participants":["` + s + `"],` +
+			`"on_behalf_of":[],"weights":[],"context":[],"winner_proposal_id":"w"}`)
+	}
+	if readSelection(block("p")) == nil {
+		t.Fatal("the control block must read")
+	}
+	if readSelection(block(`\ud800`)) != nil {
+		t.Error("a lone surrogate was read as text")
 	}
 }

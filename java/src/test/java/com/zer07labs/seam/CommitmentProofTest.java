@@ -295,6 +295,23 @@ class CommitmentProofTest {
     }
   }
 
+  /** Deep nesting is refused by name; it must not exhaust the stack, whose Error a caller does not catch. */
+  @Test
+  void aDeeplyNestedTokenIsRefused() {
+    for (String deep :
+        new String[] {
+          "[".repeat(200_000) + "]".repeat(200_000),
+          "{\"a\":".repeat(100_000) + "1" + "}".repeat(100_000),
+          "{\"exp\":4853600000,\"ext\":" + "[".repeat(200_000) + "]".repeat(200_000) + "}",
+        }) {
+      String jws = SealKeyTokens.jws(SealKeyTokens.SEAL_SEED, deep);
+      JsonObject p = proof("valid");
+      p.addProperty("signed_artifact", jws);
+      assertEquals("tct_unverified", refused(p, DECISION), deep.substring(0, 12));
+      assertFalse(SeamCrypto.verifyTct(ISSUER, jws, commitment("valid"), NOW_S), deep.substring(0, 12));
+    }
+  }
+
   /** A selection the signature does not cover fails, whatever its shape. */
   @Test
   void anAddedSelectionIsRefused() {

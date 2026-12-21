@@ -613,6 +613,42 @@ fn an_altered_gate_v2_is_refused() {
 }
 
 /// The digest is recomputed over the served fields under the selected version, so an edited field breaks it.
+/// A Gate seal kind the sealed answer contradicts is refused in a bundle, as it is in a proof. The two shared
+/// cases are sealed for exactly this, so the digest and the signature hold.
+#[test]
+fn a_seal_kind_the_answer_contradicts_is_refused() {
+    let doc = read_json("../conformance/v7/commitment_proof_cases.json");
+    for (name, rule) in [
+        (
+            "seal_kind_explore_refused_without_explore",
+            "seal_refused_without_explore",
+        ),
+        (
+            "seal_kind_explore_prepared_with_action",
+            "seal_prepared_with_action",
+        ),
+    ] {
+        let shared = doc["cases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .unwrap();
+        let mut case = v7_case(shared["record"].as_str().unwrap());
+        for (k, v) in shared["set"].as_object().unwrap() {
+            case.commitment[k.as_str()] = match v {
+                Value::Array(_) if k == "signed_artifact" => {
+                    String::from_utf8(bytes(v)).unwrap().into()
+                }
+                Value::Array(_) => hex(&bytes(v)).into(),
+                other => other.clone(),
+            };
+        }
+        case.bound_digest = stated_digest(case.commitment["signed_artifact"].as_str().unwrap());
+        refused(name, &case, 4, rule);
+    }
+}
+
 #[test]
 fn an_edited_field_breaks_the_selected_digest() {
     for (tag, mut c) in [("v6", v6_case()), ("v7", v7_case("valid"))] {

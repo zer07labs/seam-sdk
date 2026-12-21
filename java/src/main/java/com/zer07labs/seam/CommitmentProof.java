@@ -150,7 +150,7 @@ public final class CommitmentProof {
       throw e;
     } catch (CommitmentRefusal e) {
       throw refused(e.rule());
-    } catch (RuntimeException e) {
+    } catch (RuntimeException | StackOverflowError e) {
       throw malformed();
     }
   }

@@ -1224,7 +1224,7 @@ public final class SeamCrypto {
         return Long.parseLong(lit);
       }
       return null;
-    } catch (IOException | RuntimeException e) {
+    } catch (IOException | RuntimeException | StackOverflowError e) {
       return null;
     }
   }
@@ -1344,7 +1344,7 @@ public final class SeamCrypto {
             version, c, issuerAid, sealed == null ? null : sealed.decisionId(), null, null);
       }
       return true;
-    } catch (RuntimeException e) {
+    } catch (RuntimeException | StackOverflowError e) {
       return false;
     }
   }
@@ -1477,7 +1477,7 @@ public final class SeamCrypto {
       if (!verifyTctAt(issuerAid, tctJws, framed, nowS, sealed)) return false;
       if (c.explanation() == null) return false;
       return verifySelection(selection, c.explanation(), c.action()).ok();
-    } catch (RuntimeException e) {
+    } catch (RuntimeException | StackOverflowError e) {
       return false;
     }
   }
@@ -1490,7 +1490,7 @@ public final class SeamCrypto {
     try (JsonReader r = new JsonReader(new StringReader(json))) {
       r.setStrictness(Strictness.STRICT);
       return scanForDuplicate(r) || r.peek() != JsonToken.END_DOCUMENT;
-    } catch (IOException | RuntimeException e) {
+    } catch (IOException | RuntimeException | StackOverflowError e) {
       return true;
     }
   }
@@ -2268,7 +2268,7 @@ public final class SeamCrypto {
       if (r.peek() != JsonToken.END_DOCUMENT) throw refused("statement_not_json");
     } catch (CommitmentRefusal e) {
       throw e;
-    } catch (IOException | RuntimeException e) {
+    } catch (IOException | RuntimeException | StackOverflowError e) {
       throw refused("statement_not_json");
     }
     return GSON.fromJson(raw, Object.class);

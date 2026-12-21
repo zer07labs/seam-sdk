@@ -1055,6 +1055,8 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
                 format!("commitment.json: voter verification: {e} ({:?})", e.failure),
             )
         })?;
+        crate::gate_answer::check_record_seal_kind(gate, Some(&decision_id), &c.action)
+            .map_err(|e| failed(4, format!("commitment.json: {e}")))?;
         voters_verified = Some(voters);
         checks.push(format!(
             "{voters} voter verification record(s) re-verify offline (seam-voter-pop-v1), all addressed to \
