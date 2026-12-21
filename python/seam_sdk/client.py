@@ -12,7 +12,7 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Mapping, Optional, Sequence, TypeVar
+from typing import Any, Callable, Dict, Iterable, Mapping, Optional, Sequence, TypeVar
 
 import grpc
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -44,6 +44,7 @@ from .errors import (  # noqa: F401  (SeamError re-exported)
     SeamRpcError,
     UnauthenticatedError,
     UnavailableError,
+    _MappedStream,
     _MappedStub,
     _authorize_record_error,
     is_config_stale,
@@ -915,6 +916,30 @@ class SeamClient:
             return self._coord.RunDecision(req, timeout=rpc_timeout())
 
         return _reopen_once_on_drain(attempt)
+
+    def run_decisions(
+        self,
+        frames: Iterable[pb.DecisionStreamRequest],
+        *,
+        timeout: Optional[float] = None,
+    ) -> _MappedStream:
+        """Run many decisions over one ``RunDecisions`` stream. A thin pass-through: ``frames`` is
+        an iterable of ``pb.DecisionStreamRequest``, sent as given, and the returned stream
+        yields one ``pb.DecisionStreamResponse`` per frame, matched by ``id`` and in completion order.
+
+        A frame asks either for a block of admission nonces or for one decision, exactly as
+        ``RunDecision`` takes it. Build each decision's presentation with :func:`build_presentation`
+        from a nonce and the ``receiver_aid`` of a ``pb.NonceBlock``; each nonce is spent once.
+
+        A refused frame is an ANSWER (``refusal``: the status code, message and details the unary verb
+        would have raised) and the stream goes on. Only the stream's own failure raises, as a typed
+        :class:`~seam_sdk.errors.SeamRpcError`, while you iterate; frames not answered by then have an
+        unknown result. Nothing is checked, resent or reopened for you, unlike :meth:`run_decision`.
+
+        ``timeout`` bounds the WHOLE stream and is absent by default; bound one frame with its
+        ``timeout_ms``. The returned stream's ``cancel()`` ends the call.
+        ``frames`` is read on another thread."""
+        return _MappedStream(self._coord.RunDecisions(frames, timeout=timeout))
 
     def run_decision_resending(
         self,

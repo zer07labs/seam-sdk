@@ -1291,8 +1291,9 @@ QUOTED = [
         # (seam-adapters#320, 9f54479, Stage B T1).
         # 0.162.0,<0.163 -> 0.179.0,<0.180 on 2026-12-03 by seam-adapters v0.46.0 (7e091d4).
         # Then 0.179.0,<0.180 -> 0.181.0,<0.182 on 2026-12-04 by seam-adapters v0.47.0
-        # (seam-adapters#330, e486374, L1-adapters-req).
-        "seam-sdk>=0.181.0,<0.182",
+        # (seam-adapters#330, e486374, L1-adapters-req). By 2026-12-16 it was 0.242.2,<0.243
+        # (seam-adapters v0.50.0, #338, ed92aeee7); the releases between were not recorded here.
+        "seam-sdk>=0.242.2,<0.243",
     ),
     (
         "COMPATIBILITY.md",

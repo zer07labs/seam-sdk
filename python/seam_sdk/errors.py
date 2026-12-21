@@ -1051,3 +1051,27 @@ class _MappedStub:
                 raise map_rpc_error(e) from e
 
         return call
+
+
+class _MappedStream:
+    """Wrap a blocking streaming call so errors raised while it is consumed are typed, the twin of
+    :class:`seam_sdk.aio._MappedStream`. After :meth:`cancel` the iteration ends cleanly."""
+
+    def __init__(self, call):
+        self._call = call
+        self._cancelled = False
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        try:
+            return next(self._call)
+        except grpc.RpcError as e:
+            if self._cancelled and e.code() is grpc.StatusCode.CANCELLED:
+                raise StopIteration from None
+            raise map_rpc_error(e) from e
+
+    def cancel(self) -> bool:
+        self._cancelled = True
+        return self._call.cancel()

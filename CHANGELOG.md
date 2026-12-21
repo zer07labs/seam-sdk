@@ -36,7 +36,7 @@ v7 digest, beside Python and `seam-verify`, against the same vectors in `conform
 
 ### Fixed — found by replaying one set of proof cases in all six languages
 
-`conformance/v7/commitment_proof_cases.json` holds 70 good and bad proofs with one expected result each.
+`conformance/v7/commitment_proof_cases.json` holds 71 good and bad proofs with one expected result each.
 
 - `seam-verify` accepted a token in the very second it expires. A token is expired from `exp` on
   (`now >= exp`), as in the other five languages.
@@ -45,6 +45,25 @@ v7 digest, beside Python and `seam-verify`, against the same vectors in `conform
 - Go overflowed its stack, and Kotlin and Java threw `StackOverflowError`, on deeply nested JSON inside a
   token. All three refuse it now. Kotlin and Java also accepted an `exp` of `1e300`.
 - The Java and Python token parsers are stricter for v5 and v6 tokens too, not only for v7.
+- A commitment token signed under a small-order seal key is refused in every language, as the runtime refuses it.
+  Such a key accepts a signature nobody made.
+
+### Added — `RunDecisions`, many decisions on one stream
+
+- **`run_decisions`** (Python sync and aio) and **`runDecisions`** (TS) pass your `DecisionStreamRequest` frames
+  through and yield one `DecisionStreamResponse` per frame, by `id`, in completion order. A refused frame is an
+  answer, not an error; the stream's own failure is typed. Nothing is resent or reopened. Go, Java and Kotlin
+  carry the call on their generated stubs. See the README, "Many decisions on one stream".
+
+### Fixed — the tenant header on an aio channel's streams
+
+- `grpc.aio` registers one interceptor object for one call kind, so `AioTenantInterceptor` only ever covered
+  unary calls. No streaming call existed on the async client before `run_decisions`. `SeamClient.connect(tenant=)`
+  now covers every kind. On your own aio channel, pass `interceptors=aio_tenant_interceptors(tenant)`: `AioTenantInterceptor` is now unary only and lost `intercept_unary_stream`, `intercept_stream_unary` and `intercept_stream_stream`.
+
+### Changed
+
+- The Python package needs `protobuf>=7.37.1` (was 7.37.0): the generated stubs now carry that version.
 
 ## 0.242.2 — 2026-12-15
 

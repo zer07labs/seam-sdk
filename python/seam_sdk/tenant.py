@@ -9,8 +9,8 @@ the cell still derives the tenant from identity and refuses a call that reached 
 A client connected straight to its cell (no router in front) needs none of this, and a client built
 without ``tenant=`` sends exactly what it sent before. :meth:`SeamClient.connect(..., tenant=...)
 <seam_sdk.client.SeamClient.connect>` installs the interceptor; a caller that builds its own channel
-installs :class:`TenantInterceptor` (``grpc.intercept_channel``) or :class:`AioTenantInterceptor`
-(``grpc.aio.*_channel(..., interceptors=[...])``) itself.
+installs :class:`TenantInterceptor` (``grpc.intercept_channel``) or :func:`aio_tenant_interceptors`
+(``grpc.aio.*_channel(..., interceptors=aio_tenant_interceptors(tenant))``) itself.
 """
 
 from __future__ import annotations
@@ -96,16 +96,7 @@ class TenantInterceptor(
         return continuation(self._details(details), request_iterator)
 
 
-class AioTenantInterceptor(
-    grpc.aio.UnaryUnaryClientInterceptor,
-    grpc.aio.UnaryStreamClientInterceptor,
-    grpc.aio.StreamUnaryClientInterceptor,
-    grpc.aio.StreamStreamClientInterceptor,
-):
-    """:class:`TenantInterceptor` for ``grpc.aio``, passed at channel construction:
-    ``grpc.aio.secure_channel(target, creds, interceptors=[AioTenantInterceptor("acme")])`` — or
-    ``insecure_channel`` for a loopback target only; :meth:`seam_sdk.aio.SeamClient.connect` picks for you."""
-
+class _AioTenant:
     def __init__(self, tenant: str):
         self.tenant = _require_tenant(tenant)
 
@@ -114,14 +105,42 @@ class AioTenantInterceptor(
             metadata=grpc.aio.Metadata(*_with_tenant(details.metadata, self.tenant))
         )
 
+
+class AioTenantInterceptor(_AioTenant, grpc.aio.UnaryUnaryClientInterceptor):
+    """:class:`TenantInterceptor` for the UNARY calls of a ``grpc.aio`` channel. ``grpc.aio`` registers an
+    interceptor object for one call kind only, so a channel that also streams (``run_decisions``) needs
+    :func:`aio_tenant_interceptors`."""
+
     async def intercept_unary_unary(self, continuation, details, request):
         return await continuation(self._details(details), request)
 
+
+class _AioTenantUnaryStream(_AioTenant, grpc.aio.UnaryStreamClientInterceptor):
     async def intercept_unary_stream(self, continuation, details, request):
         return await continuation(self._details(details), request)
 
+
+class _AioTenantStreamUnary(_AioTenant, grpc.aio.StreamUnaryClientInterceptor):
     async def intercept_stream_unary(self, continuation, details, request_iterator):
         return await continuation(self._details(details), request_iterator)
 
+
+class _AioTenantStreamStream(_AioTenant, grpc.aio.StreamStreamClientInterceptor):
     async def intercept_stream_stream(self, continuation, details, request_iterator):
         return await continuation(self._details(details), request_iterator)
+
+
+def aio_tenant_interceptors(tenant: str) -> list:
+    """The tenant header on every call of a ``grpc.aio`` channel, one interceptor per call kind:
+    ``grpc.aio.secure_channel(target, creds, interceptors=aio_tenant_interceptors("acme"))`` — or
+    ``insecure_channel`` for a loopback target only; :meth:`seam_sdk.aio.SeamClient.connect` picks for you.
+    """
+    return [
+        kind(tenant)
+        for kind in (
+            AioTenantInterceptor,
+            _AioTenantUnaryStream,
+            _AioTenantStreamUnary,
+            _AioTenantStreamStream,
+        )
+    ]
