@@ -153,7 +153,7 @@ public final class SeamIds {
     return null;
   }
 
-  private static boolean hasLoneSurrogate(String s) {
+  static boolean hasLoneSurrogate(String s) {
     for (int i = 0; i < s.length(); i++) {
       char c = s.charAt(i);
       if (Character.isHighSurrogate(c)) {

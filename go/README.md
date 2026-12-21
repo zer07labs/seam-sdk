@@ -14,8 +14,14 @@ Pinned against `conformance/vectors.json` (generated from the Rust reference):
 - **`tct`** — independent verification of a sealed commitment's rooted TCT (EdDSA JWS signed by a seal
   key the pinned issuer certifies in `ext["com.zer07labs.seam.seal-key-cert"]`, runtime 0.123.0+; claims
   self-issued by that seal key, truncated-seconds `exp`, the single `aitp.attestation` grant, and the
-  `ext["com.zer07labs.seam"]` statement binding `seam-commitment-digest:v5` over the committer, the
+  `ext["com.zer07labs.seam"]` statement binding the commitment digest over the committer, the
   governing document digest (field 11) and the sealed explanation, `seam-explanation-digest:v2` with each vote/ballot/objection's voter record).
+  The signed statement picks the digest version, `seam-commitment-digest:v5`, `:v6` or `:v7`, with no fallback
+  between them. A v7 record needs `Commitment.GateV2` (the Gate body), its `Explanation` entries and, for a
+  person's decision, the sealed time (`crypto.VerifyTCTSealedAt`).
+- **`commitment_proof`** — `crypto.VerifyCommitmentProof(issuerAID, proofJSON, opts)` checks a decision's proof as
+  the runtime serves it over REST, and reports the seal kind, the route and the person's action, or the first
+  rule it broke. Give `opts.DecisionID`: without it a person's decision is refused.
 
 Also pinned, by `conformance/selection_rule_v1_vectors.json`:
 

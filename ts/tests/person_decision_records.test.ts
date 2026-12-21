@@ -1,8 +1,8 @@
 // person-decision.v1 over runtime-minted records: every case of `conformance/v7/person_decision_records.json`
 // (minted by seam-runtime's own `crates/seam-verify/tests/common/person.rs`), read as a reader reads it —
 // the person-aware voter re-check, then the seal-kind cross-check and the reader rule (`checkPersonRoute`).
-// Mirrors `python/tests/test_person_decision_records.py`; this SDK has no v7 commitment digest, so the TCT
-// envelope and digest are not replayed here (Python and seam-verify do).
+// Mirrors `python/tests/test_person_decision_records.py`; the TCT envelope and the
+// v7 digest of the same records are checked in `commitment_proof.test.ts`.
 //
 // Each case expects a `route` or a `rule`. The voter failures keep the runtime's names (`BadSignature`);
 // the two records whose person decision names another session are the reader rule's

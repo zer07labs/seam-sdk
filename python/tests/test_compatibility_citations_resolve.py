@@ -611,7 +611,7 @@ ANCHORED = [
         "ts/src/crypto.ts",
         "function isPlainObject(v: object): boolean {",
     ),
-    ("DECISIONS.md", "go/crypto/crypto.go", 'exp, ok := payload["exp"].(float64)'),
+    ("DECISIONS.md", "go/crypto/crypto.go", 'exp, ok := jsonInt64(rawClaims["exp"])'),
     # `authorize()` is where the aliased digest was actually SIGNED, so this is the citation that
     # carries §10's weight — the exported helper is only how a caller reaches the same code on purpose.
     (
@@ -658,7 +658,7 @@ ANCHORED = [
     # citation that has drifted twice and is defended by nothing will drift a third time.
     (
         "COMPATIBILITY.md",
-        "ts/src/crypto.ts",
+        "ts/src/bytes.ts",
         "function uintSlot(name: string, value: number | bigint, bits: 32 | 64): bigint {",
     ),
     (
@@ -677,7 +677,7 @@ ANCHORED = [
         "def _uint_slot(name: str, value: int, bits: int) -> int:",
     ),
     ("COMPATIBILITY.md", "python/seam_sdk/crypto.py", "_uint_slot(name, value, bits)"),
-    ("DECISIONS.md", "ts/src/crypto.ts", "must be a number or bigint, not "),
+    ("DECISIONS.md", "ts/src/bytes.ts", "must be a number or bigint, not "),
     ("PROGRESS.md", "ts/src/crypto.ts", "export function recordDigestV4(d: {"),
     # `record_digest_v4` (was v3) and `_opt_bytes`, cited from PROGRESS.md and DECISIONS.md respectively.
     # A verification round mutated `PROGRESS.md`'s `python/seam_sdk/crypto.py` citation to line 1 and
@@ -845,8 +845,8 @@ CLAIM_LINES = {
     (
         "DECISIONS.md",
         "go/crypto/crypto.go",
-        'exp, ok := payload["exp"].(float64)',
-    ): "It is the only one with a written rationale",
+        'exp, ok := jsonInt64(rawClaims["exp"])',
+    ): "are JSON integers in int64",
     ("PROGRESS.md", "python/seam_sdk/crypto.py", "def record_digest_v4("): (
         "`verify/src/verify.rs:648`; the 6a/6b"
     ),
@@ -856,12 +856,12 @@ CLAIM_LINES = {
         "def _opt_bytes(b: bytes | None) -> bytes:",
     ): "past-EOF",
     # COMPATIBILITY.md
-    # Phase 2's integer-slot guards. COMPATIBILITY.md cites `ts/src/crypto.ts` four times and
+    # Phase 2's integer-slot guards. COMPATIBILITY.md cites `ts/src/crypto.ts` three times and
     # `python/seam_sdk/crypto.py` three times, so without these the anchors could be satisfied by a
     # sibling citation — the needle would be "found" against a line the claim never named.
     (
         "COMPATIBILITY.md",
-        "ts/src/crypto.ts",
+        "ts/src/bytes.ts",
         "function uintSlot(name: string, value: number | bigint, bits: 32 | 64): bigint {",
     ): "The guard is `uintSlot`",
     (

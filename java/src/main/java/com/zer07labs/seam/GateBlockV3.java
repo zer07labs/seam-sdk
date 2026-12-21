@@ -332,7 +332,9 @@ public final class GateBlockV3 {
       if (!"escalate".equals(answer.instruction())) {
         throw refused("seal_person_decided_not_escalate");
       }
-      if (answer.exploreArm() != null) throw refused("seal_person_decided_with_explore");
+      if (answer.exploreArm() != null || answer.byExploration()) {
+        throw refused("seal_person_decided_with_explore");
+      }
       if (unitRef != null) throw refused("gate_v3_person_decided_unit_ref");
     } else if ("answer".equals(kind) && !empty && "escalate".equals(answer.instruction())) {
       throw refused("seal_answer_on_escalate");

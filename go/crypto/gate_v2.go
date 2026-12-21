@@ -212,6 +212,8 @@ type GateAnswerFacts struct {
 	Instruction  string // "delegate" | "option" | "escalate" | "refuse"
 	ExploreArm   string // "explore" | "control" | "" (no explore)
 	RevealedDraw bool
+	// ByExploration is set when the answer's authority is exploration, with or without an explore block.
+	ByExploration bool
 }
 
 // GateSealFacts is what a seal binds the answer to (the request and the runtime's own state). Exploration is
@@ -420,6 +422,7 @@ func CompactAnswerFacts(payload []byte) (GateAnswerFacts, error) {
 	}
 	f.Explore = bit(4)
 	f.Instruction = InstructionKinds[kind]
+	f.ByExploration = byExploration
 	f.RevealedDraw = automate && byExploration && f.ExploreArm == "explore"
 	return f, nil
 }

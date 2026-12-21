@@ -44,7 +44,7 @@ func TestTCTSealedAtVector(t *testing.T) {
 	found := false
 	for _, tc := range s.Cases {
 		if tc.Name == v.Over {
-			c = tc.Commitment.toCommitment(t)
+			c = publishedOnly(t, tc.Commitment.toCommitment(t))
 			c.Trailers = mustHex(t, tc.Trailers)
 			token = tc.SignedArtifact
 			found = true
@@ -53,7 +53,7 @@ func TestTCTSealedAtVector(t *testing.T) {
 	if !found {
 		t.Fatalf("no signed case %q", v.Over)
 	}
-	if !VerifyTCT(s.IssuerAID, token, c, 0) {
+	if !VerifyTCT(s.IssuerAID, token, c, vectorNowS) {
 		t.Fatal("control: the signed case must verify without sealed_at")
 	}
 	names := map[string]bool{}
@@ -63,7 +63,7 @@ func TestTCTSealedAtVector(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", tc.Name, err)
 		}
-		if got := VerifyTCTSealedAt(s.IssuerAID, token, c, 0, tc.DecisionID, ms); got != (tc.Expect == "verified") {
+		if got := VerifyTCTSealedAt(s.IssuerAID, token, c, vectorNowS, tc.DecisionID, ms); got != (tc.Expect == "verified") {
 			t.Errorf("%s: decision_id %q, sealed_at_ms %d verified=%v, want %s", tc.Name, tc.DecisionID, ms, got, tc.Expect)
 		}
 	}
@@ -75,7 +75,7 @@ func TestTCTSealedAtVector(t *testing.T) {
 			t.Errorf("vector lacks case %s", n)
 		}
 	}
-	if VerifyTCTSealedAt(s.IssuerAID, token, c, 0, v.DecisionID, math.MaxUint64) {
+	if VerifyTCTSealedAt(s.IssuerAID, token, c, vectorNowS, v.DecisionID, math.MaxUint64) {
 		t.Error("u64::MAX must be refused")
 	}
 }

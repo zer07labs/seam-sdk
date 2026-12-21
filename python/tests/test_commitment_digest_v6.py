@@ -36,6 +36,8 @@ from seam_sdk.crypto import (
     _v5_commitment_input,
 )
 
+# After every vector's `iat`: a token from the future is refused.
+NOW = 1_800_000_000
 ROOT = Path(__file__).resolve().parents[2] / "conformance"
 V6 = json.loads((ROOT / "commitment_digest_v6_vector.json").read_text())
 SIGNED = json.loads((ROOT / "commitment_digest_v6_signed_vector.json").read_text())
@@ -222,12 +224,14 @@ def test_an_env_on_a_v5_tct_refuses_it():
     ]
     c = case["commitment"]
     jws = bytes(c["signed_artifact"]).decode()
-    assert verify_tct(V5_SIGNED["issuer_aid"], jws, c, now_s=0)
-    assert not verify_tct(V5_SIGNED["issuer_aid"], jws, {**c, "env": "live"}, now_s=0)
+    assert verify_tct(V5_SIGNED["issuer_aid"], jws, c, now_s=NOW)
+    assert not verify_tct(V5_SIGNED["issuer_aid"], jws, {**c, "env": "live"}, now_s=NOW)
     v1 = "06" + "21000000" + "01" + bytes(c["governing_doc_sha256"]).hex()
-    assert verify_tct(V5_SIGNED["issuer_aid"], jws, {**c, "trailers": v1}, now_s=0)
+    assert verify_tct(V5_SIGNED["issuer_aid"], jws, {**c, "trailers": v1}, now_s=NOW)
     v2 = "06" + "22000000" + "02" + bytes(c["governing_doc_sha256"]).hex() + "00"
-    assert not verify_tct(V5_SIGNED["issuer_aid"], jws, {**c, "trailers": v2}, now_s=0)
+    assert not verify_tct(
+        V5_SIGNED["issuer_aid"], jws, {**c, "trailers": v2}, now_s=NOW
+    )
 
 
 # ── scheme-free ──────────────────────────────────────────────────────────────────────────────────────
@@ -332,7 +336,7 @@ def test_signed_entries_without_voter_records_fail_closed():
         e["kind"] in ("vote", "objection") and e["voter_verification"] is None
         for e in c["explanation"]
     )
-    assert not verify_tct(SIGNED["issuer_aid"], case["signed_artifact"], c, now_s=0)
+    assert not verify_tct(SIGNED["issuer_aid"], case["signed_artifact"], c, now_s=NOW)
 
 
 @pytest.mark.parametrize("case", SIGNED["cases"], ids=lambda c: c["name"])
@@ -344,7 +348,7 @@ def test_signed_case_verifies(case):
     assert got.field_11.hex() == case["field_11"]
     assert got.field_12.hex() == case["field_12"]
     assert commitment_digest_v6(c) == case["commitment_digest"]
-    assert verify_tct(SIGNED["issuer_aid"], case["signed_artifact"], c, now_s=0)
+    assert verify_tct(SIGNED["issuer_aid"], case["signed_artifact"], c, now_s=NOW)
 
 
 def _served_projection(trailers_hex: str) -> dict:
@@ -382,7 +386,7 @@ def test_a_served_commitment_verifies(case):
         "trailers": None,
         **_served_projection(case["trailers"]),
     }
-    assert verify_tct(SIGNED["issuer_aid"], case["signed_artifact"], c, now_s=0)
+    assert verify_tct(SIGNED["issuer_aid"], case["signed_artifact"], c, now_s=NOW)
 
 
 @pytest.mark.parametrize("case", SIGNED["cases"], ids=lambda c: c["name"])
@@ -396,27 +400,27 @@ def test_a_wrong_served_projection_fails(case):
     aid, jws = SIGNED["issuer_aid"], case["signed_artifact"]
     if c["governing_doc_sha256"] is None:
         assert not verify_tct(
-            aid, jws, {**c, "governing_doc_sha256": "11" * 32}, now_s=0
+            aid, jws, {**c, "governing_doc_sha256": "11" * 32}, now_s=NOW
         )
         return
-    assert not verify_tct(aid, jws, {**c, "governing_doc_sha256": "11" * 32}, now_s=0)
+    assert not verify_tct(aid, jws, {**c, "governing_doc_sha256": "11" * 32}, now_s=NOW)
     assert not verify_tct(
         aid,
         jws,
         {**c, "governing_doc_sha256": None, "env": None, "gate_body": None},
-        now_s=0,
+        now_s=NOW,
     )
     flipped = {"live": "sandbox", "sandbox": "live", None: "live"}[c["env"]]
-    assert not verify_tct(aid, jws, {**c, "env": flipped}, now_s=0)
+    assert not verify_tct(aid, jws, {**c, "env": flipped}, now_s=NOW)
     if c["gate_body"] is not None:
         # A Gate digest is never taken from beside: without the body, a stated digest refuses.
         assert not verify_tct(
             aid,
             jws,
             {**c, "gate_body": None, "gate_digest": gate_digest(c["gate_body"])},
-            now_s=0,
+            now_s=NOW,
         )
-        assert not verify_tct(aid, jws, {**c, "gate_body": None}, now_s=0)
+        assert not verify_tct(aid, jws, {**c, "gate_body": None}, now_s=NOW)
 
 
 @pytest.mark.parametrize("case", SIGNED["cases"], ids=lambda c: c["name"])
@@ -425,23 +429,23 @@ def test_signed_case_trailers_rule(case):
     different trailer run is a different digest and a value beside must agree; with neither trailers nor
     a projection, the record reads as having neither trailer."""
     c = _signed_commitment(case)
-    assert verify_tct(SIGNED["issuer_aid"], case["signed_artifact"], c, now_s=0)
+    assert verify_tct(SIGNED["issuer_aid"], case["signed_artifact"], c, now_s=NOW)
     bare = {**c, "trailers": None, "governing_doc_sha256": None, "env": None}
-    assert verify_tct(SIGNED["issuer_aid"], case["signed_artifact"], bare, now_s=0) is (
-        case["trailers"] == ""
-    )
+    assert verify_tct(
+        SIGNED["issuer_aid"], case["signed_artifact"], bare, now_s=NOW
+    ) is (case["trailers"] == "")
     assert not verify_tct(
         SIGNED["issuer_aid"],
         case["signed_artifact"],
         {**c, "governing_doc_sha256": "11" * 32},
-        now_s=0,
+        now_s=NOW,
     )
     other = "" if case["trailers"] else "0622000000" + "02" + bytes(32).hex() + "00"
     assert not verify_tct(
         SIGNED["issuer_aid"],
         case["signed_artifact"],
         {**c, "trailers": other, "governing_doc_sha256": None},
-        now_s=0,
+        now_s=NOW,
     )
 
 
@@ -489,7 +493,10 @@ def test_signed_negative_is_refused(row):
     over = SIGNED_CASES[row["over"]]
     assert row["expect"] == "refused"
     assert not verify_tct(
-        SIGNED["issuer_aid"], row["signed_artifact"], _signed_commitment(over), now_s=0
+        SIGNED["issuer_aid"],
+        row["signed_artifact"],
+        _signed_commitment(over),
+        now_s=NOW,
     )
 
 
@@ -548,11 +555,11 @@ def test_commitment_view_of_a_served_proto_verifies(case):
     view = {**commitment_view(msg), "explanation": None}
     if case.get("selection_digest"):
         view["selection_digest"] = case["selection_digest"]
-    assert verify_tct(SIGNED["issuer_aid"], case["signed_artifact"], view, now_s=0)
+    assert verify_tct(SIGNED["issuer_aid"], case["signed_artifact"], view, now_s=NOW)
     msg.ClearField("env") if msg.HasField("env") else setattr(msg, "env", "live")
     assert not verify_tct(
         SIGNED["issuer_aid"],
         case["signed_artifact"],
         {**commitment_view(msg), "explanation": None},
-        now_s=0,
+        now_s=NOW,
     )

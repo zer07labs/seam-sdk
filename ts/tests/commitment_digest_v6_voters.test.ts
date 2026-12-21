@@ -35,7 +35,8 @@ const V: Row = JSON.parse(
 const ISSUER: string = V.issuer_aid;
 const DECISION = V.decision as [string, string];
 const CASES = new Map<string, Row>((V.cases as Row[]).map((c) => [c.name, c]));
-const NOW_S = 0; // every vector `exp` is far in the future (see verifyTct's `exp` comment)
+// After every vector token was signed (their `iat` is 1700000000 or 1767225600) and before any expires.
+const NOW_S = 1_800_000_000;
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
 /** The row as `verifyTct` reads it: the full commitment WITH its entries, plus the raw trailers. */

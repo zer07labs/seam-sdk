@@ -13,8 +13,9 @@ import (
 // Its vote, ballot and objection entries carry real seam-voter-pop-v1 records, so VerifyTCT is given the
 // entries (not just the published explanation digest) and the commitment-level voter check runs against the
 // vector's decision. A case passes under v6 AND VerifyCommitmentVoters(entries, issuer_aid, decision) with
-// voters_verified records; a negative is refused by at least one of the two. Go's VerifyTCT does not re-check
-// vote signatures (COMPATIBILITY.md), so the conjunction is what is asserted. `rule` is advisory (the vector's
+// voters_verified records; a negative
+// is refused by at least one of the two. VerifyTCT checks the records too, but it is not told the decision, so
+// the conjunction is what is asserted. `rule` is advisory (the vector's
 // note says so) and is never compared: accepted_outside_window carries record_malformed, for one. Twin of
 // python/tests/test_commitment_digest_v6_voters.py.
 
@@ -121,7 +122,7 @@ func TestV6VoterVectorCases(t *testing.T) {
 			if err != nil || got != tc.CommitmentDigest {
 				t.Fatalf("v6 digest: got %s (%v) want %s", got, err, tc.CommitmentDigest)
 			}
-			if !VerifyTCT(v.IssuerAID, tc.SignedArtifact, c, 0) {
+			if !VerifyTCT(v.IssuerAID, tc.SignedArtifact, c, vectorNowS) {
 				t.Fatal("the signed v6 TCT must verify with its entries and trailers")
 			}
 			if !VerifyCommitmentVoters(entries, v.IssuerAID, decision) {
@@ -146,7 +147,7 @@ func TestV6VoterVectorNegatives(t *testing.T) {
 				t.Fatalf("expect %q over %q", r.Expect, r.Over)
 			}
 			c := r.commitment(t)
-			tctOK := VerifyTCT(v.IssuerAID, r.SignedArtifact, c, 0)
+			tctOK := VerifyTCT(v.IssuerAID, r.SignedArtifact, c, vectorNowS)
 			votersOK := VerifyCommitmentVoters(c.Explanation, v.IssuerAID, decision)
 			if tctOK && votersOK {
 				t.Fatal("must be refused by VerifyTCT or VerifyCommitmentVoters")
@@ -172,7 +173,7 @@ func TestV6VoterDecisionBindingRefusesWrongDecision(t *testing.T) {
 	v, decision := loadV6Voters(t)
 	r := v6VoterNegative(t, v, "wrong_decision")
 	c := r.commitment(t)
-	if !VerifyTCT(v.IssuerAID, r.SignedArtifact, c, 0) {
+	if !VerifyTCT(v.IssuerAID, r.SignedArtifact, c, vectorNowS) {
 		t.Fatal("wrong_decision's TCT is well signed and must verify")
 	}
 	if !VerifyCommitmentVoters(c.Explanation, v.IssuerAID, nil) {
@@ -192,7 +193,7 @@ func TestV6VoterTamperedPublishedEntryBreaksSignedDigest(t *testing.T) {
 	if !VerifyCommitmentVoters(c.Explanation, v.IssuerAID, decision) {
 		t.Fatal("the tampered entries' records must still verify")
 	}
-	if VerifyTCT(v.IssuerAID, r.SignedArtifact, c, 0) {
+	if VerifyTCT(v.IssuerAID, r.SignedArtifact, c, vectorNowS) {
 		t.Fatal("the signed commitment digest must refuse the tampered entry")
 	}
 }

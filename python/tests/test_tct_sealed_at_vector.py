@@ -18,6 +18,8 @@ import sys
 import pytest
 from seam_sdk.crypto import tct_jti, verify_tct
 
+# After every vector's `iat`: a token from the future is refused.
+NOW = 1_800_000_000
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 VECTOR_PATH = ROOT / "conformance" / "tct_sealed_at_vector.json"
 VECTOR = json.loads(VECTOR_PATH.read_text())
@@ -34,7 +36,7 @@ COMMITMENT = {
 
 
 def test_the_control_verifies_without_sealed_at():
-    assert verify_tct(ISSUER, TOKEN, COMMITMENT, now_s=0)
+    assert verify_tct(ISSUER, TOKEN, COMMITMENT, now_s=NOW)
 
 
 def test_every_named_case_is_present():
@@ -55,7 +57,7 @@ def test_case(case):
         ISSUER,
         TOKEN,
         COMMITMENT,
-        now_s=0,
+        now_s=NOW,
         sealed_at_ms=int(case["sealed_at_ms"]),
         decision_id=case["decision_id"],
     )
@@ -68,7 +70,7 @@ def test_a_sealed_at_that_is_not_a_u63_integer_is_refused(bad):
         ISSUER,
         TOKEN,
         COMMITMENT,
-        now_s=0,
+        now_s=NOW,
         sealed_at_ms=bad,
         decision_id=VECTOR["decision_id"],
     )
@@ -81,7 +83,7 @@ def test_a_decision_id_that_is_not_a_string_is_refused(bad):
         ISSUER,
         TOKEN,
         COMMITMENT,
-        now_s=0,
+        now_s=NOW,
         sealed_at_ms=int(CASE_OK["sealed_at_ms"]),
         **kw,
     )
@@ -90,7 +92,7 @@ def test_a_decision_id_that_is_not_a_string_is_refused(bad):
 def test_a_decision_id_without_a_sealed_at_is_refused():
     """Half the evidence-grade rule is not silently checked: the inputs travel together."""
     assert not verify_tct(
-        ISSUER, TOKEN, COMMITMENT, now_s=0, decision_id=VECTOR["decision_id"]
+        ISSUER, TOKEN, COMMITMENT, now_s=NOW, decision_id=VECTOR["decision_id"]
     )
 
 

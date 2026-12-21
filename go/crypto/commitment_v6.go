@@ -19,14 +19,12 @@ type CommitmentVersion int
 const (
 	CommitmentV5 CommitmentVersion = 5
 	CommitmentV6 CommitmentVersion = 6
+	CommitmentV7 CommitmentVersion = 7
 )
 
 func (v CommitmentVersion) String() string {
-	switch v {
-	case CommitmentV5:
-		return "v5"
-	case CommitmentV6:
-		return "v6"
+	if row, ok := commitmentRow(v); ok {
+		return row.name
 	}
 	return "unknown"
 }
@@ -44,43 +42,38 @@ const (
 
 // CommitmentDigestFields are the inputs of fields 9-12 given directly (the digest-only path). A nil slot is
 // absent (0x00); a present one MUST be exactly 32 bytes. A nil Env is absent; a present one MUST be exactly
-// "sandbox" or "live" and needs GoverningDocSha256.
+// "sandbox" or "live", and under v6 needs GoverningDocSha256.
 type CommitmentDigestFields struct {
 	SelectionDigest    []byte  // field 9
-	GateDigest         []byte  // field 10 (v5: the opaque certificate slot)
+	GateDigest         []byte  // field 10 (v5: the opaque certificate slot; v7: the Gate body v2/v3 digest)
 	GoverningDocSha256 []byte  // field 11
-	Env                *string // field 12 (v6 only)
+	Env                *string // field 12 (v6 and v7)
 }
 
 // CommitmentDigest is the commitment digest (lowercase hex) under the given version, with fields 0-8 from c
 // (field 8 resolved as v5 does, from Explanation and/or ExplanationDigest) and fields 9-12 from f only: c's
 // SelectionDigest, Selection, CertificateDigest, GoverningDocSha256 and Trailers are NOT read here.
 //
-//	ENC(9|10|11) = 0x00 | 0x01 ‖ be64(32) ‖ 32 bytes      ENC(12) = 0x00 | 0x01 ‖ F(env)   (v6 only)
+//	ENC(9|10|11) = 0x00 | 0x01 ‖ be64(32) ‖ 32 bytes      ENC(12) = 0x00 | 0x01 ‖ F(env)   (v6, v7)
 //
 // It refuses (a *Refusal) before hashing: a present slot not 32 bytes (slot_length_not_32), an env other than
 // "sandbox"/"live" (env_not_sandbox_or_live), an env without a doc under v6 (env_without_governing_doc), and
-// any env under v5 (v5_refuses_env). Under v5 with no env it reproduces v5 exactly.
+// any env under v5 (v5_refuses_env), and a commitment holding a GateV2 under v5 or v6
+// (gate_body_v2_outside_v7). Under v5 with no env it reproduces v5 exactly.
+//
+// v7 is v6 with two fields encoded differently: supersedes as `0x01 ‖ F(session) ‖ digest32` (any other form
+// refuses, v7_supersedes_not_binary) and trust_basis as `0x00 ‖ F(level)` when it is "<committer>:<level>",
+// else `0x01 ‖ F(trust_basis)`. The versions and their fields are the commitmentVersions table.
 func CommitmentDigest(version CommitmentVersion, c Commitment, f CommitmentDigestFields) (string, error) {
-	var domain string
-	switch version {
-	case CommitmentV5:
-		domain = CommitmentDigestDomain
-		if f.Env != nil {
-			return "", refuse("v5_refuses_env")
-		}
-	case CommitmentV6:
-		domain = CommitmentDigestDomainV6
-		if f.Env != nil {
-			if _, err := envOf([]byte(*f.Env)); err != nil {
-				return "", err
-			}
-			if f.GoverningDocSha256 == nil {
-				return "", refuse("env_without_governing_doc")
-			}
-		}
-	default:
+	row, ok := commitmentRow(version)
+	if !ok {
 		return "", refuse("unknown_commitment_version")
+	}
+	if err := row.refuseGateV2(c); err != nil {
+		return "", err
+	}
+	if err := row.check(f); err != nil {
+		return "", err
 	}
 	for _, d := range [][]byte{f.SelectionDigest, f.GateDigest, f.GoverningDocSha256} {
 		if d != nil && len(d) != sha256.Size {
@@ -91,24 +84,14 @@ func CommitmentDigest(version CommitmentVersion, c Commitment, f CommitmentDiges
 	if err != nil {
 		return "", err
 	}
+	in := digestInputs{domain: row.domain, c: c, explanation: ed, f: f}
 	var out []byte
-	for _, s := range []string{domain, c.ID, c.Action, c.Authority} {
-		out = be64Frame(out, []byte(s))
-	}
-	if c.Supersedes == nil {
-		out = append(out, 0x00)
-	} else {
-		out = append(out, 0x01)
-		out = be64Frame(out, []byte(*c.Supersedes))
-	}
-	for _, b := range [][]byte{[]byte(c.AuthMethod), []byte(c.TrustBasis), []byte(c.Committer), ed} {
-		out = be64Frame(out, b)
-	}
-	out = append(out, slotEncoding(f.SelectionDigest)...)
-	out = append(out, slotEncoding(f.GateDigest)...)
-	out = append(out, slotEncoding(f.GoverningDocSha256)...)
-	if version == CommitmentV6 {
-		out = append(out, envEncoding(f.Env)...)
+	for _, encode := range row.fields {
+		b, err := encode(in)
+		if err != nil {
+			return "", err
+		}
+		out = append(out, b...)
 	}
 	sum := sha256.Sum256(out)
 	return hex.EncodeToString(sum[:]), nil
@@ -119,6 +102,12 @@ func CommitmentDigestV6(c Commitment, f CommitmentDigestFields) (string, error) 
 	return CommitmentDigest(CommitmentV6, c, f)
 }
 
+// CommitmentDigestV7 is CommitmentDigest(CommitmentV7, c, f), with f.GateDigest the digest of the Gate body
+// v2 or v3 (GateSealBody.Digest).
+func CommitmentDigestV7(c Commitment, f CommitmentDigestFields) (string, error) {
+	return CommitmentDigest(CommitmentV7, c, f)
+}
+
 func slotEncoding(d []byte) []byte {
 	if d == nil {
 		return []byte{0x00}
@@ -126,11 +115,14 @@ func slotEncoding(d []byte) []byte {
 	return be64Frame([]byte{0x01}, d)
 }
 
-func envEncoding(env *string) []byte {
-	if env == nil {
+func envEncoding(env *string) []byte { return optionalTextEncoding(env) }
+
+// optionalTextEncoding is `0x00` for an absent text, else `0x01 ‖ F(text)`.
+func optionalTextEncoding(text *string) []byte {
+	if text == nil {
 		return []byte{0x00}
 	}
-	return be64Frame([]byte{0x01}, []byte(*env))
+	return be64Frame([]byte{0x01}, []byte(*text))
 }
 
 // CommitmentTrailers is a decoded `0x05` / `0x06` trailer run: fields 10-12 as raw values and as their exact
@@ -375,10 +367,15 @@ func selectFromObject(raw json.RawMessage) (CommitmentVersion, string, error) {
 		version = CommitmentV5
 	case len(obj) == 3 && hasType && hasDigest && hasDomain:
 		var dom string
-		if json.Unmarshal(domRaw, &dom) != nil || dom != CommitmentDigestDomainV6 {
+		if json.Unmarshal(domRaw, &dom) != nil {
 			return 0, "", refuse("statement_domain_not_v6")
 		}
-		version = CommitmentV6
+		row, ok := namedCommitmentRow(dom)
+		if !ok {
+			// Every port keeps this rule name for any domain it does not read.
+			return 0, "", refuse("statement_domain_not_v6")
+		}
+		version = row.version
 	default:
 		return 0, "", refuse("statement_member_set")
 	}
@@ -393,12 +390,13 @@ func selectFromObject(raw json.RawMessage) (CommitmentVersion, string, error) {
 	return version, digest, nil
 }
 
-// SelectCommitmentVersionFromStatement applies the v6 statement-selection rule to the raw text of the
+// SelectCommitmentVersionFromStatement applies the statement-selection rule to the raw text of the
 // `com.zer07labs.seam` statement object: members exactly {type, commitment_digest} select v5; exactly
-// {type, commitment_digest, commitment_digest_domain} with the domain the string
-// "seam-commitment-digest:v6" select v6. It refuses (a *Refusal) non-JSON, a non-object, a duplicate member
-// name at any depth (on the raw text, after unescaping), any other member set or domain value, a type other
-// than "seam:commitment", and a digest that is not exactly 64 lowercase hex characters.
+// {type, commitment_digest, commitment_digest_domain} select the version whose domain that string is
+// ("seam-commitment-digest:v6" or "seam-commitment-digest:v7"). It refuses (a *Refusal) non-JSON, a
+// non-object, a duplicate member name at any depth (on the raw text, after unescaping), any other member set
+// or domain value, a type other than "seam:commitment", and a digest that is not exactly 64 lowercase hex
+// characters.
 func SelectCommitmentVersionFromStatement(statementRaw []byte) (CommitmentVersion, error) {
 	if err := jsonDupWalk(statementRaw); err != nil {
 		return 0, err
@@ -432,65 +430,26 @@ func selectFromExt(extRaw []byte) (CommitmentVersion, string, error) {
 }
 
 // expectedCommitmentDigest recomputes the digest of c under the selected version ONLY (never both, never a
-// fallback), applying that scheme's trailer rules. c.Trailers, when non-nil, is the only source of fields
-// 10-12; a CertificateDigest / GoverningDocSha256 carried beside it must agree with it or the commitment is
-// refused. With nil Trailers, v5 is exactly seamCommitmentDigest(c), and v6 reads it as a record with
-// neither trailer (fields 10-12 0x00), so a GoverningDocSha256 or CertificateDigest beside it is refused:
-// under v6 those fields only ever come from the trailers.
+// fallback), reading c by that version's project rule (projectV5, projectV6, projectV7).
 func expectedCommitmentDigest(version CommitmentVersion, c Commitment) (string, error) {
-	switch version {
-	case CommitmentV5:
-		if c.GateBody != nil {
-			return "", refuse("v5_refuses_gate_block")
-		}
-		if c.Env != nil {
-			return "", refuse("v5_refuses_env")
-		}
-		if c.Trailers == nil {
-			return seamCommitmentDigest(c)
-		}
-		t, err := DecodeCommitmentTrailers(c.Trailers, SchemeV5)
-		if err != nil {
-			return "", err
-		}
-		if c.GoverningDocSha256 != nil && !bytes.Equal(c.GoverningDocSha256, t.GoverningDocSha256) {
-			return "", refuse("governing_doc_disagrees_with_trailer")
-		}
-		cc := c
-		cc.GoverningDocSha256 = t.GoverningDocSha256
-		return seamCommitmentDigest(cc)
-	case CommitmentV6:
-		sel, err := selectionSlot(c)
-		if err != nil {
-			return "", err
-		}
-		f := CommitmentDigestFields{SelectionDigest: sel, GoverningDocSha256: c.GoverningDocSha256}
-		// Fields 10-12 come from the trailers only. nil Trailers is a served commitment: its projection is
-		// rebuilt into the trailer run (#420), which is then the only source, so nothing beside it is compared.
-		raw := c.Trailers
-		if raw == nil {
-			raw, err = ServedCommitmentTrailers(c.GateBody, c.GoverningDocSha256, c.Env)
-			if err != nil {
-				return "", err
-			}
-			c.GoverningDocSha256 = nil
-		} else if c.GateBody != nil || c.Env != nil {
-			return "", refuse("served_projection_beside_trailers")
-		}
-		t, err := DecodeCommitmentTrailers(raw, SchemeV6)
-		if err != nil {
-			return "", err
-		}
-		if c.GoverningDocSha256 != nil && !bytes.Equal(c.GoverningDocSha256, t.GoverningDocSha256) {
-			return "", refuse("governing_doc_disagrees_with_trailer")
-		}
-		if c.CertificateDigest != nil && !bytes.Equal(c.CertificateDigest, t.GateDigest) {
-			return "", refuse("gate_digest_disagrees_with_trailer")
-		}
-		f.GateDigest, f.GoverningDocSha256, f.Env = t.GateDigest, t.GoverningDocSha256, t.Env
-		return CommitmentDigest(CommitmentV6, c, f)
+	return expectedCommitmentDigestFor(version, c, false)
+}
+
+// expectedCommitmentDigestFor is expectedCommitmentDigest for a caller that says whether it also runs the
+// person-decision reader rule. Without it a v7 person_decided record is refused.
+func expectedCommitmentDigestFor(version CommitmentVersion, c Commitment, personReader bool) (string, error) {
+	row, ok := commitmentRow(version)
+	if !ok {
+		return "", refuse("unknown_commitment_version")
 	}
-	return "", refuse("unknown_commitment_version")
+	if err := row.refuseGateV2(c); err != nil {
+		return "", err
+	}
+	c, f, err := row.project(c, personReader)
+	if err != nil {
+		return "", err
+	}
+	return CommitmentDigest(version, c, f)
 }
 
 // ServedCommitmentTrailers is the raw v6 `0x05` / `0x06` trailer run a served `seam.api.v1.Commitment`

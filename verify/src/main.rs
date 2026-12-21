@@ -122,7 +122,7 @@ fn usage() -> ! {
              issuer AID, in the spec's order, refusing at the first failure: (1) the manifest: format,\n    \
              pinned issuer, every listed file's sha256 and size; (2) the window, exactly as `chain\n    \
              events.jsonl --issuer AID --from-anchor anchor.json`; (3) the decision's chained\n    \
-             DECISION_SEALED and its checksum; (4) the Commitment's TCT and seam-commitment-digest:v5;\n    \
+             DECISION_SEALED and its checksum; (4) the Commitment's TCT and the seam-commitment-digest it selects (v5, v6 or v7);\n    \
              (5) the issuer's signed binding of that Commitment to the chain link; (6) the disclosed\n    \
              context.json and policy.json against the chained digests. Withheld items are printed.\n    \
              Exactly one --issuer: the bundle names its issuer, and that name is never trusted.\n\

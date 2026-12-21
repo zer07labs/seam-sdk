@@ -36,6 +36,8 @@ from seam_sdk.client import commitment_view
 from seam_sdk.crypto import _seam_commitment_digest
 from seam_sdk.selection import decode_selection_trailer
 
+# After every vector's `iat`: a token from the future is refused.
+NOW = 1_800_000_000
 ROOT = Path(__file__).resolve().parents[2] / "conformance"
 V = json.loads((ROOT / "selection_rule_v1_vectors.json").read_text())
 VERIFIED = next(c for c in V["sealed_cases"] if c["name"] == "verified")
@@ -238,7 +240,8 @@ def test_a_selection_commitment_verifies_end_to_end(no_pop):
     issuer = _issuer()
     c = _selection_commitment()
     assert (
-        verify_tct(issuer, _tct(issuer, _seam_commitment_digest(c)), c, now_s=0) is True
+        verify_tct(issuer, _tct(issuer, _seam_commitment_digest(c)), c, now_s=NOW)
+        is True
     )
 
 
@@ -247,7 +250,7 @@ def test_a_losing_action_under_a_valid_tct_fails_the_winner_recompute(no_pop):
     issuer = _issuer()
     c = _selection_commitment(action="rate 5%")
     assert (
-        verify_tct(issuer, _tct(issuer, _seam_commitment_digest(c)), c, now_s=0)
+        verify_tct(issuer, _tct(issuer, _seam_commitment_digest(c)), c, now_s=NOW)
         is False
     )
 
@@ -257,10 +260,10 @@ def test_a_stripped_or_edited_block_fails_the_tct(no_pop):
     c = _selection_commitment()
     jws = _tct(issuer, _seam_commitment_digest(c))
     stripped = dict(c, selection=None)
-    assert verify_tct(issuer, jws, stripped, now_s=0) is False
+    assert verify_tct(issuer, jws, stripped, now_s=NOW) is False
     edited = copy.deepcopy(VERIFIED["block"])
     edited["weights"][0]["weight"] = 3
-    assert verify_tct(issuer, jws, dict(c, selection=edited), now_s=0) is False
+    assert verify_tct(issuer, jws, dict(c, selection=edited), now_s=NOW) is False
 
 
 def test_a_block_without_entries_fails_closed(no_pop):
@@ -269,7 +272,7 @@ def test_a_block_without_entries_fails_closed(no_pop):
     jws = _tct(issuer, _seam_commitment_digest(c))
     c.pop("explanation")
     c["explanation_digest"] = explanation_digest(_entries(VERIFIED["entries"]))
-    assert verify_tct(issuer, jws, c, now_s=0) is False
+    assert verify_tct(issuer, jws, c, now_s=NOW) is False
 
 
 def test_a_malformed_body_fails_closed_and_never_reads_as_absent(no_pop):
@@ -277,7 +280,7 @@ def test_a_malformed_body_fails_closed_and_never_reads_as_absent(no_pop):
     c = _selection_commitment()
     jws = _tct(issuer, _seam_commitment_digest(c))
     body = selection_body(VERIFIED["block"]) + b"\x00"
-    assert verify_tct(issuer, jws, dict(c, selection=body), now_s=0) is False
+    assert verify_tct(issuer, jws, dict(c, selection=body), now_s=NOW) is False
 
 
 def test_commitment_view_carries_the_selection_with_explicit_presence():

@@ -297,30 +297,36 @@ class SelectionV1Test {
       if ("verified".equals(s.get("name"))) v = s;
     }
     SeamCrypto.SelectionBlock blk = block((Map<String, Object>) v.get("block"));
-    List<SeamCrypto.ExplanationEntry> e = entries(v.get("entries"));
+    List<SeamCrypto.ExplanationEntry> e =
+        SealKeyTokens.withSignedVoters(entries(v.get("entries")), ISSUER);
     String action = (String) v.get("action");
     byte[] field9 = SeamCrypto.selectionDigest(SeamCrypto.selectionBody(blk));
     byte[] ed = SeamCrypto.explanationDigest(e);
 
     SeamCrypto.Commitment full = commit(action, null, e, field9);
     String jws = tct(full);
+    // The vector's own entries carry placeholder voter signatures: a token honestly signed over them
+    // is refused, block or no block.
+    SeamCrypto.Commitment unsigned = commit(action, null, entries(v.get("entries")), field9);
+    assertFalse(SeamCrypto.verifyTct(ISSUER, tct(unsigned), unsigned, 1_800_000_000L, blk));
+    assertFalse(SeamCrypto.verifyTct(ISSUER, tct(unsigned), unsigned, 1_800_000_000L));
     // The sealed shape verifies, with field 9 supplied or framed from the block alone.
-    assertTrue(SeamCrypto.verifyTct(ISSUER, jws, full, 0, blk));
-    assertTrue(SeamCrypto.verifyTct(ISSUER, jws, commit(action, null, e, null), 0, blk));
+    assertTrue(SeamCrypto.verifyTct(ISSUER, jws, full, 1_800_000_000L, blk));
+    assertTrue(SeamCrypto.verifyTct(ISSUER, jws, commit(action, null, e, null), 1_800_000_000L, blk));
     // No block: unchanged behaviour (digest only).
-    assertTrue(SeamCrypto.verifyTct(ISSUER, jws, full, 0, null));
-    assertTrue(SeamCrypto.verifyTct(ISSUER, jws, full, 0));
+    assertTrue(SeamCrypto.verifyTct(ISSUER, jws, full, 1_800_000_000L, null));
+    assertTrue(SeamCrypto.verifyTct(ISSUER, jws, full, 1_800_000_000L));
 
     // A block with only the published explanation digest cannot be checked: fail closed, even
     // though the TCT itself verifies over that commitment.
     SeamCrypto.Commitment digestOnly = commit(action, ed, null, field9);
-    assertTrue(SeamCrypto.verifyTct(ISSUER, jws, digestOnly, 0));
-    assertFalse(SeamCrypto.verifyTct(ISSUER, jws, digestOnly, 0, blk));
+    assertTrue(SeamCrypto.verifyTct(ISSUER, jws, digestOnly, 1_800_000_000L));
+    assertFalse(SeamCrypto.verifyTct(ISSUER, jws, digestOnly, 1_800_000_000L, blk));
 
     // A field 9 that disagrees with the block is refused.
     byte[] other = field9.clone();
     other[0] ^= 1;
-    assertFalse(SeamCrypto.verifyTct(ISSUER, jws, commit(action, null, e, other), 0, blk));
+    assertFalse(SeamCrypto.verifyTct(ISSUER, jws, commit(action, null, e, other), 1_800_000_000L, blk));
 
     // A TCT honestly signed over a tampered selection (winner flipped by a weight) is refused by
     // the recompute, not by the signature.
@@ -329,7 +335,8 @@ class SelectionV1Test {
       if ("weight_tampered_flips_winner".equals(s.get("name"))) tamperedCase = s;
     }
     SeamCrypto.SelectionBlock bad = block((Map<String, Object>) tamperedCase.get("block"));
-    List<SeamCrypto.ExplanationEntry> be = entries(tamperedCase.get("entries"));
+    List<SeamCrypto.ExplanationEntry> be =
+        SealKeyTokens.withSignedVoters(entries(tamperedCase.get("entries")), ISSUER);
     SeamCrypto.Commitment tampered =
         commit(
             (String) tamperedCase.get("action"),
@@ -337,7 +344,7 @@ class SelectionV1Test {
             be,
             SeamCrypto.selectionDigest(SeamCrypto.selectionBody(bad)));
     String tj = tct(tampered);
-    assertTrue(SeamCrypto.verifyTct(ISSUER, tj, tampered, 0));
-    assertFalse(SeamCrypto.verifyTct(ISSUER, tj, tampered, 0, bad));
+    assertTrue(SeamCrypto.verifyTct(ISSUER, tj, tampered, 1_800_000_000L));
+    assertFalse(SeamCrypto.verifyTct(ISSUER, tj, tampered, 1_800_000_000L, bad));
   }
 }

@@ -70,7 +70,7 @@ class CommitmentDigestV6VoterTest {
                 ),
                 name,
             )
-            assertTrue(SeamCrypto.verifyTct(issuer, k["signed_artifact"] as String, c, 0), name)
+            assertTrue(SeamCrypto.verifyTct(issuer, k["signed_artifact"] as String, c, 1_800_000_000L), name)
             assertTrue(SeamCrypto.verifyCommitmentVoters(entries, issuer, decision), name)
             assertEquals(votersVerified, records(entries), name)
         }
@@ -87,7 +87,7 @@ class CommitmentDigestV6VoterTest {
             assertEquals("refused", n["expect"], name)
             assertTrue(n["over"] in cases, name)
             val c = commitment(n)
-            val tctOk = SeamCrypto.verifyTct(issuer, n["signed_artifact"] as String, c, 0)
+            val tctOk = SeamCrypto.verifyTct(issuer, n["signed_artifact"] as String, c, 1_800_000_000L)
             val votersOk = SeamCrypto.verifyCommitmentVoters(c.explanation!!, issuer, decision)
             assertFalse(tctOk && votersOk, name)
         }
@@ -103,7 +103,7 @@ class CommitmentDigestV6VoterTest {
         val issuer = issuer(v)
         val n = vectorRows(v, "negatives").named("wrong_decision")
         val c = commitment(n)
-        assertTrue(SeamCrypto.verifyTct(issuer, n["signed_artifact"] as String, c, 0))
+        assertTrue(SeamCrypto.verifyTct(issuer, n["signed_artifact"] as String, c, 1_800_000_000L))
         assertTrue(SeamCrypto.verifyCommitmentVoters(c.explanation!!, issuer))
         assertFalse(SeamCrypto.verifyCommitmentVoters(c.explanation!!, issuer, decision(v)))
     }
@@ -119,6 +119,6 @@ class CommitmentDigestV6VoterTest {
         val n = vectorRows(v, "negatives").named("tampered_published_entry")
         val c = commitment(n)
         assertTrue(SeamCrypto.verifyCommitmentVoters(c.explanation!!, issuer, decision(v)))
-        assertFalse(SeamCrypto.verifyTct(issuer, n["signed_artifact"] as String, c, 0))
+        assertFalse(SeamCrypto.verifyTct(issuer, n["signed_artifact"] as String, c, 1_800_000_000L))
     }
 }

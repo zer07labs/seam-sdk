@@ -16,6 +16,60 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Changed — every Ed25519 check is the strict one, and the env rule holds in every v7 reader
+
+- **Strict Ed25519 everywhere.** Voter signatures, chain-head attestations, enrolment proofs, seal-key certificates, tokens, and in `seam-verify` the anchor, `binding.json`, erasure certificates and chain manifests are checked with ed25519-dalek `verify_strict` semantics: a key or `R` of small order is refused, as the runtime refuses it. A plain check accepts the signature `01 00..00 || 00..00` under the key `01 00..00` over every message. One helper per language; `scripts/check_strict_ed25519.py` fails CI when a plain verify is called anywhere else.
+- **The env rule in every v7 reader.** `verify_tct` / `verifyTct` / `VerifyTCTSealedAt` / `verifyTctSealedAt` / `verify_decision` / `verifyDecision` now refuse a v7 record whose env is not its placement's whenever a decision id is bound, through the same content check `verify_commitment_proof` runs. A `selection_digest` without its block is refused under v7.
+- **Rule order and names.** `seam-verify` checks voters before the person route, as the runtime does; `person_decided` reached by exploration is refused as `seal_person_decided_with_explore` in every language. A parsed proof is held to what JSON text can carry (depth, finite numbers, no lone surrogates).
+- **Shared cases.** `conformance/v7/commitment_proof_cases.json` has 178 cases (small-order voter keys for vote, ballot and objection; voters before the person route; exploration under `person_decided`), run as text and as parsed input.
+
+### Added — every language reads a v7 sealed record
+
+TypeScript, Go, Java and Kotlin stopped at `seam-commitment-digest:v6` and refused v7. They now recompute the
+v7 digest, beside Python and `seam-verify`, against the same vectors in `conformance/v7/`.
+
+- **The digest.** `seamCommitmentDigestV7` (TS), `CommitmentDigestV7` (Go), and the v7 selection in Java's and
+  Kotlin's `verifyTct`. The signed statement picks the version and nothing falls back to another one. An unknown
+  domain is refused as before (`statement_domain_not_v6`), and so is an extra member (`statement_member_set`).
+- **The proof document.** `verifyCommitmentProof` (Go `VerifyCommitmentProof`, Java and Kotlin
+  `CommitmentProof.verifyCommitmentProof`) reads a commitment proof document as Python's
+  `verify_commitment_proof` does. A refusal carries the rule name.
+- **Python `verify_tct` and `verify_decision`** check a v7 record; they stopped at v6.
+- **`seam-verify`** reads record header 2 and evidence bundles whose TCT is sealed under v6 or v7; `bundle`
+  stopped at v5.
+- **A person-decided v7 record needs its decision id.** Without it the seal is
+  `seal_person_decided_unchecked` or `false`. In Java call `verifyTctSealedAt`; the plain `verifyTct` answers
+  `false` for such a record.
+
+### Fixed — found by replaying one set of proof cases in all six languages
+
+`conformance/v7/commitment_proof_cases.json` holds 160 good and bad proofs with one expected result each.
+
+- `seam-verify` accepted a Gate seal kind that contradicts the answer it seals, for example `explore_refused`
+  over an answer without `explore`. A proof and a bundle are now refused with the rule the other languages name.
+- Go overflowed its stack, and Kotlin and Java threw `StackOverflowError`, on deeply nested JSON inside a
+  token. All three refuse it now. Kotlin and Java also accepted an `exp` of `1e300`.
+- The Java and Python token parsers are stricter for v5 and v6 tokens too, not only for v7.
+- A commitment token signed under a small-order seal key is refused in every language, as the runtime refuses it.
+  Such a key accepts a signature nobody made.
+
+### Changed — every reader refuses what the runtime refuses
+
+All six languages now give one verdict on every shared case. COMPATIBILITY §11 has the full list and what it
+costs you.
+
+- **Token times.** `exp` and `iat` are whole numbers written as integers. Both have the runtime's 30 seconds of
+  clock skew: a token is expired once `exp` is more than 30 seconds in the past, and refused while `iat` is more
+  than 30 seconds in the future. `ver` must be `aitp/0.3`. This replaces the older `now >= trunc(exp)` rule.
+- **Commitment proofs.** `gate_v2`, `env` and `explanation_digest` are required on a v7 proof, and `env` must be
+  the environment the decision id names. A REST proof carries `selection` as an object, an evidence bundle as
+  lowercase hex.
+- **One written form.** Doubled JSON names, uppercase or padded encodings and rounded integers are refused.
+- **Strict Ed25519.** Commitment and voter signatures are checked strictly, as in the runtime. Go, Java and
+  Kotlin now also check the voter records of v5 and v6 tokens.
+- **New names.** TypeScript exports `TCT_VER`, `TCT_CLOCK_SKEW_S` and `ed25519VerifyStrict`. Java
+  `verifyCommitmentProof` also takes the proof as text.
+
 ### Added — `RunDecisions`, many decisions on one stream
 
 - **`run_decisions`** (Python sync and aio) and **`runDecisions`** (TS) pass your `DecisionStreamRequest` frames

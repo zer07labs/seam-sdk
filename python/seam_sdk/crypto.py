@@ -13,8 +13,9 @@ import struct
 import uuid
 
 import json
+import math
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from typing import NamedTuple as _NamedTuple
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -364,6 +365,11 @@ def _seam_commitment_digest(commitment: dict) -> str:
 
 #: The ``ext`` key a Seam commitment self-attestation carries its statement under (RFC-AITP-0005).
 COMMITMENT_EXT_KEY = "com.zer07labs.seam"
+#: The one TCT version a commitment self-attestation carries.
+TCT_VER = "aitp/0.3"
+#: The clock skew the runtime's token verifier allows on both ends: ``exp`` this far past, ``iat`` this
+#: far ahead.
+TCT_CLOCK_SKEW_S = 30
 #: The only grant a commitment self-attestation TCT may carry.
 ATTESTATION_GRANT = "aitp.attestation"
 
@@ -376,6 +382,64 @@ def _no_duplicate_keys(pairs: list) -> dict:
             raise ValueError(f"duplicate JSON key {k!r}")
         out[k] = v
     return out
+
+
+#: The deepest JSON nesting a signed document may have, serde_json's own limit (the runtime's parser).
+_MAX_JSON_DEPTH = 127
+
+
+def _json_int(t: str) -> int | float:
+    # As serde_json: `-0`, and an integer past 64 bits, is a float, so no integer member takes it.
+    if t == "-0" or len(t) > 20:
+        return _json_float(t)
+    n = int(t)
+    return n if -(2**63) <= n < 2**64 else _json_float(t)
+
+
+def _json_float(t: str) -> float:
+    v = float(t)
+    if v in (float("inf"), float("-inf")):
+        raise ValueError(f"{t} is out of range")
+    return v
+
+
+def _json_constant(t: str) -> None:
+    raise ValueError(f"{t} is not JSON")
+
+
+def _check_json(v: object, depth: int) -> None:
+    if isinstance(v, str):
+        v.encode("utf-8")  # a lone surrogate escape is not a string
+    elif isinstance(v, float):
+        if not math.isfinite(v):
+            raise ValueError("JSON has no NaN and no infinity")
+    elif isinstance(v, (dict, list)):
+        if depth == _MAX_JSON_DEPTH:
+            raise ValueError(f"JSON nested deeper than {_MAX_JSON_DEPTH} levels")
+        if isinstance(v, dict):
+            for k in v:
+                k.encode("utf-8")
+        for x in v.values() if isinstance(v, dict) else v:
+            _check_json(x, depth + 1)
+
+
+def _strict_json(raw: str | bytes) -> Any:
+    """Parse JSON as the runtime's parser does, and stricter where that one picks silently: UTF-8 only, no
+    doubled member name, no ``NaN``, no number past a double, no lone surrogate, at most
+    :data:`_MAX_JSON_DEPTH` levels. Raises :class:`ValueError`."""
+    text = raw if isinstance(raw, str) else bytes(raw).decode("utf-8")
+    try:
+        v = json.loads(
+            text,
+            object_pairs_hook=_no_duplicate_keys,
+            parse_int=_json_int,
+            parse_float=_json_float,
+            parse_constant=_json_constant,
+        )
+    except RecursionError:
+        raise ValueError("JSON nested too deeply") from None
+    _check_json(v, 0)
+    return v
 
 
 #: The ``ext`` member carrying the seal-key certificate (seam-runtime #2031, deep-cleanup S-4), beside
@@ -521,6 +585,11 @@ def _seal_key_cert_member(member: object) -> tuple[bytes, bytes]:
     return _b64url_decode_strict(member["cert"]), _b64url_decode_strict(member["sig"])
 
 
+# `(statement_digest, commitment, issuer_aid, decision, decision_id, iat, jti) -> bool`, set by
+# `_commitment_proof`, which builds on this module; loaded on its own, this file refuses every v7 record.
+_verify_v7_statement = None
+
+
 def verify_tct(
     issuer_aid: str,
     tct_jws: str,
@@ -530,6 +599,7 @@ def verify_tct(
     decision: tuple[str, str] | None = None,
     sealed_at_ms: int | None = None,
     decision_id: str | None = None,
+    _asked_decision_id: str | None = None,
 ) -> bool:
     """Independently verify a sealed commitment's rooted TCT — zero server trust, stock crypto only.
 
@@ -542,11 +612,11 @@ def verify_tct(
     the certified **seal** key, with ``iss==sub==aud`` its untagged ``aid:pubkey:`` AID, ``cnf.jkt`` its
     thumbprint, and an integer ``iat`` with ``not_before_ms <= iat*1000 <= not_after_ms`` (no grace).
     There is no backward compatibility: a TCT the issuer signed directly (every TCT before runtime
-    0.123.0) verifies ``False``. Also checked: `typ`/`alg`, `exp`, and that `grants` is exactly
-    `["aitp.attestation"]`. The statement's exact member set picks v5 or v6 (:func:`select_commitment_version`;
-    a ``seam-commitment-digest:v7`` statement verifies ``False`` here: v7 records are read by
-    :func:`seam_sdk.verify_commitment_proof`, which runs the seal-kind and person-decision reader rule)
-    and the digest is recomputed under that version only, over this exact commitment (a v6 one carries
+    0.123.0) verifies ``False``. Also checked: `typ`/`alg`, ``ver`` ``"aitp/0.3"``, that `grants` is exactly `["aitp.attestation"]`, and
+    that ``iat`` and ``exp`` are JSON integers with ``iat <= now_s + 30`` and ``exp >= now_s - 30``, the
+    runtime's own clock allowance. Each JWS segment must be canonical unpadded base64url and the token's
+    signature passes the strict Ed25519 check. The statement's exact member set picks v5, v6 or v7
+    (:func:`select_commitment_version`) and the digest is recomputed under that version only, over this exact commitment (a v6 one carries
     its raw ``trailers``; :func:`commitment_digest_v6`). A duplicate JSON key anywhere in the header or
     payload, a statement carried in `grants` (the retired v2 shape), or an extra grant verifies
     ``False``. ``commitment`` carries ``committer`` and the ``explanation`` entries and/or the published
@@ -581,54 +651,17 @@ def verify_tct(
     ``sealed_at_ms``, verifies ``False`` rather than silently checking half the rule. Same rule as
     seam-verify ``verify_tct_sealed_at`` and the runtime's ``check_commitment_sealed_for``; pinned by
     ``conformance/tct_sealed_at_vector.json``.
+
+    **A v7 record** is read by the rules of :func:`seam_sdk.verify_commitment_proof`: the seal kind must
+    agree with its Gate block, and a decision a person made must carry that person's signed entry. The
+    second rule is about one decision, so a person-decided record verifies ``False`` without
+    ``decision_id``. ``explanation`` is mandatory: missing entries are the empty explanation, never a
+    published ``explanation_digest`` taken on trust. ``gate_v2`` is the exact ``GateRecord.body``.
     """
     # Any malformed/forged input must fail closed (return False), never raise.
     try:
-        parts = tct_jws.split(".")
-        if len(parts) != 3:
-            return False
-        header_b64, payload_b64, sig_b64 = parts
-        # S-4 (1): read the seal-key certificate member from the not-yet-verified payload (parsed with the
-        # duplicate-key guard): the token's signer is only known once the certificate names it.
-        payload = json.loads(
-            _b64url_decode(payload_b64), object_pairs_hook=_no_duplicate_keys
-        )
-        if not isinstance(payload, dict) or not isinstance(payload.get("ext"), dict):
-            return False
-        peeked = payload["ext"].get(SEAL_KEY_CERT_EXT_KEY)
-        cert_bytes, cert_sig = _seal_key_cert_member(peeked)
-        # (2) the certificate, under the PINNED issuer it must name.
-        cert = verify_seal_key_cert(issuer_aid, cert_bytes, cert_sig)
-        if cert is None:
-            return False
-        seal_aid = "aid:pubkey:" + _b64url_nopad(cert.seal_pk)
-        # (3) the token as a self-attestation by the certified seal key.
-        Ed25519PublicKey.from_public_bytes(cert.seal_pk).verify(
-            _b64url_decode(sig_b64), f"{header_b64}.{payload_b64}".encode("ascii")
-        )
-        header = json.loads(
-            _b64url_decode(header_b64), object_pairs_hook=_no_duplicate_keys
-        )
-        if header.get("alg") != "EdDSA" or header.get("typ") != "aitp-tct+jwt":
-            return False
-        if not (
-            payload.get("iss") == payload.get("sub") == payload.get("aud") == seal_aid
-        ):
-            return False
-        cnf = payload.get("cnf")
-        if not isinstance(cnf, dict) or cnf.get("jkt") != _jwk_thumbprint(cert.seal_pk):
-            return False
-        if payload["ext"].get(SEAL_KEY_CERT_EXT_KEY) != peeked:
-            return False
-        # (4) iat inside the certificate window, no grace. `bool` subclasses `int`: refuse it first.
-        iat = payload.get("iat")
-        if isinstance(iat, bool) or not isinstance(iat, int):
-            return False
-        t = iat * 1000
-        if not (-(2**63) <= t <= _I64_MAX):
-            return False
-        if not (cert.not_before_ms <= t <= cert.not_after_ms):
-            return False
+        payload = _tct_envelope(issuer_aid, tct_jws, now_s)
+        iat = payload["iat"]
         # Evidence grade (S-4 + P4): iat is the chained seal second and jti names the chained record.
         # The two inputs travel together; one without the other is a caller error, refused closed.
         # `bool` subclasses `int`: refuse it.
@@ -643,44 +676,24 @@ def verify_tct(
             or payload.get("jti") != tct_jti(decision_id, sealed_at_ms)
         ):
             return False
-        now = now_s if now_s is not None else int(time.time())
-        # ``exp`` must be a JSON NUMBER. ``int(payload.get("exp", 0))`` accepted a numeric STRING —
-        # ``int("10000000000")`` is a perfectly good integer — which Go's ``payload["exp"].(float64)``
-        # and Java's ``instanceof Number`` both refuse. And ``bool`` subclasses ``int``, so
-        # ``exp: true`` became ``1``: at any ``now`` below 1 the token VERIFIED. That is invisible at
-        # a realistic clock, which is why the shared vector pins ``now = 0``.
-        #
-        # The ``bool`` exclusion has to come first for the same reason it does in ``_uint_slot``:
-        # ``isinstance(True, int)`` is ``True``, so the type test alone lets it through.
-        exp = payload.get("exp")
-        if isinstance(exp, bool) or not isinstance(exp, (int, float)):
-            return False
-        # The normative rule is bounded to int64, because in Go it has to be: `int64(exp)` is
-        # implementation-defined when the value does not fit, and `exp: 1e300` verified on arm64
-        # (saturating to MaxInt64) while amd64 refused it. Python has no such hazard — `int()` is
-        # arbitrary precision — so this bound buys Python nothing on its own. It is here so that all
-        # five SDKs answer the same thing, which is the only reason any of this code is shaped the
-        # way it is. 2^63 is exactly representable as a float, so the comparison is exact.
-        if not (-(2**63) <= exp < 2**63):
-            return False
-        if now >= int(
-            exp
-        ):  # RFC 7519: reject at/after expiry, truncating to whole seconds
-            return False
-        if payload.get("grants") != [ATTESTATION_GRANT]:
-            return False
-        ext = payload.get("ext")
-        if not isinstance(ext, dict) or set(ext) != {
-            COMMITMENT_EXT_KEY,
-            SEAL_KEY_CERT_EXT_KEY,
-        }:
-            return False
-        stmt = ext[COMMITMENT_EXT_KEY]
-        # Statement selection picks v5 or v6 (v7 is verify_commitment_proof's: it runs the kind-6 reader
-        # rule), then the digest is recomputed under that version only; never both, no fallback.
+        stmt = payload["ext"][COMMITMENT_EXT_KEY]
+        # Statement selection picks the version, then the digest is recomputed under that version only;
+        # never two of them, no fallback.
         version = _select_statement_version(stmt)
-        if version == "v7":
-            return False
+        if _COMMITMENT_VERSIONS[version].gate_sealed:
+            if _verify_v7_statement is None:
+                return False
+            # `_asked_decision_id` is `verify_decision`'s: the record asked for, without a seal time.
+            return _verify_v7_statement(
+                version,
+                stmt["commitment_digest"],
+                commitment,
+                issuer_aid,
+                decision,
+                decision_id if decision_id is not None else _asked_decision_id,
+                iat,
+                payload.get("jti"),
+            )
         expected = _tct_commitment_digest(version, commitment)
         # Exact string compare: the runtime emits lowercase hex, and an uppercase spelling is a
         # different statement, not a normalization opportunity.
@@ -1431,7 +1444,7 @@ def verify_chain_head_attestation(
             # propagate on purpose — see above.
             return False
     try:
-        key = Ed25519PublicKey.from_public_bytes(_aid_to_pubkey(issuer_aid))
+        pub = _aid_to_pubkey(issuer_aid)
     except Exception:
         return False
 
@@ -1439,11 +1452,7 @@ def verify_chain_head_attestation(
         digest = _chain_head_attestation_digest(
             attested_len, head, attested_at, digest_schema, issuer_aid, framing_tenant
         )
-        try:
-            key.verify(signature, digest)
-            return True
-        except Exception:
-            return False
+        return _ed25519_verify_strict(pub, bytes(signature), digest)
 
     return under(tenant) if tenant else under(None)
 
@@ -1723,13 +1732,13 @@ def verify_enroll_pop(
     """``True`` iff ``signature`` is ``subject_aid``'s Ed25519 signature over :func:`enroll_pop_payload`
     of these exact fields. Checks the binding only — freshness is the runtime's call, on its clock."""
     try:
-        Ed25519PublicKey.from_public_bytes(_aid_to_pubkey(subject_aid)).verify(
-            signature,
+        return _ed25519_verify_strict(
+            _aid_to_pubkey(subject_aid),
+            bytes(signature),
             enroll_pop_payload(
                 subject_aid, tenant, namespace, issued_at_ms, nonce, participant_id
             ),
         )
-        return True
     except Exception:
         return False
 
@@ -2034,7 +2043,8 @@ def verify_voter_pop(
     """``True`` iff ``signature`` is ``voter_aid``'s Ed25519 signature over :func:`voter_pop_payload`.
     The binding only; the window is the caller's to check (see :func:`verify_voter_record`)."""
     try:
-        Ed25519PublicKey.from_public_bytes(_aid_to_pubkey(voter_aid)).verify(
+        return _ed25519_verify_strict(
+            _aid_to_pubkey(voter_aid),
             bytes(signature),
             voter_pop_payload(
                 target,
@@ -2045,7 +2055,6 @@ def verify_voter_pop(
                 _entry_bytes_of(entry),
             ),
         )
-        return True
     except Exception:
         return False
 
@@ -2843,8 +2852,8 @@ _GATE_SIGNATURE_LEN = 64
 _OTHER_TRAILER_MARKERS = frozenset({0x01, 0x02, 0x03, 0x04, 0x07})
 _HEX64 = frozenset("0123456789abcdef")
 _STATEMENT_TYPE = "seam:commitment"
-_V5_MEMBERS = frozenset({"type", "commitment_digest"})
-_V6_MEMBERS = frozenset({"type", "commitment_digest", "commitment_digest_domain"})
+_UNNAMED_MEMBERS = frozenset({"type", "commitment_digest"})
+_DOMAIN_MEMBERS = frozenset({"type", "commitment_digest", "commitment_digest_domain"})
 
 
 class CommitmentRefused(ValueError):
@@ -2988,10 +2997,11 @@ def _decode_governing_body(
     version = body[0]
     if version not in (GOVERNING_BODY_V1, GOVERNING_BODY_V2):
         raise CommitmentRefused("governing_body_unknown_version")
-    if scheme == "v5" and version == GOVERNING_BODY_V2:
-        raise CommitmentRefused("v5_refuses_governing_body_v2")
-    if scheme == "v6" and version == GOVERNING_BODY_V1:
-        raise CommitmentRefused("v6_refuses_governing_body_v1")
+    if (
+        scheme is not None
+        and version != _COMMITMENT_VERSIONS[scheme].governing_body_version
+    ):
+        raise CommitmentRefused(f"{scheme}_refuses_governing_body_v{version}")
     if version == GOVERNING_BODY_V1:
         if len(body) != 33:
             raise CommitmentRefused("governing_body_length")
@@ -3063,7 +3073,10 @@ def decode_commitment_trailers(trailers, scheme: Optional[str]) -> CommitmentTra
     and refuse: the selection trailer stays with :func:`decode_selection_trailer`, as in v5.
 
     Raises :class:`CommitmentRefused`; any refusal refuses the whole commitment."""
-    if scheme not in ("v5", "v6", None):
+    if scheme is not None and (
+        scheme not in _COMMITMENT_VERSIONS
+        or _COMMITMENT_VERSIONS[scheme].governing_body_version is None
+    ):
         raise ValueError(f"scheme must be 'v5', 'v6' or None, got {scheme!r}")
     t = _bytes_or_hex(trailers)
     pos, last = 0, 0
@@ -3077,8 +3090,8 @@ def decode_commitment_trailers(trailers, scheme: Optional[str]) -> CommitmentTra
             raise CommitmentRefused("marker_order", f"{marker:#04x} after {last:#04x}")
         last = marker
         if marker == GATE_TRAILER_MARKER:
-            if scheme == "v5":
-                raise CommitmentRefused("v5_refuses_gate_block")
+            if scheme is not None and not _COMMITMENT_VERSIONS[scheme].gate_trailer:
+                raise CommitmentRefused(f"{scheme}_refuses_gate_block")
             gate_body, pos = _read_trailer(t, pos, "gate_trailer_truncated")
             decode_gate_body(gate_body)
         elif marker == GOVERNING_TRAILER_MARKER:
@@ -3099,7 +3112,11 @@ def decode_commitment_trailers(trailers, scheme: Optional[str]) -> CommitmentTra
             raise CommitmentRefused("gate_env_binding")
         gd = gate_digest(gate_body)
     env_b = None if env is None else env.encode("ascii")
-    has_field_12 = scheme == "v6" or (scheme is None and version == GOVERNING_BODY_V2)
+    has_field_12 = GOVERNING_BODY_V2 == (
+        version
+        if scheme is None
+        else _COMMITMENT_VERSIONS[scheme].governing_body_version
+    )
     return CommitmentTrailers(
         field_10=_slot32(gd),
         field_11=_slot32(doc),
@@ -3224,19 +3241,22 @@ def _select_statement_version(stmt) -> str:
     if not isinstance(stmt, dict):
         raise CommitmentRefused("statement_not_object")
     members = set(stmt)
-    if members == _V5_MEMBERS:
-        version = "v5"
-    elif members == _V6_MEMBERS:
-        domain = stmt["commitment_digest_domain"]
-        if isinstance(domain, str) and domain == COMMITMENT_DIGEST_V6_DOMAIN:
-            version = "v6"
-        elif isinstance(domain, str) and domain == COMMITMENT_DIGEST_V7_DOMAIN:
-            version = "v7"
-        else:
-            # The rule keeps its v6-era name for every domain but these two (v7 spec §1).
-            raise CommitmentRefused("statement_domain_not_v6", repr(domain))
-    else:
+    names_domain = members == _DOMAIN_MEMBERS
+    if not names_domain and members != _UNNAMED_MEMBERS:
         raise CommitmentRefused("statement_member_set", repr(sorted(members)))
+    domain = stmt["commitment_digest_domain"] if names_domain else None
+    version = next(
+        (
+            v
+            for v, row in _COMMITMENT_VERSIONS.items()
+            if row.names_domain is names_domain
+            and (not names_domain or row.domain == domain)
+        ),
+        None,
+    )
+    if version is None:
+        # The rule keeps its v6-era name for every domain no row names (v7 spec §1).
+        raise CommitmentRefused("statement_domain_not_v6", repr(domain))
     if stmt["type"] != _STATEMENT_TYPE:
         raise CommitmentRefused("statement_type")
     d = stmt["commitment_digest"]
@@ -3252,7 +3272,7 @@ def select_commitment_version(ext_raw) -> str:
     commitment_digest}`` is ``"v5"``; ``{type, commitment_digest, commitment_digest_domain}`` with the
     domain exactly ``"seam-commitment-digest:v6"`` is ``"v6"``, and exactly
     ``"seam-commitment-digest:v7"`` is ``"v7"`` (v7 §1; a v7 record is verified by
-    :func:`seam_sdk.verify_commitment_proof`, never :func:`verify_tct`). Member order is not significant.
+    :func:`verify_tct` or :func:`seam_sdk.verify_commitment_proof`). Member order is not significant.
     Everything else raises :class:`CommitmentRefused`: not JSON, not an object, no statement, a
     duplicate member name ANYWHERE in ``ext`` (compared after JSON unescaping, detected before any map
     keeps one of the two), another member set, another domain value (``:v5``, ``:v8``, a non-string),
@@ -3460,53 +3480,114 @@ def _tct_commitment_digest(
     Under v7 the record is read as seam-runtime's ``project_commitment`` reads a served ``Commitment``
     (:func:`_v7_projected`: ``gate_v2`` and ``env`` required, a kind-6 body refused unless
     ``person_reader``); v5 and v6 refuse a ``gate_v2`` (``gate_body_v2_outside_v7``)."""
-    if version == "v7":
-        return commitment_digest_v7(_v7_projected(commitment, person_reader))
-    if commitment.get("gate_v2") is not None:
+    row = _COMMITMENT_VERSIONS[version]
+    if not row.gate_sealed and commitment.get("gate_v2") is not None:
         raise CommitmentRefused("gate_body_v2_outside_v7")
-    if version == "v6":
-        if commitment.get("trailers") is None:
-            served = served_commitment_trailers(
-                commitment.get("gate_body"),
-                commitment.get("governing_doc_sha256"),
-                commitment.get("env"),
-            )
-            commitment = {
-                **commitment,
-                "trailers": served,
-                "governing_doc_sha256": None,
-                "env": None,
-            }
-        elif (
-            commitment.get("gate_body") is not None or commitment.get("env") is not None
-        ):
-            # The raw trailers are the only source: a served projection beside them is refused, as in
-            # every port, never compared.
-            raise CommitmentRefused(
-                "served_projection_beside_trailers",
-                "gate_body / env beside raw trailers",
-            )
-        return commitment_digest_v6(commitment)
+    return row.digest(commitment, person_reader)
+
+
+def _v5_tct_digest(commitment: dict, _person_reader: bool) -> str:
     if commitment.get("gate_body") is not None:
         raise CommitmentRefused("v5_refuses_gate_block")
     return _seam_commitment_digest(_v5_commitment_input(commitment))
 
 
+def _v6_tct_digest(commitment: dict, _person_reader: bool) -> str:
+    if commitment.get("trailers") is None:
+        served = served_commitment_trailers(
+            commitment.get("gate_body"),
+            commitment.get("governing_doc_sha256"),
+            commitment.get("env"),
+        )
+        commitment = {
+            **commitment,
+            "trailers": served,
+            "governing_doc_sha256": None,
+            "env": None,
+        }
+    elif commitment.get("gate_body") is not None or commitment.get("env") is not None:
+        # The raw trailers are the only source: a served projection beside them is refused, as in
+        # every port, never compared.
+        raise CommitmentRefused(
+            "served_projection_beside_trailers",
+            "gate_body / env beside raw trailers",
+        )
+    return commitment_digest_v6(commitment)
+
+
+def _v7_tct_digest(commitment: dict, person_reader: bool) -> str:
+    return commitment_digest_v7(_v7_projected(commitment, person_reader))
+
+
+class _CommitmentVersion(_NamedTuple):
+    """What one commitment digest version is, for every place that depends on it. No field has a
+    default: a new version is one new row, and a row that leaves a question open does not construct."""
+
+    #: The digest's domain tag (field 0).
+    domain: str
+    #: Whether the statement carries ``commitment_digest_domain`` (all but v5).
+    names_domain: bool
+    #: The one ``0x06`` body version its raw trailers may hold; ``None``: not read from trailers.
+    governing_body_version: Optional[int]
+    #: Whether its raw trailers may hold a ``0x05`` Gate body v1.
+    gate_trailer: bool
+    #: Whether it seals a Gate body v2/v3 (``gate_v2``): the record is then read with the person
+    #: decision, seal kind and environment rules. Every other version refuses a ``gate_v2``.
+    gate_sealed: bool
+    #: ``(commitment, person_reader) -> hex``: the digest a token's statement is compared with.
+    digest: Callable[[dict, bool], str]
+
+
+#: The one table of commitment digest versions. No code outside it asks for a version by name.
+_COMMITMENT_VERSIONS: dict[str, _CommitmentVersion] = {
+    "v5": _CommitmentVersion(
+        domain=COMMITMENT_DIGEST_V5_DOMAIN,
+        names_domain=False,
+        governing_body_version=GOVERNING_BODY_V1,
+        gate_trailer=False,
+        gate_sealed=False,
+        digest=_v5_tct_digest,
+    ),
+    "v6": _CommitmentVersion(
+        domain=COMMITMENT_DIGEST_V6_DOMAIN,
+        names_domain=True,
+        governing_body_version=GOVERNING_BODY_V2,
+        gate_trailer=True,
+        gate_sealed=False,
+        digest=_v6_tct_digest,
+    ),
+    "v7": _CommitmentVersion(
+        domain=COMMITMENT_DIGEST_V7_DOMAIN,
+        names_domain=True,
+        governing_body_version=None,
+        gate_trailer=False,
+        gate_sealed=True,
+        digest=_v7_tct_digest,
+    ),
+}
+
+
 def _tct_envelope(issuer_aid: str, tct_jws: str, now_s: Optional[int]) -> dict:
     """The TCT envelope checks :func:`verify_tct` and :func:`verify_commitment_proof` share: the seal-key
     certificate under the pinned issuer, the EdDSA JWS under the certified seal key, ``typ`` / ``alg``,
-    ``iss == sub == aud``, ``cnf.jkt``, an integer ``iat`` inside the certificate window, ``exp``, the
-    ``grants`` marker and the exact ``ext`` member set. Returns the verified payload; raises on anything
+    the ``ver``, ``iss == sub == aud``, ``cnf.jkt``, an integer ``iat`` inside the certificate window and an
+    integer ``exp``, both read with the runtime's :data:`TCT_CLOCK_SKEW_S`, the ``grants`` marker and the
+    exact ``ext`` member set. The three segments are strict unpadded base64url and the signature check is
+    the strict one. Returns the verified payload; raises on anything
     else (the caller fails closed)."""
     parts = tct_jws.split(".")
-    if len(parts) != 3:
+    if len(parts) != 3 or not all(parts):
         raise CommitmentRefused("tct_not_compact_jws")
-    header_b64, payload_b64, sig_b64 = parts
+    try:
+        header_raw, payload_raw, sig = (_b64url_decode_strict(p) for p in parts)
+    except ValueError:
+        raise CommitmentRefused("tct_segment_not_base64url") from None
     # S-4 (1): read the seal-key certificate member from the not-yet-verified payload (parsed with the
     # duplicate-key guard): the token's signer is only known once the certificate names it.
-    payload = json.loads(
-        _b64url_decode(payload_b64), object_pairs_hook=_no_duplicate_keys
-    )
+    try:
+        payload = _strict_json(payload_raw)
+    except ValueError:
+        raise CommitmentRefused("tct_payload_shape") from None
     if not isinstance(payload, dict) or not isinstance(payload.get("ext"), dict):
         raise CommitmentRefused("tct_payload_shape")
     peeked = payload["ext"].get(SEAL_KEY_CERT_EXT_KEY)
@@ -3517,14 +3598,22 @@ def _tct_envelope(issuer_aid: str, tct_jws: str, now_s: Optional[int]) -> dict:
         raise CommitmentRefused("seal_key_cert_unverified")
     seal_aid = "aid:pubkey:" + _b64url_nopad(cert.seal_pk)
     # (3) the token as a self-attestation by the certified seal key.
-    Ed25519PublicKey.from_public_bytes(cert.seal_pk).verify(
-        _b64url_decode(sig_b64), f"{header_b64}.{payload_b64}".encode("ascii")
-    )
-    header = json.loads(
-        _b64url_decode(header_b64), object_pairs_hook=_no_duplicate_keys
-    )
-    if header.get("alg") != "EdDSA" or header.get("typ") != "aitp-tct+jwt":
+    if not _ed25519_verify_strict(
+        cert.seal_pk, sig, f"{parts[0]}.{parts[1]}".encode("ascii")
+    ):
+        raise CommitmentRefused("tct_unverified")
+    try:
+        header = _strict_json(header_raw)
+    except ValueError:
+        raise CommitmentRefused("tct_header") from None
+    if (
+        not isinstance(header, dict)
+        or header.get("alg") != "EdDSA"
+        or header.get("typ") != "aitp-tct+jwt"
+    ):
         raise CommitmentRefused("tct_header")
+    if payload.get("ver") != TCT_VER:
+        raise CommitmentRefused("tct_ver")
     if not (payload.get("iss") == payload.get("sub") == payload.get("aud") == seal_aid):
         raise CommitmentRefused("tct_subject")
     cnf = payload.get("cnf")
@@ -3541,27 +3630,19 @@ def _tct_envelope(issuer_aid: str, tct_jws: str, now_s: Optional[int]) -> dict:
         raise CommitmentRefused("tct_iat")
     if not (cert.not_before_ms <= t <= cert.not_after_ms):
         raise CommitmentRefused("tct_iat_outside_cert_window")
-    now = now_s if now_s is not None else int(time.time())
-    # ``exp`` must be a JSON NUMBER. ``int(payload.get("exp", 0))`` accepted a numeric STRING —
-    # ``int("10000000000")`` is a perfectly good integer — which Go's ``payload["exp"].(float64)``
-    # and Java's ``instanceof Number`` both refuse. And ``bool`` subclasses ``int``, so
-    # ``exp: true`` became ``1``: at any ``now`` below 1 the token VERIFIED. That is invisible at
-    # a realistic clock, which is why the shared vector pins ``now = 0``.
-    #
-    # The ``bool`` exclusion has to come first for the same reason it does in ``_uint_slot``:
-    # ``isinstance(True, int)`` is ``True``, so the type test alone lets it through.
+    # ``exp`` is an integer, as ``iat`` is: a string, a bool (which subclasses ``int``) or any float
+    # spelling is refused, never rounded, and so is a value past int64.
     exp = payload.get("exp")
-    if isinstance(exp, bool) or not isinstance(exp, (int, float)):
+    if (
+        isinstance(exp, bool)
+        or not isinstance(exp, int)
+        or not -(2**63) <= exp <= _I64_MAX
+    ):
         raise CommitmentRefused("tct_exp")
-    # The normative rule is bounded to int64, because in Go it has to be: `int64(exp)` is
-    # implementation-defined when the value does not fit, and `exp: 1e300` verified on arm64
-    # (saturating to MaxInt64) while amd64 refused it. Python has no such hazard — `int()` is
-    # arbitrary precision — so this bound buys Python nothing on its own. It is here so that all
-    # five SDKs answer the same thing, which is the only reason any of this code is shaped the
-    # way it is. 2^63 is exactly representable as a float, so the comparison is exact.
-    if not (-(2**63) <= exp < 2**63):
-        raise CommitmentRefused("tct_exp")
-    if now >= int(exp):  # RFC 7519: reject at/after expiry, truncating to whole seconds
+    now = now_s if now_s is not None else int(time.time())
+    if iat > now + TCT_CLOCK_SKEW_S:
+        raise CommitmentRefused("tct_not_yet_valid")
+    if exp < now - TCT_CLOCK_SKEW_S:
         raise CommitmentRefused("tct_expired")
     if payload.get("grants") != [ATTESTATION_GRANT]:
         raise CommitmentRefused("tct_grants")

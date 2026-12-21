@@ -72,7 +72,7 @@ object PersonDecision {
      * string; a string with no UTF-8 form refuses instead (`IllegalArgumentException`; Python raises
      * `UnicodeEncodeError`, and a Rust `String` cannot hold one).
      */
-    private fun utf8(s: String): ByteArray {
+    internal fun utf8(s: String): ByteArray {
         val b = try {
             Charsets.UTF_8.newEncoder()
                 .onMalformedInput(CodingErrorAction.REPORT)

@@ -28,9 +28,8 @@ import org.junit.jupiter.api.Test;
  * conformance/v7/person_decision_records.json}: per case the record's Gate body ({@code
  * proof.gate_v2}), {@code action} and {@code explanation}, under the file's bound decision id and
  * issuer. The person-aware voter re-check runs first (its failure names are the runtime's: {@code
- * BadSignature} is the voter signature failure), then {@link PersonDecision#checkPersonRoute}. Twin of
- * Python {@code tests/test_person_decision_records.py}, without the TCT/v7 digest (this SDK does not
- * verify v7 records).
+ * BadSignature} is the voter signature failure), then {@link PersonDecision#checkPersonRoute}. The
+ * same records with their token and v7 digest are in {@link CommitmentProofTest}.
  */
 class PersonDecisionRecordsTest {
   private static JsonObject records() throws Exception {
@@ -48,7 +47,7 @@ class PersonDecisionRecordsTest {
     return out;
   }
 
-  private static byte[] bytes(JsonElement e) {
+  static byte[] bytes(JsonElement e) {
     if (e == null || e.isJsonNull()) return null;
     JsonArray a = e.getAsJsonArray();
     byte[] out = new byte[a.size()];
@@ -60,7 +59,7 @@ class PersonDecisionRecordsTest {
     return out;
   }
 
-  private static String str(JsonObject o, String k) {
+  static String str(JsonObject o, String k) {
     JsonElement e = o.get(k);
     return e == null || e.isJsonNull() ? null : e.getAsString();
   }
@@ -85,7 +84,7 @@ class PersonDecisionRecordsTest {
         PersonDecisionVectorTest.u64(v.get("accepted_at_ms")));
   }
 
-  private static List<ExplanationEntry> explanation(JsonObject proof) {
+  static List<ExplanationEntry> explanation(JsonObject proof) {
     List<ExplanationEntry> out = new ArrayList<>();
     JsonElement ex = proof.get("explanation");
     if (ex == null || ex.isJsonNull()) return out;
@@ -422,7 +421,7 @@ class PersonDecisionRecordsTest {
     }
   }
 
-  // ── verifyTct reads v5/v6, where a person decision does not exist ───────────────────────────────
+  // ── under v5/v6 a person decision does not exist ───────────────────────────────
 
   private static final byte[] ISSUER_SEED = SealKeyTokens.filled((byte) 0x07);
   private static final String ISSUER = SeamCrypto.aidFromPubkey(SealKeyTokens.pub(ISSUER_SEED));
@@ -455,7 +454,8 @@ class PersonDecisionRecordsTest {
         new ExplanationEntry(
             "evaluation", person.participant(), "", person.value(), person.reason(), null, null,
             null);
-    for (SeamCrypto.CommitmentVersion version : SeamCrypto.CommitmentVersion.values()) {
+    for (SeamCrypto.CommitmentVersion version :
+        List.of(SeamCrypto.CommitmentVersion.V5, SeamCrypto.CommitmentVersion.V6)) {
       for (ExplanationEntry e : List.of(evaluation, person)) {
         SeamCrypto.Commitment c =
             new SeamCrypto.Commitment(

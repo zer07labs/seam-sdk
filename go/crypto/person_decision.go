@@ -465,7 +465,9 @@ func CheckPersonRoute(gate *GateSealBody, action string, entries []ExplanationEn
 // runtime's voter failure (e.g. BadSignature).
 //
 // It does not verify the TCT: decisionID must be the decision the record's verified TCT is bound to ("" for
-// none, and then a kind 6 is seal_person_decided_unchecked).
+// none, and then a kind 6 is seal_person_decided_unchecked). An id that is not a v2 decision id is
+// record_v7_decision_binding. The env and the selection are not among its inputs and are not checked:
+// VerifyCommitmentProof and VerifyTCTSealedAt check them.
 func CheckPersonDecisionRecord(gateBody []byte, action string, entries []ExplanationEntry, issuer, decisionID string, namespace *string) (string, error) {
 	var gate *GateSealBody
 	if gateBody != nil {
@@ -478,12 +480,16 @@ func CheckPersonDecisionRecord(gateBody []byte, action string, entries []Explana
 	var bound *ids.DecisionID
 	var decision *VoterDecision
 	if decisionID != "" {
-		if d, err := ids.ParseDecisionID(decisionID); err == nil {
-			bound = &d
-			if d.Form == 2 {
-				decision = &VoterDecision{Tenant: d.Tenant, SessionID: d.SessionID}
+		d, err := ids.ParseDecisionID(decisionID)
+		if err != nil || d.Form != 2 {
+			// An id that names no v2 decision binds nothing, so nothing could be checked against it.
+			if gate != nil && gate.SealKind() == SealKindPersonDecided {
+				return "", refuse("seal_person_decided_unchecked")
 			}
+			return "", refuse("record_v7_decision_binding")
 		}
+		bound = &d
+		decision = &VoterDecision{Tenant: d.Tenant, SessionID: d.SessionID}
 	}
 	// A person_decision record's session is the reader rule's to check (content_mismatch), below.
 	if f := CommitmentVotersFailure(entries, issuer, decision, VoterCheckOptions{PersonReader: true, LeavePersonDecisionToRoute: true}); f != "" {

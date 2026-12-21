@@ -1162,7 +1162,7 @@ fn step_4_voter_verification_tampers_are_refused() {
                         v["explanation"][2]["voter_verification"] = serde_json::Value::Null
                     })
                 }),
-                "step 4: commitment.json: voter verification: explanation[2]: a vote, ballot or objection carries no voter verification record",
+                "step 4: commitment.json: voter verification: explanation[2]: Missing: a vote, ballot or objection carries no voter verification record",
             ),
             (
                 "voter signature flipped",
@@ -1339,4 +1339,49 @@ fn usage_and_io_errors_exit_1() {
         USAGE
     );
     assert_eq!(run(&["bundle", full, "--issuer", "not-an-aid"]).0, USAGE);
+}
+
+/// An AID whose key is a point of small order, and the one signature a plain check accepts under it over
+/// every message.
+const SMALL_ORDER_AID: &str = "aid:pubkey:AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+fn small_order_signature() -> [u8; 64] {
+    let mut sig = [0u8; 64];
+    sig[0] = 1;
+    sig
+}
+
+#[test]
+fn an_anchor_forged_under_a_small_order_issuer_is_refused() {
+    use base64::Engine;
+    let d = copy("full", "small-order-anchor");
+    edit_manifest(&d, |m| {
+        m["issuer"]["aid"] = SMALL_ORDER_AID.into();
+        m["issuer"]["ed25519_public_key"] = format!("01{}", "00".repeat(31)).into();
+    });
+    edit_and_rehash(&d, "anchor.json", |a| {
+        a["issuer_aid"] = SMALL_ORDER_AID.into();
+        a["signature"] = base64::engine::general_purpose::STANDARD
+            .encode(small_order_signature())
+            .into();
+    });
+    let (code, out) = verify(&d, SMALL_ORDER_AID);
+    assert_eq!(code, FAILED, "{out}");
+    assert!(out.contains("step 2: ANCHOR REJECTED"), "{out}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn an_erasure_certificate_forged_under_a_small_order_issuer_is_refused() {
+    let cert = seam_verify::wire::Cert {
+        subject: "s".into(),
+        erased: vec![],
+        held: vec![],
+        erased_at: 1,
+        chain_head: vec![0; 32],
+        issuer_aid: SMALL_ORDER_AID.into(),
+        signature: small_order_signature().to_vec(),
+        v3: Default::default(),
+    };
+    let err = seam_verify::verify::erasure_certificate(SMALL_ORDER_AID, &cert).unwrap_err();
+    assert!(err.contains("signature does not verify"), "{err}");
 }

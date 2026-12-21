@@ -31,6 +31,9 @@ import org.junit.jupiter.api.Test;
 class CommitmentDigestV5Test {
   private static final Type MAP = new TypeToken<Map<String, Object>>() {}.getType();
   private static final long NOW_S = 1_700_000_001L;
+
+  /** A second after the signed vector's tokens were issued. */
+  private static final long SIGNED_NOW_S = 1_760_000_001L;
   private static final HexFormat HEX = HexFormat.of();
 
   private static Map<String, Object> vector() throws Exception {
@@ -220,19 +223,26 @@ class CommitmentDigestV5Test {
         SeamCrypto.seamCommitmentDigest(none),
         SeamCrypto.seamCommitmentDigest(withSlots(none, null, null, new byte[32])));
     // Dropping field 11 from the governed case breaks its signature.
+    assertTrue(
+        SeamCrypto.verifyTct(
+            (String) vector().get("issuer_aid"),
+            signedArtifact(caseNamed("populated_signed")),
+            governed,
+            SIGNED_NOW_S),
+        "control: the governed case as signed");
     SeamCrypto.Commitment stripped = withSlots(governed, null, null, null);
     assertFalse(
         SeamCrypto.verifyTct(
             (String) vector().get("issuer_aid"),
             signedArtifact(caseNamed("populated_signed")),
             stripped,
-            NOW_S));
+            SIGNED_NOW_S));
     // #420: a served Gate block or env has no v5 meaning, so the same valid v5 TCT refuses.
     String iss = (String) vector().get("issuer_aid");
     String jws = signedArtifact(caseNamed("populated_signed"));
     for (SeamCrypto.Commitment bad :
         List.of(withServed(governed, new byte[] {1}, null), withServed(governed, null, "live"))) {
-      assertFalse(SeamCrypto.verifyTct(iss, jws, bad, NOW_S));
+      assertFalse(SeamCrypto.verifyTct(iss, jws, bad, SIGNED_NOW_S));
     }
   }
 
@@ -295,11 +305,12 @@ class CommitmentDigestV5Test {
     String iss = (String) vector().get("issuer_aid");
     SeamCrypto.Commitment c = commitmentOf(k);
     String jws = signedArtifact(k);
-    assertTrue(SeamCrypto.verifyTct(iss, jws, c, NOW_S), "entries + published digest");
+    assertTrue(SeamCrypto.verifyTct(iss, jws, c, SIGNED_NOW_S), "entries + published digest");
     assertTrue(
-        SeamCrypto.verifyTct(iss, jws, withEntries(c, null, c.explanation()), NOW_S), "entries only");
+        SeamCrypto.verifyTct(iss, jws, withEntries(c, null, c.explanation()), SIGNED_NOW_S),
+        "entries only");
     assertTrue(
-        SeamCrypto.verifyTct(iss, jws, withEntries(c, c.explanationDigest(), null), NOW_S),
+        SeamCrypto.verifyTct(iss, jws, withEntries(c, c.explanationDigest(), null), SIGNED_NOW_S),
         "published digest only");
   }
 
@@ -339,14 +350,24 @@ class CommitmentDigestV5Test {
 
   @Test
   void malformedExplanationFailsVerifyClosed() throws Exception {
-    Map<String, Object> k = caseNamed("populated_signed");
-    String iss = (String) vector().get("issuer_aid");
-    SeamCrypto.Commitment c = commitmentOf(k);
-    String jws = signedArtifact(k);
+    // The tct block's voter records verify, so each refusal below is about the edit it makes.
+    Map<String, Object> t = tctBlock();
+    String iss = (String) t.get("issuer_aid");
+    String jws = (String) t.get("signed_artifact_jws");
+    SeamCrypto.Commitment base = tctCommitment(t);
+    SeamCrypto.Commitment c =
+        withEntries(base, SeamCrypto.explanationDigest(base.explanation()), base.explanation());
+    assertTrue(SeamCrypto.verifyTct(iss, jws, c, NOW_S), "control: entries + published digest");
+    assertTrue(
+        SeamCrypto.verifyTct(iss, jws, withEntries(c, null, c.explanation()), NOW_S),
+        "control: entries only");
+    assertTrue(
+        SeamCrypto.verifyTct(iss, jws, withEntries(c, c.explanationDigest(), null), NOW_S),
+        "control: published digest only");
 
     // Entries that disagree with the published digest: verify false, never throw.
     List<SeamCrypto.ExplanationEntry> dropped = new ArrayList<>(c.explanation());
-    dropped.remove(dropped.size() - 1);
+    dropped.remove(0);
     assertFalse(SeamCrypto.verifyTct(iss, jws, withEntries(c, c.explanationDigest(), dropped), NOW_S));
     assertThrows(
         IllegalArgumentException.class,
@@ -362,11 +383,11 @@ class CommitmentDigestV5Test {
 
     // A malformed entry (unknown kind / non-canonical confidence): false.
     List<SeamCrypto.ExplanationEntry> badKind = new ArrayList<>(c.explanation());
-    SeamCrypto.ExplanationEntry e = badKind.get(3);
+    SeamCrypto.ExplanationEntry e = badKind.get(0);
     badKind.set(
-        3,
+        0,
         new SeamCrypto.ExplanationEntry(
-            "EXPLANATION_KIND_VOTE", e.participant(), e.proposalId(), e.value(), e.reason(),
+            "EXPLANATION_KIND_EVALUATION", e.participant(), e.proposalId(), e.value(), e.reason(),
             e.confidence(), e.rationaleRef()));
     assertFalse(SeamCrypto.verifyTct(iss, jws, withEntries(c, null, badKind), NOW_S));
     List<SeamCrypto.ExplanationEntry> negZero = new ArrayList<>(c.explanation());
@@ -542,7 +563,7 @@ class CommitmentDigestV5Test {
     String seal = SealKeyTokens.sealAid(SealKeyTokens.SEAL_SEED);
     String cert = ",\"com.zer07labs.seam.seal-key-cert\":" + certJson(seedHex(t));
     String head =
-        "{\"iss\":\"" + seal + "\",\"sub\":\"" + seal + "\",\"aud\":\"" + seal
+        "{\"ver\":\"aitp/0.3\",\"iss\":\"" + seal + "\",\"sub\":\"" + seal + "\",\"aud\":\"" + seal
             + "\",\"cnf\":{\"jkt\":\"" + SealKeyTokens.jkt(SealKeyTokens.pub(SealKeyTokens.SEAL_SEED))
             + "\"},\"iat\":" + SealKeyTokens.IAT
             + ",\"exp\":4853600000,\"grants\":[\"aitp.attestation\"],";

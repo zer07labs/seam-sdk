@@ -190,10 +190,9 @@ def test_a_malformed_person_entry(edit, rule):
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_verify_tct_does_not_read_a_v7_record(name):
-    """``verify_tct`` runs neither the seal-kind cross-check nor the person-decision reader rule, so a v7
-    statement verifies ``False`` there (``kind_1_on_escalate`` used to verify ``True``); v7 records are read
-    by ``verify_commitment_proof``. ``select_commitment_version`` still names the version."""
+def test_verify_tct_without_a_decision_never_accepts_a_person_decision(name):
+    """``verify_tct`` reads a v7 record by the same rules as ``verify_commitment_proof``, with or without a
+    decision id: here without one, so it must agree with the proof reader given none."""
     import base64
 
     from seam_sdk import select_commitment_version, verify_tct
@@ -202,7 +201,13 @@ def test_verify_tct_does_not_read_a_v7_record(name):
     jws = bytes(proof["signed_artifact"]).decode()
     payload = json.loads(base64.urlsafe_b64decode(jws.split(".")[1] + "=="))
     assert select_commitment_version(json.dumps(payload["ext"])) == "v7"
-    assert verify_tct(ISSUER, jws, _commitment_of(proof), now_s=NOW_S) is False
+    try:
+        want = verify_commitment_proof(ISSUER, proof, now_s=NOW_S).verified
+    except CommitmentProofRefused:
+        want = False
+    assert verify_tct(ISSUER, jws, _commitment_of(proof), now_s=NOW_S) is want
+    if any(e["kind"] == "person_decision" for e in proof["explanation"]):
+        assert want is False
 
 
 @pytest.mark.parametrize(

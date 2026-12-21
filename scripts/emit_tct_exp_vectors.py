@@ -1,33 +1,19 @@
 #!/usr/bin/env python3
 """Emit `conformance/tct_exp_extended.json` — the cross-language `exp` decoding vector.
 
-Five languages verify a TCT and five decoded its `exp` claim differently. Measured before this
-vector existed, against real signed tokens:
+RULE: what seam-runtime does (`aitp` `tct/verifier.rs`: `exp` is a serde `i64`, `clock_skew_secs` 30):
 
-    case                          Go     Java/Kotlin   Python   TypeScript
-    integer                       valid  valid         valid    valid
-    exp = N + 0.5, now = N        EXPIRED  EXPIRED     EXPIRED  **valid**
-    exp = "10000000000"           refused  refused     **valid**  **valid**
-    exp = "1e10"                  refused  refused     refused  **valid**
-    exp = true,  now = 0          refused  refused     **valid**  **valid**
+    `exp` MUST be a JSON integer that fits a signed 64-bit integer. A string, boolean, null, absent,
+    object or array refuses the token, and so does a number written with a fraction or an exponent,
+    even `2000000000.0`. The token is expired iff `exp < now - 30`.
 
-The last row is the one worth dwelling on. `exp: true` coerces to `1` in both Python
-(`bool` subclasses `int`) and TypeScript (`now >= true`), so at any clock below 1 second the token
-**verified**. At a realistic `now` it looks fine — `1000 >= 1` is expired — so a vector written with
-a plausible timestamp would have asserted agreement that was accidental rather than real. **Every
-type case here therefore pins `now = 0`**, the clock at which a wrongly-typed truthy `exp` is
-accepted if the rule is wrong. That is the difference between a vector and a vector that can fail.
+Until 0.148 this vector pinned Go's older rule (truncate a fraction toward zero, refuse at `now >= exp`),
+which the runtime never had. It let a token through that the runtime refuses (`exp: 2000000000.0`) and
+refused one that the runtime takes (up to 30 s past `exp`).
 
-NORMATIVE RULE (Go's, adopted — see DECISIONS.md):
-
-    `exp` MUST be a JSON number. Anything else — string, boolean, null, absent, object, array —
-    refuses the token. The number is TRUNCATED TOWARD ZERO to whole seconds, then the token is
-    expired iff `now >= trunc(exp)`.
-
-Go was chosen because Java and Kotlin already implement it (`instanceof Number` + `longValue()`,
-`as? Number` + `toLong()`), making it the existing 3-of-5 majority; it is the only rule with a
-written rationale in the source; and it is the strictest of the three, which is the safe direction
-for a token verifier.
+**The type cases pin `now = 0`**: `exp: true` coerces to `1` in Python and JavaScript, so at a realistic
+clock it reads as expired and the case would pass without the type rule. `false`, `null` and a missing
+`exp` coerce to `0`, which at `now = 0` is inside the 30 s, so only the type rule refuses them.
 
 Every `expect` below is computed from that rule by `_expected()`, never by running an SDK. A vector
 whose expectations are read out of the implementation it checks cannot fail — it just writes down
@@ -55,7 +41,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import math
 import pathlib
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -89,6 +74,9 @@ COMMITMENT = {
     "explanation": [],
 }
 
+#: The runtime's `clock_skew_secs`.
+CLOCK_SKEW_S = 30
+
 #: `absent` is a sentinel distinct from a JSON `null`: one omits the claim, the other sets it to
 #: null, and an implementation can easily treat them alike when it should refuse both.
 ABSENT = object()
@@ -103,22 +91,29 @@ CASES: list[tuple[str, object, int, str]] = [
         "every refusal below would start passing for the wrong reason, and this case is what goes red first",
     ),
     ("integer_past", 500, 1000, "an ordinary expired token"),
-    ("integer_exactly_now", 1000, 1000, "RFC 7519 rejects AT expiry, not only after"),
     (
-        "fractional_half_second_past_now",
-        1000.5,
+        "integer_exactly_now",
         1000,
-        "truncation, the whole point: trunc(1000.5) is 1000, so `now >= 1000` is already expired. "
-        "A float-precise compare accepts it and drifts from every other shim",
+        1000,
+        "at `exp` itself: inside the 30 s",
     ),
     (
-        "fractional_negative_truncates_toward_zero",
-        -1.5,
-        -2,
-        "truncation must be toward ZERO, not floor -- and the CLOCK is what makes that checkable. "
-        "trunc(-1.5) is -1 and floor(-1.5) is -2, so only a `now` BETWEEN them tells the two apart: "
-        "at now = -2, truncation leaves the token valid and flooring expires it. At now = 0 both "
-        "expire it and the case asserts nothing, which is what the first draft of this vector did",
+        "expired_30_seconds_ago",
+        1000,
+        1030,
+        "the last second the runtime still takes",
+    ),
+    (
+        "expired_31_seconds_ago",
+        1000,
+        1031,
+        "the first one it refuses",
+    ),
+    (
+        "fractional",
+        2000000000.5,
+        1000,
+        "serde refuses a fraction in an i64; far in the future, so only the type rule refuses it",
     ),
     (
         "numeric_string_integer_form",
@@ -144,55 +139,68 @@ CASES: list[tuple[str, object, int, str]] = [
     (
         "boolean_false",
         False,
-        -1,
-        "the falsy twin -- and the CLOCK is what gives it teeth. At now = 0 the coercing rule "
-        "refuses it too (`0 >= false` is `0 >= 0`, expired) and the case asserts nothing; the first "
-        "draft ran it there and claimed it blocked a 'reject truthy non-numbers' fix, which it did "
-        "not. At now = -1 the coercion ACCEPTS it and only a real type rule refuses it",
+        0,
+        "the falsy twin: coerced to 0 it is inside the 30 s at now = 0, so only the type rule refuses it",
     ),
     (
         "null",
         None,
-        -1,
-        "an explicit null must refuse, and must not be confused with absent. At now = -1 for the "
-        "same reason as boolean_false: both old rules defaulted a missing or null exp to 0 "
-        "(`payload.exp ?? 0`, `payload.get('exp', 0)`), so at any negative clock they ACCEPTED it",
+        0,
+        "an explicit null must refuse. A rule that defaults it to 0 accepts it at now = 0",
     ),
     (
         "absent",
         ABSENT,
-        -1,
-        "no exp claim at all; refused, and distinct from null. Same clock, same reason -- and this "
-        "is the case that kills a rule reading 'refuse truthy non-numbers', which absent is not",
+        0,
+        "no exp claim at all; refused, and distinct from null. A rule that defaults it to 0 accepts it",
     ),
     (
         "zero",
         0,
         0,
-        "`now >= 0` at now = 0 is expired — the boundary from the other side",
+        "an integer like any other: inside the 30 s at now = 0, so a truthiness test on it is wrong",
     ),
-    ("negative", -1, 0, "a negative expiry is in the past at any non-negative clock"),
+    (
+        "zero_31_seconds_ago",
+        0,
+        31,
+        "and expired like any other",
+    ),
+    (
+        "negative",
+        -1,
+        30,
+        "negative integers parse; -1 < 0, so it is expired",
+    ),
+    (
+        "negative_inside_the_skew",
+        -1,
+        29,
+        "-1 is not before 29 - 30",
+    ),
     (
         "float_integral",
         2000000000.0,
         1000,
-        "a float that IS an integer must behave as that integer",
+        "a whole number written with a fraction is still a float to serde; a parser that keeps no difference between the two forms must read the text",
     ),
     (
         "beyond_int64",
-        1e300,
+        2**63,
         0,
-        "the rule must be TOTAL, and Go's `int64(exp)` is not: the spec leaves the conversion "
-        "implementation-defined when the value does not fit. Measured, arm64 saturates to MaxInt64 "
-        "and VERIFIES this token; amd64's CVTTSD2SQ yields INT64_MIN and refuses it. A normative "
-        "rule whose answer depends on the checker's architecture is not a rule, so all five bound "
-        "`exp` to int64 explicitly",
+        "one past i64::MAX, a refusal in serde",
     ),
     (
-        "just_below_int64_max",
-        9.2e18,
+        "float_huge",
+        1e300,
         0,
-        "the accepting side of that bound, so it is a bound and not a blanket refusal of large exp",
+        "a float, and far beyond i64",
+    ),
+    (
+        "int64_max",
+        2**63 - 1,
+        0,
+        "the accepting side of that bound, digit for digit: as a double it rounds up to 2**63",
     ),
     (
         "object",
@@ -217,17 +225,12 @@ def _expected(exp: object, now: int) -> bool:
     """
     if exp is ABSENT:
         return False
-    # `bool` before the number test: `isinstance(True, int)` is True in Python, and JSON `true` is
-    # not a number in any of the five languages.
-    if isinstance(exp, bool) or not isinstance(exp, (int, float)):
+    # `bool` first: `isinstance(True, int)` is True in Python. A float is refused whatever its value.
+    if isinstance(exp, bool) or not isinstance(exp, int):
         return False
-    if isinstance(exp, float) and not math.isfinite(exp):
-        return False  # unreachable from JSON, which has no NaN/Infinity literal; stated anyway
-    # Bounded to int64: Go's `int64(exp)` is implementation-defined outside it, so leaving it
-    # unbounded would make the rule mean different things on different architectures.
     if not (-(2**63) <= exp < 2**63):
         return False
-    return not (now >= math.trunc(exp))
+    return exp >= now - CLOCK_SKEW_S
 
 
 def _b64(b: bytes) -> str:
@@ -238,7 +241,9 @@ def _b64(b: bytes) -> str:
 # so its commitment deliberated nothing; the value is pinned by the spec (`cabe83af…`).
 _EXPLANATION_DOMAIN = b"seam-explanation-digest:v2"
 _EMPTY_EXPLANATION_DIGEST = hashlib.sha256(
-    len(_EXPLANATION_DOMAIN).to_bytes(8, "big") + _EXPLANATION_DOMAIN + (0).to_bytes(8, "big")
+    len(_EXPLANATION_DOMAIN).to_bytes(8, "big")
+    + _EXPLANATION_DOMAIN
+    + (0).to_bytes(8, "big")
 ).digest()
 
 
@@ -301,7 +306,10 @@ def main() -> None:
         "sig": _b64(sk.sign(hashlib.sha256(cert).digest())),
     }
     # The RFC-AITP-0005 self-attestation shape: one grant, the statement under `ext`.
-    statement = {"type": "seam:commitment", "commitment_digest": _commitment_digest(COMMITMENT)}
+    statement = {
+        "type": "seam:commitment",
+        "commitment_digest": _commitment_digest(COMMITMENT),
+    }
 
     cases = []
     for name, exp, now, why in CASES:
@@ -348,15 +356,15 @@ def main() -> None:
                     "conformance/vectors.json is the byte-identity contract with seam-runtime and is",
                     "not edited from this repo; this file covers a claim that fixture does not.",
                     "",
-                    "RULE (Go's, normative -- see DECISIONS.md): `exp` MUST be a JSON number. String,",
-                    "boolean, null, absent, object and array all refuse the token. The number is",
-                    "TRUNCATED TOWARD ZERO to whole seconds, then expired iff `now_s >= trunc(exp)`.",
+                    "RULE (the runtime's): `exp` MUST be a JSON integer in the i64 range. A string,",
+                    "boolean, null, absent, object, array, or a number with a fraction or exponent",
+                    "refuses the token. It is expired iff `exp < now_s - 30`.",
                     "",
                     "CONTRACT: an implementation MUST return `expect` for every case, using `now_s` as",
                     "its clock. The signature is valid and the statement matches in EVERY case, so a",
                     "`false` is always the `exp` rule and never anything else.",
                     "",
-                    "Note the `now_s` values. Every type case pins `now_s = 0` on purpose: `exp: true`",
+                    "Note the `now_s` values. The type cases pin `now_s = 0` or `-1`: `exp: true`",
                     "coerces to 1 in Python and JS, so at a realistic clock it reads as expired and a",
                     "vector written that way would assert agreement that was accidental. At 0 a wrongly",
                     "typed truthy `exp` is ACCEPTED unless the type rule is real.",

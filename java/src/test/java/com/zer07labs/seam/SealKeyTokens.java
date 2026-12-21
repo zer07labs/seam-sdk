@@ -22,6 +22,45 @@ final class SealKeyTokens {
   /** The seal key the tests sign with (any fixed seed). */
   static final byte[] SEAL_SEED = filled((byte) 0x5e);
 
+  /**
+   * The same entries with voter records that verify: each vote, ballot and objection is signed for
+   * {@code issuer} by a key made up for its participant, over the content digest it
+   * already names. Vectors that only freeze bytes carry placeholder signatures, which a verified
+   * token refuses.
+   */
+  static java.util.List<SeamCrypto.ExplanationEntry> withSignedVoters(
+      java.util.List<SeamCrypto.ExplanationEntry> entries, String issuer) {
+    SeamCrypto.VoterPopTarget target =
+        new SeamCrypto.VoterPopTarget(issuer, "acme", "support", "s-1", 7);
+    java.util.List<SeamCrypto.ExplanationEntry> out = new java.util.ArrayList<>();
+    for (SeamCrypto.ExplanationEntry e : entries) {
+      SeamCrypto.VoterVerification record = null;
+      if (java.util.Set.of("vote", "ballot", "objection").contains(e.kind())) {
+        byte[] content = e.voterVerification().contentDigest();
+        SeamCrypto.VoterPopProof p =
+            SeamCrypto.signVoterPop(
+                sha256(e.participant().getBytes(StandardCharsets.UTF_8)),
+                target,
+                content,
+                new SeamCrypto.VoteEntry(
+                    e.kind(), e.participant(), e.proposalId(), e.value(), e.reason(),
+                    e.confidence(), e.rationaleRef()),
+                NOT_BEFORE_MS,
+                NOT_BEFORE_MS + 1000);
+        record =
+            new SeamCrypto.VoterVerification(
+                "pop", p.voterAid(), content, NOT_BEFORE_MS, NOT_BEFORE_MS + 1000, p.signature(),
+                new byte[0], target.tenant(), target.namespace(), target.sessionId(),
+                target.openedAtMillis(), issuer, target.audience(), NOT_BEFORE_MS);
+      }
+      out.add(
+          new SeamCrypto.ExplanationEntry(
+              e.kind(), e.participant(), e.proposalId(), e.value(), e.reason(), e.confidence(),
+              e.rationaleRef(), record));
+    }
+    return out;
+  }
+
   /** A window every helper token falls in: 1_700_000_000 s, 15 minutes wide. */
   static final long NOT_BEFORE_MS = 1_700_000_000_000L;
   static final long NOT_AFTER_MS = NOT_BEFORE_MS + 900_000L;

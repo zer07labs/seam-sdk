@@ -22,7 +22,7 @@
 // Every `be64` is a `bigint` (0..2^64-1 is legal), as in the Gate body v1 reader.
 
 import { sha256 } from "@noble/hashes/sha256";
-import { CommitmentRefusedError } from "./crypto.js";
+import { CommitmentRefusedError } from "./commitment_refused.js";
 
 /** The version byte leading a Gate body v2 (inside the hashed body). */
 export const GATE_BODY_V2 = 0x02;
@@ -228,6 +228,8 @@ export interface GateAnswerFacts {
   instruction: GateInstructionKind;
   explore_arm: GateExploreArm | null;
   revealed_draw: boolean;
+  /** The answer's authority is exploration, with or without an `explore` block. */
+  by_exploration: boolean;
 }
 
 /** What a seal binds the answer to (the request and the runtime's own state). Digests are 32 raw bytes.
@@ -352,6 +354,7 @@ export function compactAnswerFacts(payload: Uint8Array): GateAnswerFacts {
     instruction,
     explore_arm,
     revealed_draw: automate && byExploration && explore_arm === "explore",
+    by_exploration: byExploration,
   };
 }
 

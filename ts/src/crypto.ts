@@ -7,33 +7,43 @@
 import { ed25519 } from "@noble/curves/ed25519";
 import { p256 } from "@noble/curves/p256";
 import { sha256 } from "@noble/hashes/sha256";
+import {
+  I64_MAX,
+  NUL,
+  b64urlDecode,
+  b64urlDecodeStrict,
+  b64urlNoPad,
+  be64,
+  concat,
+  digestBytes,
+  enc,
+  frame,
+  hasLoneSurrogate,
+  isJsonObject,
+  jsonHasDuplicateKey,
+  requireUintArgument,
+  uintSlot,
+  utf8Field,
+} from "./bytes.js";
+import { CommitmentRefusedError, refuse } from "./commitment_refused.js";
+import {
+  carriesGateV2AndEnv,
+  commitmentDigestV7,
+  envOfString,
+  envSlot,
+  hashRow,
+  isDigestVersion,
+  optDigest32,
+  selectFromStatementObject,
+  selectionSlot,
+  slot32,
+  tctCommitmentDigest,
+  verifyTctAsked,
+} from "./commitment_reader.js";
 
-const enc = new TextEncoder();
+export { CommitmentRefusedError };
+
 const PROOF_DOMAIN = enc.encode("aitp-pinned-key-v1\0");
-const NUL = new Uint8Array([0]);
-
-function b64urlNoPad(b: Uint8Array): string {
-  return Buffer.from(b).toString("base64url");
-}
-function b64urlDecode(s: string): Uint8Array {
-  return new Uint8Array(Buffer.from(s, "base64url"));
-}
-function concat(...parts: Uint8Array[]): Uint8Array {
-  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
-  let off = 0;
-  for (const p of parts) {
-    out.set(p, off);
-    off += p.length;
-  }
-  return out;
-}
-/** A UTF-16 string containing an unpaired surrogate — not valid Unicode, and not encodable to UTF-8.
- * `TextEncoder` substitutes U+FFFD rather than failing, so any digest taken over such a string is one
- * that Python (`UnicodeEncodeError`) and Rust (`String` is always well-formed) cannot produce: a
- * cross-language divergence in a value the whole point of which is to be identical everywhere. */
-function hasLoneSurrogate(s: string): boolean {
-  return /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
-}
 
 function uuidFromBytes(b: Uint8Array): string {
   const h = Buffer.from(b.subarray(0, 16)).toString("hex");
@@ -235,47 +245,6 @@ function aidToPubkey(aid: string): Uint8Array {
   throw new Error(`unsupported AID form: ${aid}`);
 }
 
-// An 8-byte big-endian length prefix — frames each digest field unambiguously (a `\0` separator would let
-// boundary-shifted fields collide, since the fields are arbitrary text that may contain that byte).
-function lenPrefix(b: Uint8Array): Uint8Array {
-  const out = new Uint8Array(8);
-  new DataView(out.buffer).setBigUint64(0, BigInt(b.length), false);
-  return out;
-}
-
-function frame(b: Uint8Array): Uint8Array {
-  return concat(lenPrefix(b), b);
-}
-
-function be64(name: string, n: number | bigint): Uint8Array {
-  const out = new Uint8Array(8);
-  new DataView(out.buffer).setBigUint64(0, uintSlot(name, n, 64), false);
-  return out;
-}
-
-/** A {@link DigestBytes} value as raw bytes, refusing anything that is not bytes. */
-function digestBytes(v: DigestBytes, what: string): Uint8Array {
-  if (v instanceof Uint8Array) return v;
-  if (typeof v === "string") {
-    if (!/^([0-9a-fA-F]{2})*$/.test(v)) throw new Error(`${what} is not hex`);
-    return new Uint8Array(Buffer.from(v, "hex"));
-  }
-  if (Array.isArray(v)) {
-    for (const x of v)
-      if (typeof x !== "number" || !Number.isInteger(x) || x < 0 || x > 255) throw new Error(`${what} is not a byte array`);
-    return Uint8Array.from(v);
-  }
-  throw new TypeError(`${what} must be bytes`);
-}
-
-/** `0x00` when absent, else `0x01 ‖ be64(32) ‖ 32 raw bytes` — the v5 fields 9, 10 and 11. */
-function optDigest32(v: DigestBytes | null | undefined, what: string): Uint8Array {
-  if (v === undefined || v === null) return new Uint8Array([0]);
-  const b = digestBytes(v, what);
-  if (b.length !== 32) throw new Error(`${what} must be 32 bytes, got ${b.length}`);
-  return concat(new Uint8Array([1]), frame(b));
-}
-
 /** `VV` of `seam-explanation-digest:v2`: `0x00` when absent, else `0x01` and all fifteen fields. */
 function voterVerificationBytes(v: VoterVerificationInput | null | undefined): Uint8Array {
   if (v === undefined || v === null) return new Uint8Array([0]);
@@ -301,13 +270,6 @@ function voterVerificationBytes(v: VoterVerificationInput | null | undefined): U
     frame(utf8Field(v.audience, "voter_verification.audience")),
     be64("voter_verification.accepted_at_ms", v.accepted_at_ms),
   );
-}
-
-/** UTF-8 of a digest field, refusing a string that has no UTF-8 form (see {@link hasLoneSurrogate}). */
-function utf8Field(s: string, what: string): Uint8Array {
-  if (typeof s !== "string") throw new TypeError(`${what} must be a string`);
-  if (hasLoneSurrogate(s)) throw new Error(`${what} contains a lone surrogate`);
-  return enc.encode(s);
 }
 
 /**
@@ -361,34 +323,6 @@ export function explanationDigest(entries: readonly ExplanationEntryInput[]): Ui
   return sha256(concat(...parts));
 }
 
-function publishedExplanationDigest(d: Uint8Array | string | null | undefined): Uint8Array | undefined {
-  if (d === undefined || d === null) return undefined;
-  let b: Uint8Array;
-  if (typeof d === "string") {
-    if (!/^([0-9a-fA-F]{2})*$/.test(d)) throw new Error("explanation_digest is not hex");
-    b = new Uint8Array(Buffer.from(d, "hex"));
-  } else {
-    b = d;
-  }
-  // The proto `bytes explanation_digest` is an empty array when unset; empty = "not published".
-  return b.length === 0 ? undefined : b;
-}
-
-/** The explanation digest a commitment binds as field 8, checked when the entries are present.
- *
- * Mirrors the Python SDK's `_commitment_explanation_digest`: entries supplied (even `[]`) → recomputed,
- * and a published digest, if also supplied, must equal it (spec §Verification step 1) or this throws;
- * only a published digest → used as published (verifies *who* and *what*, not *why*); neither → the
- * digest of the empty explanation. */
-function commitmentExplanationDigest(c: Commitment): Uint8Array {
-  const published = publishedExplanationDigest(c.explanation_digest);
-  if (c.explanation === undefined || c.explanation === null) return published ?? explanationDigest([]);
-  const computed = explanationDigest(c.explanation);
-  if (published !== undefined && Buffer.compare(Buffer.from(published), Buffer.from(computed)) !== 0)
-    throw new Error("explanation_digest does not match the explanation entries");
-  return computed;
-}
-
 /** `seam-commitment-digest:v5` (hex): SHA-256 over the length-prefixed domain tag and fields
  * `(id, action, authority, supersedes, auth_method, trust_basis, committer, explanation_digest,
  * selection_digest, certificate_digest, governing_doc_sha256)`.
@@ -405,31 +339,17 @@ function commitmentExplanationDigest(c: Commitment): Uint8Array {
  * Mirrors the runtime byte-for-byte; normative: `seam-runtime/docs/specs/seam-commitment-digest.v5.md`
  * (v4 plus field 11; `.v4.md` holds the framing v5 does not restate). */
 export function seamCommitmentDigest(c: Commitment): string {
-  const supersedes = c.supersedes;
-  const parts = [
-    frame(enc.encode("seam-commitment-digest:v5")),
-    frame(utf8Field(c.id, "id")),
-    frame(utf8Field(c.action, "action")),
-    frame(utf8Field(c.authority, "authority")),
-    supersedes === undefined || supersedes === null
-      ? new Uint8Array([0])
-      : concat(new Uint8Array([1]), frame(utf8Field(supersedes, "supersedes"))),
-    frame(utf8Field(c.auth_method, "auth_method")),
-    frame(utf8Field(c.trust_basis, "trust_basis")),
-    frame(utf8Field(c.committer || "", "committer")),
-    frame(commitmentExplanationDigest(c)),
-    selectionSlot(c),
-    optDigest32(c.certificate_digest, "certificate_digest"),
-    optDigest32(c.governing_doc_sha256, "governing_doc_sha256"),
-  ];
-  return Buffer.from(sha256(concat(...parts))).toString("hex");
-}
-
-function selectionSlot(c: Commitment): Uint8Array {
-  if (c.selection === undefined || c.selection === null) return optDigest32(c.selection_digest, "selection_digest");
-  if (c.selection_digest !== undefined && c.selection_digest !== null)
-    throw new Error("give selection or selection_digest, not both");
-  return optDigest32(selectionDigest(selectionBody(c.selection)), "selection_digest");
+  // Neither is a v5 field. Ignoring one would digest a different record from the one given.
+  if (c.gate_v2 !== undefined && c.gate_v2 !== null) refuse("gate_body_v2_outside_v7");
+  if (c.gate_body !== undefined && c.gate_body !== null) refuse("v5_refuses_gate_block");
+  if (c.env !== undefined && c.env !== null) refuse("v5_refuses_env");
+  return hashRow("v5", {
+    c,
+    selection: selectionSlot(c),
+    field10: optDigest32(c.certificate_digest, "certificate_digest"),
+    governing: optDigest32(c.governing_doc_sha256, "governing_doc_sha256"),
+    env: new Uint8Array(),
+  });
 }
 
 /** Domain tag of the option-selection block digest (v5 field 9). */
@@ -708,58 +628,10 @@ export function verifySelection(block: SelectionBlock, entries: readonly Explana
 export const COMMITMENT_EXT_KEY = "com.zer07labs.seam";
 /** The only grant a commitment self-attestation TCT may carry. */
 export const ATTESTATION_GRANT = "aitp.attestation";
-
-/** True when any JSON object in `text` repeats a key. `JSON.parse` silently keeps the LAST duplicate,
- * so two parsers can read two different statements from one signed payload; this scan is what lets
- * {@link verifyTct} refuse such a payload, as Python's `object_pairs_hook` does. Keys are compared after
- * unescaping (`"a"` and `"a"` are the same key). Assumes `text` is valid JSON — the caller parses
- * it with `JSON.parse` as well, which refuses anything malformed. */
-function jsonHasDuplicateKey(text: string): boolean {
-  // One entry per open container: the keys seen so far for an object, `null` for an array.
-  const stack: (Set<string> | null)[] = [];
-  let expectKey = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '"') {
-      let j = i + 1;
-      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
-      if (j >= text.length) throw new SyntaxError("unterminated JSON string");
-      const top = stack[stack.length - 1];
-      if (expectKey && top) {
-        const key = JSON.parse(text.slice(i, j + 1)) as string;
-        if (top.has(key)) return true;
-        top.add(key);
-        expectKey = false;
-      }
-      i = j;
-    } else if (ch === "{") {
-      stack.push(new Set());
-      expectKey = true;
-    } else if (ch === "[") {
-      stack.push(null);
-      expectKey = false;
-    } else if (ch === "}" || ch === "]") {
-      stack.pop();
-      expectKey = false;
-    } else if (ch === ",") {
-      expectKey = !!stack[stack.length - 1];
-    } else if (ch === ":") {
-      expectKey = false;
-    }
-  }
-  return false;
-}
-
-/** `JSON.parse` that refuses a duplicate object key anywhere in the document. */
-function parseJsonNoDuplicates(text: string): unknown {
-  const value: unknown = JSON.parse(text);
-  if (jsonHasDuplicateKey(text)) throw new SyntaxError("duplicate JSON key");
-  return value;
-}
-
-function isJsonObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
+/** The one TCT version a commitment self-attestation carries. */
+export const TCT_VER = "aitp/0.3";
+/** How far, in seconds, the runtime lets two clocks differ when it reads a TCT's `iat` and `exp`. */
+export const TCT_CLOCK_SKEW_S = 30n;
 
 /** The TCT `ext` member that carries the seal-key certificate (seam-runtime #2031, deep-cleanup S-4),
  * beside the commitment statement under {@link COMMITMENT_EXT_KEY}. */
@@ -771,7 +643,6 @@ export const SEAL_KEY_CERT_DOMAIN = "seam.seal-key-cert.v1";
 export const SEAL_KEY_MAX_WINDOW_MS = 3_630_000n;
 /** The longest issuer AID a certificate carries (the tagged Ed25519 form). */
 const SEAL_KEY_ISSUER_AID_MAX = 62;
-const I64_MAX = 9223372036854775807n;
 
 /** A parsed seal-key certificate. */
 export interface SealKeyCert {
@@ -779,16 +650,6 @@ export interface SealKeyCert {
   notBeforeMs: bigint;
   notAfterMs: bigint;
   issuerAid: string;
-}
-
-/** Strict unpadded base64url (the runtime's `base64url::decode_strict`): the URL-safe alphabet only, no
- * `=`, no impossible length, and canonical trailing bits (the decoded bytes re-encode to the input).
- * `Buffer.from(s, "base64url")` alone skips junk characters silently, so it is never trusted alone. */
-function b64urlDecodeStrict(s: string): Uint8Array {
-  if (!/^[A-Za-z0-9_-]*$/.test(s) || s.length % 4 === 1) throw new Error("not strict base64url");
-  const b = b64urlDecode(s);
-  if (b64urlNoPad(b) !== s) throw new Error("non-canonical base64url");
-  return b;
 }
 
 /** The runtime's chain framing read: `u32le(len) ‖ bytes`, advancing `pos`; throws on a short read. */
@@ -855,7 +716,7 @@ const SMALL_ORDER_ENCODINGS = new Set([
 
 /** Ed25519 verification with ed25519-dalek `verify_strict` semantics: a 64-byte signature, RFC 8032
  * strictness (`zip215: false`), and neither the key nor `R` of small order. Never throws. */
-function ed25519VerifyStrict(sig: Uint8Array, msg: Uint8Array, pk: Uint8Array): boolean {
+export function ed25519VerifyStrict(sig: Uint8Array, msg: Uint8Array, pk: Uint8Array): boolean {
   try {
     if (sig.length !== 64 || pk.length !== 32) return false;
     const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
@@ -886,28 +747,14 @@ export function sealAid(sealPk: Uint8Array): string {
   return "aid:pubkey:" + b64urlNoPad(sealPk);
 }
 
-/** RFC 7638 thumbprint of an Ed25519 key, `{"crv":"Ed25519","kty":"OKP","x":…}` — the AITP `cnf.jkt`. */
-function ed25519Jkt(pk: Uint8Array): string {
-  return b64urlNoPad(sha256(enc.encode(`{"crv":"Ed25519","kty":"OKP","x":"${b64urlNoPad(pk)}"}`)));
-}
-
-/** The `{cert, sig}` member, exactly those two string members, both strict base64url; else throws. */
-function sealKeyCertMember(v: unknown): { cert: Uint8Array; sig: Uint8Array } {
-  if (!isJsonObject(v)) throw new Error("seal-key-cert member is not an object");
-  const keys = Object.keys(v);
-  if (keys.length !== 2 || typeof v.cert !== "string" || typeof v.sig !== "string")
-    throw new Error("seal-key-cert member is not exactly {cert, sig}");
-  return { cert: b64urlDecodeStrict(v.cert), sig: b64urlDecodeStrict(v.sig) };
-}
-
-/** `0 ≤ sealedAtMs ≤ i64::MAX` and `iat == floor(sealedAtMs / 1000)` — the S-4 evidence-grade rule. */
-function iatIsSealSecond(iat: bigint, sealedAtMs: bigint | number): boolean {
-  let ms: bigint;
-  if (typeof sealedAtMs === "bigint") ms = sealedAtMs;
-  else if (typeof sealedAtMs === "number" && Number.isSafeInteger(sealedAtMs)) ms = BigInt(sealedAtMs);
-  else return false;
-  if (ms < 0n || ms > I64_MAX) return false;
-  return iat === ms / 1000n; // bigint division truncates; ms ≥ 0, so this is floor
+/** Options of {@link verifyTct}. */
+export interface VerifyTctOptions {
+  /** The `[tenant, sessionId]` every sealed voter record must name. */
+  decision?: readonly [tenant: string, sessionId: string];
+  /** The `sealed_at` (ms) of the record's chained `DECISION_SEALED` link. Travels with `decisionId`. */
+  sealedAtMs?: bigint | number;
+  /** The `decision_id` of that same link. Travels with `sealedAtMs`. */
+  decisionId?: string;
 }
 
 /** Independently verify a sealed commitment's rooted TCT — zero server trust, stock crypto only.
@@ -918,16 +765,21 @@ function iatIsSealSecond(iat: bigint, sealedAtMs: bigint | number): boolean {
  * `"com.zer07labs.seam.seal-key-cert": {"cert", "sig"}`. Verification, each step fail-closed:
  * (1) read that member (exactly `{cert, sig}`, both strict base64url); (2) verify the certificate under the
  * pinned `issuerAid`, which it must name ({@link verifySealKeyCert}: parse rules, the 1 h + 30 s window cap,
- * strict Ed25519 over `sha256(cert)`); (3) verify the JWS under the certified seal key, with
+ * strict Ed25519 over `sha256(cert)`); (3) verify the JWS (strict Ed25519 too) under the certified seal key, with
  * `iss == sub == aud ==` the seal AID ({@link sealAid}) and `cnf.jkt` its thumbprint, the verified member
  * equal to the one read; (4) require `not_before_ms ≤ iat·1000 ≤ not_after_ms`, no grace. No backward
  * compatibility: a TCT signed directly by the issuer (every token before runtime 0.123.0) verifies `false`.
  * This proves a certified key signed the statement claiming an `iat` in its window; it does not prove
  * when the token was made (evidence-grade binding to the chained `sealed_at` is the bundle verifier's).
  *
- * Then: `typ`, `exp`, that `grants` is exactly
+ * The three segments must be non-empty strict unpadded base64url, and the header and payload strict JSON.
+ * `ver` must be `"aitp/0.3"`. `iat` and `exp` must be JSON integers. With the runtime's 30 s of allowed clock
+ * difference, a token whose `exp` is before `nowS - 30` is expired, and one whose `iat` is after `nowS + 30` is
+ * not yet valid. `nowS` is the verification time in whole seconds (default: this machine's clock).
+ *
+ * Then: `typ`, that `grants` is exactly
  * `["aitp.attestation"]`, and that `ext` is exactly
- * `{"com.zer07labs.seam": <statement>, "com.zer07labs.seam.seal-key-cert": …}`, whose exact member set selects v5 or v6 ({@link selectCommitmentVersion}),
+ * `{"com.zer07labs.seam": <statement>, "com.zer07labs.seam.seal-key-cert": …}`, whose exact member set and domain select v5, v6 or v7 ({@link selectCommitmentVersion}),
  * and whose digest is that one version's digest ({@link commitmentDigestUnder}) of this exact commitment — its decided content, its committer and its
  * sealed explanation. A duplicate JSON key anywhere in the header or payload, a statement carried in
  * `grants` (the retired v2 shape), or an extra grant verifies `false`. Explanation entries that disagree
@@ -935,6 +787,13 @@ function iatIsSealSecond(iat: bigint, sealedAtMs: bigint | number): boolean {
  * commitment carries a `selection` block, the winner is recomputed from the sealed entries
  * ({@link verifySelection}): a block without `explanation` entries, or any selection result other than
  * `verified`, verifies `false`. This never throws.
+ *
+ * **A v7 record** carries `gate_v2`, the exact bytes of its Gate block (`GateRecord.body`), and its `env`;
+ * both are required. Its `explanation` entries are required too: missing entries read as an empty list, so a
+ * record whose entries were removed verifies `false`. Its seal kind must agree with its Gate block, and a
+ * `person_decided` record is read by the person rules ({@link checkPersonRoute}) against the decision it is
+ * bound to. That needs `opts.decisionId`; without it such a record verifies `false`. When `opts.decision` and
+ * `opts.decisionId` name different sessions, a v7 record verifies `false`.
  *
  * **Evidence grade needs `opts.sealedAtMs`.** `iat` is self-asserted, so without it this proves a certified
  * seal key signed the statement claiming an `iat` in its window, not when: a leaked seal key can backdate a
@@ -956,115 +815,9 @@ export function verifyTct(
   tctJws: string,
   commitment: Commitment,
   nowS?: number,
-  opts?: {
-    decision?: readonly [tenant: string, sessionId: string];
-    sealedAtMs?: bigint | number;
-    decisionId?: string;
-  },
+  opts?: VerifyTctOptions,
 ): boolean {
-  // Any malformed/forged input must fail closed (return false), never throw.
-  try {
-    const parts = tctJws.split(".");
-    if (parts.length !== 3) return false;
-    const [h, p, s] = parts;
-    const header = parseJsonNoDuplicates(Buffer.from(h, "base64url").toString());
-    const payload = parseJsonNoDuplicates(Buffer.from(p, "base64url").toString());
-    if (!isJsonObject(header) || !isJsonObject(payload)) return false;
-    // S-4 (1) + (2): the seal-key certificate, read from the not-yet-verified payload (the signer is
-    // only known once the certificate names it), verified under the PINNED issuer it must name.
-    const peekedExt = payload.ext;
-    if (!isJsonObject(peekedExt)) return false;
-    const peeked = peekedExt[SEAL_KEY_CERT_EXT_KEY];
-    const member = sealKeyCertMember(peeked);
-    const cert = verifySealKeyCert(issuerAid, member.cert, member.sig);
-    if (cert === null) return false;
-    const sealKeyAid = sealAid(cert.sealPk);
-    // (3) the token is a self-attestation by the certified seal key.
-    // zip215:false → RFC 8032 strictness, matching the Python/Rust verifiers (no non-canonical sigs).
-    if (!ed25519.verify(b64urlDecode(s), enc.encode(`${h}.${p}`), cert.sealPk, { zip215: false })) return false;
-    if (header.alg !== "EdDSA" || header.typ !== "aitp-tct+jwt") return false;
-    if (!(payload.iss === payload.sub && payload.sub === payload.aud && payload.aud === sealKeyAid))
-      return false;
-    const cnf = payload.cnf;
-    if (!isJsonObject(cnf) || cnf.jkt !== ed25519Jkt(cert.sealPk)) return false;
-    // The verified ext must carry the same certificate member that was read (one parse here, so this
-    // holds by construction; kept explicit for parity with the runtime's two-parse check).
-    if (!isJsonObject(payload.ext) || JSON.stringify(payload.ext[SEAL_KEY_CERT_EXT_KEY]) !== JSON.stringify(peeked))
-      return false;
-    // (4) `iat` is a JSON integer and `not_before_ms ≤ iat·1000 ≤ not_after_ms`, no grace. A JS number is
-    // exact only within ±2^53, so an `iat` beyond `Number.MAX_SAFE_INTEGER` (≈ year 285 million) is
-    // refused rather than rounded; the runtime's i64 bound is wider, and no real token gets near either.
-    const iat = payload.iat;
-    if (typeof iat !== "number" || !Number.isSafeInteger(iat)) return false;
-    const t = BigInt(iat) * 1000n;
-    if (t > I64_MAX || t < -I64_MAX - 1n) return false;
-    if (!(cert.notBeforeMs <= t && t <= cert.notAfterMs)) return false;
-    // Evidence grade (S-4 + P4): iat is the chained seal second and jti names the chained record. The
-    // two inputs travel together; one without the other is a caller error, refused closed.
-    if ((opts?.sealedAtMs === undefined) !== (opts?.decisionId === undefined)) return false;
-    if (opts?.sealedAtMs !== undefined) {
-      if (!iatIsSealSecond(BigInt(iat), opts.sealedAtMs)) return false;
-      if (typeof opts.decisionId !== "string") return false;
-      if (payload.jti !== tctJti(opts.decisionId, opts.sealedAtMs)) return false;
-    }
-    const now = nowS ?? Math.floor(Date.now() / 1000);
-    // `exp` must be a JSON NUMBER, and is truncated to whole seconds before the comparison. Both
-    // halves are load-bearing, and neither was true here before:
-    //
-    //   * `now >= payload.exp` let JS coerce. A string `exp` compares by numeric coercion, so
-    //     `"1e10"` and `"10000000000"` were both ACCEPTED — Go's `payload["exp"].(float64)` and
-    //     Java's `instanceof Number` refuse a string outright. Worse, `true` coerces to `1`: at any
-    //     `now` below 1 the token VERIFIED. That last one is invisible at a realistic clock, which
-    //     is why the shared vector pins `now = 0`.
-    //   * the comparison was float-precise, so `exp = N + 0.5` was still valid at `now = N` while
-    //     every other shim had already expired it. Go's comment calls this out by name: a
-    //     float-precise compare "would accept it and drift from the shims".
-    //
-    // Go's rule is normative because Java and Kotlin already implement it, making it the 3-of-5
-    // majority; it is the only one with a written rationale; and it is the strictest, which is the
-    // safe direction for a token verifier. See DECISIONS.md.
-    const exp = payload.exp;
-    if (typeof exp !== "number" || !Number.isFinite(exp)) return false;
-    // Bounded to int64 because the normative rule is: Go's `int64(exp)` is implementation-defined
-    // when the value does not fit, and `exp: 1e300` verified on arm64 (saturating to MaxInt64) while
-    // amd64 refused the identical token. JavaScript has no such hazard — `Math.trunc` is total — so
-    // this bound buys TypeScript nothing alone. It is here so all five SDKs answer the same thing.
-    // 2^63 is exactly representable as a double, so the comparison is exact.
-    if (exp >= 9223372036854775808 || exp < -9223372036854775808) return false;
-    if (now >= Math.trunc(exp)) return false; // RFC 7519: reject at/after expiry
-    const grants = payload.grants;
-    if (!Array.isArray(grants) || grants.length !== 1 || grants[0] !== ATTESTATION_GRANT) return false;
-    const ext = payload.ext;
-    if (!isJsonObject(ext)) return false;
-    // Exactly the statement and the certificate member: no other namespace (this verifier's older,
-    // stricter rule, kept under S-4).
-    const extKeys = Object.keys(ext);
-    if (extKeys.length !== 2 || !(COMMITMENT_EXT_KEY in ext) || !(SEAL_KEY_CERT_EXT_KEY in ext)) return false;
-    const stmt = ext[COMMITMENT_EXT_KEY];
-    if (!isJsonObject(stmt)) return false;
-    // Flows W2 (A18): the exact member set selects ONE version (v6 spec §Verifiers: choosing v5 or v6).
-    // A refusal throws, so it fails closed. The digest is recomputed under that version only, never both
-    const version = selectFromStatementObject(stmt);
-    // and never as a fallback. A v5 statement over a commitment without `trailers` verifies as before.
-    // #1687: with the entries given, every sealed voter record is re-checked (verifyCommitmentVoters).
-    const entries = commitment.explanation;
-    if (entries !== undefined && entries !== null && !verifyCommitmentVoters(entries, issuerAid, opts?.decision))
-      return false;
-    // Exact string compare: the runtime emits lowercase hex, and an uppercase spelling is a different
-    // statement, not a normalization opportunity.
-    if (stmt.commitment_digest !== tctCommitmentDigest(version, commitment)) return false;
-    // Option selection (runtime 0.90.0, selection-rule.v1 §5 steps 4, 6-9). No block means "not a
-    // selection decision" and nothing more. A block without the entries cannot be checked, so it fails
-    // closed rather than passing as if the winner had been recomputed.
-    const blk = commitment.selection;
-    if (blk !== undefined && blk !== null) {
-      if (entries === undefined || entries === null) return false;
-      return verifySelection(blk, entries, commitment.action).ok;
-    }
-    return true;
-  } catch {
-    return false;
-  }
+  return verifyTctAsked(issuerAid, tctJws, commitment, nowS, opts);
 }
 
 // ── RFC 8785 (JCS) canonicalization + the Authorize call binding ─────────────────────────────────────
@@ -1563,42 +1316,6 @@ function mandatoryText(name: string, tag: number, value: unknown): string {
  * apply where it always did. Renamed rather than duplicated: a rule with only one copy cannot drift
  * between framings, and a name saying "v3" on the function v2 depends on is a lie a reader has to
  * discover for themselves. */
-/** The checks on a uint-slot argument that indict the CALLER rather than the value — split out of
- * {@link uintSlot} so `verifyChainHeadAttestation` can ask for them without the rest.
- *
- * The line is drawn at "could this have arrived over the wire?". A string, a boolean, a `null` or a
- * fractional number could not: protobuf decodes a `uint64` into a number or a bigint, always whole.
- * So each of those means the call was built wrong, and each must escape the verifier's blanket catch
- * instead of being reported as a failed attestation.
- *
- * `Number.isSafeInteger` is deliberately NOT here, and the boundary is worth being exact about.
- * `2 ** 60` is a whole number a caller could plausibly hold — it is exactly representable, it is
- * simply past the point where its NEIGHBOURS are — and Python, with exact integers, digests it
- * happily and answers `false` when the signature does not match. Hoisting that check would make
- * TypeScript throw where Python returns `false`: closing one divergence by opening another. It stays
- * inside {@link uintSlot}, where the verifier's catch turns it into the same `false` Python gives.
- *
- * Split rather than copied. Two functions each asserting what a uint slot may hold would be this
- * change's own subject one level up: a rule living in more than one place drifts, and the copies
- * stop agreeing about what a valid input is. */
-function requireUintArgument(name: string, value: number | bigint): void {
-  if (typeof value !== "number" && typeof value !== "bigint") {
-    // `BigInt()` coerces far more than it looks like it does: `BigInt("5")` is `5n`, `BigInt(true)` is
-    // `1n`, `BigInt([5])` is `5n`, and `BigInt("")` is `0n`. Each yields a digest that ALIASES the one
-    // a legitimate caller produces — and the string case is not exotic: **proto3 JSON renders int64 as
-    // a string**, so anyone feeding this from `JSON.parse` of a protobuf-JSON payload lands here on
-    // the first record. Refused, and the message says what to pass instead.
-    throw new TypeError(
-      `${name} must be a number or bigint, not ${value === null ? "null" : typeof value} — refused ` +
-        `rather than coerced. Note that proto3 JSON encodes int64 as a STRING: convert it with ` +
-        `BigInt(...) at the boundary, where you can see it, rather than here, where it would silently ` +
-        `become a digest.`,
-    );
-  }
-  if (typeof value === "number" && !Number.isInteger(value)) {
-    throw new RangeError(`${name} must be an integer, got ${value}`);
-  }
-}
 
 /** The normalized bytes, or a `TypeError` naming what arrived instead.
  *
@@ -1622,26 +1339,6 @@ function requireBytes(name: string, value: Uint8Array): Uint8Array {
     );
   }
   return bytes;
-}
-
-function uintSlot(name: string, value: number | bigint, bits: 32 | 64): bigint {
-  requireUintArgument(name, value);
-  if (typeof value === "number") {
-    if (!Number.isSafeInteger(value)) {
-      throw new RangeError(
-        `${name} exceeds 2^53 as a number and can no longer round-trip as an IEEE double — pass a ` +
-          `bigint so the digest covers the integer you meant`,
-      );
-    }
-  }
-  const v = BigInt(value);
-  if (v < 0n || v >= 1n << BigInt(bits)) {
-    throw new RangeError(
-      `${name} is ${v}, outside [0, 2^${bits}) — refused rather than wrapped, because the wrap is ` +
-        `silent and aliases distinct values onto the same digest`,
-    );
-  }
-  return v;
 }
 
 /** Domain tag of the v4 participants sub-digest (wire tag 15). */
@@ -1904,7 +1601,7 @@ export function verifyChainHeadAttestation(
   const under = (framingTenant?: string): boolean => {
     try {
       const digest = chainHeadAttestationDigest({ ...a, attestedHead, issuerAid }, framingTenant);
-      return ed25519.verify(signature, digest, aidToPubkey(issuerAid), { zip215: false });
+      return ed25519VerifyStrict(signature, digest, aidToPubkey(issuerAid));
     } catch {
       return false;
     }
@@ -2084,7 +1781,7 @@ export function enrollPop(
  * exact fields. Checks the binding only — freshness is the runtime's call, on its clock. */
 export function verifyEnrollPop(f: EnrollPopFields, signature: Uint8Array): boolean {
   try {
-    return ed25519.verify(signature, enrollPopPayload(f), aidToPubkey(f.subjectAid), { zip215: false });
+    return ed25519VerifyStrict(signature, enrollPopPayload(f), aidToPubkey(f.subjectAid));
   } catch {
     return false;
   }
@@ -2321,11 +2018,10 @@ export function verifyVoterPop(
   signature: Uint8Array,
 ): boolean {
   try {
-    return ed25519.verify(
+    return ed25519VerifyStrict(
       signature,
       voterPopPayload(target, voterAid, contentDigest, issuedAtMs, expiresAtMs, entryBytesOf(entry)),
       aidToPubkey(voterAid),
-      { zip215: false },
     );
   } catch {
     return false;
@@ -2823,8 +2519,6 @@ export function contextDigestV4(bindings: readonly ContextProvenanceBinding[]): 
 // `bigint`, never a `number`: they range over 0..2^64-1, past `Number.MAX_SAFE_INTEGER`, and a frame length
 // of 2^64-1 must refuse as truncated rather than wrap or round.
 
-/** Domain tag of `seam-commitment-digest:v6` (field 0). */
-export const COMMITMENT_DIGEST_DOMAIN_V6 = "seam-commitment-digest:v6";
 /** Domain tag of the Gate digest, v6 field 10: `SHA-256(be64(19) ‖ "seam-gate-digest:v1" ‖ gate_body)`. */
 export const GATE_DIGEST_DOMAIN = "seam-gate-digest:v1";
 /** The statement member that names the digest version, REQUIRED from v6 on. */
@@ -2837,24 +2531,14 @@ export const GOVERNING_TRAILER = 0x06;
 export const FLOW_ENVS = ["sandbox", "live"] as const;
 export type FlowEnv = (typeof FLOW_ENVS)[number];
 
+/** Domain tags (field 0) of `seam-commitment-digest:v6` and `:v7`. */
+export { COMMITMENT_DIGEST_DOMAIN_V6, COMMITMENT_DIGEST_DOMAIN_V7 } from "./commitment_reader.js";
+
 /** Which commitment digest a record is recomputed under. */
-export type CommitmentDigestVersion = "v5" | "v6";
+export type CommitmentDigestVersion = "v5" | "v6" | "v7";
 /** The scheme a trailer reader applies: a version, or `null` for the scheme-free decode (both `0x06` body
  * versions accepted and reported; the caller applies the scheme rules once it knows the scheme). */
-export type TrailerScheme = CommitmentDigestVersion | null;
-
-/** A refusal under the v6 / Gate-block specs. It refuses the whole commitment, before anything is hashed.
- * `rule` names the spec rule this implementation hit first; it is ADVISORY (spec §Refusal rules): where an
- * input breaks several rules, another conforming port may name a different one. Only the refusal is
- * normative. */
-export class CommitmentRefusedError extends Error {
-  readonly rule: string;
-  constructor(rule: string, detail?: string) {
-    super(detail ? `${rule}: ${detail}` : rule);
-    this.name = "CommitmentRefusedError";
-    this.rule = rule;
-  }
-}
+export type TrailerScheme = "v5" | "v6" | null;
 
 // Interface merging (same module): a commitment may now carry its raw trailers. Declared here, beside the
 // v6 code, rather than in the interface above, so the v5 half of this file keeps its line numbers.
@@ -2872,8 +2556,14 @@ export interface Commitment {
    * from it, `governing_doc_sha256` and `env` ({@link servedCommitmentTrailers}, #420). v5 refuses it. */
   gate_body?: DigestBytes | null;
   /** The served env (`Commitment.env = 14`): exactly `"sandbox"` or `"live"`, or absent. A served
-   * projection, read like `gate_body`; v5 refuses it (`v5_refuses_env`). */
+   * projection, read like `gate_body`; v5 refuses it (`v5_refuses_env`). A v7 record requires it. */
   env?: string | null;
+  /** The Gate block of a v7 record: the exact Gate body v2 or v3 bytes (`GateRecord.body` of field 15).
+   * v7 requires it and hashes its digest as field 10; v5 and v6 refuse it (`gate_body_v2_outside_v7`). */
+  gate_v2?: DigestBytes | null;
+  /** `seam-gate-digest:v2` of that block (32 bytes), for {@link seamCommitmentDigestV7} when the caller holds
+   * only the digest. Never beside `gate_v2`, and never enough for a verifier. */
+  gate_digest_v2?: DigestBytes | null;
 }
 
 /** The raw v6 `0x05` / `0x06` trailer run a served `seam.api.v1.Commitment` projects (#420).
@@ -2907,32 +2597,6 @@ export function servedCommitmentTrailers(
   if (doc.length !== 32) refuse("slot_length_not_32", `governing_doc_sha256 is ${doc.length} bytes`);
   run(GOVERNING_TRAILER, concat(new Uint8Array([2]), doc, envSlot(e)));
   return concat(...parts);
-}
-
-/** The digest {@link verifyTct} compares, under the selected version only. Under v6 fields 10-12 come from
- * the raw `trailers` only (VG1); a commitment without them is a served one, whose `gate_body` /
- * `governing_doc_sha256` / `env` projection is rebuilt into the trailers ({@link servedCommitmentTrailers}).
- * Under v5 a served Gate block or env refuses. */
-function tctCommitmentDigest(version: CommitmentDigestVersion, commitment: Commitment): string {
-  const { gate_body, env, ...c } = commitment;
-  const hasGate = gate_body !== undefined && gate_body !== null;
-  const hasEnv = env !== undefined && env !== null;
-  if (version === "v6") {
-    if (c.trailers !== undefined && c.trailers !== null) {
-      // The raw trailers are the only source: a served projection beside them is refused, never compared.
-      if (hasGate || hasEnv) refuse("served_projection_beside_trailers", "gate_body / env beside raw trailers");
-      return commitmentDigestUnder(version, c);
-    }
-    const trailers = servedCommitmentTrailers(gate_body, c.governing_doc_sha256, env);
-    return commitmentDigestUnder(version, { ...c, trailers, governing_doc_sha256: null });
-  }
-  if (hasGate) refuse("v5_refuses_gate_block");
-  if (hasEnv) refuse("v5_refuses_env");
-  return commitmentDigestUnder(version, c);
-}
-
-function refuse(rule: string, detail?: string): never {
-  throw new CommitmentRefusedError(rule, detail);
 }
 
 const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -2974,23 +2638,6 @@ class StrictReader {
 function envOfBytes(raw: Uint8Array): FlowEnv {
   for (const e of FLOW_ENVS) if (raw.length === e.length && Buffer.from(raw).toString("latin1") === e) return e;
   return refuse("env_not_sandbox_or_live");
-}
-
-function envOfString(env: unknown): FlowEnv {
-  if (typeof env === "string" && (FLOW_ENVS as readonly string[]).includes(env)) return env as FlowEnv;
-  return refuse("env_not_sandbox_or_live", JSON.stringify(env));
-}
-
-/** `0x00` when absent, else `0x01 ‖ be64(32) ‖ 32 bytes`; a present length other than 32 refuses. */
-function slot32(v: DigestBytes | null | undefined, what: string): Uint8Array {
-  if (v === undefined || v === null) return new Uint8Array([0]);
-  const b = digestBytes(v, what);
-  if (b.length !== 32) refuse("slot_length_not_32", `${what} is ${b.length} bytes`);
-  return concat(new Uint8Array([1]), frame(b));
-}
-
-function envSlot(env: FlowEnv | null): Uint8Array {
-  return env === null ? new Uint8Array([0]) : concat(new Uint8Array([1]), frame(enc.encode(env)));
 }
 
 // ── The Gate block v1 (`0x05`) ──
@@ -3222,6 +2869,10 @@ export interface CommitmentDigestV6Fields {
  * which v6 replaces with `gate_digest`), and a commitment carrying `trailers` (derive those with
  * {@link commitmentDigestUnder}, never beside them). */
 export function seamCommitmentDigestV6(c: Commitment, fields: CommitmentDigestV6Fields = {}): string {
+  if (c.gate_v2 !== undefined && c.gate_v2 !== null) refuse("gate_body_v2_outside_v7");
+  // This function takes the Gate and the env as its own argument. Ignoring them here would digest another record.
+  if ((c.gate_body !== undefined && c.gate_body !== null) || (c.env !== undefined && c.env !== null))
+    throw new TypeError("a v6 digest takes the Gate digest and env as fields or trailers, not as commitment members");
   if (c.trailers !== undefined && c.trailers !== null)
     throw new TypeError("a commitment carrying trailers is digested by commitmentDigestUnder, which derives fields 10-12 from them");
   if (c.certificate_digest !== undefined && c.certificate_digest !== null)
@@ -3233,25 +2884,24 @@ export function seamCommitmentDigestV6(c: Commitment, fields: CommitmentDigestV6
   const f9 = c.selection === undefined || c.selection === null ? slot32(c.selection_digest, "selection_digest") : selectionSlot(c);
   const f10 = slot32(fields.gate_digest, "gate_digest");
   const f11 = slot32(c.governing_doc_sha256, "governing_doc_sha256");
-  const supersedes = c.supersedes;
-  const parts = [
-    frame(enc.encode(COMMITMENT_DIGEST_DOMAIN_V6)),
-    frame(utf8Field(c.id, "id")),
-    frame(utf8Field(c.action, "action")),
-    frame(utf8Field(c.authority, "authority")),
-    supersedes === undefined || supersedes === null
-      ? new Uint8Array([0])
-      : concat(new Uint8Array([1]), frame(utf8Field(supersedes, "supersedes"))),
-    frame(utf8Field(c.auth_method, "auth_method")),
-    frame(utf8Field(c.trust_basis, "trust_basis")),
-    frame(utf8Field(c.committer || "", "committer")),
-    frame(commitmentExplanationDigest(c)),
-    f9,
-    f10,
-    f11,
-    envSlot(env),
-  ];
-  return Buffer.from(sha256(concat(...parts))).toString("hex");
+  return hashRow("v6", { c, selection: f9, field10: f10, governing: f11, env: envSlot(env) });
+}
+
+/** `seam-commitment-digest:v7` (hex): v6's fields in v6's order under the `:v7` tag, with four changed.
+ *
+ *     ENC(4)  = 0x00 | 0x01 ‖ F(session) ‖ digest[32]     of a `{session}/sha256:{hex}` supersedes pointer
+ *     ENC(6)  = 0x00 ‖ F(level) | 0x01 ‖ F(trust_basis)   the first form when trust_basis is `{committer}:{level}`
+ *     ENC(10) = 0x00 | 0x01 ‖ be64(32) ‖ gate_digest_v2   over the whole Gate body v2 or v3
+ *     ENC(12) = 0x00 | 0x01 ‖ F(env)                      no governing doc needed
+ *
+ * Field 10 comes from `gate_v2`, the exact Gate body bytes, strictly decoded and digested here, or from
+ * `gate_digest_v2` (32 bytes) when the caller holds only the digest. Giving both throws. Refuses with
+ * {@link CommitmentRefusedError}: a Gate body v1 (`v7_refuses_gate_body_v1`), a supersedes that is not such a
+ * pointer (`v7_supersedes_not_binary`), a slot that is not 32 bytes (`slot_length_not_32`), an env other than
+ * exactly `sandbox`/`live` (`env_not_sandbox_or_live`). This is the digest only: a served record is read by
+ * {@link verifyTct} or {@link verifyCommitmentProof}. */
+export function seamCommitmentDigestV7(c: Commitment): string {
+  return commitmentDigestV7(c);
 }
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
@@ -3265,15 +2915,21 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
  * trailer's (or it refuses), and `certificate_digest` must be absent under v6. Without trailers, `fields`
  * may give fields 10 and 12 directly (the digest-only path). Under v5, an env refuses (`v5_refuses_env`) and
  * so does a Gate digest (`v5_refuses_gate_block`); a v5 commitment without trailers is exactly
- * {@link seamCommitmentDigest}. Throws {@link CommitmentRefusedError}. */
+ * {@link seamCommitmentDigest}. Under v7 the record is read from `gate_v2` and `env`, both required, and
+ * takes no `fields`; a person's decision refuses here (`seal_person_decided_unchecked`), because this
+ * function does not run the person rules. Throws {@link CommitmentRefusedError}. */
 export function commitmentDigestUnder(
   version: CommitmentDigestVersion,
   c: Commitment,
   fields: CommitmentDigestV6Fields = {},
 ): string {
-  if (version !== "v5" && version !== "v6") throw new TypeError(`unknown commitment digest version ${String(version)}`);
+  if (!isDigestVersion(version)) throw new TypeError(`unknown commitment digest version ${String(version)}`);
   const hasFields =
     (fields.env !== undefined && fields.env !== null) || (fields.gate_digest !== undefined && fields.gate_digest !== null);
+  if (carriesGateV2AndEnv(version)) {
+    if (hasFields) throw new TypeError("a v7 commitment carries its own gate_v2 and env");
+    return tctCommitmentDigest(version, c);
+  }
   if (c.trailers === undefined || c.trailers === null) {
     if (version === "v6") return seamCommitmentDigestV6(c, fields);
     if (fields.env !== undefined && fields.env !== null) refuse("v5_refuses_env");
@@ -3299,28 +2955,6 @@ export function commitmentDigestUnder(
 
 // ── Statement selection ──
 
-const LOWER_HEX_64 = /^[0-9a-f]{64}$/;
-
-/** The statement object (already parsed, duplicates already refused) → v5 or v6, by exact member set. */
-function selectFromStatementObject(stmt: unknown): CommitmentDigestVersion {
-  if (!isJsonObject(stmt)) refuse("statement_not_object");
-  const keys = Object.keys(stmt);
-  const has = (k: string) => Object.prototype.hasOwnProperty.call(stmt, k);
-  let version: CommitmentDigestVersion;
-  if (keys.length === 2 && has("type") && has("commitment_digest")) {
-    version = "v5";
-  } else if (keys.length === 3 && has("type") && has("commitment_digest") && has(COMMITMENT_DIGEST_DOMAIN_MEMBER)) {
-    if (stmt[COMMITMENT_DIGEST_DOMAIN_MEMBER] !== COMMITMENT_DIGEST_DOMAIN_V6) refuse("statement_domain_not_v6");
-    version = "v6";
-  } else {
-    return refuse("statement_member_set", keys.join(","));
-  }
-  if (stmt.type !== "seam:commitment") refuse("statement_type");
-  const d = stmt.commitment_digest;
-  if (typeof d !== "string" || !LOWER_HEX_64.test(d)) refuse("statement_digest_not_lowercase_hex");
-  return version;
-}
-
 /** Parse raw JSON, refusing malformed text and a duplicate member name at ANY depth. Duplicates are found
  * on the raw text (`JSON.parse` keeps the last of two), names compared after unescaping. */
 function parseStatementJson(raw: string): unknown {
@@ -3338,9 +2972,9 @@ function parseStatementJson(raw: string): unknown {
 /** Select the commitment digest version from a TCT's raw `ext` JSON text (v6 spec §Verifiers: choosing v5
  * or v6). The statement is `ext["com.zer07labs.seam"]`; members exactly `{type, commitment_digest}` select
  * v5, exactly `{type, commitment_digest, commitment_digest_domain}` with the domain the string
- * `seam-commitment-digest:v6` select v6. A duplicate member anywhere in `ext` (found on the raw text,
- * compared after unescaping), any other member set or domain value, a `type` other than `seam:commitment`,
- * or a digest that is not 64 lowercase hex refuses ({@link CommitmentRefusedError}). */
+ * `seam-commitment-digest:v6` or `seam-commitment-digest:v7` select v6 or v7. A duplicate member anywhere
+ * in `ext` (found on the raw text, compared after unescaping), any other member set or domain value, a
+ * `type` other than `seam:commitment`, or a digest that is not 64 lowercase hex refuses ({@link CommitmentRefusedError}). */
 export function selectCommitmentVersion(extRawJson: string): CommitmentDigestVersion {
   const ext = parseStatementJson(extRawJson);
   if (!isJsonObject(ext)) refuse("statement_not_object");

@@ -187,7 +187,11 @@ class CommitmentDigestV6Test {
             val select = {
                 if (viaExt) SeamCrypto.selectCommitmentVersion(raw) else SeamCrypto.selectStatementVersion(raw)
             }
-            if (r["expect"] == "refused") {
+            if (name == "domain_v7") {
+                // This row is older than record format v7, and the shared file stays unchanged: the statement
+                // now selects v7. The v7 vector owns the v7 selection rows.
+                assertEquals(CommitmentVersion.V7, select(), name)
+            } else if (r["expect"] == "refused") {
                 assertThrows(CommitmentRefusal::class.java, { select() }, name)
             } else {
                 assertEquals(r["expect"], select().name.lowercase(), name)
@@ -195,8 +199,29 @@ class CommitmentDigestV6Test {
         }
     }
 
-    private fun signedCommitment(k: Map<String, Any?>) =
+    private fun signedCommitmentWithEntries(k: Map<String, Any?>) =
         commitmentFromJson(k["commitment"] as Map<String, Any?>).copy(trailers = unhex(k["trailers"]))
+
+    /** The published digest alone: the case's entries carry no voter records. */
+    private fun signedCommitment(k: Map<String, Any?>) =
+        signedCommitmentWithEntries(k).let {
+            it.copy(explanation = null, explanationDigest = SeamCrypto.explanationDigest(it.explanation!!))
+        }
+
+    @Test
+    fun signedEntriesWithoutVoterRecordsAreRefused() {
+        val v = signed
+        val issuer = v["issuer_aid"] as String
+        for (k in vectorRows(v, "cases")) {
+            val name = k["name"] as String
+            val jws = k["signed_artifact"] as String
+            val c = signedCommitmentWithEntries(k)
+            assertTrue(c.explanation!!.any { it.kind in setOf("vote", "objection") && it.voterVerification == null }, name)
+            // Same digest either way, so the missing records are what refuses the entries.
+            assertTrue(SeamCrypto.verifyTct(issuer, jws, signedCommitment(k), nowS), "$name: digest only")
+            assertFalse(SeamCrypto.verifyTct(issuer, jws, c, nowS), name)
+        }
+    }
 
     @Test
     fun signedCasesVerify() {
@@ -290,6 +315,8 @@ class CommitmentDigestV6Test {
         for (n in negatives) {
             assertEquals("refused", n["expect"])
             val c = signedCommitment(cases.named(n["over"] as String))
+            val own = cases.named(n["over"] as String)["signed_artifact"] as String
+            assertTrue(SeamCrypto.verifyTct(issuer, own, c, nowS), "control: the case's own token")
             assertFalse(SeamCrypto.verifyTct(issuer, n["signed_artifact"] as String, c, nowS), n["name"] as String)
         }
     }

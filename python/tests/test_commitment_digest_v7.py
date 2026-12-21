@@ -32,6 +32,8 @@ from seam_sdk.crypto import (
 )
 
 V7 = Path(__file__).resolve().parents[2] / "conformance" / "v7"
+# After every vector's `iat`: a token from the future is refused.
+NOW = 1_800_000_000
 VEC = json.loads((V7 / "commitment_digest_v7_vector.json").read_text())
 SIGNED = json.loads((V7 / "commitment_digest_v7_signed_vector.json").read_text())
 
@@ -167,7 +169,7 @@ def test_a_person_decided_seal_is_refused_without_the_reader_rule():
 
 @pytest.mark.parametrize("case", SIGNED["v7_signed"], ids=lambda c: c["name"])
 def test_every_signed_v7_token_verifies_and_names_its_decision(case):
-    payload = _tct_envelope(SIGNED["issuer_aid"], case["signed_artifact"], 0)
+    payload = _tct_envelope(SIGNED["issuer_aid"], case["signed_artifact"], NOW)
     stmt = payload["ext"][COMMITMENT_EXT_KEY]
     assert _select_statement_version(stmt) == case["expect"] == "v7"
     assert payload["iat"] == case["seal_ms"] // 1000
@@ -178,7 +180,7 @@ def test_every_signed_v7_token_verifies_and_names_its_decision(case):
 
 @pytest.mark.parametrize("case", SIGNED["v6_reexpressed"], ids=lambda c: c["name"])
 def test_a_v6_token_reexpressed_still_selects_v6(case):
-    payload = _tct_envelope(SIGNED["issuer_aid"], case["signed_artifact"], 0)
+    payload = _tct_envelope(SIGNED["issuer_aid"], case["signed_artifact"], NOW)
     assert _select_statement_version(payload["ext"][COMMITMENT_EXT_KEY]) == "v6"
 
 
@@ -188,7 +190,7 @@ def test_another_issuer_refuses_the_envelope():
         _tct_envelope(
             "aid:pubkey:wFDFY3pE-oYp__PMzOIwDLNipj2Z2V_FQUUmb0MyRFo",
             case["signed_artifact"],
-            0,
+            NOW,
         )
     assert e.value.rule == "seal_key_cert_unverified"
 

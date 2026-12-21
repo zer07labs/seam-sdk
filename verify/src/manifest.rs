@@ -203,7 +203,7 @@ pub fn check_structure(m: &ChainManifestPb) -> Result<(), &'static str> {
 /// a key taken from the manifest alone would verify a forger against themselves), then Ed25519 over
 /// [`signed_digest`].
 pub fn verify_signature(pinned_aid: &str, m: &ChainManifestPb) -> Result<(), String> {
-    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+    use ed25519_dalek::VerifyingKey;
 
     check_structure(m).map_err(|rule| format!("the manifest is malformed ({rule})"))?;
     if pinned_aid != m.issuer_aid {
@@ -219,10 +219,12 @@ pub fn verify_signature(pinned_aid: &str, m: &ChainManifestPb) -> Result<(), Str
         .as_slice()
         .try_into()
         .map_err(|_| "signature is not 64 bytes".to_string())?;
-    vk.verify(&signed_digest(m), &Signature::from_bytes(&sig))
-        .map_err(|_| {
+    if !crate::verify::ed25519_verify_strict(&vk, &signed_digest(m), &sig) {
+        return Err(
             "signature_invalid — the manifest does not verify under the pinned issuer's key (forged, \
              or altered after signing)."
-                .to_string()
-        })
+                .to_string(),
+        );
+    }
+    Ok(())
 }
