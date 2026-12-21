@@ -2,6 +2,7 @@
 // when it is bound to its decision, and no served field can be edited or dropped.
 
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { ExplanationKind, VoterVerification } from "../gen/seam/api/v1/seam_pb.js";
@@ -9,6 +10,8 @@ import {
   type Commitment,
   parseDecisionId,
   SeamClient,
+  selectionBody,
+  selectionDigest,
   verifyTct,
   type VerifyTctOptions,
 } from "../src/index.js";
@@ -172,4 +175,38 @@ test("the client refuses a person-decided record whose Gate body was dropped", a
   delete proof.gate_v2;
   assert.equal(await served(proof, DECISION, SEAL_MS), false);
   assert.equal(await served(proof, DECISION), false);
+});
+
+// ── the env and selection rules, through every entry point ──────────────────────────────────────────
+
+const SHARED: Row = JSON.parse(
+  readFileSync(new URL("../../conformance/v7/commitment_proof_cases.json", import.meta.url), "utf8"),
+);
+
+/** One shared case: its record with the case's members and token, and the decision it is read for. */
+function shared(name: string): { proof: Row; decisionId: string } {
+  const c = SHARED.cases.find((x: Row) => x.name === name);
+  const proof = { ...proofOf(c.record), ...c.set, signed_artifact: [...Buffer.from(c.token)] };
+  return { proof, decisionId: c.decision_id ?? SHARED.defaults.decision_id };
+}
+
+for (const [name, want] of [
+  ["env_sandbox_sandbox_id", true],
+  ["env_live_sandbox_id", false],
+] as const) {
+  test(`the env is the placement's in every entry point: ${name}`, async () => {
+    const { proof, decisionId } = shared(name);
+    assert.equal(check(proof, {}, { decisionId, sealedAtMs: SEAL_MS }), want);
+    assert.equal(await served(proof, decisionId), want);
+    assert.equal(await served(proof, decisionId, SEAL_MS), want);
+  });
+}
+
+test("a selection digest without its block is refused", () => {
+  const { proof, decisionId } = shared("selection_object");
+  const opts = { decisionId, sealedAtMs: SEAL_MS };
+  const selection_digest = selectionDigest(selectionBody(commitmentOf(proof).selection!));
+  assert.equal(check(proof, {}, opts), true);
+  assert.equal(check(proof, { selection: null, selection_digest }, opts), false);
+  assert.equal(check(proof, { selection: null, selection_digest }, {}), false);
 });

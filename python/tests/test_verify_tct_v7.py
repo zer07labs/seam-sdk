@@ -78,7 +78,10 @@ def test_an_edited_record_is_refused(edit):
 
 def _proto(name):
     """The case as the ``Commitment`` message ``GetCommitmentProof`` serves."""
-    root = CASES[name]["proof"]
+    return _proto_of(CASES[name]["proof"])
+
+
+def _proto_of(root):
     v = _commitment_of(root)
     c = pb.Commitment(
         signed_artifact=bytes(root["signed_artifact"]),
@@ -153,3 +156,49 @@ def test_verify_decision_refuses_another_decisions_record(at_the_seal, ask, name
     assert ask(_proto(name), DECISION) is True
     assert ask(_proto(name), OTHER) is False
     assert ask(_proto(name), OTHER, sealed_at_ms=SEAL_MS) is False
+
+
+# ── the env and selection rules, through every entry point ───────────────────────────────────────────
+
+SHARED = json.loads(
+    (
+        Path(__file__).resolve().parents[2]
+        / "conformance"
+        / "v7"
+        / "commitment_proof_cases.json"
+    ).read_text()
+)
+
+
+def _shared(name):
+    """One shared case as ``(proof, decision id)``: its record with the case's members and token."""
+    c = next(c for c in SHARED["cases"] if c["name"] == name)
+    proof = {**copy.deepcopy(CASES[c["record"]]["proof"]), **c.get("set", {})}
+    proof["signed_artifact"] = list(c["token"].encode())
+    return proof, c.get("decision_id", SHARED["defaults"]["decision_id"])
+
+
+@pytest.mark.parametrize(
+    "name, want",
+    [("env_sandbox_sandbox_id", True), ("env_live_sandbox_id", False)],
+)
+def test_the_env_is_the_placements_in_every_entry_point(at_the_seal, name, want):
+    proof, decision_id = _shared(name)
+    assert _tct(proof, decision_id=decision_id) is want
+    for ask in (_sync, _async):
+        message = _proto_of(proof)
+        assert ask(message, decision_id) is want
+        assert ask(message, decision_id, sealed_at_ms=SEAL_MS) is want
+
+
+def test_a_selection_digest_without_its_block_is_refused():
+    proof, decision_id = _shared("selection_object")
+    c = _commitment_of(proof)
+    assert _tct(proof, c, decision_id=decision_id) is True
+    digest = crypto.selection_digest(crypto.selection_body(crypto._selection_block(c)))
+    assert (
+        _tct(proof, {**c, "selection_digest": digest}, decision_id=decision_id) is True
+    )
+    alone = {**c, "selection": None, "selection_digest": digest}
+    assert _tct(proof, alone, decision_id=decision_id) is False
+    assert _tct(proof, alone, decision_id=None, sealed_at_ms=None) is False

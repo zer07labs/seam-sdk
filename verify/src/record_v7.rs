@@ -192,9 +192,6 @@ pub struct RecordV7 {
     pub requester: Option<Requester>,
     /// What digest v8 binds of the three above. A public form that does not show them still says it.
     pub(crate) bound: Bound,
-    /// The token was stored with a certificate the record form cuts out. Refused under a v8 statement;
-    /// this reader has always taken it under an older one.
-    pub(crate) cert_left_in: bool,
     /// Every trailer in its v6 byte form, in order (`marker ‖ …`, the `0x05`/`0x06` bodies `u32le`
     /// framed): the trailer run the v6 record carried.
     pub v6_trailers: Vec<u8>,
@@ -382,6 +379,7 @@ fn cert_member(payload: &[u8]) -> Option<()> {
     let rest = rest.strip_prefix(r#","sig":""#)?;
     let (sig, rest) = rest.split_once('"')?;
     let sig = crate::commitment::b64url_strict(sig)?;
+    // `split_once` took the closing quote.
     (sig.len() == 64 && !cert.is_empty() && rest.starts_with('}')).then_some(())
 }
 
@@ -650,7 +648,6 @@ impl RecordV7 {
             secrets: None,
             requester: None,
             bound: Bound::of_record(None, None),
-            cert_left_in: false,
             v6_trailers: Vec::new(),
             gate_governing_run,
         }
@@ -737,7 +734,6 @@ impl RecordV7 {
             }
             _ => return Err(E::FormByte),
         };
-        let mut cert_left_in = false;
         let signed_artifact = match take_byte(bytes, &mut p).ok_or_else(t)? {
             0 => Vec::new(),
             1 => {
@@ -757,7 +753,11 @@ impl RecordV7 {
                 let sig = take::<64>(bytes, &mut p).ok_or_else(t)?;
                 let payload = match slot {
                     None => {
-                        cert_left_in = has_cert_member(stored);
+                        // The encoder always cuts the certificate out; the runtime's decoder refuses
+                        // a stored token that still holds it, whatever the version.
+                        if has_cert_member(stored) {
+                            return Err(E::NotCanonical);
+                        }
                         stored.to_vec()
                     }
                     Some((off, r)) => {
@@ -922,7 +922,6 @@ impl RecordV7 {
             gate_v1,
             gate_v2,
             bound: Bound::of_record(items.as_ref(), requester.as_ref()),
-            cert_left_in,
             items,
             secrets,
             requester,
@@ -1229,10 +1228,6 @@ pub(crate) fn refused_for_unknown_item(refusal: &str) -> bool {
 /// The fields that came with v8 are bound by a v8 statement only, and a v8 record has one spelling.
 fn check_v8_fields(rec: &RecordV7, version: CommitmentDigestVersion) -> Result<(), String> {
     match version {
-        CommitmentDigestVersion::V8 if rec.cert_left_in => Err(
-            "the token is stored with its seal-key certificate, not cut out (record_not_canonical)"
-                .into(),
-        ),
         CommitmentDigestVersion::V8 => Ok(()),
         CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 | CommitmentDigestVersion::V7
             if rec.items.is_some() || rec.secrets.is_some() || rec.requester.is_some() =>
@@ -1427,6 +1422,26 @@ pub fn check_record_person_rule(
     Ok(route)
 }
 
+/// A v7 record's env is the one the bound decision's placement names (SB §5.2), not what a caller or a
+/// token says it is: a v7 digest over the other env is a real seal of another chain.
+fn check_env_is_the_placements(
+    version: CommitmentDigestVersion,
+    chain_env: Option<&str>,
+    decision_id: &str,
+) -> Result<(), String> {
+    if !matches!(version, CommitmentDigestVersion::V7 | CommitmentDigestVersion::V8) {
+        return Ok(());
+    }
+    let placed = DecisionIdV2::parse(decision_id).ok();
+    let placed = placed.as_ref().map(|d| d.placement().env().as_str());
+    if placed.is_some() && placed == chain_env {
+        return Ok(());
+    }
+    Err(format!(
+        "env_not_the_placements: env {chain_env:?} is not the one decision '{decision_id}' is placed in"
+    ))
+}
+
 fn person_rule(pinned_aid: &str, rec: &RecordV7, bound: Option<&str>) -> Result<(), String> {
     check_record_person_rule(pinned_aid, rec, bound)
         .map(|_| ())
@@ -1480,6 +1495,7 @@ pub fn verify_record_v7_sealed_for(
 ) -> Result<CommitmentDigestVersion, String> {
     let (sel, claims, iat) = verify_record_v7_claims(pinned_aid, rec, chain_env, now_secs)?;
     check_seals_record(&claims, iat, decision_id, sealed_at_ms)?;
+    check_env_is_the_placements(sel.version, chain_env, decision_id)?;
     person_rule(pinned_aid, rec, Some(decision_id))?;
     Ok(sel.version)
 }
@@ -1521,6 +1537,9 @@ pub fn bound_seal_ms(
 ) -> Result<Option<u64>, String> {
     let ms = bound_seal_ms_tct(pinned_aid, rec, chain_env, now_secs, decision_id)?;
     if ms.is_some() {
+        if rec.gate_v2.is_some() {
+            check_env_is_the_placements(CommitmentDigestVersion::V7, chain_env, decision_id)?;
+        }
         person_rule(pinned_aid, rec, Some(decision_id))?;
     }
     Ok(ms)
@@ -1638,6 +1657,43 @@ mod tests {
             RecordV7::decode(&vec![0; RECORD_BYTES_MAX + 1], &none),
             Err(RecordV7Error::TooLong)
         );
+    }
+
+    /// A stored token payload that still holds the certificate member is not the one encoding of its
+    /// record: the encoder always cuts it out. The runtime's decoder refuses it (`NotCanonical`).
+    #[test]
+    fn a_certificate_left_inside_the_stored_token_is_refused() {
+        let none = |_: &[u8; 32]| None;
+        let record = |payload: &[u8]| {
+            // id action authority auth_method | tb_form tb | supersedes | tct form slot
+            let mut b = vec![7, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0];
+            let mut n = payload.len();
+            while n >= 0x80 {
+                b.push((n & 0x7f) as u8 | 0x80);
+                n >>= 7;
+            }
+            b.push(n as u8);
+            b.extend_from_slice(payload);
+            b.extend_from_slice(&[9; 64]);
+            b.extend_from_slice(&[0, 0, 0]); // committer | n | wire
+            b
+        };
+        let member = |cert: &[u8], sig: &[u8]| {
+            let value = String::from_utf8(cert_member_value(cert, sig)).unwrap();
+            format!("{{{SEAL_KEY_CERT_MEMBER}{value}}}").into_bytes()
+        };
+        assert_eq!(
+            RecordV7::decode(&record(&member(&[1; 40], &[2; 64])), &none),
+            Err(RecordV7Error::NotCanonical)
+        );
+        // Not the canonical member, so there is nothing the encoder would have cut.
+        for other in [
+            b"{}".to_vec(),
+            member(&[1; 40], &[2; 63]),
+            member(&[], &[2; 64]),
+        ] {
+            assert!(RecordV7::decode(&record(&other), &none).is_ok());
+        }
     }
 
     #[test]

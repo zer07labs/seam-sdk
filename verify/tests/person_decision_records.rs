@@ -557,7 +557,7 @@ fn shared_export(name: &str) -> (Value, seam_verify::record_v7::RecordV7, String
     );
 
     let mut proof = base["proof"].clone();
-    for (k, x) in c["set"].as_object().unwrap() {
+    for (k, x) in c["set"].as_object().into_iter().flatten() {
         proof[k.as_str()] = x.clone();
     }
     if let Some(t) = c["token"].as_str() {
@@ -626,4 +626,40 @@ fn an_explore_prepared_record_with_an_action_is_refused_by_every_reader() {
     let bytes = |k: &str| member_bytes(&doc["record_export"][k]);
     let refused = verify_record_entry_v7(issuer, &bytes("entry"), &bytes("seal_key_cert"), now(&v));
     assert!(matches!(refused, Err(e) if e.code() == RULE));
+}
+
+/// The decision id a shared case names for itself.
+fn decision_id_of(name: &str) -> String {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../conformance/v7/commitment_proof_cases.json");
+    let shared: Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    case(&shared, name)["decision_id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// The env a caller passes beside a binary record is held to the one its decision id's placement names.
+#[test]
+fn the_env_is_the_placements_in_every_reader_of_a_bare_record() {
+    use seam_verify::record_v7::{bound_seal_ms, verify_record_v7_sealed_for};
+    let v = load();
+    let issuer = v["issuer_aid"].as_str().unwrap();
+    let ms = v["seal_ms"].as_u64().unwrap();
+    for (name, env, ok) in [
+        ("env_sandbox_sandbox_id", "sandbox", true),
+        ("env_live_sandbox_id", "live", false),
+    ] {
+        let (_, rec, _) = shared_export(name);
+        let id = decision_id_of(name);
+        for got in [
+            bound_seal_ms(issuer, &rec, Some(env), now(&v), &id).map(|_| ()),
+            verify_record_v7_sealed_for(issuer, &rec, Some(env), now(&v), &id, ms).map(|_| ()),
+        ] {
+            assert_eq!(got.is_ok(), ok, "{name}: {got:?}");
+            if let Err(e) = got {
+                assert!(e.contains("env_not_the_placements"), "{e}");
+            }
+        }
+    }
 }

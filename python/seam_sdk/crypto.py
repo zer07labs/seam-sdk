@@ -13,6 +13,7 @@ import struct
 import uuid
 
 import json
+import math
 import time
 from typing import Any, Callable, Optional
 from typing import NamedTuple as _NamedTuple
@@ -409,6 +410,9 @@ def _json_constant(t: str) -> None:
 def _check_json(v: object, depth: int) -> None:
     if isinstance(v, str):
         v.encode("utf-8")  # a lone surrogate escape is not a string
+    elif isinstance(v, float):
+        if not math.isfinite(v):
+            raise ValueError("JSON has no NaN and no infinity")
     elif isinstance(v, (dict, list)):
         if depth == _MAX_JSON_DEPTH:
             raise ValueError(f"JSON nested deeper than {_MAX_JSON_DEPTH} levels")
@@ -1445,7 +1449,7 @@ def verify_chain_head_attestation(
             # propagate on purpose — see above.
             return False
     try:
-        key = Ed25519PublicKey.from_public_bytes(_aid_to_pubkey(issuer_aid))
+        pub = _aid_to_pubkey(issuer_aid)
     except Exception:
         return False
 
@@ -1453,11 +1457,7 @@ def verify_chain_head_attestation(
         digest = _chain_head_attestation_digest(
             attested_len, head, attested_at, digest_schema, issuer_aid, framing_tenant
         )
-        try:
-            key.verify(signature, digest)
-            return True
-        except Exception:
-            return False
+        return _ed25519_verify_strict(pub, bytes(signature), digest)
 
     return under(tenant) if tenant else under(None)
 
@@ -1737,13 +1737,13 @@ def verify_enroll_pop(
     """``True`` iff ``signature`` is ``subject_aid``'s Ed25519 signature over :func:`enroll_pop_payload`
     of these exact fields. Checks the binding only — freshness is the runtime's call, on its clock."""
     try:
-        Ed25519PublicKey.from_public_bytes(_aid_to_pubkey(subject_aid)).verify(
-            signature,
+        return _ed25519_verify_strict(
+            _aid_to_pubkey(subject_aid),
+            bytes(signature),
             enroll_pop_payload(
                 subject_aid, tenant, namespace, issued_at_ms, nonce, participant_id
             ),
         )
-        return True
     except Exception:
         return False
 
@@ -2048,7 +2048,8 @@ def verify_voter_pop(
     """``True`` iff ``signature`` is ``voter_aid``'s Ed25519 signature over :func:`voter_pop_payload`.
     The binding only; the window is the caller's to check (see :func:`verify_voter_record`)."""
     try:
-        Ed25519PublicKey.from_public_bytes(_aid_to_pubkey(voter_aid)).verify(
+        return _ed25519_verify_strict(
+            _aid_to_pubkey(voter_aid),
             bytes(signature),
             voter_pop_payload(
                 target,
@@ -2059,7 +2060,6 @@ def verify_voter_pop(
                 _entry_bytes_of(entry),
             ),
         )
-        return True
     except Exception:
         return False
 

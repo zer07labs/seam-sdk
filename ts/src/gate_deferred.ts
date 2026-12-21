@@ -21,10 +21,9 @@
 //
 // Integers are JS numbers: every integer here is at most 2^53 − 1 by the format, and a larger one is refused.
 
-import { ed25519 } from "@noble/curves/ed25519";
 import { sha256 } from "@noble/hashes/sha256";
 import { CommitmentRefusedError } from "./commitment_refused.js";
-import { jcsCanonicalize } from "./crypto.js";
+import { ed25519VerifyStrict, jcsCanonicalize } from "./crypto.js";
 
 /** The format name: the request's `response_format`, the acknowledgement's `format` and the signing prefix. */
 export const GATE_DEFERRED_FORMAT = "decision-api-gate-deferred.v1";
@@ -225,19 +224,6 @@ function b64urlDecodeStrict(s: string): Uint8Array | null {
   if (!B64URL.test(s) || s.length % 4 === 1) return null;
   const b = new Uint8Array(Buffer.from(s, "base64url"));
   return Buffer.from(b).toString("base64url") === s ? b : null;
-}
-
-/** Ed25519 with ed25519-dalek `verify_strict` semantics: RFC 8032 strictness (`zip215: false`) and neither
- * the key nor `R` a small-order (or non-canonical) point. Never throws. */
-function verifyStrict(sig: Uint8Array, msg: Uint8Array, pk: Uint8Array): boolean {
-  try {
-    if (sig.length !== 64 || pk.length !== 32) return false;
-    const P = ed25519.ExtendedPoint;
-    if (P.fromHex(pk, false).isSmallOrder() || P.fromHex(sig.subarray(0, 32), false).isSmallOrder()) return false;
-    return ed25519.verify(sig, msg, pk, { zip215: false });
-  } catch {
-    return false;
-  }
 }
 
 // ── the request (spec §1) ────────────────────────────────────────────────────────────────────────────
@@ -534,7 +520,7 @@ export function verifyDeferredAck(
   if (raw === null || raw.length !== 64) {
     throw sigBad("signature.sig is not 86 characters of canonical base64url without padding");
   }
-  if (!verifyStrict(raw, deferredSigningMessage(leaf, signedAtMs), pk)) {
+  if (!ed25519VerifyStrict(raw, deferredSigningMessage(leaf, signedAtMs), pk)) {
     throw sigBad("the signature does not verify (RFC 8032, strict)");
   }
   let parsed: unknown;

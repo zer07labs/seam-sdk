@@ -131,21 +131,11 @@ func matchProofDigest(version CommitmentVersion, signed string, c Commitment) er
 // decision and the selection. bound is the decision the token names, or "".
 func reportProof(version CommitmentVersion, c Commitment, issuerAID, bound string, namespace *string) (CommitmentProofReport, error) {
 	var none CommitmentProofReport
-	row, _ := commitmentRow(version)
-	// The env is the chain's, never the proof's word for it: the placement in the decision id names it.
-	if row.gateV2 && bound != "" && !envIsThePlacements(*c.Env, bound) {
-		return none, proofRefused("env_not_the_placements")
-	}
-	// GateV2 is nil for a v5/v6 record: their projection refused one. A v8 record need not have one.
-	route, err := checkRoute(version, c, issuerAID, bound, namespace)
+	route, err := checkRecordContent(version, c, issuerAID, bound, namespace)
 	if err != nil {
 		return none, proofRule(err, "commitment_unreadable")
 	}
-	if c.Selection != nil {
-		if res := VerifySelection(*c.Selection, c.Explanation, c.Action); !res.OK() {
-			return none, proofRefused(res.Result)
-		}
-	}
+	// GateV2 is nil for a v5/v6 record: their projection refused one. A v8 record need not have one.
 	state := contentState(c.Items)
 	report := CommitmentProofReport{
 		Verified: true, Answer: state.Complete(), ContentState: state,

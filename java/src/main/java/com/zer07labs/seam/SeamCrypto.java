@@ -381,17 +381,6 @@ public final class SeamCrypto {
     return signer.generateSignature();
   }
 
-  private static boolean ed25519Verify(byte[] pub, byte[] msg, byte[] sig) {
-    try {
-      Ed25519Signer verifier = new Ed25519Signer();
-      verifier.init(false, new Ed25519PublicKeyParameters(pub, 0));
-      verifier.update(msg, 0, msg.length);
-      return verifier.verifySignature(sig);
-    } catch (RuntimeException e) {
-      return false;
-    }
-  }
-
   /** The agent's {@code aid:pubkey:ed25519:} identity for a 32-byte Ed25519 public key. */
   public static String aidFromPubkey(byte[] pub) {
     return "aid:pubkey:ed25519:" + b64urlNoPad(pub);
@@ -1208,11 +1197,21 @@ public final class SeamCrypto {
     return false;
   }
 
-  /** Ed25519 verify with dalek {@code verify_strict}'s extra refusals (small-order key or R). */
+  /**
+   * The one Ed25519 verify of this SDK: dalek {@code verify_strict}'s rules, so a small-order key or R is
+   * refused. {@code scripts/check_strict_ed25519.py} fails on a verify outside it.
+   */
   static boolean ed25519VerifyStrict(byte[] pub, byte[] msg, byte[] sig) {
     if (pub.length != 32 || sig.length != 64) return false;
     if (smallOrder(pub) || smallOrder(Arrays.copyOfRange(sig, 0, 32))) return false;
-    return ed25519Verify(pub, msg, sig);
+    try {
+      Ed25519Signer verifier = new Ed25519Signer();
+      verifier.init(false, new Ed25519PublicKeyParameters(pub, 0));
+      verifier.update(msg, 0, msg.length);
+      return verifier.verifySignature(sig);
+    } catch (RuntimeException e) {
+      return false;
+    }
   }
 
   /**
@@ -1304,7 +1303,7 @@ public final class SeamCrypto {
    * CommitmentProof#verifyCommitmentProof} reads the same record as JSON and names the rule it breaks.
    */
   public static boolean verifyTct(String issuerAid, String tctJws, Commitment c, long nowS) {
-    return verifyTctAt(issuerAid, tctJws, c, nowS, null);
+    return verifyTctAt(issuerAid, tctJws, c, nowS, null, null);
   }
 
   /**
@@ -1327,7 +1326,7 @@ public final class SeamCrypto {
    */
   public static boolean verifyTctSealedAt(
       String issuerAid, String tctJws, Commitment c, long nowS, String decisionId, long sealedAtMs) {
-    return verifyTctAt(issuerAid, tctJws, c, nowS, new SealedFor(decisionId, sealedAtMs));
+    return verifyTctAt(issuerAid, tctJws, c, nowS, new SealedFor(decisionId, sealedAtMs), null);
   }
 
   /** The chained record a sealed-at verification binds the token to. */
@@ -1351,7 +1350,8 @@ public final class SeamCrypto {
   }
 
   private static boolean verifyTctAt(
-      String issuerAid, String tctJws, Commitment c, long nowS, SealedFor sealed) {
+      String issuerAid, String tctJws, Commitment c, long nowS, SealedFor sealed,
+      SelectionBlock selection) {
     try {
       TctEnvelope token = tctEnvelope(issuerAid, tctJws, nowS);
       // Evidence grade (S-4 + P4): iat is the chained seal second and jti names the chained record.
@@ -1379,9 +1379,12 @@ public final class SeamCrypto {
       }
       if (readsGateV2) {
         CommitmentProof.checkContent(
-            version, c, issuerAid, sealed == null ? null : sealed.decisionId(), null, null);
+            version, c, issuerAid, sealed == null ? null : sealed.decisionId(), null, selection,
+            null);
+        return true;
       }
-      return true;
+      return selection == null
+          || (c.explanation() != null && verifySelection(selection, c.explanation(), c.action()).ok());
     } catch (RuntimeException | StackOverflowError e) {
       return false;
     }
@@ -1509,13 +1512,11 @@ public final class SeamCrypto {
       long nowS,
       SelectionBlock selection,
       SealedFor sealed) {
-    if (selection == null) return verifyTctAt(issuerAid, tctJws, c, nowS, sealed);
+    if (selection == null) return verifyTctAt(issuerAid, tctJws, c, nowS, sealed, null);
     try {
       byte[] field9 = selectionDigest(selectionBody(selection));
       if (c.selectionDigest() != null && !Arrays.equals(c.selectionDigest(), field9)) return false;
-      if (!verifyTctAt(issuerAid, tctJws, c.withSelectionDigest(field9), nowS, sealed)) return false;
-      if (c.explanation() == null) return false;
-      return verifySelection(selection, c.explanation(), c.action()).ok();
+      return verifyTctAt(issuerAid, tctJws, c.withSelectionDigest(field9), nowS, sealed, selection);
     } catch (RuntimeException | StackOverflowError e) {
       return false;
     }
@@ -3322,7 +3323,7 @@ public final class SeamCrypto {
       byte[] signature) {
     try {
       if (signature == null || signature.length != 64) return false;
-      return ed25519Verify(
+      return ed25519VerifyStrict(
           aidToPubkey(voterAid),
           voterPopPayload(target, voterAid, contentDigest, issuedAtMs, expiresAtMs, entryBytes),
           signature);

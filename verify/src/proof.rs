@@ -15,11 +15,10 @@
 //!   [`crate::stage_b::verify_record_entry_v7`]; its header's decision id is the bound decision. Its inclusion
 //!   under a chain head (and so `admitted_at_ms`) is not checked offline.
 //!
-//! Then, on all: the reader rule for a person's decision ([`crate::person::check_person_route`]) under the
-//! bound decision, the voter records ([`crate::voter::verify_commitment_voters_with_person`]) scoped to that
-//! decision's session, the Gate seal kind against its answer, and option selection when a block is carried. The route rule runs **before** the
-//! voter check, so a person's decision signed for another decision reports
-//! `person_decision_content_mismatch` (the runtime's REST path reports the voter check's prose first).
+//! Then, on all: the voter records ([`crate::voter::verify_commitment_voters_with_person`]) scoped to the
+//! bound decision's session, the reader rule for a person's decision ([`crate::person::check_person_route`])
+//! under that decision, the Gate seal kind against its answer, and option selection when a block is carried.
+//! In the runtime's order: a signature that does not hold is reported before the route it would stand for.
 //!
 //! Nothing inside a Gate block is verified beyond what those rules read (decision-api's signature and anchor
 //! are not checked): the JSON `gate_v2` word is `bound_not_inspected`, as the runtime's.
@@ -220,7 +219,7 @@ fn decision_session(decision_id: &str) -> Option<(String, String)> {
 /// `(winner_proposal_id, votes_linked)`.
 type Checked = (PersonRoute, usize, Option<(String, usize)>);
 
-/// The route rule, the voters under the bound decision's session, the Gate seal kind, then option selection.
+/// The voters under the bound decision's session, the route rule, the Gate seal kind, then option selection.
 fn check_record(
     c: &Commitment,
     gate: Option<&GateSealBody>,
@@ -229,33 +228,14 @@ fn check_record(
     namespace: Option<&str>,
     selection_block: Option<&crate::selection::SelectionBlock>,
 ) -> Result<Checked, ProofError> {
-    let route = check_person_route(gate, c, bound, namespace).map_err(|e| failed(e.explain()))?;
     let session = bound.and_then(decision_session);
     let voters = crate::voter::verify_commitment_voters_with_person(
         &c.explanation,
         pinned,
         session.as_ref().map(|(t, s)| (t.as_str(), s.as_str())),
     )
-    .map_err(|e| {
-        // The variant token beside the prose: the runtime's reader reports the variant (`Record(BadSignature)`)
-        // and the fixtures name either.
-        let prose = match e.failure {
-            crate::voter::VoterFailure::BadSignature => {
-                "does not verify: the entry or the record was altered after the voter signed it"
-            }
-            crate::voter::VoterFailure::WrongDecision => {
-                "names another tenant or session than this decision — a transplanted proof"
-            }
-            _ => "",
-        };
-        failed(format!(
-            "voter verification: explanation[{}]: {:?}: {}{}{prose}",
-            e.index,
-            e.failure,
-            e.failure,
-            if prose.is_empty() { "" } else { "; it " }
-        ))
-    })?;
+    .map_err(|e| failed(e.explain(&c.explanation)))?;
+    let route = check_person_route(gate, c, bound, namespace).map_err(|e| failed(e.explain()))?;
     crate::gate_answer::check_record_seal_kind(gate, bound, &c.action)
         .map_err(|e| failed(e.to_string()))?;
     let selection = match selection_block {
@@ -300,7 +280,7 @@ fn verify_export(
     now_secs: u64,
 ) -> Result<ProofReport, ProofError> {
     if export.get("version").and_then(Value::as_u64) != Some(1) {
-        return Err(failed("record_export.version is not 1"));
+        return Err(failed("record_export: the version is not 1"));
     }
     let hex = |k: &str| {
         export

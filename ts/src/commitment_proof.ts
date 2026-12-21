@@ -2,11 +2,10 @@
 // Everything is recomputed from the record; nothing the server says about the record is trusted. Twin of
 // Python `verify_commitment_proof`.
 
-import { JsonReal, U64_MAX, b64DecodeStrict, isJsonObject, parseJsonStrict } from "./bytes.js";
+import { JsonReal, U64_MAX, b64DecodeStrict, checkParsedJson, isJsonObject, parseJsonStrict } from "./bytes.js";
 import { CommitmentRefusedError, refuse } from "./commitment_refused.js";
 import {
   checkContent,
-  checkEnvIsThePlacements,
   commitmentExplanationDigest,
   namesDecision,
   selectFromStatementObject,
@@ -274,7 +273,6 @@ const sealedToken: TokenReader = (issuerAid, token, nowS) => {
       }
       if (!(typeof decisionId === "string" && namesDecision(decisionId, iat, jti)))
         throw new CommitmentProofRefusedError("record_v7_decision_binding");
-      checkEnvIsThePlacements(version, c, decisionId);
     },
   };
 };
@@ -284,6 +282,7 @@ const sealedToken: TokenReader = (issuerAid, token, nowS) => {
 export function readSigned(issuerAid: string, proof: unknown, opts: CommitmentProofOptions, readToken: TokenReader) {
   // Any failure to parse is `proof_malformed`, as every unnamed error of this reader is.
   if (typeof proof === "string" || proof instanceof Uint8Array) proof = parseJsonStrict(proof);
+  else checkParsedJson(proof);
   if (!isJsonObject(proof)) return malformed("the proof is not an object");
   const { decisionId = null, nowS = null } = opts;
   if (nowS !== null && !Number.isInteger(nowS)) malformed("nowS");

@@ -457,14 +457,13 @@ pub fn parse_seal_key_cert(bytes: &[u8]) -> Option<SealKeyCert> {
 }
 
 /// Verify a seal-key certificate under the **pinned** issuer AID: it must parse, name exactly that AID,
-/// and carry the issuer's Ed25519 `verify_strict` signature over `sha256(cert)`. The pin compare is
+/// and carry the issuer's strict Ed25519 signature over `sha256(cert)`. The pin compare is
 /// load-bearing: without it a forger certifies their own key under their own AID.
 pub fn verify_seal_key_cert(
     pinned_aid: &str,
     cert: &[u8],
     sig: &[u8],
 ) -> Result<SealKeyCert, String> {
-    use ed25519_dalek::{Signature, VerifyingKey};
     let fields = parse_seal_key_cert(cert).ok_or(
         "the seal-key certificate does not parse (tag, key length, window, issuer AID or trailing bytes)",
     )?;
@@ -478,13 +477,14 @@ pub fn verify_seal_key_cert(
     let sig: [u8; 64] = sig
         .try_into()
         .map_err(|_| "the seal-key certificate signature is not 64 bytes".to_string())?;
-    VerifyingKey::from_bytes(&key)
-        .map_err(|e| format!("bad issuer key: {e}"))?
-        .verify_strict(&Sha256::digest(cert), &Signature::from_bytes(&sig))
-        .map_err(|_| {
+    let vk = ed25519_dalek::VerifyingKey::from_bytes(&key)
+        .map_err(|e| format!("bad issuer key: {e}"))?;
+    if !crate::verify::ed25519_verify_strict(&vk, &Sha256::digest(cert), &sig) {
+        return Err(
             "the seal-key certificate signature does not verify against the pinned issuer"
-                .to_string()
-        })?;
+                .to_string(),
+        );
+    }
     Ok(fields)
 }
 
@@ -672,7 +672,7 @@ pub(crate) fn verify_tct_envelope(
     now_secs: u64,
 ) -> Result<(serde_json::Value, i64), String> {
     use base64::Engine;
-    use ed25519_dalek::{Signature, VerifyingKey};
+    use ed25519_dalek::VerifyingKey;
     let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
     let parts: Vec<&str> = token.split('.').collect();
@@ -722,11 +722,12 @@ pub(crate) fn verify_tct_envelope(
     let vk = VerifyingKey::from_bytes(&cert.seal_pk)
         .map_err(|e| format!("tct_unverified: bad seal key: {e}"))?;
     let signing_input = &token.as_bytes()[..h64.len() + 1 + p64.len()];
-    vk.verify_strict(signing_input, &Signature::from_bytes(&sig))
-        .map_err(|_| {
+    if !crate::verify::ed25519_verify_strict(&vk, signing_input, &sig) {
+        return Err(
             "tct_unverified: the TCT signature does not verify against the certified seal key"
-                .to_string()
-        })?;
+                .to_string(),
+        );
+    }
     let header = parse_no_duplicate_keys(&header_bytes)
         .map_err(|e| format!("tct_header: the TCT header is not strict JSON: {e}"))?;
     if header.get("typ").and_then(|v| v.as_str()) != Some("aitp-tct+jwt") {

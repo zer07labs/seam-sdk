@@ -334,9 +334,10 @@ def _check_content(
     namespace: Optional[str] = None,
 ) -> tuple[Any, Optional[str]]:
     """What is checked on a commitment once its signed digest matches: the voter records, the seal kind
-    against its Gate block, the person-decision reader rule and the selection. Returns the decoded Gate
-    body (``None`` under v5/v6 and for a v8 record without one) and the route. ``bound`` is a decision id the signed token names;
-    ``decision`` is the ``(tenant, session_id)`` a caller asked for, which must be ``bound``'s own."""
+    against its Gate block, the person-decision reader rule and the selection, and that its env is the one
+    its decision id places it in. Returns the decoded Gate body (``None`` under v5/v6 and for a v8 record
+    without one) and the route. ``bound`` is a decision id the signed token names; ``decision`` is the
+    ``(tenant, session_id)`` a caller asked for, which must be ``bound``'s own."""
     try:
         parsed = None if bound is None else parse_decision_id(bound)
     except InvalidDecisionIdError:
@@ -348,6 +349,8 @@ def _check_content(
         if session is not None and session != tuple(decision):
             raise CommitmentProofRefused("WrongDecision")
         session = tuple(decision)
+    if bound is not None and _COMMITMENT_VERSIONS[version].gate_sealed:
+        _check_env_is_the_placements(c["env"], bound)
 
     entries = c["explanation"]
     # A person_decision record's session is the reader rule's to check (content_mismatch), below.
@@ -384,6 +387,12 @@ def _check_content(
         res = verify_selection(blk, entries, c["action"])
         if not res.ok:
             raise CommitmentProofRefused(res.result)
+    elif (
+        c.get("selection_digest") is not None
+        and _COMMITMENT_VERSIONS[version].gate_sealed
+    ):
+        # The runtime computes field 9 from the block, so a digest given alone hides the block.
+        raise CommitmentProofRefused("selection_without_its_block")
     return gate, route
 
 
@@ -567,8 +576,6 @@ def _report(
     namespace: Optional[str],
 ) -> CommitmentProofReport:
     version = signed.version
-    if bound is not None and _COMMITMENT_VERSIONS[version].gate_sealed:
-        _check_env_is_the_placements(c["env"], bound)
     gate, route = _check_content(version, c, issuer_aid, bound, namespace=namespace)
 
     entries = c["explanation"]

@@ -29,7 +29,7 @@ func TestCommitmentProofCases(t *testing.T) {
 	if err := json.Unmarshal(raw, &file); err != nil {
 		t.Fatal(err)
 	}
-	if len(file.Cases) == 0 {
+	if len(file.Cases) != 178 {
 		t.Fatal("no cases")
 	}
 	records := loadFullProofs(t)
@@ -92,5 +92,79 @@ func TestCommitmentProofCases(t *testing.T) {
 				t.Fatalf("want %s, got %v", c.Expect, err)
 			}
 		})
+	}
+}
+
+// sharedCase is one shared case read for the token functions: its token, its commitment and its decision id.
+func sharedCase(t *testing.T, v fullProofs, name string) (string, Commitment, string) {
+	t.Helper()
+	var file struct {
+		Defaults struct {
+			DecisionID string `json:"decision_id"`
+		} `json:"defaults"`
+		Cases []struct {
+			Name       string         `json:"name"`
+			Record     string         `json:"record"`
+			Set        map[string]any `json:"set"`
+			Token      string         `json:"token"`
+			DecisionID string         `json:"decision_id"`
+		} `json:"cases"`
+	}
+	raw, err := os.ReadFile(filepath.Join("..", "..", "conformance", "v7", "commitment_proof_cases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&file); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range file.Cases {
+		if c.Name != name {
+			continue
+		}
+		proof := v.proof(t, c.Record)
+		for k, x := range c.Set {
+			proof[k] = x
+		}
+		p, err := parseCommitmentProof(v.IssuerAID, proofJSON(t, proof))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.DecisionID == "" {
+			c.DecisionID = file.Defaults.DecisionID
+		}
+		return c.Token, p.commitment, c.DecisionID
+	}
+	t.Fatalf("no case %s", name)
+	return "", Commitment{}, ""
+}
+
+func TestTheEnvIsThePlacementsInEveryEntryPoint(t *testing.T) {
+	v := loadFullProofs(t)
+	for name, want := range map[string]bool{"env_sandbox_sandbox_id": true, "env_live_sandbox_id": false} {
+		jws, c, id := sharedCase(t, v, name)
+		if got := VerifyTCTSealedAt(v.IssuerAID, jws, c, int64(v.SealMs/1000), id, v.SealMs); got != want {
+			t.Errorf("%s: %v, want %v", name, got, want)
+		}
+	}
+}
+
+// The runtime computes field 9 from the block, so a v7 record that gives only the digest hides the block.
+func TestASelectionDigestWithoutItsBlockIsRefused(t *testing.T) {
+	v := loadFullProofs(t)
+	jws, c, id := sharedCase(t, v, "selection_object")
+	now := int64(v.SealMs / 1000)
+	body, err := SelectionBody(*c.Selection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := SelectionDigest(body)
+	if !VerifyTCTSealedAt(v.IssuerAID, jws, c, now, id, v.SealMs) || !VerifyTCT(v.IssuerAID, jws, c, now) {
+		t.Fatal("the block must verify")
+	}
+	c.Selection, c.SelectionDigest = nil, digest[:]
+	if VerifyTCTSealedAt(v.IssuerAID, jws, c, now, id, v.SealMs) || VerifyTCT(v.IssuerAID, jws, c, now) {
+		t.Fatal("a digest without its block verified")
 	}
 }

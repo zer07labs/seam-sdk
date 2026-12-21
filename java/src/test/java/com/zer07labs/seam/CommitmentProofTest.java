@@ -462,7 +462,7 @@ class CommitmentProofTest {
     CommitmentProof.Content ok =
         CommitmentProof.checkContent(
             CommitmentVersion.V7, c, ISSUER, DECISION,
-            new VoterDecisionRef(d.tenant(), d.sessionId()), null);
+            new VoterDecisionRef(d.tenant(), d.sessionId()), null, null);
     assertEquals("person_decided", ok.route());
     for (VoterDecisionRef other :
         List.of(
@@ -474,7 +474,7 @@ class CommitmentProofTest {
                   CommitmentRefusal.class,
                   () ->
                       CommitmentProof.checkContent(
-                          CommitmentVersion.V7, c, ISSUER, DECISION, other, null))
+                          CommitmentVersion.V7, c, ISSUER, DECISION, other, null, null))
               .rule());
     }
   }

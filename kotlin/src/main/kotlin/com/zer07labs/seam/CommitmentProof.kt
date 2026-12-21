@@ -103,10 +103,6 @@ object CommitmentProof {
         }
         if (tct.digest != expected) throw CommitmentProofRefused("commitment_digest_mismatch")
         bind(tct)
-        // The proof does not get to say its env: the record's own id names it.
-        if (decisionId != null && SeamCrypto.readsGateV2(tct.version) && placementEnv(decisionId) != c.env) {
-            throw CommitmentProofRefused("env_not_the_placements")
-        }
         val content = SeamCrypto.checkContent(tct.version, c, issuerAid, decisionId, namespace = namespace)
         val person = if (content.route == "person_decided") entries.first { it.kind == PersonDecision.KIND } else null
         return CommitmentProofReport(
@@ -150,14 +146,6 @@ object CommitmentProof {
         return (0L..999L).map { base + it }.firstOrNull { it >= 0 && SeamCrypto.tctJti(decisionId, it) == tct.jti }
             ?: throw refused
     }
-
-    /** The environment a v2 decision id's placement names; `null` when the text is not a v2 id. */
-    private fun placementEnv(decisionId: String): String? =
-        try {
-            SeamIds.parseDecisionId(decisionId).takeIf { it.form == 2 }?.env
-        } catch (e: SeamIds.InvalidDecisionIdException) {
-            null
-        }
 
     /** The served commitment as [Commitment]. Every member is type-checked (`proof_malformed`). */
     internal fun commitmentOf(c: JsonObject): Commitment = fieldsOf(c).copy(selection = selectionOf(c))

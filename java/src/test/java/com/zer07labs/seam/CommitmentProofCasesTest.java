@@ -1,6 +1,7 @@
 package com.zer07labs.seam;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonArray;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 /**
@@ -109,7 +111,57 @@ class CommitmentProofCasesTest {
                                 ask(file, c, "now_s").getAsLong())));
               }));
     }
-    assertTrue(tests.size() >= 160, "the shared cases are missing");
+    assertTrue(tests.size() == 178, "the shared cases are missing");
     return tests;
+  }
+
+  /** One shared case as the token methods take it. */
+  private record Shared(
+      String issuer, String token, SeamCrypto.Commitment commitment, SeamCrypto.SelectionBlock selection, String id, long sealMs) {
+    boolean sealedAt(SeamCrypto.Commitment c, SeamCrypto.SelectionBlock block) {
+      return SeamCrypto.verifyTctSealedAt(issuer, token, c, sealMs / 1000, block, id, sealMs);
+    }
+  }
+
+  private static Shared shared(String name) throws IOException {
+    JsonObject file = read("commitment_proof_cases.json");
+    JsonObject records = read("person_decision_records.json");
+    for (JsonElement element : file.getAsJsonArray("cases")) {
+      JsonObject c = element.getAsJsonObject();
+      if (!c.get("name").getAsString().equals(name)) continue;
+      JsonObject proof = proof(records, c);
+      JsonElement block = proof.get("selection");
+      return new Shared(
+          text(ask(file, c, "issuer_aid")),
+          c.get("token").getAsString(),
+          CommitmentProof.commitmentOf(proof),
+          block == null || block.isJsonNull() ? null : CommitmentProof.selectionOf(block),
+          text(ask(file, c, "decision_id")),
+          records.get("seal_ms").getAsLong());
+    }
+    throw new AssertionError("no case " + name);
+  }
+
+  @Test
+  void theEnvIsThePlacementsInEveryEntryPoint() throws IOException {
+    Shared sandbox = shared("env_sandbox_sandbox_id");
+    Shared live = shared("env_live_sandbox_id");
+    assertTrue(sandbox.sealedAt(sandbox.commitment(), null));
+    assertFalse(live.sealedAt(live.commitment(), null));
+  }
+
+  /** The runtime computes field 9 from the block, so a digest given alone hides the block. */
+  @Test
+  void aSelectionDigestWithoutItsBlockIsRefused() throws IOException {
+    Shared s = shared("selection_object");
+    long now = s.sealMs() / 1000;
+    SeamCrypto.Commitment digest =
+        s.commitment()
+            .withSelectionDigest(SeamCrypto.selectionDigest(SeamCrypto.selectionBody(s.selection())));
+    assertTrue(s.sealedAt(s.commitment(), s.selection()));
+    assertTrue(s.sealedAt(digest, s.selection()));
+    assertTrue(SeamCrypto.verifyTct(s.issuer(), s.token(), digest, now, s.selection()));
+    assertFalse(s.sealedAt(digest, null));
+    assertFalse(SeamCrypto.verifyTct(s.issuer(), s.token(), digest, now));
   }
 }

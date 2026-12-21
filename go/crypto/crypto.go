@@ -714,24 +714,43 @@ func recordHolds(version CommitmentVersion, c Commitment, issuerAID, decisionID 
 	if row, ok := commitmentRow(version); !ok || !row.gateV2 {
 		return ok && VerifyCommitmentVoters(c.Explanation, issuerAID, nil)
 	}
-	_, err := checkRoute(version, c, issuerAID, decisionID, nil)
+	_, err := checkRecordContent(version, c, issuerAID, decisionID, nil)
 	return err == nil
 }
 
-// checkRoute is CheckPersonDecisionRecord under a digest version. From v8 a person's decision over an answer
-// whose authority is an exploration is refused even when the answer has no explore part, which is all
-// CheckSealKind looks at.
-func checkRoute(version CommitmentVersion, c Commitment, issuerAID, decisionID string, namespace *string) (string, error) {
-	route, err := CheckPersonDecisionRecord(c.GateV2, c.Action, c.Explanation, issuerAID, decisionID, namespace)
-	if err != nil || route != PersonRouteDecided || version < CommitmentV8 {
-		return route, err
+// checkRecordContent is the one content check of a record whose signed digest matched, so no entry point can
+// leave a rule out: the env is the placement's (env_not_the_placements), then the voters, Gate body and
+// person_decision entry together, then the selection's winner (a VerifySelection result, or
+// selection_without_its_block for a digest given alone). bound is the decision id the signed token names, or "" when none was given.
+// The error carries the rule's own name. GateV2 is nil for a v5/v6 record: their projection refused one.
+func checkRecordContent(version CommitmentVersion, c Commitment, issuerAID, bound string, namespace *string) (string, error) {
+	// The env is the chain's, never the record's word for it: the placement in the decision id names it.
+	row, _ := commitmentRow(version)
+	if row.gateV2 && bound != "" && (c.Env == nil || !envIsThePlacements(*c.Env, bound)) {
+		return "", refuse("env_not_the_placements")
 	}
-	gate, err := DecodeGateSealBody(c.GateV2)
+	route, err := CheckPersonDecisionRecord(c.GateV2, c.Action, c.Explanation, issuerAID, bound, namespace)
 	if err != nil {
 		return "", err
 	}
-	if facts, ok := gate.AnswerFacts(); !ok || facts.ByExploration {
-		return "", refuse("seal_person_decided_with_explore")
+	// From v8 a person's decision over an answer whose authority is an exploration is refused even when the
+	// answer has no explore part, which is all CheckSealKind looks at.
+	if route == PersonRouteDecided && version >= CommitmentV8 {
+		gate, err := DecodeGateSealBody(c.GateV2)
+		if err != nil {
+			return "", err
+		}
+		if facts, ok := gate.AnswerFacts(); !ok || facts.ByExploration {
+			return "", refuse("seal_person_decided_with_explore")
+		}
+	}
+	if c.Selection != nil {
+		if res := VerifySelection(*c.Selection, c.Explanation, c.Action); !res.OK() {
+			return "", refuse(res.Result)
+		}
+	} else if row.gateV2 && c.SelectionDigest != nil {
+		// The runtime computes field 9 from the block, so a digest given alone hides the block.
+		return "", refuse("selection_without_its_block")
 	}
 	return route, nil
 }

@@ -813,6 +813,13 @@ jobs:
       - name: the sibling-quote checker fires, and cannot pass by checking nothing
         run: python -m pytest scripts/test_sibling_quotes_gate.py -q
 
+      # A plain Ed25519 verify accepts one fixed signature over any message from a small-order key; the
+      # runtime refuses that key. One helper per language makes the library call, and nothing else may.
+      - name: every Ed25519 check goes through the strict helper
+        run: python scripts/check_strict_ed25519.py
+      - name: the strict-Ed25519 check fires on a plain verify in every language
+        run: python -m pytest scripts/test_strict_ed25519_gate.py -q
+
       - name: the partner-promotion allowlist holds
         # The boundary between "a partner can install the SDK" and "a partner has the private runtime
         # crates". Runs the real script against a stubbed Cloudsmith whose `copy` duplicates on re-copy

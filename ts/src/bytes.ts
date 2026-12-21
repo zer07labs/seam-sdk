@@ -295,6 +295,26 @@ export function parseJsonStrict(raw: string | Uint8Array): unknown {
   return at === text.length ? out : fail("trailing data");
 }
 
+/** Hold an already parsed document to what {@link parseJsonStrict} holds text to, so that both forms of one
+ * document get one answer: JSON values only, finite numbers, no lone surrogate, at most 127 levels. */
+export function checkParsedJson(v: unknown, depth = 0): void {
+  if (v === null || typeof v === "boolean" || typeof v === "bigint" || v instanceof JsonReal) return;
+  if (typeof v === "number") {
+    if (!Number.isFinite(v)) throw new SyntaxError("number out of range");
+    return;
+  }
+  if (typeof v === "string") {
+    if (hasLoneSurrogate(v)) throw new SyntaxError("lone surrogate");
+    return;
+  }
+  if (typeof v !== "object") throw new SyntaxError("not a JSON value");
+  if (depth === MAX_JSON_DEPTH) throw new SyntaxError(`nested deeper than ${MAX_JSON_DEPTH} levels`);
+  for (const [name, member] of Object.entries(v)) {
+    if (hasLoneSurrogate(name)) throw new SyntaxError("lone surrogate");
+    checkParsedJson(member, depth + 1);
+  }
+}
+
 export const U64_MAX = 18446744073709551615n;
 export const I64_MAX = 9223372036854775807n;
 

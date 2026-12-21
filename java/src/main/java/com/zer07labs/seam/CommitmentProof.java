@@ -79,9 +79,10 @@ public final class CommitmentProof {
 
   /**
    * What is checked on a commitment once its signed digest matches: the voter records, the seal kind
-   * against its Gate block and the person-decision reader rule. {@code bound} is a decision id the signed
+   * against its Gate block, the person-decision reader rule and the selection's winner. {@code bound} is a decision id the signed
    * token names, or {@code null}. {@code decision} is the session a caller asked for, or {@code null}; it
-   * must be {@code bound}'s own.
+   * must be {@code bound}'s own. {@code selection} is the block {@code c}'s selection digest was
+   * computed from.
    *
    * @throws CommitmentRefusal naming the first rule broken.
    */
@@ -91,12 +92,19 @@ public final class CommitmentProof {
       String issuerAid,
       String bound,
       VoterDecisionRef decision,
+      SelectionBlock selection,
       String namespace) {
     SeamIds.DecisionId id = v2IdOf(bound);
     VoterDecisionRef session = id == null ? null : new VoterDecisionRef(id.tenant(), id.sessionId());
     if (decision != null) {
       if (session != null && !session.equals(decision)) throw refused("WrongDecision");
       session = decision;
+    }
+    // The record does not get to say its env: the decision id's placement names it.
+    if (bound != null
+        && SeamCrypto.readsGateV2(version)
+        && (id == null || !id.env().equals(c.env()))) {
+      throw refused("env_not_the_placements");
     }
     // A person_decision record's session is the reader rule's to check (content_mismatch), below.
     String failure =
@@ -123,6 +131,13 @@ public final class CommitmentProof {
       if (facts == null || facts.byExploration()) {
         throw refused("seal_person_decided_with_explore");
       }
+    }
+    if (selection != null) {
+      SelectionResult r = SeamCrypto.verifySelection(selection, c.explanation(), c.action());
+      if (!r.ok()) throw refused(r.result());
+    } else if (SeamCrypto.readsGateV2(version) && c.selectionDigest() != null) {
+      // The runtime computes field 9 from the block, so a digest given alone hides the block.
+      throw refused("selection_without_its_block");
     }
     return new Content(gate, route);
   }
@@ -274,16 +289,7 @@ public final class CommitmentProof {
       String namespace) {
     Commitment c = proof.commitment();
     SelectionBlock selection = proof.selection();
-    // The proof does not get to say its env: the record's own id names it.
-    if (decisionId != null && SeamCrypto.readsGateV2(version)) {
-      SeamIds.DecisionId id = v2IdOf(decisionId);
-      if (id == null || !id.env().equals(c.env())) throw refused("env_not_the_placements");
-    }
-    Content content = checkContent(version, c, issuerAid, decisionId, null, namespace);
-    if (selection != null) {
-      SelectionResult r = SeamCrypto.verifySelection(selection, c.explanation(), c.action());
-      if (!r.ok()) throw refused(r.result());
-    }
+    Content content = checkContent(version, c, issuerAid, decisionId, null, selection, namespace);
 
     int voters = 0;
     ExplanationEntry person = null;
@@ -470,7 +476,7 @@ public final class CommitmentProof {
   }
 
   /** The {@code selection} block, an object only; {@code null} when absent. */
-  private static SelectionBlock selectionOf(JsonElement json) {
+  static SelectionBlock selectionOf(JsonElement json) {
     if (json == null) return null;
     JsonObject o = object(json);
     byte[] rules = bytes(o, "rules_digest");

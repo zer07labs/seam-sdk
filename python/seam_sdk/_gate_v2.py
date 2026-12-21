@@ -224,6 +224,7 @@ class GateAnswerFacts:
     explore: bool
     instruction: str
     explore_arm: str | None
+    by_exploration: bool
     revealed_draw: bool
     by_exploration: bool = False
 
@@ -353,6 +354,7 @@ def compact_answer_facts(payload: bytes) -> GateAnswerFacts:
         explore=bit(4),
         instruction=INSTRUCTION_KINDS[kind],
         explore_arm=explore_arm,
+        by_exploration=by_exploration,
         revealed_draw=automate and by_exploration and explore_arm == "explore",
         by_exploration=by_exploration,
     )

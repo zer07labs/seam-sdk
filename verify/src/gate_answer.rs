@@ -79,7 +79,7 @@ pub struct AnswerFacts {
     pub explore_arm: Option<ExploreArm>,
     /// A revealed draw: action `automate`, authority `exploration` and `explore.arm` = `explore`.
     pub revealed_draw: bool,
-    /// Authority is `exploration`.
+    /// The answer's authority is `exploration`, whether or not `explore` is present.
     pub by_exploration: bool,
     /// The signed `instruction.kind` (the compact byte indexes `delegate`, `option`, `escalate`, `refuse`).
     pub instruction: InstructionKind,
@@ -392,7 +392,8 @@ pub fn check_seal_kind(
             if answer.instruction != InstructionKind::Escalate {
                 return Err(E::PersonDecidedNotEscalate);
             }
-            if answer.explore_arm.is_some() {
+            // By either sign: the arm, or the authority alone. No person decides a drawn case.
+            if answer.explore_arm.is_some() || answer.by_exploration {
                 return Err(E::PersonDecidedWithExplore);
             }
             if unit_ref.is_some() {
@@ -484,8 +485,8 @@ mod tests {
             prepare_id: None,
             explore: arm.is_some(),
             explore_arm: arm,
-            by_exploration: arm.is_some(),
             revealed_draw: revealed,
+            by_exploration: revealed,
             instruction: i,
         }
     }

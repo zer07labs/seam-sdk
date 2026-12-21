@@ -12,19 +12,25 @@ const FILE: Row = JSON.parse(
   readFileSync(new URL("../../conformance/v7/commitment_proof_cases.json", import.meta.url), "utf8"),
 );
 
-test("the case file is not empty", () => {
-  assert.ok(FILE.cases.length > 0);
+test("the case file is whole", () => {
+  assert.equal(FILE.cases.length, 178);
 });
 
-for (const c of FILE.cases as Row[]) {
-  test(`every language gives this record the same result: ${c.name}`, () => {
+// Every case is read as text and as a parsed value. `raw` is member text a parsed value cannot carry (a doubled
+// name, `1.0`), so those cases exist as text only.
+const FORMS = (FILE.cases as Row[]).flatMap((c) =>
+  ("raw" in c ? ["text"] : ["text", "parsed"]).map((form) => ({ c, form })),
+);
+
+for (const { c, form } of FORMS) {
+  test(`every language gives this record the same result: ${c.name} (${form})`, () => {
     // A null in the case is a value of its own, so the case's member wins whenever it is there.
     const ask = (k: string) => (k in c ? c[k] : FILE.defaults[k]);
     const proof: Row = { ...proofOf(c.record), ...c.set };
     for (const member of c.remove ?? []) delete proof[member];
     if ("token" in c) proof.signed_artifact = [...Buffer.from(c.token, "utf8")];
-    // `raw` is member text no serializer writes (a doubled name, `1.0`), so that proof is read as text.
-    const given = "raw" in c ? `{${c.raw},${JSON.stringify(proof).slice(1)}` : proof;
+    const text = JSON.stringify(proof);
+    const given = "raw" in c ? `{${c.raw},${text.slice(1)}` : form === "text" ? text : proof;
     let result: string;
     let route: unknown;
     try {
@@ -43,3 +49,14 @@ for (const c of FILE.cases as Row[]) {
     if (result === "verified") assert.equal(route, c.route);
   });
 }
+
+test("a parsed proof holds only what JSON text can", () => {
+  let deep: unknown = {};
+  for (let i = 0; i < 127; i++) deep = { x: deep };
+  const bad = [deep, { x: NaN }, { x: Infinity }, { x: "\ud800" }, { "\ud800": 1 }, { x: undefined }];
+  for (const value of bad)
+    assert.throws(
+      () => seam.verifyCommitmentProof("aid:x", { extra: value }),
+      (e: unknown) => e instanceof seam.CommitmentProofRefusedError && e.rule === "proof_malformed",
+    );
+});
