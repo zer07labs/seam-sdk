@@ -260,9 +260,7 @@ public final class CommitmentProof {
     if (entries != null && !entries.isJsonArray()) throw malformed();
     String env = optionalText(o, "env");
     JsonElement selection = member(o, "selection");
-    if (selection != null && selection.isJsonPrimitive() && !isString(selection)) {
-      throw malformed();
-    }
+    if (selection != null && !selection.isJsonObject()) throw malformed();
     byte[] published = bytes(o, "explanation_digest");
     return new Commitment(
         requiredText(o, "id"),

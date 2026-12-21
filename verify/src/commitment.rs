@@ -654,7 +654,7 @@ fn verify_tct_claims(
 ///    ([`verify_seal_key_cert`]);
 /// 3. the token verifies as a self-attestation by the certified **seal** key: the Ed25519 signature over
 ///    `header.payload`, `ver == "aitp/0.3"`, `iss == aud == sub ==` the seal AID, `cnf.jkt` the seal key's
-///    thumbprint, `grants == ["aitp.attestation"]`, `iat <= now <= exp` (integer seconds), and the
+///    thumbprint, `grants == ["aitp.attestation"]`, `iat <= now < exp` (integer seconds), and the
 ///    verified `ext` carries the same certificate member;
 /// 4. `not_before_ms ≤ iat·1000 ≤ not_after_ms`, no grace.
 ///
@@ -741,7 +741,7 @@ pub(crate) fn verify_tct_envelope(
     let (Some(iat), Some(exp)) = (n("iat"), n("exp")) else {
         return Err("the TCT's iat/exp are not integer seconds".into());
     };
-    if exp < now_secs {
+    if now_secs >= exp {
         return Err(format!("the TCT expired at {exp} (now {now_secs})"));
     }
     if iat > now_secs {

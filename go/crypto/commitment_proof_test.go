@@ -263,7 +263,7 @@ func TestCommitmentProofRefusesAnEditedOrExpiredProof(t *testing.T) {
 		"no token":        {func(p map[string]any) { delete(p, "signed_artifact") }, "signed_artifact_missing"},
 		"two-part token":  {func(p map[string]any) { p["signed_artifact"] = "a.b" }, "tct_not_compact_jws"},
 		"token not UTF-8": {func(p map[string]any) { p["signed_artifact"] = []int{255} }, "tct_not_compact_jws"},
-		"bad selection":   {func(p map[string]any) { p["selection"] = "00" }, "commitment_unreadable"},
+		"text selection":  {func(p map[string]any) { p["selection"] = "00" }, "proof_malformed"},
 		"empty selection": {func(p map[string]any) { p["selection"] = map[string]any{} }, "commitment_unreadable"},
 	} {
 		p := v.proof(t, "valid")

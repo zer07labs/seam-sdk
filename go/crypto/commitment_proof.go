@@ -217,11 +217,10 @@ func parseCommitmentProof(issuerAID string, proof []byte) (parsedProof, error) {
 		c.Explanation = append(c.Explanation, r.entry(raw))
 	}
 	if raw, ok := present(root, "selection"); ok {
-		switch raw[0] {
-		case '{', '[', '"':
+		if raw[0] == '{' {
 			c.Selection = readSelection(raw)
 			out.selectionUnreadable = c.Selection == nil
-		default:
+		} else {
 			r.bad = true
 		}
 	}

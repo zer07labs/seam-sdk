@@ -124,7 +124,7 @@ class CommitmentDigestV7Test {
             "v7_trailers_not_read" to c.copy(trailers = v1, gateBody = v1),
             "gate_v1_and_v2" to c.copy(gateBody = v1),
             "v7_refuses_gate_body_v1" to c.copy(gateBody = v1, gateV2 = null),
-            "v7_refuses_gate_body_v1" to c.copy(gateV2 = v1 + ByteArray(30)),
+            "gate_seal_body_unknown_version" to c.copy(gateV2 = v1 + ByteArray(30)),
             "v7_gate_v2_missing" to c.copy(gateV2 = null),
             "v7_gate_v2_missing" to c.copy(gateV2 = null, env = null),
             "gate_seal_body_unknown_version" to c.copy(gateV2 = byteArrayOf(0x04) + ByteArray(30)),

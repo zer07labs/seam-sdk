@@ -131,7 +131,7 @@ object CommitmentProof {
     /** [commitmentOf] without the selection block, whose content is read only when the digest is recomputed. */
     private fun fieldsOf(c: JsonObject): Commitment {
         val selection = c.given("selection")
-        if (selection != null && selection.isJsonPrimitive && !selection.isString()) throw malformed()
+        if (selection != null && !selection.isJsonObject) throw malformed()
         return Commitment(
             id = c.requiredText("id"),
             action = c.requiredText("action"),

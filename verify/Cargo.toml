@@ -53,6 +53,7 @@ exclude = [
     "tests/commitment_vectors.rs",
     "tests/commitment_v6_vectors.rs",
     "tests/commitment_v6_voter_vectors.rs",
+    "tests/commitment_proof_cases.rs",
     "tests/chain_vectors.rs",
     "tests/voter_vectors.rs",
     "tests/selection_vectors.rs",

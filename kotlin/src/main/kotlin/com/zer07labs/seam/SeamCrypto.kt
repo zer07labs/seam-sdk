@@ -1720,7 +1720,7 @@ object SeamCrypto {
             throw CommitmentRefusal(if (c.gateV2 != null) "gate_v1_and_v2" else "v7_refuses_gate_body_v1")
         }
         val body = c.gateV2 ?: throw CommitmentRefusal("v7_gate_v2_missing")
-        val digest = gateV2Digest(body)
+        val digest = GateBlockV3.gateSealDigest(body)
         if (!personReader && GateBlockV3.decodeGateSealBody(body).sealKind == "person_decided") {
             throw CommitmentRefusal("seal_person_decided_unchecked")
         }

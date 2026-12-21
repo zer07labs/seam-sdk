@@ -306,9 +306,13 @@ class CommitmentProofTest {
     JsonObject p = proof("gate_disagrees_route_null");
     p.add("selection", json(block));
     assertEquals("commitment_digest_mismatch", refused(p, null));
-    for (String bad : List.of("{}", "[]", "\"x\"", block.replace(":1,", ":true,"))) {
+    for (String bad : List.of("{}", block.replace(":1,", ":true,"))) {
       p.add("selection", json(bad));
       assertEquals("commitment_unreadable", refused(p, null), bad);
+    }
+    for (String bad : List.of("[]", "\"x\"", "1")) {
+      p.add("selection", json(bad));
+      assertEquals("proof_malformed", refused(p, null), bad);
     }
   }
 
