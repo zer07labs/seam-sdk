@@ -74,12 +74,12 @@ import {
   newEnrollPopNonce,
   requestSig,
   toolInputDigest,
-  verifyTct,
   type Commitment as CommitmentView,
   type EnrollProof,
   type VoterPopProof,
   type VoterVerificationInput,
 } from "./crypto.js";
+import { verifyTctAsked } from "./commitment_reader.js";
 import {
   authorizeRecordError,
   errorMappingInterceptor,
@@ -2556,7 +2556,11 @@ export class SeamClient {
    * `floor(sealedAtMs / 1000)` ({@link verifyTct}), which refuses a token backdated with a leaked seal key,
    * and its `jti` must be {@link tctJti} over `decisionId` and `sealedAtMs` (seam-runtime 0.127.0 P4), which
    * refuses another record's genuine seal served for this one. Without it, this proves a certified seal key
-   * signed the statement, not when or for which record.
+   * signed the statement, not when, and under v5 and v6 not for which record.
+   *
+   * A v7 record is always checked against `decisionId`: without `sealedAtMs`, its `jti` must name that
+   * decision at some millisecond of the token's own `iat` second. Its seal kind and a person's decision are
+   * then read against that id.
    */
   async verifyDecision(
     decisionId: string,
@@ -2573,13 +2577,15 @@ export class SeamClient {
     // #1687: the voter records must come from THIS decision's session — `(tenant, session)` of its id.
     const decision = decisionOf(decisionId);
     if (decision === undefined) return false;
-    return verifyTct(
+    return verifyTctAsked(
       expectedIssuer,
       tct,
       commitmentView(c),
       undefined,
       // P4: the evidence grade binds the jti to the record this proof was asked for.
       { decision, sealedAtMs, decisionId: sealedAtMs === undefined ? undefined : decisionId },
+      // A v7 record must name that decision even when the caller has no seal time.
+      decisionId,
     );
   }
 }
@@ -2615,7 +2621,7 @@ const EXPLANATION_KIND_WORDS: Partial<Record<ExplanationKind, string>> = {
  * block the runtime could not have sealed fails verification closed; `verifyTct` then recomputes the
  * winner from the sealed entries (`verifySelection`) and refuses a tampered selection. Field 10 comes from the served
  * Gate block (`gate.body`, the exact `0x05` body) and field 12 from `env`; under v6 `verifyTct` rebuilds the
- * raw trailers from them. Field 11, `governingDocSha256` (#1711, `optional bytes`), keeps its explicit
+ * raw trailers from them. A v7 record serves its Gate block as `gateV2` instead. Field 11, `governingDocSha256` (#1711, `optional bytes`), keeps its explicit
  * presence: `undefined` (ungoverned) stays absent, and a present value — even an empty one — is passed
  * through as served, so a wrong length fails closed rather than reading as ungoverned.
  */
@@ -2635,6 +2641,8 @@ export function commitmentView(c: Commitment): CommitmentView {
     // Flows (#420): the Gate block's exact `0x05` body and the governed env, explicit presence. Under v6
     // verifyTct rebuilds the raw trailers from these and field 11 (servedCommitmentTrailers); v5 refuses either.
     gate_body: c.gate === undefined ? null : c.gate.body,
+    // A v7 record's Gate block, the exact Gate body v2 or v3; v5 and v6 refuse it.
+    gate_v2: c.gateV2 === undefined ? null : c.gateV2.body,
     env: c.env ?? null,
     selection:
       c.selection === undefined

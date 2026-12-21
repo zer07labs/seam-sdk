@@ -22,7 +22,7 @@
 // Every `be64` is a `bigint` (0..2^64-1 is legal), as in the Gate body v1 reader.
 
 import { sha256 } from "@noble/hashes/sha256";
-import { CommitmentRefusedError } from "./crypto.js";
+import { CommitmentRefusedError } from "./commitment_refused.js";
 
 /** The version byte leading a Gate body v2 (inside the hashed body). */
 export const GATE_BODY_V2 = 0x02;

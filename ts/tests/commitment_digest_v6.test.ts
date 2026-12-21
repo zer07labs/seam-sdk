@@ -189,11 +189,16 @@ test("v6 scheme_free: both body versions decode and report their version; refusa
   }
 });
 
+// The v6 file's `domain_v7` row is older than record format v7 and the file stays byte-unchanged: that
+// statement now selects v7, whose own vector file has the v7 selection rows.
+const SUPERSEDED_BY_V7 = "domain_v7";
+
 test("v6 statement_selection: every row selects its version or refuses", () => {
   assert.equal(V.statement_selection.length, 29);
   for (const r of V.statement_selection as Row[]) {
     const select = "ext" in r ? () => selectCommitmentVersion(r.ext) : () => selectCommitmentVersionFromStatement(r.statement);
-    if (r.expect === "refused") assertRefused(select, r.name);
+    if (r.name === SUPERSEDED_BY_V7) assert.equal(select(), "v7", r.name);
+    else if (r.expect === "refused") assertRefused(select, r.name);
     else assert.equal(select(), r.expect, r.name);
   }
 });
@@ -346,7 +351,11 @@ test("v6 signed negatives: every row is refused by verifyTct; selection refuses 
     } catch (e) {
       assert.ok(e instanceof CommitmentRefusedError, n.name);
     }
-    if (selected !== undefined) {
+    if (n.name === SUPERSEDED_BY_V7) {
+      // It selected v7, whose recompute refuses a commitment without a Gate body v2 or v3; nothing retries v6.
+      assert.equal(selected, "v7", n.name);
+      assertRefused(() => commitmentDigestUnder("v7", cm), n.name);
+    } else if (selected !== undefined) {
       // It selected v5 (no domain member): the v5 recompute refuses or differs, and nothing retries v6.
       assert.equal(selected, "v5", n.name);
       const stmtDigest = JSON.parse(n.ext)["com.zer07labs.seam"].commitment_digest;

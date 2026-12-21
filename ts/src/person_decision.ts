@@ -11,8 +11,8 @@
 import { ed25519 } from "@noble/curves/ed25519";
 import { p256 } from "@noble/curves/p256";
 import { sha256 } from "@noble/hashes/sha256";
+import { CommitmentRefusedError } from "./commitment_refused.js";
 import {
-  CommitmentRefusedError,
   P256_AID_PREFIX,
   PERSON_DECISION_DEFAULT_LIFETIME_MS,
   PERSON_DECISION_KIND,
@@ -23,7 +23,7 @@ import {
   type ExplanationEntryInput,
   type VoterPopProof,
 } from "./crypto.js";
-import { compactAnswerFacts, sealableAnswer, type GateAnswerFacts } from "./gate_v2.js";
+import { factsOf } from "./gate_facts.js";
 import { checkSealKind, decodeGateSealBody, type GateSealBody } from "./gate_v3.js";
 import { InvalidDecisionIdError, formatDecisionId, parseDecisionId, type DecisionIdV2 } from "./ids.js";
 
@@ -191,15 +191,6 @@ export type PersonRoute = "person_decided" | null;
 export interface PersonRouteCommitment {
   action: string;
   explanation?: readonly ExplanationEntryInput[] | null;
-}
-
-function factsOf(gate: GateSealBody): GateAnswerFacts | null {
-  try {
-    if (gate.body.status !== "answered") return null;
-    return compactAnswerFacts(sealableAnswer(gate.body));
-  } catch {
-    return null;
-  }
 }
 
 /** What {@link checkPersonRoute} reads as a record's Gate seal body: the exact bytes (a `Uint8Array`, an
