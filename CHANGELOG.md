@@ -16,6 +16,25 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — Python `report_outcome` sends the outcome label fields
+
+`SeamClient.report_outcome` and its async twin take four new keyword-only arguments, the
+`ReportOutcomeRequest` tags 8-11 of the decision lifecycle: `label`, `label_class`, `source_event_id` and
+`decision_context`. Python only in this release.
+
+- **Absent is today's bytes.** Each argument left at `None` stays off the wire, so a call without them sends
+  the same request as before (byte comparison in `python/tests/test_report_outcome_labels.py`).
+- **`label_class` takes the `LabelClass` number or its full enum name** (`"LABEL_CLASS_SETTLED"`).
+- **Checked before any network call** (`TypeError`/`ValueError`, no caller text echoed): `UNSPECIFIED` sent
+  explicitly and an unknown class are refused; `label` is 1-128 characters, none in Unicode category Cc;
+  `source_event_id` is 1-256 UTF-8 bytes; a label is required with `SETTLED`, `PROVISIONAL` and
+  `ADJUDICATION` and refused with `EXECUTION`. With no `label_class` the runtime decides from the domain.
+  `decision_context` is opaque.
+- **The runtime is off by default.** A runtime without the decision lifecycle, or with its
+  `SEAM_OUTCOME_LABELS` switch off, refuses a report that sets any of these fields with `INVALID_ARGUMENT`
+  `GATE_LIFECYCLE_NOT_BUILT`; it never drops them. Runtime 0.242.0 is such a runtime. Labels are accepted
+  only from a runtime that carries seam-runtime#2952, with the switch on, and only on a gated decision.
+
 ## 0.242.2 — 2026-12-15
 
 ### Added — a person's decision (Gate seal kind 6) read in Go, Java, Kotlin and TypeScript

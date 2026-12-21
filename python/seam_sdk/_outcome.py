@@ -10,6 +10,7 @@ must never reach the wire. The one runtime check that needs the sealed record, `
 from __future__ import annotations
 
 import math
+import unicodedata
 import re
 from datetime import datetime, timezone
 from typing import Dict, Mapping, Optional, Tuple, Union
@@ -108,3 +109,112 @@ def check_outcome_fields(
             m[k] = _finite("metrics values", v)
     t = None if observed_at is None else _observed_at_millis(observed_at)
     return r, m, t
+
+
+# learn-from-decisions (decision lifecycle, ``docs/specs/decision-lifecycle-api.v1.md``): the outcome label
+# fields, ``ReportOutcomeRequest`` tags 8-11. The checks mirror the proto's text and the runtime's shape rules
+# (``seamd::outcome_labels::validate``) that need no domain policy. The absent-class case is left to the
+# runtime, because what an absent class means depends on the domain.
+LABEL_MAX = 128
+"""A label is 1-128 Unicode scalar values, none in category Cc."""
+SOURCE_EVENT_ID_MAX = 256
+"""A ``source_event_id`` is 1-256 UTF-8 bytes."""
+
+# ``seam.api.v1.LabelClass`` numbers, by name. Kept in step with the generated enum by
+# ``tests/test_report_outcome_labels.py``. The SDK refuses a number this table does not know.
+_LABEL_CLASSES = {
+    "LABEL_CLASS_UNSPECIFIED": 0,
+    "LABEL_CLASS_SETTLED": 1,
+    "LABEL_CLASS_PROVISIONAL": 2,
+    "LABEL_CLASS_EXECUTION": 3,
+    "LABEL_CLASS_ADJUDICATION": 4,
+}
+_LABEL_CLASS_UNSPECIFIED = 0
+_LABEL_CLASS_EXECUTION = 3
+# Every class but EXECUTION carries a label.
+_LABEL_CLASSES_WITH_LABEL = frozenset({1, 2, 4})
+
+LabelClassArg = Union[int, str]
+
+
+def _label_class_number(label_class: LabelClassArg) -> int:
+    if isinstance(label_class, bool):
+        raise TypeError("label_class must be a LabelClass number or name, got bool")
+    if isinstance(label_class, int):
+        n = label_class
+        if n not in _LABEL_CLASSES.values():
+            raise ValueError(
+                "label_class is not a known LabelClass number; the runtime refuses it with INVALID_ARGUMENT"
+            )
+    elif isinstance(label_class, str):
+        if label_class not in _LABEL_CLASSES:
+            # Not echoed: caller text.
+            raise ValueError(
+                "label_class is not a LabelClass name (LABEL_CLASS_SETTLED, LABEL_CLASS_PROVISIONAL, "
+                "LABEL_CLASS_EXECUTION or LABEL_CLASS_ADJUDICATION)"
+            )
+        n = _LABEL_CLASSES[label_class]
+    else:
+        raise TypeError(
+            f"label_class must be a LabelClass number or name, got {type(label_class).__name__}"
+        )
+    if n == _LABEL_CLASS_UNSPECIFIED:
+        raise ValueError(
+            "label_class UNSPECIFIED sent explicitly is refused by the runtime; leave label_class "
+            "unset (None) instead"
+        )
+    return n
+
+
+def _utf8(name: str, v: object) -> bytes:
+    if not isinstance(v, str):
+        raise TypeError(f"{name} must be a str, got {type(v).__name__}")
+    try:
+        return v.encode("utf-8")
+    except UnicodeEncodeError:
+        # A lone surrogate is not a Unicode scalar value and cannot go on the wire.
+        raise ValueError(f"{name} must be valid Unicode (no lone surrogates)") from None
+
+
+def check_label_fields(
+    label: Optional[str],
+    label_class: Optional[LabelClassArg],
+    source_event_id: Optional[str],
+    decision_context: Optional[str],
+) -> Tuple[Optional[str], Optional[int], Optional[str], Optional[str]]:
+    """Validate the outcome label fields and return ``(label, label_class_number, source_event_id,
+    decision_context)`` ready for the request. ``None`` leaves a field absent. ``label_class`` is a
+    ``seam.api.v1.LabelClass`` number or its full enum name (``"LABEL_CLASS_SETTLED"``). No caller text is
+    echoed in an error."""
+    n = None if label_class is None else _label_class_number(label_class)
+    if label is not None:
+        _utf8("label", label)
+        if not 1 <= len(label) <= LABEL_MAX or any(
+            unicodedata.category(ch) == "Cc" for ch in label
+        ):
+            raise ValueError(
+                f"label must be 1-{LABEL_MAX} characters with no control character (category Cc); "
+                "the runtime refuses it with INVALID_ARGUMENT"
+            )
+    if n == _LABEL_CLASS_EXECUTION and label is not None:
+        raise ValueError(
+            "an EXECUTION outcome carries no label (label_class=EXECUTION with a label)"
+        )
+    if n in _LABEL_CLASSES_WITH_LABEL and label is None:
+        raise ValueError(
+            "label is required with label_class SETTLED, PROVISIONAL and ADJUDICATION"
+        )
+    if (
+        source_event_id is not None
+        and not 1
+        <= len(_utf8("source_event_id", source_event_id))
+        <= SOURCE_EVENT_ID_MAX
+    ):
+        raise ValueError(
+            f"source_event_id must be 1-{SOURCE_EVENT_ID_MAX} UTF-8 bytes; "
+            "the runtime refuses it with INVALID_ARGUMENT"
+        )
+    if decision_context is not None:
+        # Opaque: only that it can go on the wire as a proto string.
+        _utf8("decision_context", decision_context)
+    return label, n, source_event_id, decision_context

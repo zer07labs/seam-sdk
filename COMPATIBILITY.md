@@ -302,6 +302,13 @@ while runtime 0.243.0 (seam-runtime#2667) is unreleased. 0.242.1 is reserved her
 release must be 0.243.0 or later. Kind 6 records exist only from a runtime that carries seam-runtime#2816;
 an older runtime never seals one.
 
+**SDK 0.242.3 pairs with runtime 0.242.0** (if it is dispatched directly, like 0.242.1 and 0.242.2).
+It adds the outcome label arguments to Python `report_outcome` (`label`, `label_class`, `source_event_id`,
+`decision_context`). Runtime 0.242.0 refuses a report that sets any of them with `INVALID_ARGUMENT`
+`GATE_LIFECYCLE_NOT_BUILT`; a call without them is byte-identical to 0.242.2. Labels are accepted only from a
+runtime that carries seam-runtime#2952 with `SEAM_OUTCOME_LABELS=on`. 0.242.3 would be reserved here, so the
+runtime's next release must be 0.243.0 or later.
+
 **Runtime 0.86.0 adopts MACP semantics rev 5 (MACP 0.14.1) for new sessions** (seam-runtime#1703).
 The sealed `SessionStart` bytes of new sessions differ; records sealed earlier still verify. No API,
 status or reason code changes, so no SDK change is needed. AITP 0.25.1 in the same train changes no
@@ -452,7 +459,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3231-3258`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3250-3277`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was
@@ -921,7 +928,7 @@ so it cannot reach the taxonomy. Use `canonicalize_tool_input()`
 
 ### `canonical=` hands you the derivation, and the responsibility with it
 
-`authorize(canonical=…)` (`python/seam_sdk/client.py:512`, `python/seam_sdk/aio.py:260`; `opts.canonical`
+`authorize(canonical=…)` (`python/seam_sdk/client.py:518`, `python/seam_sdk/aio.py:260`; `opts.canonical`
 in TypeScript, `ts/src/client.ts:1340`) is additive and keyword-only. The SDK does **not** verify the
 bytes — re-deriving to check would reinstate the second derivation the parameter exists to remove.
 So two things become possible that were not:
