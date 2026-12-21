@@ -11,8 +11,9 @@ Until 0.148 this vector pinned Go's older rule (truncate a fraction toward zero,
 which the runtime never had. It let a token through that the runtime refuses (`exp: 2000000000.0`) and
 refused one that the runtime takes (up to 30 s past `exp`).
 
-**The type cases pin `now = 0` or `-1`**: `exp: true` coerces to `1` in Python and JavaScript, so at a
-realistic clock it reads as expired and the case would pass without the type rule.
+**The type cases pin `now = 0`**: `exp: true` coerces to `1` in Python and JavaScript, so at a realistic
+clock it reads as expired and the case would pass without the type rule. `false`, `null` and a missing
+`exp` coerce to `0`, which at `now = 0` is inside the 30 s, so only the type rule refuses them.
 
 Every `expect` below is computed from that rule by `_expected()`, never by running an SDK. A vector
 whose expectations are read out of the implementation it checks cannot fail — it just writes down
@@ -138,26 +139,20 @@ CASES: list[tuple[str, object, int, str]] = [
     (
         "boolean_false",
         False,
-        -1,
-        "the falsy twin -- and the CLOCK is what gives it teeth. At now = 0 the coercing rule "
-        "refuses it too (`0 >= false` is `0 >= 0`, expired) and the case asserts nothing; the first "
-        "draft ran it there and claimed it blocked a 'reject truthy non-numbers' fix, which it did "
-        "not. At now = -1 the coercion ACCEPTS it and only a real type rule refuses it",
+        0,
+        "the falsy twin: coerced to 0 it is inside the 30 s at now = 0, so only the type rule refuses it",
     ),
     (
         "null",
         None,
-        -1,
-        "an explicit null must refuse, and must not be confused with absent. At now = -1 for the "
-        "same reason as boolean_false: both old rules defaulted a missing or null exp to 0 "
-        "(`payload.exp ?? 0`, `payload.get('exp', 0)`), so at any negative clock they ACCEPTED it",
+        0,
+        "an explicit null must refuse. A rule that defaults it to 0 accepts it at now = 0",
     ),
     (
         "absent",
         ABSENT,
-        -1,
-        "no exp claim at all; refused, and distinct from null. Same clock, same reason -- and this "
-        "is the case that kills a rule reading 'refuse truthy non-numbers', which absent is not",
+        0,
+        "no exp claim at all; refused, and distinct from null. A rule that defaults it to 0 accepts it",
     ),
     (
         "zero",

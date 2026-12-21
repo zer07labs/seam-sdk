@@ -57,7 +57,7 @@ costs you.
 - **Commitment proofs.** `gate_v2`, `env` and `explanation_digest` are required on a v7 proof, and `env` must be
   the environment the decision id names. A REST proof carries `selection` as an object, an evidence bundle as
   lowercase hex.
-- **One written form.** Doubled JSON names, uppercase or padded encodings and rounded numbers are refused.
+- **One written form.** Doubled JSON names, uppercase or padded encodings and rounded integers are refused.
 - **Strict Ed25519.** Commitment and voter signatures are checked strictly, as in the runtime. Go, Java and
   Kotlin now also check the voter records of v5 and v6 tokens.
 - **New names.** TypeScript exports `TCT_VER`, `TCT_CLOCK_SKEW_S` and `ed25519VerifyStrict`. Java

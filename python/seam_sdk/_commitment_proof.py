@@ -34,6 +34,7 @@ from .crypto import (
     _COMMITMENT_VERSIONS,
     _select_statement_version,
     _selection_block,
+    _check_json,
     _strict_json,
     _tct_commitment_digest,
     _tct_envelope,
@@ -440,8 +441,18 @@ def _verify_commitment_proof(
             proof = _strict_json(proof)
         except ValueError as e:
             raise _malformed(str(e)) from None
+    elif isinstance(proof, dict):
+        try:
+            _check_json(proof, 0)  # what the text form is held to: depth and strings
+        except ValueError as e:
+            raise _malformed(str(e)) from None
     if not isinstance(proof, dict):
         raise _malformed("the proof is not an object")
+    if "record_export" in proof:
+        raise CommitmentProofRefused(
+            "record_export",
+            "a single-record export, which this reader does not read",
+        )
     if now_s is not None and (isinstance(now_s, bool) or not isinstance(now_s, int)):
         raise _malformed("now_s is not an integer")
     root = (

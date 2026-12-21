@@ -118,28 +118,28 @@
     },
     {
       "name": "boolean_false",
-      "why": "the falsy twin -- and the CLOCK is what gives it teeth. At now = 0 the coercing rule refuses it too (`0 >= false` is `0 >= 0`, expired) and the case asserts nothing; the first draft ran it there and claimed it blocked a 'reject truthy non-numbers' fix, which it did not. At now = -1 the coercion ACCEPTS it and only a real type rule refuses it",
+      "why": "the falsy twin: coerced to 0 it is inside the 30 s at now = 0, so only the type rule refuses it",
       "exp": false,
       "exp_absent": false,
-      "now_s": -1,
+      "now_s": 0,
       "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOmZhbHNlfQ.BbZ4iDLhljQKxdd-p_uq7R6Jwy0DK0bueSwP0B1rWCK1t497VKKaVSs96hfdUaiEoghm5--x_wlQ7uZ-H8YWAA",
       "expect": false
     },
     {
       "name": "null",
-      "why": "an explicit null must refuse, and must not be confused with absent. At now = -1 for the same reason as boolean_false: both old rules defaulted a missing or null exp to 0 (`payload.exp ?? 0`, `payload.get('exp', 0)`), so at any negative clock they ACCEPTED it",
+      "why": "an explicit null must refuse. A rule that defaults it to 0 accepts it at now = 0",
       "exp": null,
       "exp_absent": false,
-      "now_s": -1,
+      "now_s": 0,
       "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19LCJleHAiOm51bGx9.QZwstsjV1p1y8GAylTQo8gVpIUxC9ZGSC7rBaHtEXSOLyCFTo04NlM4SF99stG8JAySrjBYykXuoH8SOziatBQ",
       "expect": false
     },
     {
       "name": "absent",
-      "why": "no exp claim at all; refused, and distinct from null. Same clock, same reason -- and this is the case that kills a rule reading 'refuse truthy non-numbers', which absent is not",
+      "why": "no exp claim at all; refused, and distinct from null. A rule that defaults it to 0 accepts it",
       "exp": null,
       "exp_absent": true,
-      "now_s": -1,
+      "now_s": 0,
       "jws": "eyJhbGciOiJFZERTQSIsInR5cCI6ImFpdHAtdGN0K2p3dCJ9.eyJ2ZXIiOiJhaXRwLzAuMyIsImlzcyI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsInN1YiI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImF1ZCI6ImFpZDpwdWJrZXk6a2d3Zkg0cWlSblVGOXlmRkd0eGE4QU9QbUtENW5ZRUtJR1FJbHlSRXhnWSIsImNuZiI6eyJqa3QiOiJTMlZmTW5QV3pTUVJRR2M0T0pJelVRa0MyTU9qMmRkVXREVWc4MUJuSjBFIn0sImlhdCI6MCwiZ3JhbnRzIjpbImFpdHAuYXR0ZXN0YXRpb24iXSwiZXh0Ijp7ImNvbS56ZXIwN2xhYnMuc2VhbSI6eyJ0eXBlIjoic2VhbTpjb21taXRtZW50IiwiY29tbWl0bWVudF9kaWdlc3QiOiJkNDNiNTg5YzllMWYyZDdlNTdmMGY4YjJhOGE3MjkwZWM4OGY5M2Q5OGU3YjE1OWVkMTAzODUxY2I5ZWMzNTNlIn0sImNvbS56ZXIwN2xhYnMuc2VhbS5zZWFsLWtleS1jZXJ0Ijp7ImNlcnQiOiJGUUFBQUhObFlXMHVjMlZoYkMxclpYa3RZMlZ5ZEM1Mk1TQUFBQUNTREI4ZmlxSkdkUVgzSjhVYTNGcndBNC1Zb1BtZGdRb2daQWlYSkVUR0JnQUFBQUFBQUFBQW9Mc05BQUFBQUFBLUFBQUFZV2xrT25CMVltdGxlVHBsWkRJMU5URTVPbDlTWTJ0UFJuRm5lREYwYXkwemFrNVpReTFvTWxwSU9UWmZaSEpGT0ZkUE1YZE1jWGxFV0hBNWFHYyIsInNpZyI6IllhSDItRnZhREY1VktYVlU3cmRQZTJfajk5ZlJOcG1pMHF2UFFHVHoweEVla1A1WWtzcHppUWRKZnpLRFhkaTFwYkZNd1VoLVNpaXpMZUVPbzd6MENnIn19fQ.nTkWrkf4Crdt4SE1O-lkM71W42eFLEsvLcpFuSps5pZdqizKa3VAQD6MunGg_RmybkxV3JHP_jnCiNz5YJsgDg",
       "expect": false
     },

@@ -194,6 +194,8 @@ public final class CommitmentProof {
       String issuerAid, String proofJson, String decisionId, String namespace, long nowS) {
     if (!SeamCrypto.isStrictJson(proofJson)) throw malformed();
     JsonObject root = object(JsonParser.parseString(proofJson));
+    // A single-record export, which this reader does not read.
+    if (root.has("record_export")) throw refused("record_export");
     if (root.get("commitment") instanceof JsonObject inner) {
       JsonElement named = member(root, "issuer_aid");
       if (named != null && !(isString(named) && named.getAsString().equals(issuerAid))) {

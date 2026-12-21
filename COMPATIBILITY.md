@@ -1280,7 +1280,7 @@ now gets a refusal.
 | `selection` in the other document's form | refused: a REST proof carries an object, a bundle carries lowercase hex |
 | the same member twice in one JSON object | refused |
 | uppercase hex, padded base64url, whitespace inside either | refused |
-| a number that would have to be rounded | refused |
+| a whole-number field written as `1.0`, `1e3` or beyond 64 bits | refused |
 | a signature or a key that only the loose Ed25519 check accepts | refused |
 | v5 or v6 voter records that do not verify | refused |
 
@@ -1288,6 +1288,8 @@ now gets a refusal.
 unchanged still verifies. If you rebuild a proof yourself, keep `explanation_digest` and write hex in lowercase.
 In TypeScript, pass the proof as text or bytes where you can: once it is parsed, a doubled name and `1.0` are
 no longer visible.
+Java and Kotlin also refuse a number written with more than about 1,000 characters; the other readers take it.
+A single-record export (`record_export`) is read by the Rust verifier only.
 
 ## Changing this document
 

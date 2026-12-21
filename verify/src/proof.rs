@@ -626,12 +626,19 @@ fn verify_proof(
                 .governing_doc_sha256
                 .as_deref()
                 .map(|d| d.try_into().expect("checked to be 32 bytes"));
-            let run = served_commitment_trailers(gate_v1.as_deref(), doc.as_ref(), env.as_deref())
-                .map_err(|r| {
-                    failed(format!(
-                        "the Gate block / env cannot be a sealed record's: {r}"
-                    ))
-                })?;
+            // v5 frames neither a Gate body nor an env. When one is there the run carries it, and the v5
+            // trailer rules refuse it.
+            let run =
+                if version == CommitmentDigestVersion::V5 && gate_v1.is_none() && env.is_none() {
+                    Vec::new()
+                } else {
+                    served_commitment_trailers(gate_v1.as_deref(), doc.as_ref(), env.as_deref())
+                        .map_err(|r| {
+                            failed(format!(
+                                "the Gate block / env cannot be a sealed record's: {r}"
+                            ))
+                        })?
+                };
             (None, None, run)
         }
     };

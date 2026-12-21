@@ -198,6 +198,9 @@ func parseCommitmentProof(issuerAID string, proof []byte) (parsedProof, error) {
 	if !ok {
 		return out, proofRefused("proof_malformed")
 	}
+	if _, ok := root["record_export"]; ok { // a single-record export, which this reader does not read
+		return out, proofRefused("record_export")
+	}
 	if inner, ok := jsonObject(root["commitment"]); ok {
 		if named, ok := present(root, "issuer_aid"); ok {
 			var s string

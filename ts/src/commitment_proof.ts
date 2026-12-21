@@ -254,6 +254,8 @@ function check(issuerAid: string, proof: unknown, opts: CommitmentProofOptions):
   if (!isJsonObject(proof)) return malformed("the proof is not an object");
   const { decisionId = null, nowS = null } = opts;
   if (nowS !== null && !Number.isInteger(nowS)) malformed("nowS");
+  // A single-record export, which this reader does not read.
+  if (Object.hasOwn(proof, "record_export")) throw new CommitmentProofRefusedError("record_export");
   let root = proof;
   if (isJsonObject(proof.commitment)) {
     if (!absent(proof.issuer_aid) && proof.issuer_aid !== issuerAid) throw new CommitmentProofRefusedError("issuer_mismatch");

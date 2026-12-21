@@ -38,3 +38,12 @@ def test_every_case_gets_the_result_every_language_gives_it(case):
     with pytest.raises(CommitmentProofRefused) as refused:
         verify_commitment_proof(issuer, proof, **ask)
     assert refused.value.rule == case["expect"]
+
+
+def test_a_parsed_proof_is_held_to_the_same_depth_as_its_text():
+    deep: dict = {}
+    for _ in range(127):
+        deep = {"x": deep}
+    with pytest.raises(CommitmentProofRefused) as e:
+        verify_commitment_proof("aid:x", deep)
+    assert e.value.rule == "proof_malformed" and "nested" in str(e.value)

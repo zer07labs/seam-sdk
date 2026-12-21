@@ -65,6 +65,8 @@ object CommitmentProof {
     ): CommitmentProofReport {
         if (!SeamCrypto.isStrictJson(proof)) throw malformed()
         val outer = JsonParser.parseString(proof) as? JsonObject ?: throw malformed()
+        // A single-record export, which this reader does not read.
+        if (outer.has("record_export")) throw CommitmentProofRefused("record_export")
         val root = outer["commitment"] as? JsonObject
         if (root != null) {
             val named = outer.given("issuer_aid")
