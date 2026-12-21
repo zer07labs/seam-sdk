@@ -58,6 +58,7 @@ SeamCoordination/PrepareDecision
 SeamCoordination/ReplayDecision
 SeamCoordination/ReportOutcome
 SeamCoordination/RunDecision
+SeamCoordination/RunDecisions
 SeamCoordination/SessionStatus
 SeamCoordination/SubmitApprovalRequest
 SeamCoordination/SubmitBallot

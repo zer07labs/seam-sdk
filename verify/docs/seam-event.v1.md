@@ -1,4 +1,11 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 1a98cc4e0 on runtime main (refreshed 2026-12-15).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 1e61e1b0d on runtime main (refreshed 2026-12-21).
+     seam-runtime#2934, #2952 and #2973 merged: a re-drive appends its wrappers 128 per transaction and a failed
+     transaction answers UNAVAILABLE naming what was re-driven; the `LearningOutcome` label fields (tags 8-14) are
+     produced behind SEAM_OUTCOME_LABELS (off by default); a retention purge batch is one audit entry with id
+     `crypto-shred-batch:<tenant>:<64 hex>` whose `subject` lists up to 256 decision ids, one a line. Text only for
+     seam-verify: it frames `subject` and `session_id` as given (no generated-type or wire change).
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 1a98cc4e0 on runtime main (refreshed 2026-12-15).
      seam-runtime#2821 merged: the outbox `seq` (3), `tenant_seq` (25), `chain` (29, `ChainRef`) and
      `EventRedriven.original_seq` (3) are deleted from the event wire and reserved; a consumer positions and
      dedups by `chain_locator` (34) and `event_id`. seam-verify drops them in the same PR (0.18.0).
@@ -321,7 +328,8 @@ the audit head it extends, plus `digest`/`checksum` per §A) and the envelope `d
 the synthetic chain id (e.g. `admit-reject:<session_id>`, `scope-deny:<session_id>`). Since SB-P6.5d the denial
 ids carry a nonce (`admit-reject:<session_id>:<32 hex>`, `scope-deny:<session_id>:<32 hex>`,
 `policy-deny:<session_id>:<ULID>`, `boundary:<session_id>:<field>:<millis>:<32 hex>`), a coalesced refusal window is
-`coalesced:<tenant>:<window_ms>:<32 hex>`, and these entries reach the outbox only as derived events (below).
+`coalesced:<tenant>:<window_ms>:<32 hex>`, a retention purge batch is `crypto-shred-batch:<tenant>:<64 hex>`, and these
+entries reach the outbox only as derived events (below).
 
 > **Exception — the chain anchor.** One `AUDIT_ENTRY` variant, `action: "chain_anchor"`, is emitted
 > **off-chain** (empty `prev_checksum`, no `digest`/`checksum`) — it *records* a chain head for the
@@ -362,7 +370,9 @@ destroy and GDPR entries are still chained `AUDIT_ENTRY` events as described abo
   so a derived event is **tenant-scoped**, and a namespace-filtered read (a connector route, `/v1/threat-signals`
   with `namespaces`) does not match it; filter derived audit by tenant. `occurred_at` is the entry's
   `occurred_at_ms`; the payload is the entry's `{action, subject, reason, actor}`. A coalesced refusal window
-  (`audit.refusals_coalesced`) is one event, its count in `reason`. `reason` is display text: its format is not a contract, and a consumer needing the count as data waits for a typed field (a proto change).
+  (`audit.refusals_coalesced`) is one event, its count in `reason`. A retention purge batch (`crypto_shred_purge`, id
+`crypto-shred-batch:`) is one event for up to 256 purged decisions: its `subject` lists their decision ids, one a line
+(`\n`), where a one-record `crypto-shred:<id>` entry's `subject` is that one id. `reason` is display text: its format is not a contract, and a consumer needing the count as data waits for a typed field (a proto change).
 - **`session_id`** is set only when the entry id has one of these exact grammars, and is absent otherwise (never
   `""`): `admit-reject:{sid}:{nonce}` and `scope-deny:{sid}:{nonce}` (nonce = 32 lowercase hex);
   `policy-deny:{sid}:{refusal}` (refusal = a 26-character Crockford base32 ULID);
@@ -1125,7 +1135,7 @@ LearningOutcome {                          // payload at SeamEvent tag 15
   metrics:            map<string, double>  // tag 5, empty = absent; encoded in ascending key order
   observed_at_millis: uint64?              // tag 6, SOURCE-EVENT time, ms since the Unix epoch
   reporter_class:     string?              // tag 7, runtime-stamped; closed set below
-  // L0.5c decision lifecycle (tags 8-14) — CONTRACT ONLY, no producer yet; see below.
+  // L0.5c decision lifecycle (tags 8-14) — produced only behind SEAM_OUTCOME_LABELS (off by default); see below.
   label:              string?              // tag 8, one of the domain's options; absent for EXECUTION
   label_class:        int32?               // tag 9, 1 SETTLED, 2 PROVISIONAL, 3 EXECUTION, 4 ADJUDICATION
   source_event_id:    string?              // tag 10, the reporter's id for the observation
@@ -1136,11 +1146,13 @@ LearningOutcome {                          // payload at SeamEvent tag 15
 }
 ```
 
-**Decision-lifecycle label fields (`LearningOutcome` tags 8-14, L0.5c — contract only).** Allocated so
-consumers mirror them before L1 emits them; **no runtime in this release produces them**, because the
-runtime refuses a `ReportOutcome` that sets a label (`GATE_LIFECYCLE_NOT_BUILT`,
-[`decision-lifecycle-api.v1.md`](decision-lifecycle-api.v1.md)). The corpus case
-`learning_outcome_labels` sets every one. Rules:
+**Decision-lifecycle label fields (`LearningOutcome` tags 8-14, L0.5c).** Allocated so consumers mirror them
+before the runtime emits them. **A runtime produces them only with the `SEAM_OUTCOME_LABELS` switch on** (off by
+default; [`decision-lifecycle-api.v1.md`](decision-lifecycle-api.v1.md) §"Outcome labels"). Off, it refuses a
+`ReportOutcome` that sets a label (`GATE_LIFECYCLE_NOT_BUILT`) and emits none of them. On, the outcome of a gated
+decision carries `decided_day`, `gate_arm` and `received_at_ms`, plus the label fields when the report carried
+them; an ungated decision's outcome carries none. No encoding changes: the corpus case `learning_outcome_labels`
+sets every one. Rules:
 
 - The closed sets are `int32` numbers, numbered as their `seam.api.v1` twins (`LabelClass`,
   `LabelProvenance`). The runtime and the JSON projection carry the **number** verbatim, not a name, and an
@@ -1386,7 +1398,7 @@ Migration 0082 (SB-F3) does it once for every tenant. Afterwards the tenant's ch
   - `reset_at` is the deletion time, in ms.
 - **Producer rules.**
   1. The marker is written in the same transaction as the deletion, under the stream lock, so the two commit
-     together. The cell's `tenant_reset_epoch` row holds the epoch.
+     together.
   2. The marker is the tenant's first event after the deletion, in outbox order.
   3. One marker per reset tenant that had at least one event (the cell's per-tenant counter row names it); a
      tenant with no event has nothing to reset and gets none.
@@ -1706,7 +1718,11 @@ RedriveOutcome       { …; optional seam.event.v1.ChainLocator locator = 5; }
   (absent = one), at most 1000 positions. The locator's tenant must be the request's `tenant`, and `to_flow_seq` without `from_locator` or below its `flow_seq` is refused: all
   `INVALID_ARGUMENT`. Each found event is wrapped in `EVENT_REDRIVEN` (tag 26) and appended to the outbox as an
   advisory row, which the publisher ships. A position above the chain's projected
-  watermark, or never sealed, is `not_found`. Outcomes are in `flow_seq` order, each with `locator`. Statuses are `redriven`, `not_found`, `not_redrivable` and `event_id_mismatch`. Advisory events are not redrivable, so an advisory DLQ letter from a Raft cell is replayed from the topic, not the runtime.
+  watermark, or never sealed, is `not_found`. Outcomes are in `flow_seq` order, each with `locator`. Statuses are `redriven`, `not_found`, `not_redrivable` and `event_id_mismatch`. The wrappers are appended 128 per transaction. The first failed transaction ends the call with `UNAVAILABLE` (HTTP 503), also when
+  earlier ones were appended; its text names the `flow_seq` ranges that were re-driven and those not confirmed, so the
+  operator goes on with the rest. A refusal before anything was appended keeps its own answer (a tenant being moved:
+  `TENANT_MOVING`). **Known limit:** a call repeated after its answer was lost appends every wrapper again; consumers
+  dedup on the inner `event_id`, so this costs rows and never a wrong delivery. Advisory events are not redrivable, so an advisory DLQ letter from a Raft cell is replayed from the topic, not the runtime.
 - **HTTP scope (C4).** `GET /v1/events` on a Raft cell reads the sealed events page by page: at most 1 000 per page,
   tenant-scoped under a tenant-bound token. The response header `x-seam-events-next-cursor` carries an **opaque**
   cursor, present iff the read is not complete; the client sends it back as `?cursor=` for the next page and stops

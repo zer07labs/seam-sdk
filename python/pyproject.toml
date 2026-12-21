@@ -59,7 +59,10 @@ dependencies = [
     # Raised 7.36.1 -> 7.36.2 by the regeneration that added `SeamAuthorization.GetEscalation`
     # (runtime #517): buf's remote plugin emitted 7.36.2 gencode. Same asymmetry as the 7.36.0 ->
     # 7.36.1 bump above — the contract change is unrelated to protobuf's own release cadence.
-    "protobuf>=7.37.0,<8",
+    #
+    # Raised 7.37.0 -> 7.37.1 on 2026-12-21 by the regeneration that took `SeamCoordination.RunDecisions`
+    # (seam-runtime#2823): buf's remote plugin emitted 7.37.1 gencode. Same asymmetry again.
+    "protobuf>=7.37.1,<8",
     "cryptography>=42",
 ]
 
