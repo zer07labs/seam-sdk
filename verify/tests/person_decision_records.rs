@@ -622,9 +622,8 @@ fn an_explore_prepared_record_with_an_action_is_refused_by_every_reader() {
     assert!(e.to_string().contains(RULE), "{e}");
     let e = verify_record_v7_sealed_for(issuer, &rec, Some("live"), now(&v), &id, sealed_at_ms)
         .unwrap_err();
-    assert!(e.contains(RULE), "{e}");
+    assert!(e.contains(RULE));
     let bytes = |k: &str| member_bytes(&doc["record_export"][k]);
-    let e = verify_record_entry_v7(issuer, &bytes("entry"), &bytes("seal_key_cert"), now(&v))
-        .unwrap_err();
-    assert_eq!(e.code(), RULE);
+    let refused = verify_record_entry_v7(issuer, &bytes("entry"), &bytes("seal_key_cert"), now(&v));
+    assert!(matches!(refused, Err(e) if e.code() == RULE));
 }

@@ -1,12 +1,9 @@
 <!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 1e61e1b0d on runtime main (refreshed 2026-12-21).
-     seam-runtime#2973 merged: a retention purge batch is one crypto_shred_purge entry, id
-     crypto-shred-batch:<tenant>:<64 hex>, whose subject lists up to 256 decision ids, one a line. Text only for this
-     repo's clients (no generated-type change).
-     Prior pin, kept for history:
-     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 07633ef52 on runtime main (refreshed 2026-12-20).
-     seam-runtime#2952 merged: a runtime produces the LearningOutcome label fields (tags 8-14) only with
-     SEAM_OUTCOME_LABELS on (off by default). Also picks up the redrive batching text. No encoding changes; text
-     only for this repo's clients (no generated-type change).
+     seam-runtime#2934, #2952 and #2973 merged: a re-drive appends its wrappers 128 per transaction and a failed
+     transaction answers UNAVAILABLE naming what was re-driven; the `LearningOutcome` label fields (tags 8-14) are
+     produced behind SEAM_OUTCOME_LABELS (off by default); a retention purge batch is one audit entry with id
+     `crypto-shred-batch:<tenant>:<64 hex>` whose `subject` lists up to 256 decision ids, one a line. Text only for
+     seam-verify: it frames `subject` and `session_id` as given (no generated-type or wire change).
      Prior pin, kept for history:
      Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 1a98cc4e0 on runtime main (refreshed 2026-12-15).
      seam-runtime#2821 merged: the outbox `seq` (3), `tenant_seq` (25), `chain` (29, `ChainRef`) and
