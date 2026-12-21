@@ -106,7 +106,7 @@ LANGUAGES = (
 )
 
 _RUST_TESTS = re.compile(
-    r"^#\[cfg\(test\)\]\n(?:#\[.*\]\n)*mod \w+ \{\n.*?^\}", re.M | re.S
+    r"^#\[cfg\(test\)\]\n(?:#\[[^\n]*\]\n)*mod \w+ \{\n.*?^\}", re.M | re.S
 )
 _COMMENT = re.compile(r"^\s*(?://|/\*|\*|#(?!\[)).*$", re.M)
 

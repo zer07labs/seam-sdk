@@ -7,6 +7,7 @@ Run: `python -m pytest scripts/test_strict_ed25519_gate.py -q`
 
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import subprocess
 import sys
@@ -107,6 +108,27 @@ def test_a_test_module_and_a_comment_are_not_read(tree: Path):
     file.write_text(text + extra, encoding="utf-8")
     done = _run(tree)
     assert done.returncode == 0, done.stderr
+
+
+def test_many_attributes_before_no_module_read_in_linear_time():
+    # CodeQL (py/redos): `(?:#\[.*\]\n)*` under re.S could take each attribute line two ways.
+    spec = importlib.util.spec_from_file_location("check_strict_ed25519", SCRIPT)
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    text = "#[cfg(test)]\n" + "#[a]\n" * 40 + "fn f() {}\n"
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, check_strict_ed25519 as g; g._RUST_TESTS.sub(g._blank, sys.argv[1])",
+            text,
+        ],
+        cwd=SCRIPT.parent,
+        timeout=10,
+        capture_output=True,
+    )
+    assert done.returncode == 0, done.stderr
+    assert gate._RUST_TESTS.sub(gate._blank, text) == text
 
 
 def test_ci_runs_the_check_and_this_file():
