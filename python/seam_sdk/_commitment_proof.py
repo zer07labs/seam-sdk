@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional
 
+from . import crypto as _crypto
 from ._gate_v3 import check_seal_kind, decode_gate_seal_body
 from ._person_decision import PersonRouteRefused, _facts_of, check_person_route
 from .crypto import (
@@ -225,6 +226,87 @@ def _names_decision(decision_id: str, iat: int, jti: Any) -> bool:
     return False
 
 
+def _check_content(
+    version: str,
+    c: dict,
+    issuer_aid: str,
+    bound: Optional[str],
+    *,
+    decision: Optional[tuple[str, str]] = None,
+    namespace: Optional[str] = None,
+) -> tuple[Any, Optional[str]]:
+    """What is checked on a commitment once its signed digest matches: the voter records, the seal kind
+    against its Gate block, the person-decision reader rule and the selection. Returns the decoded v7 Gate
+    body (``None`` under v5/v6) and the route. ``bound`` is a decision id the signed token names;
+    ``decision`` is the ``(tenant, session_id)`` a caller asked for, which must be ``bound``'s own."""
+    try:
+        parsed = None if bound is None else parse_decision_id(bound)
+    except InvalidDecisionIdError:
+        parsed = None
+    session = (
+        (parsed.tenant, parsed.session_id) if isinstance(parsed, DecisionIdV2) else None
+    )
+    if decision is not None:
+        if session is not None and session != tuple(decision):
+            raise CommitmentProofRefused("WrongDecision")
+        session = tuple(decision)
+
+    entries = c["explanation"]
+    # A person_decision record's session is the reader rule's to check (content_mismatch), below.
+    failure = _commitment_voters_failure(
+        entries, issuer_aid, session, True, bind_person_to_decision=False
+    )
+    if failure is not None:
+        raise CommitmentProofRefused(failure)
+
+    gate = None
+    if version == "v7":
+        gate = decode_gate_seal_body(c["gate_v2"])
+        kind = gate.seal_kind
+        # Kind 6 is cross-checked inside the reader rule; the others here, when the block reads.
+        if bound is not None and kind not in (None, "person_decided"):
+            facts = _facts_of(gate)
+            if facts is not None:
+                try:
+                    check_seal_kind(kind, bound, gate.unit_ref, c["action"], facts)
+                except CommitmentRefused as e:
+                    raise CommitmentProofRefused(e.rule) from None
+    try:
+        route = check_person_route(gate, c, bound, namespace=namespace)
+    except PersonRouteRefused as e:
+        raise CommitmentProofRefused(e.rule) from None
+
+    blk = _selection_block(c) if c.get("selection") is not None else None
+    if blk is not None:
+        res = verify_selection(blk, entries, c["action"])
+        if not res.ok:
+            raise CommitmentProofRefused(res.result)
+    return gate, route
+
+
+def _verify_v7_statement(
+    digest: str,
+    commitment: dict,
+    issuer_aid: str,
+    decision: Optional[tuple[str, str]],
+    decision_id: Optional[str],
+    iat: int,
+    jti: Any,
+) -> bool:
+    """:func:`verify_tct`'s v7 half, by this reader's own checks. Refuses by raising or ``False``."""
+    # Entries left out are the empty explanation, so a person_decision entry cannot be stripped.
+    c = {**commitment, "explanation": commitment.get("explanation") or []}
+    if digest != _tct_commitment_digest("v7", c, person_reader=True):
+        return False
+    if decision_id is not None and not _names_decision(decision_id, iat, jti):
+        return False
+    _check_content("v7", c, issuer_aid, decision_id, decision=decision)
+    return True
+
+
+_crypto._verify_v7_statement = _verify_v7_statement
+
+
 def verify_commitment_proof(
     issuer_aid: str,
     proof: dict,
@@ -327,46 +409,10 @@ def _verify_commitment_proof(
                 "the record's signed token does not name this decision",
             )
         bound = decision_id
-    try:
-        parsed = None if bound is None else parse_decision_id(bound)
-    except InvalidDecisionIdError:
-        parsed = None
-    session = (
-        (parsed.tenant, parsed.session_id) if isinstance(parsed, DecisionIdV2) else None
-    )
+    gate, route = _check_content(version, c, issuer_aid, bound, namespace=namespace)
 
     entries = c["explanation"]
-    # A person_decision record's session is the reader rule's to check (content_mismatch), below.
-    failure = _commitment_voters_failure(
-        entries, issuer_aid, session, True, bind_person_to_decision=False
-    )
-    if failure is not None:
-        raise CommitmentProofRefused(failure)
     voters = sum(1 for e in entries if e.get("voter_verification") is not None)
-
-    gate = None
-    if version == "v7":
-        gate = decode_gate_seal_body(c["gate_v2"])
-        kind = gate.seal_kind
-        # Kind 6 is cross-checked inside the reader rule; the others here, when the block reads.
-        if bound is not None and kind not in (None, "person_decided"):
-            facts = _facts_of(gate)
-            if facts is not None:
-                try:
-                    check_seal_kind(kind, bound, gate.unit_ref, c["action"], facts)
-                except CommitmentRefused as e:
-                    raise CommitmentProofRefused(e.rule) from None
-    try:
-        route = check_person_route(gate, c, bound, namespace=namespace)
-    except PersonRouteRefused as e:
-        raise CommitmentProofRefused(e.rule) from None
-
-    blk = _selection_block(c) if c.get("selection") is not None else None
-    if blk is not None:
-        res = verify_selection(blk, entries, c["action"])
-        if not res.ok:
-            raise CommitmentProofRefused(res.result)
-
     person = None
     if route == "person_decided":
         person = next(e for e in entries if e["kind"] == PERSON_DECISION_KIND)

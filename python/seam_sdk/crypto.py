@@ -521,6 +521,11 @@ def _seal_key_cert_member(member: object) -> tuple[bytes, bytes]:
     return _b64url_decode_strict(member["cert"]), _b64url_decode_strict(member["sig"])
 
 
+# `(statement_digest, commitment, issuer_aid, decision, decision_id, iat, jti) -> bool`, set by
+# `_commitment_proof`, which builds on this module; loaded on its own, this file refuses every v7 record.
+_verify_v7_statement = None
+
+
 def verify_tct(
     issuer_aid: str,
     tct_jws: str,
@@ -530,6 +535,7 @@ def verify_tct(
     decision: tuple[str, str] | None = None,
     sealed_at_ms: int | None = None,
     decision_id: str | None = None,
+    _asked_decision_id: str | None = None,
 ) -> bool:
     """Independently verify a sealed commitment's rooted TCT — zero server trust, stock crypto only.
 
@@ -543,10 +549,8 @@ def verify_tct(
     thumbprint, and an integer ``iat`` with ``not_before_ms <= iat*1000 <= not_after_ms`` (no grace).
     There is no backward compatibility: a TCT the issuer signed directly (every TCT before runtime
     0.123.0) verifies ``False``. Also checked: `typ`/`alg`, `exp`, and that `grants` is exactly
-    `["aitp.attestation"]`. The statement's exact member set picks v5 or v6 (:func:`select_commitment_version`;
-    a ``seam-commitment-digest:v7`` statement verifies ``False`` here: v7 records are read by
-    :func:`seam_sdk.verify_commitment_proof`, which runs the seal-kind and person-decision reader rule)
-    and the digest is recomputed under that version only, over this exact commitment (a v6 one carries
+    `["aitp.attestation"]`. The statement's exact member set picks v5, v6 or v7
+    (:func:`select_commitment_version`) and the digest is recomputed under that version only, over this exact commitment (a v6 one carries
     its raw ``trailers``; :func:`commitment_digest_v6`). A duplicate JSON key anywhere in the header or
     payload, a statement carried in `grants` (the retired v2 shape), or an extra grant verifies
     ``False``. ``commitment`` carries ``committer`` and the ``explanation`` entries and/or the published
@@ -581,6 +585,12 @@ def verify_tct(
     ``sealed_at_ms``, verifies ``False`` rather than silently checking half the rule. Same rule as
     seam-verify ``verify_tct_sealed_at`` and the runtime's ``check_commitment_sealed_for``; pinned by
     ``conformance/tct_sealed_at_vector.json``.
+
+    **A v7 record** is read by the rules of :func:`seam_sdk.verify_commitment_proof`: the seal kind must
+    agree with its Gate block, and a decision a person made must carry that person's signed entry. The
+    second rule is about one decision, so a person-decided record verifies ``False`` without
+    ``decision_id``. ``explanation`` is mandatory: missing entries are the empty explanation, never a
+    published ``explanation_digest`` taken on trust. ``gate_v2`` is the exact ``GateRecord.body``.
     """
     # Any malformed/forged input must fail closed (return False), never raise.
     try:
@@ -676,11 +686,22 @@ def verify_tct(
         }:
             return False
         stmt = ext[COMMITMENT_EXT_KEY]
-        # Statement selection picks v5 or v6 (v7 is verify_commitment_proof's: it runs the kind-6 reader
-        # rule), then the digest is recomputed under that version only; never both, no fallback.
+        # Statement selection picks the version, then the digest is recomputed under that version only;
+        # never two of them, no fallback.
         version = _select_statement_version(stmt)
         if version == "v7":
-            return False
+            if _verify_v7_statement is None:
+                return False
+            # `_asked_decision_id` is `verify_decision`'s: the record asked for, without a seal time.
+            return _verify_v7_statement(
+                stmt["commitment_digest"],
+                commitment,
+                issuer_aid,
+                decision,
+                decision_id if decision_id is not None else _asked_decision_id,
+                iat,
+                payload.get("jti"),
+            )
         expected = _tct_commitment_digest(version, commitment)
         # Exact string compare: the runtime emits lowercase hex, and an uppercase spelling is a
         # different statement, not a normalization opportunity.
@@ -3252,7 +3273,7 @@ def select_commitment_version(ext_raw) -> str:
     commitment_digest}`` is ``"v5"``; ``{type, commitment_digest, commitment_digest_domain}`` with the
     domain exactly ``"seam-commitment-digest:v6"`` is ``"v6"``, and exactly
     ``"seam-commitment-digest:v7"`` is ``"v7"`` (v7 §1; a v7 record is verified by
-    :func:`seam_sdk.verify_commitment_proof`, never :func:`verify_tct`). Member order is not significant.
+    :func:`verify_tct` or :func:`seam_sdk.verify_commitment_proof`). Member order is not significant.
     Everything else raises :class:`CommitmentRefused`: not JSON, not an object, no statement, a
     duplicate member name ANYWHERE in ``ext`` (compared after JSON unescaping, detected before any map
     keeps one of the two), another member set, another domain value (``:v5``, ``:v8``, a non-string),
