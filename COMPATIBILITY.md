@@ -44,7 +44,7 @@ the SDK against the runtime release that **dispatches** it. It cannot see the im
 runs.
 
 This has already happened. The pinned-key admission proof's timestamp changed from big-endian to
-ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2268`). The release gate held that SDK until runtime 0.33.2,
+ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2310`). The release gate held that SDK until runtime 0.33.2,
 the first runtime whose verifier accepts both forms, dispatched `wire_framing_version: 3`. A deployment that
 kept a runtime image built before 0.33.2, while moving to an SDK at or above it, rejects **every**
 admission with `pinned_key signature invalid`. seam-adapters' partner quickstart failed exactly this way
@@ -112,8 +112,8 @@ field.
 ### `GetAuthorizeRecord` needs runtime 0.153.0 (seam-runtime R5b, #2174)
 
 `SeamAuthorization/GetAuthorizeRecord` reads back the decision an `Authorize` call recorded. The Python
-client's `get_authorize_record` (`python/seam_sdk/client.py:592`, async twin in `aio.py`) and TypeScript's
-`getAuthorizeRecord` (`ts/src/client.ts:1606`) call it. Go, Java and Kotlin call the generated stub
+client's `get_authorize_record` (`python/seam_sdk/client.py:609`, async twin in `aio.py`) and TypeScript's
+`getAuthorizeRecord` (`ts/src/client.ts:1634`) call it. Go, Java and Kotlin call the generated stub
 directly and classify its errors with `IsAuthorizeRecordNotFound` / `IsAuthorizeRecordUnavailable`
 (`go/routing/routing.go:175`) and the matching `TenantRouting` methods.
 
@@ -302,6 +302,13 @@ while runtime 0.243.0 (seam-runtime#2667) is unreleased. 0.242.1 is reserved her
 release must be 0.243.0 or later. Kind 6 records exist only from a runtime that carries seam-runtime#2816;
 an older runtime never seals one.
 
+**SDK 0.242.3 pairs with runtime 0.242.0** (if it is dispatched directly, like 0.242.1 and 0.242.2).
+It adds the outcome label arguments to Python `report_outcome` (`label`, `label_class`, `source_event_id`,
+`decision_context`). Runtime 0.242.0 refuses a report that sets any of them with `INVALID_ARGUMENT`
+`GATE_LIFECYCLE_NOT_BUILT`; a call without them is byte-identical to 0.242.2. Labels are accepted only from a
+runtime that carries seam-runtime#2952 with `SEAM_OUTCOME_LABELS=on`. 0.242.3 would be reserved here, so the
+runtime's next release must be 0.243.0 or later.
+
 **Runtime 0.86.0 adopts MACP semantics rev 5 (MACP 0.14.1) for new sessions** (seam-runtime#1703).
 The sealed `SessionStart` bytes of new sessions differ; records sealed earlier still verify. No API,
 status or reason code changes, so no SDK change is needed. AITP 0.25.1 in the same train changes no
@@ -458,7 +465,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3302-3329`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3323-3350`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was
@@ -927,8 +934,8 @@ so it cannot reach the taxonomy. Use `canonicalize_tool_input()`
 
 ### `canonical=` hands you the derivation, and the responsibility with it
 
-`authorize(canonical=…)` (`python/seam_sdk/client.py:513`, `python/seam_sdk/aio.py:288`; `opts.canonical`
-in TypeScript, `ts/src/client.ts:1343`) is additive and keyword-only. The SDK does **not** verify the
+`authorize(canonical=…)` (`python/seam_sdk/client.py:519`, `python/seam_sdk/aio.py:290`; `opts.canonical`
+in TypeScript, `ts/src/client.ts:1376`) is additive and keyword-only. The SDK does **not** verify the
 bytes — re-deriving to check would reinstate the second derivation the parameter exists to remove.
 So two things become possible that were not:
 
@@ -1130,7 +1137,7 @@ covered `{}` — so it did not mean what you thought. Convert at the boundary:
 `date.toISOString()`, `Object.fromEntries(map)`, `[...set]`. The error names the type and the
 conversion.
 
-**This reaches you through `authorize()`, not only through the helper.** `ts/src/client.ts:1127` calls
+**This reaches you through `authorize()`, not only through the helper.** `ts/src/client.ts:1129` calls
 `jcsCanonicalize(toolInput ?? {})` directly, so `authorize({ toolInput: { deadline: new Date() } })`
 now throws where it previously signed a digest over `{"deadline":{}}`. That is the case worth
 checking in your own code, because it is the one where the aliased digest was being *signed*.
