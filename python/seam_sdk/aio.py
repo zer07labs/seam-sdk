@@ -45,6 +45,7 @@ from .client import (
     StepUsage,
     _check_idempotency_key,
     _decision_of,
+    _set_label_fields,
     _set_outcome_fields,
     _now_ms,
     _submit_retry_doc,
@@ -70,7 +71,7 @@ from .errors import (
     is_version_drained,
     map_rpc_error,
 )
-from ._outcome import ObservedAt
+from ._outcome import LabelClassArg, ObservedAt
 from ._requester import requester_pb
 from ._transport import channel_credentials
 from .resend import ResendWhenFull, _Deadline, _wait_before_next
@@ -1239,19 +1240,26 @@ class SeamClient:
         reward: Optional[float] = None,
         metrics: Optional[Mapping[str, float]] = None,
         observed_at: Optional[ObservedAt] = None,
+        label: Optional[str] = None,
+        label_class: Optional[LabelClassArg] = None,
+        source_event_id: Optional[str] = None,
+        decision_context: Optional[str] = None,
         credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> bool:
         """The async twin of :meth:`seam_sdk.SeamClient.report_outcome`; read its docstring for the
-        ``idempotency_key`` stability rule, which is the part that matters, and for the gating of
+        ``idempotency_key`` stability rule, which is the part that matters, for the gating of
         ``reward`` / ``metrics`` / ``observed_at`` (send them only while
-        :meth:`server_wire_features` advertises them)."""
+        :meth:`server_wire_features` advertises them), and for the label fields ``label`` /
+        ``label_class`` / ``source_event_id`` / ``decision_context`` (refused
+        ``GATE_LIFECYCLE_NOT_BUILT`` by a runtime that does not take them; same checks here)."""
         req = pb.ReportOutcomeRequest(
             decision_id=decision_id,
             correct=correct,
             idempotency_key=_check_idempotency_key(idempotency_key),
         )
         _set_outcome_fields(req, reward, metrics, observed_at)
+        _set_label_fields(req, label, label_class, source_event_id, decision_context)
         if verified_by is not None:
             req.verified_by = verified_by
         # Refresh-once over the SAME ``req`` (#275) — see the sync twin.

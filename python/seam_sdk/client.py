@@ -51,7 +51,12 @@ from .errors import (  # noqa: F401  (SeamError re-exported)
     is_retryable,
     is_version_drained,
 )
-from ._outcome import ObservedAt, check_outcome_fields
+from ._outcome import (
+    LabelClassArg,
+    ObservedAt,
+    check_label_fields,
+    check_outcome_fields,
+)
 from ._requester import requester_pb
 from .ids import InvalidDecisionIdError, parse_decision_id, validate_session_id
 from ._lifecycle import AnswerLike, GateCase, GateUnit, gate_fields, prepare_request
@@ -1581,6 +1586,10 @@ class SeamClient:
         reward: Optional[float] = None,
         metrics: Optional[Mapping[str, float]] = None,
         observed_at: Optional[ObservedAt] = None,
+        label: Optional[str] = None,
+        label_class: Optional[LabelClassArg] = None,
+        source_event_id: Optional[str] = None,
+        decision_context: Optional[str] = None,
         credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> bool:
@@ -1611,6 +1620,21 @@ class SeamClient:
         that last one runs here, before any network call (``TypeError``/``ValueError``). They are part
         of the outcome the key identifies: a replay of the key with a different value is refused.
 
+        ``label``, ``label_class``, ``source_event_id`` and ``decision_context`` (decision lifecycle,
+        learn-from-decisions) are optional and **off on the runtime by default**: a runtime that does not
+        take them (its ``SEAM_OUTCOME_LABELS`` switch off, or a build before it) refuses a report that sets
+        any of them with ``INVALID_ARGUMENT`` ``GATE_LIFECYCLE_NOT_BUILT`` — it never drops them in silence.
+        Each one left at ``None`` stays off the wire, so a call without them sends the same bytes as
+        before. ``label`` is the observed label, one of the domain's options: 1–128 characters, none in
+        Unicode category Cc. ``label_class`` is a ``seam.api.v1.LabelClass`` number or its full enum name
+        (``"LABEL_CLASS_SETTLED"``); ``UNSPECIFIED`` sent explicitly and an unknown class are refused. A
+        label is required with ``SETTLED``, ``PROVISIONAL`` and ``ADJUDICATION`` and refused with
+        ``EXECUTION``; with no ``label_class`` the runtime decides from the domain. ``source_event_id`` is
+        your own id for the source event, 1–256 UTF-8 bytes. ``decision_context`` is the opaque value the
+        decision's response carried. These checks run here, before any network call
+        (``TypeError``/``ValueError``); the runtime adds the domain's own rules. The fields are part of the
+        outcome the key identifies.
+
         ``credential`` opts in to the in-band request credential (#508). The digest covers the whole
         request message; this is what makes the verb callable on a header-denied plane. With a
         credential (explicit or the bound agent), an ``UNAUTHENTICATED`` refreshes the ticket once and
@@ -1622,6 +1646,7 @@ class SeamClient:
             idempotency_key=_check_idempotency_key(idempotency_key),
         )
         _set_outcome_fields(req, reward, metrics, observed_at)
+        _set_label_fields(req, label, label_class, source_event_id, decision_context)
         if verified_by is not None:
             req.verified_by = verified_by
         # Refresh-once (#275): ReportOutcome is idempotent on its signed ``idempotency_key`` and exempt
@@ -2036,6 +2061,29 @@ def _set_outcome_fields(
         req.metrics.update(m)
     if t is not None:
         req.observed_at_millis = t
+
+
+def _set_label_fields(
+    req: "pb.ReportOutcomeRequest",
+    label: Optional[str],
+    label_class: Optional[LabelClassArg],
+    source_event_id: Optional[str],
+    decision_context: Optional[str],
+) -> None:
+    """Validate the outcome label fields (before any RPC) and set them on ``req``. An argument left at
+    ``None`` leaves its field unset, so a caller that passes none of them sends the same bytes as before.
+    Shared by the sync and async clients."""
+    lb, n, sid, ctx = check_label_fields(
+        label, label_class, source_event_id, decision_context
+    )
+    if lb is not None:
+        req.label = lb
+    if n is not None:
+        req.label_class = n
+    if sid is not None:
+        req.source_event_id = sid
+    if ctx is not None:
+        req.decision_context = ctx
 
 
 def _check_idempotency_key(key: str) -> str:
