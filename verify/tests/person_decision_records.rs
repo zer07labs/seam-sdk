@@ -663,3 +663,124 @@ fn the_env_is_the_placements_in_every_reader_of_a_bare_record() {
         }
     }
 }
+
+/// Audit 188 F3: an export whose v8 record carries a critical item this version does not know is refused
+/// by the library entry reader under its own code, `unknown_item`, not as a bad signature; the CLI says so
+/// with exit 4.
+#[test]
+fn an_export_with_an_unknown_critical_item_is_refused_as_unknown_item() {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
+    use ed25519_dalek::{Signer, SigningKey};
+    use seam_verify::stage_b::{verify_record_entry_v7, ControlV1, RecordV1};
+    use sha2::{Digest, Sha256};
+    let v = load();
+    let issuer = v["issuer_aid"].as_str().unwrap();
+    let base = case(&v, "gate_disagrees_route_null");
+    let (entry, control) = export_bytes(base);
+    let (entry_body, control_body) = (
+        RecordV1::decode(&entry).unwrap().body,
+        ControlV1::decode(&control).unwrap().body,
+    );
+    let (base_record, _) = bare_record(base);
+
+    // The same token, stated under v8 and re-signed by a seal key the vectors' issuer (seed [81; 32])
+    // certifies.
+    let mut proof = base["proof"].clone();
+    let token = String::from_utf8(member_bytes(&proof["signed_artifact"])).unwrap();
+    let parts: Vec<&str> = token.split('.').collect();
+    let mut claims: Value = serde_json::from_slice(&B64.decode(parts[1]).unwrap()).unwrap();
+    claims["ext"]["com.zer07labs.seam"]["commitment_digest_domain"] =
+        "seam-commitment-digest:v8".into();
+    let issuer_key = SigningKey::from_bytes(&[81; 32]);
+    let seal_seed: [u8; 32] = Sha256::new()
+        .chain_update(b"seam.seal-key.fixed.v1")
+        .chain_update([81u8; 32])
+        .finalize()
+        .into();
+    let seal = SigningKey::from_bytes(&seal_seed);
+    let aid = |k: &SigningKey| format!("aid:pubkey:{}", B64.encode(k.verifying_key().as_bytes()));
+    let framed = |out: &mut Vec<u8>, b: &[u8]| u32le(b, out);
+    let at_ms = claims["iat"].as_u64().unwrap() * 1000;
+    let nb = at_ms - at_ms % 3_600_000;
+    let mut cert = Vec::new();
+    framed(&mut cert, b"seam.seal-key-cert.v1");
+    framed(&mut cert, seal.verifying_key().as_bytes());
+    cert.extend_from_slice(&nb.to_le_bytes());
+    cert.extend_from_slice(&(nb + 3_600_000).to_le_bytes());
+    framed(&mut cert, aid(&issuer_key).as_bytes());
+    let cert_sig = issuer_key.sign(&Sha256::digest(&cert));
+    for k in ["iss", "sub", "aud"] {
+        claims[k] = aid(&seal).into();
+    }
+    let jwk = format!(
+        r#"{{"crv":"Ed25519","kty":"OKP","x":"{}"}}"#,
+        B64.encode(seal.verifying_key().as_bytes())
+    );
+    claims["cnf"] = serde_json::json!({"jkt": B64.encode(Sha256::digest(jwk.as_bytes()))});
+    claims["ext"]["com.zer07labs.seam.seal-key-cert"] =
+        serde_json::json!({"cert": B64.encode(&cert), "sig": B64.encode(cert_sig.to_bytes())});
+    let input = format!("{}.{}", parts[0], B64.encode(claims.to_string().as_bytes()));
+    let token = format!(
+        "{input}.{}",
+        B64.encode(seal.sign(input.as_bytes()).to_bytes())
+    );
+    proof["signed_artifact"] = token.as_bytes().into();
+
+    // An items trailer (0x08) holding one item of the unknown critical type 0x8384.
+    let (mut body, cert) = encode_record(&proof, &base_record);
+    let mut items = vec![1];
+    items.extend_from_slice(&[0x33; 32]);
+    items.extend_from_slice(&[1, 0x83, 0x84, 0, 1, 0]);
+    body.push(0x08);
+    v_bytes(&items, &mut body);
+    let (cert, sig) = cert.unwrap();
+    let mut new_control = vec![control_body[0]];
+    u32le(&cert, &mut new_control);
+    new_control.extend_from_slice(&sig);
+    let (entry, control) = (
+        reframe(&entry, &entry_body, &body),
+        reframe(&control, &control_body, &new_control),
+    );
+
+    let e = verify_record_entry_v7(issuer, &entry, &control, now(&v)).unwrap_err();
+    assert_eq!(e.code(), "unknown_item", "{e:?}");
+
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let doc = serde_json::json!({ "record_export": {
+        "version": 1, "entry": hex(&entry), "seal_key_cert": hex(&control),
+    }});
+    let (code, out) = run("export-unknown-item", &doc, issuer, &[]);
+    assert_eq!(code, 4, "{out}");
+}
+
+/// audit 188 F2, the record path: an items (`0x08`), secrets (`0x09`) or requester (`0x0A`) trailer on
+/// a record whose token states v7 is refused (`record_field_needs_v8`), never read past.
+#[test]
+fn a_v8_trailer_under_a_v7_statement_is_refused() {
+    use seam_verify::record_v7::{verify_record_v7, RecordV7, SealKeyCertBody};
+    use seam_verify::stage_b::{ControlV1, RecordV1};
+    let v = load();
+    let issuer = v["issuer_aid"].as_str().unwrap();
+    let base = case(&v, "gate_disagrees_route_null");
+    let (entry, control) = export_bytes(base);
+    let entry = RecordV1::decode(&entry).unwrap();
+    let cert = SealKeyCertBody::decode(&ControlV1::decode(&control).unwrap().body).unwrap();
+    let r = cert.cert_ref();
+    let mut items = vec![1];
+    items.extend_from_slice(&[0x33; 32]);
+    items.extend_from_slice(&[1, 0x00, 0x03, 0, 1, 0]);
+    let mut secrets = vec![1, 1, 0];
+    secrets.extend_from_slice(&[0x44; 64]);
+    let mut requester = vec![1];
+    requester.extend_from_slice(&[0x55; 32]);
+    requester.extend_from_slice(&[1, b'p']);
+    for (marker, body) in [(0x08u8, items), (0x09, secrets), (0x0A, requester)] {
+        let mut bytes = entry.body.clone();
+        bytes.push(marker);
+        v_bytes(&body, &mut bytes);
+        let rec = RecordV7::decode(&bytes, &|x| (*x == r).then(|| cert.clone()))
+            .unwrap_or_else(|e| panic!("{marker:#x}: {e:?}"));
+        let e = verify_record_v7(issuer, &rec, None, now(&v)).unwrap_err();
+        assert!(e.contains("record_field_needs_v8"), "{marker:#x}: {e}");
+    }
+}

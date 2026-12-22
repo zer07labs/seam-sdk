@@ -1183,3 +1183,46 @@ fn the_runtime_s_gated_bundle_altered_is_refused() {
         }
     }
 }
+
+/// audit 188 F1: a v8 commitment that carries `gate_digest_v2` in place of its Gate body is refused —
+/// slot 10 is only ever the digest of a body this reader decoded and checked — in a bundle and in the REST
+/// proof JSON alike.
+#[test]
+fn a_gate_digest_without_its_body_is_refused() {
+    let mut c = v8_case(&[]);
+    let gate = unhex(c.commitment["gate_v2"].as_str().unwrap());
+    let gd = seam_verify::gate::gate_digest_v2(&gate);
+    c.commitment.as_object_mut().unwrap().remove("gate_v2");
+    c.commitment["gate_digest_v2"] = hex(&gd).into();
+    let mut p = rest_proof(V8_BASE, &c);
+    p.as_object_mut().unwrap().remove("gate_v2");
+    p["gate_digest_v2"] = json!(gd.to_vec());
+    // Rust takes no caller-set gate digest: the member frames nothing, slot 10 stays "no Gate", and the
+    // token's v8 digest (which framed the body) no longer matches.
+    refused("f1", &c, 4, "commitment_digest_mismatch");
+    for (i, (code, out)) in cli("f1-cli", &c, &p).into_iter().enumerate() {
+        assert_eq!(code, 2, "run {i}: {out}");
+        assert!(out.contains("commitment_digest_mismatch"), "run {i}: {out}");
+    }
+}
+
+/// audit 188 F2: `items` (its hash and `critical_types`) or `requester` on a v5, v6 or v7 token is
+/// refused, never dropped: those versions frame none of them. The token states the true v7 digest of
+/// the same commitment, so the v8 field is the only defect.
+#[test]
+fn a_v8_field_under_an_older_version_is_refused() {
+    let v7_digest = v7_case(V8_BASE).bound_digest;
+    for k in ["items", "requester"] {
+        let mut c = v8_case(&[0x8001]);
+        let other = if k == "items" { "requester" } else { "items" };
+        c.commitment.as_object_mut().unwrap().remove(other);
+        restate(&mut c, &v7_digest, "seam-commitment-digest:v7");
+        c.bound_digest = v7_digest.clone();
+        refused(&format!("f2-{k}"), &c, 4, "public_field_needs_v8");
+        let p = rest_proof(V8_BASE, &c);
+        for (i, (code, out)) in cli(&format!("f2-cli-{k}"), &c, &p).into_iter().enumerate() {
+            assert_eq!(code, 2, "{k} run {i}: {out}");
+            assert!(out.contains("public_field_needs_v8"), "{k} run {i}: {out}");
+        }
+    }
+}

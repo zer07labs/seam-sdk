@@ -962,4 +962,159 @@ class CommitmentV8VectorsTest {
   private static String firstName(JsonObject o) {
     return o.keySet().iterator().next();
   }
+
+  // ── audit 188 ─────────────────────────────────────────────────────────────────────────────────
+
+  private static final String HEADER = "{\"alg\":\"EdDSA\",\"typ\":\"aitp-tct+jwt\"}";
+
+  /** A token certified for {@link #ISSUER} stating {@code digest} under {@code v}, with {@code header}. */
+  private static String token(CommitmentVersion v, String digest, String header) {
+    Map<String, Object> claims = SealKeyTokens.claims(SealKeyTokens.SEAL_SEED, SealKeyTokens.IAT);
+    claims.put("exp", 4_853_600_000L);
+    claims.put("grants", List.of(SeamCrypto.ATTESTATION_GRANT));
+    claims.put("jti", SeamCrypto.tctJti(DECISION, SealKeyTokens.NOT_BEFORE_MS));
+    Map<String, Object> statement = new TreeMap<>();
+    statement.put("type", SeamCrypto.COMMITMENT_STATEMENT);
+    statement.put("commitment_digest", digest);
+    String domain =
+        switch (v) {
+          case V5 -> null;
+          case V6 -> SeamCrypto.COMMITMENT_DIGEST_DOMAIN_V6;
+          case V7 -> SeamCrypto.COMMITMENT_DIGEST_DOMAIN_V7;
+          case V8 -> SeamCrypto.COMMITMENT_DIGEST_DOMAIN_V8;
+        };
+    if (domain != null) statement.put(SeamCrypto.COMMITMENT_DIGEST_DOMAIN_MEMBER, domain);
+    Map<String, Object> ext = new TreeMap<>();
+    ext.put(SeamCrypto.COMMITMENT_EXT_NAMESPACE, statement);
+    ext.put(SeamCrypto.SEAL_KEY_CERT_EXT_KEY, SealKeyTokens.member(ISSUER_SEED, ISSUER));
+    claims.put("ext", ext);
+    return SealKeyTokens.jws(SealKeyTokens.SEAL_SEED, header, GSON.toJson(claims));
+  }
+
+  private static Commitment fieldsOf(String name) {
+    return CommitmentProof.parse(restProof(served(name))).commitment();
+  }
+
+  /** {@code c} with these four fields replaced. */
+  private static Commitment with(
+      Commitment c,
+      byte[] certificateDigest,
+      byte[] gateV2,
+      SealedItems.Field items,
+      SealedRequester.Field requester) {
+    return new Commitment(
+        c.id(), c.action(), c.authority(), c.supersedes(), c.authMethod(), c.trustBasis(),
+        c.committer(), c.explanationDigest(), c.explanation(), c.selectionDigest(), certificateDigest,
+        c.governingDocSha256(), c.trailers(), c.gateBody(), c.env(), gateV2, items, requester);
+  }
+
+  /** The {@code gate_and_document} commitment under a v8 or a v7 token, accepted as it stands. */
+  private static String acceptedToken(CommitmentVersion v, Commitment c, String header) {
+    String jws = token(v, SeamCrypto.recomputeCommitmentDigest(v, c, true), header);
+    return jws;
+  }
+
+  /** F1: a v8 Gate digest beside no Gate body is refused, never read as a digest-only Gate. */
+  @Test
+  void audit188GateDigestWithoutItsBody() {
+    Commitment c = fieldsOf("gate_and_document");
+    String jws = acceptedToken(CommitmentVersion.V8, c, HEADER);
+    assertTrue(SeamCrypto.verifyTct(ISSUER, jws, c, SealKeyTokens.IAT));
+    Commitment stripped = with(c, GateBlockV3.gateSealDigest(c.gateV2()), null, c.items(), c.requester());
+    assertFalse(SeamCrypto.verifyTct(ISSUER, jws, stripped, SealKeyTokens.IAT));
+    assertThrows(
+        RuntimeException.class,
+        () -> SeamCrypto.recomputeCommitmentDigest(CommitmentVersion.V8, stripped, true));
+  }
+
+  /** F2: items, critical types and a requester are refused on a v5, v6 or v7 statement. */
+  @Test
+  void audit188PublicFieldNeedsV8() {
+    Commitment c = fieldsOf("gate_and_document");
+    String v7 = acceptedToken(CommitmentVersion.V7, c, HEADER);
+    assertTrue(SeamCrypto.verifyTct(ISSUER, v7, c, SealKeyTokens.IAT));
+    SealedItems.Field items = fieldsOf("hashes_only").items();
+    SealedRequester.Field requester = fieldsOf("hash_only_requester").requester();
+    List<Commitment> added =
+        List.of(
+            with(c, c.certificateDigest(), c.gateV2(), items, null),
+            with(c, c.certificateDigest(), c.gateV2(), new SealedItems.Field(null, List.of(0x8001), null), null),
+            with(c, c.certificateDigest(), c.gateV2(), null, requester));
+    for (Commitment a : added) {
+      assertFalse(SeamCrypto.verifyTct(ISSUER, v7, a, SealKeyTokens.IAT));
+      for (CommitmentVersion v : CommitmentVersion.values()) {
+        if (v == CommitmentVersion.V8) continue;
+        assertEquals(
+            "public_field_needs_v8",
+            rule(v.name(), () -> SeamCrypto.recomputeCommitmentDigest(v, a, true)));
+      }
+    }
+    List<CommitmentDigestFields> fields =
+        List.of(
+            new CommitmentDigestFields(null, null, null, null, new byte[32], null, null),
+            new CommitmentDigestFields(null, null, null, null, null, List.of(0x8001), null),
+            new CommitmentDigestFields(null, null, null, null, null, null, new byte[32]));
+    Commitment bare = with(c, null, null, null, null);
+    for (CommitmentDigestFields f : fields) {
+      for (CommitmentVersion v : CommitmentVersion.values()) {
+        if (v == CommitmentVersion.V8) continue;
+        assertEquals(
+            "public_field_needs_v8",
+            rule(v.name(), () -> SeamCrypto.commitmentDigest(v, bare, f)));
+      }
+    }
+  }
+
+  /** F4: the last second a long holds still finds its millisecond. */
+  @Test
+  void audit188SealedAtTheLastMillisecond() {
+    String decision = "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab";
+    String jti = SeamCrypto.tctJti(decision, Long.MAX_VALUE);
+    assertEquals(
+        java.util.OptionalLong.of(Long.MAX_VALUE),
+        CommitmentProof.sealedAtMs(decision, 9223372036854775L, jti));
+    assertEquals(
+        java.util.OptionalLong.empty(),
+        CommitmentProof.sealedAtMs(decision, 9223372036854776L, jti));
+  }
+
+  /** F5: a v8 statement's protected header is exactly these bytes; an older one's is read as before. */
+  @Test
+  void audit188ExactHeaderForV8() {
+    Commitment c = fieldsOf("gate_and_document");
+    for (String header :
+        List.of(
+            "{\"typ\":\"aitp-tct+jwt\",\"alg\":\"EdDSA\"}",
+            "{\"alg\":\"EdDSA\",\"typ\":\"aitp-tct+jwt\",\"crit\":[\"x\"]}")) {
+      String v8 = acceptedToken(CommitmentVersion.V8, c, header);
+      assertFalse(SeamCrypto.verifyTct(ISSUER, v8, c, SealKeyTokens.IAT), header);
+      JsonObject proof = restProof(served("gate_and_document"));
+      proof.add("signed_artifact", intList(v8.getBytes(StandardCharsets.US_ASCII)));
+      assertEquals("tct_header", rule(header, () -> verify(proof, null)));
+      String v7 = acceptedToken(CommitmentVersion.V7, c, header);
+      assertTrue(SeamCrypto.verifyTct(ISSUER, v7, c, SealKeyTokens.IAT), header);
+    }
+    assertTrue(
+        SeamCrypto.verifyTct(
+            ISSUER, acceptedToken(CommitmentVersion.V8, c, HEADER), c, SealKeyTokens.IAT));
+  }
+
+  /** F8: a held item answers no to a salt of the wrong length, and a proof covers 1..=16 MiB. */
+  @Test
+  void audit188PartProofBounds() {
+    byte[] salt = new byte[32];
+    byte[] plain = "hello".getBytes(StandardCharsets.UTF_8);
+    byte[] proof = SealedItems.partProof(salt, 1, 1, plain);
+    var held = new SealedItems.Held(1, 1, 0, plain.length, 42, proof, new byte[32]);
+    assertTrue(held.proves(salt, plain));
+    assertFalse(held.proves(new byte[31], plain));
+    assertFalse(held.proves(new byte[33], plain));
+    var big = new SealedItems.Held(1, 1, 0, 16_777_217L, 42, proof, new byte[32]);
+    assertFalse(big.proves(salt, new byte[16_777_217]));
+    assertThrows(IllegalArgumentException.class, () -> SealedItems.partProof(salt, 1, 1, new byte[0]));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> SealedItems.partProof(salt, 1, 1, new byte[16_777_217]));
+    assertEquals(32, SealedItems.partProof(salt, 1, 1, new byte[16_777_216]).length);
+  }
 }

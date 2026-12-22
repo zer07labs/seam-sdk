@@ -81,7 +81,7 @@ import {
   type VoterPopProof,
   type VoterVerificationInput,
 } from "./crypto.js";
-import { verifyTctAsked } from "./commitment_reader.js";
+import { selectFromStatementObject, tctEnvelope, verifyTctAsked } from "./commitment_reader.js";
 import { ITEMS_HASH_NONE, REQUESTER_HASH_NONE } from "./items.js";
 import {
   authorizeRecordError,
@@ -2626,7 +2626,7 @@ export class SeamClient {
     return verifyTctAsked(
       expectedIssuer,
       tct,
-      commitmentView(c),
+      servedUnder(sealedVersionOf(expectedIssuer, tct), commitmentView(c)),
       undefined,
       // P4: the evidence grade binds the jti to the record this proof was asked for.
       { decision, sealedAtMs, decisionId: sealedAtMs === undefined ? undefined : decisionId },
@@ -2671,6 +2671,25 @@ const EXPLANATION_KIND_WORDS: Partial<Record<ExplanationKind, string>> = {
  * presence: `undefined` (ungoverned) stays absent, and a present value — even an empty one — is passed
  * through as served, so a wrong length fails closed rather than reading as ungoverned.
  */
+/** The version the token's statement selects, or `undefined` when it does not read: {@link verifyTctAsked} then
+ * refuses it itself. */
+function sealedVersionOf(issuer: string, tct: string): string | undefined {
+  try {
+    return selectFromStatementObject(tctEnvelope(issuer, tct).statement);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The served record as the selected version reads it. The stubs carry no v8 items or requester, so under a v8
+ * statement the record is read as sealing none, as Python reads it: the digest holds only for a record that did.
+ * Under any older version the three stay absent (audit 188 F2). */
+function servedUnder(version: string | undefined, view: CommitmentView): CommitmentView {
+  return version === "v8"
+    ? { ...view, items_hash: ITEMS_HASH_NONE, critical_types: [], requester_hash: REQUESTER_HASH_NONE }
+    : view;
+}
+
 export function commitmentView(c: Commitment): CommitmentView {
   return {
     id: c.id,
@@ -2690,11 +2709,8 @@ export function commitmentView(c: Commitment): CommitmentView {
     // A v7 record's Gate block, the exact Gate body v2 or v3; v5 and v6 refuse it.
     gate_v2: c.gateV2 === undefined ? null : c.gateV2.body,
     env: c.env ?? null,
-    // The stubs carry no v8 items or requester (fields 16 and 17), so a served record is read as sealing none,
-    // as Python reads it: the v8 digest holds only for a record that did. v5 to v7 hash none of the three.
-    items_hash: ITEMS_HASH_NONE,
-    critical_types: [],
-    requester_hash: REQUESTER_HASH_NONE,
+    // No v8 items or requester here: the stubs carry neither (fields 16 and 17), and a v5 to v7 reader refuses
+    // any of the three (public_field_needs_v8). verifyDecision adds "none" only under a v8 statement.
     selection:
       c.selection === undefined
         ? null

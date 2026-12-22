@@ -170,14 +170,19 @@ object Refusals {
     }
 
     /**
-     * The final refusal [t] carries, or `null`. The byte budget (RESOURCE_EXHAUSTED) is not one: it passes, so
-     * that call may be retried.
+     * The final refusal [t] carries, or `null`. Only the exact triples the runtime sends are final:
+     * INVALID_ARGUMENT with `TOO_LARGE` and a size code, or FAILED_PRECONDITION with `NO_CONTENT_STORE` and
+     * `no_content_store`. The byte budget (RESOURCE_EXHAUSTED) is not one: it passes, so that call may be retried.
      */
     @JvmStatic
     fun finalRefusal(t: Throwable?): FinalRefusal? {
         val info = TenantRouting.errorInfo(t ?: return null) ?: return null
         val code = info.metadataMap["reason_code"]
-        return FinalRefusal.entries.firstOrNull { it.reason == info.reason && it.wire == code }
+        val status = Status.fromThrowable(t).code
+        return FinalRefusal.entries.firstOrNull {
+            it.reason == info.reason && it.wire == code &&
+                status == (if (it == FinalRefusal.NO_CONTENT_STORE) Status.Code.FAILED_PRECONDITION else Status.Code.INVALID_ARGUMENT)
+        }
     }
 
     private val U32_DECIMAL = Regex("0|[1-9][0-9]{0,9}")

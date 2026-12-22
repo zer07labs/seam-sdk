@@ -339,11 +339,20 @@ export function explanationDigest(entries: readonly ExplanationEntryInput[]): Ui
  * document digest (#1711). v1-v4 are deleted, not dual-verified: a v4 TCT does not verify here.
  * Mirrors the runtime byte-for-byte; normative: `seam-runtime/docs/specs/seam-commitment-digest.v5.md`
  * (v4 plus field 11; `.v4.md` holds the framing v5 does not restate). */
+/** v5 and v6 have no slot for the v7 Gate digest nor for the v8 items and requester: a field given to a row that
+ * does not read it is refused, never ignored (audit 188 F1/F2). */
+function refuseOutsideV7(c: Commitment): void {
+  if (c.gate_digest_v2 !== undefined && c.gate_digest_v2 !== null) refuse("gate_body_v2_outside_v7");
+  for (const f of [c.items_hash, c.critical_types, c.requester_hash])
+    if (f !== undefined && f !== null) refuse("public_field_needs_v8");
+}
+
 export function seamCommitmentDigest(c: Commitment): string {
   // Neither is a v5 field. Ignoring one would digest a different record from the one given.
   if (c.gate_v2 !== undefined && c.gate_v2 !== null) refuse("gate_body_v2_outside_v7");
   if (c.gate_body !== undefined && c.gate_body !== null) refuse("v5_refuses_gate_block");
   if (c.env !== undefined && c.env !== null) refuse("v5_refuses_env");
+  refuseOutsideV7(c);
   return hashRow("v5", {
     c,
     selection: selectionSlot(c),
@@ -2890,6 +2899,7 @@ export function seamCommitmentDigestV6(c: Commitment, fields: CommitmentDigestV6
     throw new TypeError("a commitment carrying trailers is digested by commitmentDigestUnder, which derives fields 10-12 from them");
   if (c.certificate_digest !== undefined && c.certificate_digest !== null)
     refuse("certificate_digest_under_v6", "v6 field 10 is the Gate digest: pass fields.gate_digest");
+  refuseOutsideV7(c);
   const env = fields.env === undefined || fields.env === null ? null : envOfString(fields.env);
   if (env !== null && (c.governing_doc_sha256 === undefined || c.governing_doc_sha256 === null))
     refuse("env_without_governing_doc");

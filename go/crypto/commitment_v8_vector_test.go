@@ -291,7 +291,10 @@ func TestV8PartProof(t *testing.T) {
 	assertCount(t, "part_proof", len(cases), 6)
 	for _, c := range cases {
 		salt, plain := [32]byte(unhexV8(t, &c.Salt)), unhexV8(t, &c.Plain)
-		got := PartProof(salt, c.Role, c.Media, plain)
+		got, err := PartProof(salt, c.Role, c.Media, plain)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
 		if hex.EncodeToString(got[:]) != c.Proof {
 			t.Errorf("%s: got %x, want %s", c.Name, got, c.Proof)
 		}
@@ -306,7 +309,9 @@ func TestV8PartProof(t *testing.T) {
 		}
 		// A proof made over more bytes than the item states is not this item's, whatever the HMAC says.
 		longer := append(append([]byte{}, plain...), 0)
-		held.Proof = PartProof(salt, c.Role, c.Media, longer)
+		if held.Proof, err = PartProof(salt, c.Role, c.Media, longer); err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
 		if CheckPartProof(held, salt, longer) {
 			t.Errorf("%s: a part longer than plain_length checks", c.Name)
 		}

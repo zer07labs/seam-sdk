@@ -1456,7 +1456,8 @@ public final class SeamCrypto {
     }
     if (!(GSON.fromJson(tokenJson(headerRaw, "tct_header"), Object.class) instanceof Map<?, ?> header)
         || !"EdDSA".equals(header.get("alg"))
-        || !"aitp-tct+jwt".equals(header.get("typ"))) {
+        || !"aitp-tct+jwt".equals(header.get("typ"))
+        || isV8Statement(ext) && !Arrays.equals(headerRaw, TCT_HEADER_V8)) {
       throw refused("tct_header");
     }
     if (!TCT_VER.equals(payload.get("ver"))) throw refused("tct_ver");
@@ -1490,6 +1491,23 @@ public final class SeamCrypto {
       throw refused("tct_ext_members");
     }
     return new TctEnvelope(ext, iat, payload.get("jti") instanceof String jti ? jti : null);
+  }
+
+  /**
+   * The protected header of a v8 statement, byte for byte: the runtime writes exactly these, so a
+   * reordered header or one with another member (such as {@code crit}) is {@code tct_header}. An older
+   * statement's header is read as before, by its {@code alg} and {@code typ}.
+   */
+  private static final byte[] TCT_HEADER_V8 =
+      "{\"alg\":\"EdDSA\",\"typ\":\"aitp-tct+jwt\"}".getBytes(StandardCharsets.UTF_8);
+
+  /** Whether {@code ext} states a v8 commitment. A statement that selects nothing is refused later. */
+  private static boolean isV8Statement(Map<?, ?> ext) {
+    try {
+      return selectFromExtObject(ext) == CommitmentVersion.V8;
+    } catch (RuntimeException e) {
+      return false;
+    }
   }
 
   /** One JSON part of a token: strict UTF-8 and strict JSON, else refused as {@code rule}. */

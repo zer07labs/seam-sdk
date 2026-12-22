@@ -334,26 +334,39 @@ func DecodeRequester(body []byte) (RequesterBody, error) {
 	return RequesterBody{Kind: kind, ID: string(id), Hash: RequesterHash(body)}, nil
 }
 
+// partPlainMax is the most plain bytes a held part is made over (the runtime's PART_PLAIN_MAX); a part has at
+// least one.
+const partPlainMax = 16_777_216
+
 // PartProof is the proof of a held part's plain bytes under its salt:
 // HMAC-SHA256(salt, "seam.part.v1" ‖ u8 role ‖ be16 media ‖ be32 length ‖ plain).
-func PartProof(salt [32]byte, role uint8, media uint16, plain []byte) [32]byte {
+// Plain of 0 bytes or of more than 16,777,216 has no proof and refuses as part_plain_limit: its length is
+// never truncated into the be32.
+func PartProof(salt [32]byte, role uint8, media uint16, plain []byte) ([32]byte, error) {
+	if len(plain) < 1 || len(plain) > partPlainMax {
+		return [32]byte{}, refuse("part_plain_limit")
+	}
 	head := append([]byte(partProofDomain), role)
 	head = binary.BigEndian.AppendUint16(head, media)
 	head = binary.BigEndian.AppendUint32(head, uint32(len(plain)))
 	mac := hmac.New(sha256.New, salt[:])
 	mac.Write(head)
 	mac.Write(plain)
-	return [32]byte(mac.Sum(nil))
+	return [32]byte(mac.Sum(nil)), nil
 }
 
 // CheckPartProof reports, in constant time, whether plain is the content the held item was sealed with: its
-// length is the item's PlainLength and its PartProof under salt is the item's Proof. The part only: true says
-// nothing of the record that holds it (VerifyTCT, VerifyCommitmentProof).
+// length is the item's PlainLength and its PartProof under salt is the item's Proof. Plain outside PartProof's
+// bounds answers false. The salt is 32 bytes by its type. The part only: true says nothing of the record that
+// holds it (VerifyTCT, VerifyCommitmentProof).
 func CheckPartProof(h HeldPart, salt [32]byte, plain []byte) bool {
 	if uint64(len(plain)) != uint64(h.PlainLength) {
 		return false
 	}
-	want := PartProof(salt, h.Role, h.Media, plain)
+	want, err := PartProof(salt, h.Role, h.Media, plain)
+	if err != nil {
+		return false
+	}
 	return hmac.Equal(h.Proof[:], want[:])
 }
 

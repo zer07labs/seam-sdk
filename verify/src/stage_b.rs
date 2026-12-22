@@ -26,8 +26,8 @@ use std::fmt;
 use sha2::{Digest, Sha256};
 
 use crate::record_v7::{
-    bound_seal_ms_tct, check_record_person_rule, verify_record_v7_tct, RecordPersonRefusal,
-    RecordV7, RecordV7Error, SealKeyCertBody,
+    bound_seal_ms_tct, check_record_person_rule, refused_for_unknown_item, verify_record_v7_tct,
+    RecordPersonRefusal, RecordV7, RecordV7Error, SealKeyCertBody,
 };
 
 /// How far a session id's v7 time may be from the chain leader's clock at open, either way: 5 minutes.
@@ -1474,6 +1474,9 @@ pub enum RecordEntryV7Refusal {
     Record(RecordV7Error),
     /// No TCT, or the TCT does not verify under the pinned issuer and the placement's env.
     Signature,
+    /// The v8 record carries a critical item this version does not know (`unknown_item`): not a bad
+    /// signature, and never a pass. The text is the record check's refusal.
+    UnknownItem(String),
     /// The TCT's `jti` does not bind the header's decision id.
     DecisionBinding,
     /// person-decision.v1's reader rule, under the header's decision id (its own rule name).
@@ -1493,6 +1496,7 @@ impl RecordEntryV7Refusal {
             Self::CertEntry => "record_v7_cert_entry",
             Self::Record(e) => e.code(),
             Self::Signature => "record_v7_signature",
+            Self::UnknownItem(_) => "unknown_item",
             Self::DecisionBinding => "record_v7_decision_binding",
             Self::PersonRoute(e) => e.rule(),
             Self::PersonVoter(_) => "person_decision_voter_record",
@@ -1556,8 +1560,13 @@ pub fn verify_record_entry_v7(
     if record.signed_artifact.is_empty() {
         return Err(RecordEntryV7Refusal::Signature);
     }
-    verify_record_v7_tct(pinned_aid, &record, Some(env), now_secs)
-        .map_err(|_| RecordEntryV7Refusal::Signature)?;
+    verify_record_v7_tct(pinned_aid, &record, Some(env), now_secs).map_err(|e| {
+        if refused_for_unknown_item(&e) {
+            RecordEntryV7Refusal::UnknownItem(e)
+        } else {
+            RecordEntryV7Refusal::Signature
+        }
+    })?;
     let sealed_at_ms = bound_seal_ms_tct(
         pinned_aid,
         &record,

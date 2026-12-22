@@ -3526,7 +3526,8 @@ def _v7_projected(commitment: dict, person_reader: bool) -> dict:
     body = commitment.get("gate_v2")
     if v1 is not None and body is not None:
         raise CommitmentRefused("gate_v1_and_v2")
-    if v1 is not None:
+    # A bare v1 ``gate_digest`` is a field-13 value: v7 has no slot for it (audit 188 sweep).
+    if v1 is not None or commitment.get("gate_digest") is not None:
         raise CommitmentRefused("v7_refuses_gate_body_v1")
     if body is None:
         raise CommitmentRefused("v7_gate_v2_missing")
@@ -3548,12 +3549,19 @@ def _v8_projected(commitment: dict, person_reader: bool) -> dict:
         raise CommitmentRefused(
             "v8_trailers_not_read", "a v8 record is read from its members"
         )
-    if commitment.get("gate_body") is not None:
+    if (
+        commitment.get("gate_body") is not None
+        or commitment.get("gate_digest") is not None
+    ):
         raise CommitmentRefused("public_gate_v1")
     if commitment.get("env") is None:
         raise CommitmentRefused("public_env_missing")
     body = commitment.get("gate_v2")
     if body is None:
+        # A Gate digest with no body is one no check here can read: the seal kind, the person route
+        # and the selection all hang off the body (audit 188 F1).
+        if commitment.get("gate_digest_v2") is not None:
+            raise CommitmentRefused("gate_digest_without_body")
         entries = commitment.get("explanation") or []
         if any(e.get("kind") == PERSON_DECISION_KIND for e in entries):
             raise CommitmentRefused("person_decision_without_gate")
@@ -3585,8 +3593,14 @@ def _tct_commitment_digest(
         commitment.get("items") is not None or commitment.get("requester") is not None
     ):
         raise CommitmentRefused("public_field_needs_v8")
-    if not row.gate_sealed and commitment.get("gate_v2") is not None:
+    if not row.gate_sealed and (
+        commitment.get("gate_v2") is not None
+        or commitment.get("gate_digest_v2") is not None
+    ):
         raise CommitmentRefused("gate_body_v2_outside_v7")
+    # Field 10 of v5 only: v6 refuses it in its own reader; v7 and v8 have no slot (audit 188 sweep).
+    if row.gate_sealed and commitment.get("certificate_digest") is not None:
+        raise CommitmentRefused("certificate_digest_outside_v5")
     return row.digest(commitment, person_reader)
 
 
@@ -3690,6 +3704,18 @@ _COMMITMENT_VERSIONS: dict[str, _CommitmentVersion] = {
 }
 
 
+TCT_V8_HEADER = b'{"alg":"EdDSA","typ":"aitp-tct+jwt"}'
+"""The one protected-header text a token carrying a v8 statement may have."""
+
+
+def _is_v8_statement(stmt) -> bool:
+    """Whether ``stmt`` selects v8. A statement that selects nothing is left to the callers to refuse."""
+    try:
+        return _select_statement_version(stmt) == "v8"
+    except CommitmentRefused:
+        return False
+
+
 def _tct_envelope(issuer_aid: str, tct_jws: str, now_s: Optional[int]) -> dict:
     """The TCT envelope checks :func:`verify_tct` and :func:`verify_commitment_proof` share: the seal-key
     certificate under the pinned issuer, the EdDSA JWS under the certified seal key, ``typ`` / ``alg``,
@@ -3733,6 +3759,12 @@ def _tct_envelope(issuer_aid: str, tct_jws: str, now_s: Optional[int]) -> dict:
         not isinstance(header, dict)
         or header.get("alg") != "EdDSA"
         or header.get("typ") != "aitp-tct+jwt"
+    ):
+        raise CommitmentRefused("tct_header")
+    # A v8 statement's header is one exact text (audit 188 F5): no other key order, no other member.
+    # Older tokens keep the JSON reading above.
+    if header_raw != TCT_V8_HEADER and _is_v8_statement(
+        payload["ext"].get(COMMITMENT_EXT_KEY)
     ):
         raise CommitmentRefused("tct_header")
     if payload.get("ver") != TCT_VER:

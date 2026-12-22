@@ -13,7 +13,12 @@ cargo run -- bundle ./evidence --issuer aid:pubkey:...           # an evidence b
 cargo run -- commitment proof.json --issuer aid:pubkey:... --decision dec:...  # one sealed record (0.19.0)
 ```
 
-Exit **0** = verified · **1** = usage/IO error · **2** = **verification FAILED**.
+Exit **0** = verified **and complete** · **1** = usage/IO error · **2** = **verification FAILED** ·
+**3** = **not an answer** (v8 SPEC §10: the content is not complete — not shown, missing, not available
+now, which is verified but not a yes — or erased, which is not verified; a `bundle` that does not carry the
+decision's `commitment.json`, erased or withheld for any other reason, is here too, and its text output
+leads with NOT AN ANSWER rather than VERIFIED) · **4** = **not verified: unknown item** (a critical item
+this build does not know).
 
 ---
 
@@ -449,7 +454,12 @@ EVIDENCE BUNDLE VERIFIED (seam-evidence-bundle.v3)
   - withheld: participation (participation[].subject is the GDPR erasure predicate; …)
 ```
 
-The six steps run in the spec's order and the first failure refuses with exit 2, naming the step:
+The six steps run in the spec's order and the first failure refuses with exit 2, naming the step. A
+bundle that passes them all but does not carry `commitment.json` exits 3, NOT AN ANSWER: its links
+verify, the decision is not in it. When the manifest withholds the commitment because the record is
+erased, `content_state` is `erased` and `--json` says `"verified":false` (v8 SPEC §10).
+
+The steps:
 
 1. **Manifest** — `format` is `seam-evidence-bundle.v3` (any other is refused), `issuer.aid` is the AID
    **you** pinned, every listed file exists with its listed SHA-256 and size, `events.jsonl` and

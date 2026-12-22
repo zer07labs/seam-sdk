@@ -106,6 +106,7 @@ use sha2::{Digest, Sha256};
 const VERIFIED: i32 = 0;
 const USAGE: i32 = 1;
 const FAILED: i32 = 2;
+const NOT_AN_ANSWER: i32 = 3;
 
 /// Issuer seed 7×32 — the AID `fixtures/evidence-bundle/{allocated,full,minimal,shredded}` were exported under.
 const ISSUER: &str = "aid:pubkey:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw";
@@ -240,15 +241,61 @@ fn disclosures_are_optional_and_their_absence_is_reported() {
     );
 }
 
+/// Audit 188 F6: the link of an erased record verifies, but there is nothing to answer with. v8 SPEC §10:
+/// "erased" is not "verified", and a yes/no reader says yes only when verified AND complete, so the
+/// bundle reports `erased`, says NOT AN ANSWER and exits 3, never 0.
 #[test]
 fn a_shredded_record_verifies_its_link_and_says_why_the_commitment_is_missing() {
     let (code, out) = verify(&fixture("shredded"), ISSUER);
-    assert_eq!(code, VERIFIED, "{out}");
+    assert_eq!(code, NOT_AN_ANSWER, "{out}");
+    assert!(out.starts_with("NOT AN ANSWER: erased"), "{out}");
+    assert!(!out.contains("VERIFIED"), "{out}");
     assert!(
         out.contains("withheld: commitment (the record is erased"),
         "{out}"
     );
     assert!(!out.contains("TCT"), "{out}");
+
+    let (code, out) = run(&[
+        "bundle",
+        fixture("shredded").to_str().unwrap(),
+        "--issuer",
+        ISSUER,
+        "--json",
+    ]);
+    assert_eq!(code, NOT_AN_ANSWER, "{out}");
+    let v: serde_json::Value = serde_json::from_str(out.trim()).unwrap();
+    assert_eq!(v["content_state"], "erased", "{out}");
+    assert_eq!(v["answer"], false, "{out}");
+    assert_eq!(v["verified"], false, "{out}");
+
+    let r = seam_verify::verify_bundle(&fixture("shredded"), ISSUER, 1_800_000_000).unwrap();
+    assert_eq!(
+        r.content_state,
+        Some(seam_verify::record_v8::ContentState::Erased)
+    );
+    assert!(!r.answer);
+}
+
+/// Audit 188 F6: exit 0 means verified AND complete, so a bundle that does not carry the decision for any
+/// other reason is no answer either (exit 3), and the headline says why.
+#[test]
+fn a_bundle_without_its_commitment_for_any_other_reason_is_not_an_answer() {
+    let d = copy("shredded", "commitment-not-disclosed");
+    edit_manifest(&d, |m| {
+        for w in m["withheld"].as_array_mut().unwrap() {
+            if w["item"] == "commitment" || w["item"] == "binding" {
+                w["reason"] = "not disclosed by the exporter".into();
+            }
+        }
+    });
+    let (code, out) = verify(&d, ISSUER);
+    assert_eq!(code, NOT_AN_ANSWER, "{out}");
+    assert!(out.starts_with("NOT AN ANSWER"), "{out}");
+    assert!(out.contains("not disclosed by the exporter"), "{out}");
+    let r = seam_verify::verify_bundle(&d, ISSUER, 1_800_000_000).unwrap();
+    assert_eq!(r.content_state, None);
+    assert!(!r.answer);
 }
 
 #[test]
@@ -666,8 +713,19 @@ fn every_shipped_bundle_fixture_still_verifies() {
         ("shredded", ISSUER),
     ] {
         let (code, out) = verify(&fixture(name), aid);
-        assert_eq!(code, VERIFIED, "{name}:\n{out}");
-        assert!(out.contains("EVIDENCE BUNDLE VERIFIED"), "{name}:\n{out}");
+        // An erased record's link verifies, but it is no answer (audit 188 F6).
+        let want = if name == "shredded" {
+            NOT_AN_ANSWER
+        } else {
+            VERIFIED
+        };
+        assert_eq!(code, want, "{name}:\n{out}");
+        let head = if name == "shredded" {
+            "NOT AN ANSWER: erased"
+        } else {
+            "EVIDENCE BUNDLE VERIFIED"
+        };
+        assert!(out.starts_with(head), "{name}:\n{out}");
     }
 }
 

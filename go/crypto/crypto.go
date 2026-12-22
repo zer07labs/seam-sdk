@@ -567,6 +567,22 @@ type tctEnvelope struct {
 	iat int64
 	jti json.RawMessage
 	ext json.RawMessage
+	// exactHeader: the protected header is byte for byte v8TCTHeader. Only a v8 statement requires it.
+	exactHeader bool
+}
+
+// v8TCTHeader is the one protected header a v8 statement is read under: no other member order, spacing or
+// member (crit among them). Older statements keep reading their header as JSON (audit 188 F5).
+const v8TCTHeader = `{"alg":"EdDSA","typ":"aitp-tct+jwt"}`
+
+// version selects the statement's version from the raw ext (selectFromExt) and refuses a v8 statement whose
+// protected header is not exactly v8TCTHeader, as tct_header.
+func (e tctEnvelope) version() (CommitmentVersion, string, error) {
+	v, digest, err := selectFromExt(e.ext)
+	if err == nil && v == CommitmentV8 && !e.exactHeader {
+		return v, "", refuse("tct_header")
+	}
+	return v, digest, err
 }
 
 // readTCTEnvelope verifies everything about a TCT except the commitment it seals: VerifyTCT steps 1-4, then
@@ -661,7 +677,7 @@ func readTCTEnvelope(issuerAID, tctJWS string, nowS int64) (tctEnvelope, error) 
 	if _, ok := ext[CommitmentExtNamespace]; !ok || len(ext) != 2 {
 		return none, refuse("tct_ext_members")
 	}
-	return tctEnvelope{iat: iat, jti: rawClaims["jti"], ext: rawClaims["ext"]}, nil
+	return tctEnvelope{iat: iat, jti: rawClaims["jti"], ext: rawClaims["ext"], exactHeader: string(headerBytes) == v8TCTHeader}, nil
 }
 
 func verifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64, sealed *sealedFor) bool {
@@ -685,7 +701,7 @@ func verifyTCT(issuerAID, tctJWS string, c Commitment, nowS int64, sealed *seale
 	// The version is chosen by the statement's exact member set, read from the raw ext text
 	// (SelectCommitmentVersion), and the digest is recomputed under that version only: never both, never
 	// a fallback.
-	version, got, err := selectFromExt(env.ext)
+	version, got, err := env.version()
 	if err != nil {
 		return false
 	}

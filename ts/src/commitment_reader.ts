@@ -339,7 +339,12 @@ function v8Projected(c: Commitment, personReader: boolean): Commitment {
   if (present(c.trailers)) refuse("v8_trailers_not_read", "a v8 record is read from gate_v2 and env");
   if (present(c.gate_body)) refuse("public_gate_v1");
   if (!present(c.env)) refuse("public_env_missing");
-  if (!present(c.gate_v2)) return c;
+  // A Gate digest is read only with the body it is the digest of: a bare digest in slot 10 is a Gate nobody
+  // can check (audit 188 F1).
+  if (!present(c.gate_v2)) {
+    if (present(c.gate_digest_v2)) refuse("gate_digest_without_body");
+    return c;
+  }
   const raw = digestBytes(c.gate_v2, "gate_v2");
   v8GateVersion(raw);
   if (decodeGateSealBody(raw).seal_kind === "person_decided" && !personReader) refuse("seal_person_decided_unchecked");
@@ -377,8 +382,17 @@ function itemFields(c: Commitment): readonly Uint8Array[] {
   return [items, Uint8Array.from(types), requester];
 }
 
+/** Whether the commitment carries a field only a v8 statement seals: a reader of an older one refuses it
+ * rather than read past it (audit 188 F2). */
+export function hasV8Field(c: Commitment): boolean {
+  return present(c.items_hash) || present(c.critical_types) || present(c.requester_hash);
+}
+
 /** The input of the v7 and v8 rows, which share fields 1 to 12. */
 export function digestInput(version: "v7" | "v8", c: Commitment): DigestInput {
+  // v5's opaque certificate digest has no slot here: field 10 is the Gate digest.
+  if (present(c.certificate_digest)) refuse("certificate_digest_outside_v5");
+  if (version === "v7" && hasV8Field(c)) refuse("public_field_needs_v8");
   const env = present(c.env) ? envOfString(c.env) : null;
   let gate: DigestBytes | null | undefined = c.gate_digest_v2;
   if (present(c.gate_v2)) {
@@ -404,6 +418,7 @@ export function digestInput(version: "v7" | "v8", c: Commitment): DigestInput {
 export function tctCommitmentDigest(version: CommitmentDigestVersion, c: Commitment, personReader = false): string {
   const row = ROWS[version];
   if (!row.gateV2AndEnv && present(c.gate_v2)) refuse("gate_body_v2_outside_v7");
+  if (version !== "v8" && hasV8Field(c)) refuse("public_field_needs_v8");
   return row.served(c, personReader);
 }
 
@@ -501,7 +516,24 @@ export function tctEnvelope(issuerAid: string, tctJws: string, nowS?: number): T
   // stricter rule, kept under S-4).
   const statement = ext[COMMITMENT_EXT_KEY];
   if (Object.keys(ext).length !== 2 || !isJsonObject(statement)) return refuse("tct_ext_members");
+  // A v8 statement is signed under exactly one header text: no other member order, spacing or member
+  // (`crit` included). Older tokens keep the parsed check above (audit 188 F5).
+  if (isV8Statement(statement) && !sameBytes(headerRaw, V8_TCT_HEADER)) refuse("tct_header");
   return { statement, iat, jti: payload.jti };
+}
+
+const V8_TCT_HEADER = new TextEncoder().encode('{"alg":"EdDSA","typ":"aitp-tct+jwt"}');
+
+function isV8Statement(statement: unknown): boolean {
+  try {
+    return selectFromStatementObject(statement) === "v8";
+  } catch {
+    return false; // not a statement any version reads: the caller's selection refuses it
+  }
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
 /** The seal time in milliseconds at which `jti` names `decisionId` within the second `iat`, or `null`. The seal

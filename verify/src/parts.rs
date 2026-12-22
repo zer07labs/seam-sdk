@@ -32,7 +32,7 @@ const BLOCK_MAX: u64 = 1 << 17;
 pub enum PartError {
     /// The value of the item is not the 79 bytes of a held part.
     ItemValue,
-    /// The part says it is larger than [`PART_PLAIN_MAX`].
+    /// The plain length is not 1..=[`PART_PLAIN_MAX`]: an empty part, or one larger than the limit.
     PlainLimit,
     /// The part says it is stored in more than [`PART_STORED_MAX`] bytes.
     StoredLimit,
@@ -134,7 +134,7 @@ impl HeldItem {
     /// The two size limits. Call this **before** any fetch, and never read more than `stored_length` + 1
     /// bytes. [`open_part`] checks them again.
     pub fn check_sizes(&self) -> Result<(), PartError> {
-        if self.plain_length > PART_PLAIN_MAX {
+        if !(1..=PART_PLAIN_MAX).contains(&self.plain_length) {
             return Err(PartError::PlainLimit);
         }
         if self.stored_length > PART_STORED_MAX {
@@ -165,7 +165,7 @@ fn proof_mac(
 ) -> Result<Hmac<Sha256>, PartError> {
     let len = u32::try_from(plain.len())
         .ok()
-        .filter(|n| *n <= PART_PLAIN_MAX)
+        .filter(|n| (1..=PART_PLAIN_MAX).contains(n))
         .ok_or(PartError::PlainLimit)?;
     Ok(hmac(
         salt,
@@ -489,6 +489,38 @@ mod tests {
         assert_eq!(sizes(PART_PLAIN_MAX, PART_STORED_MAX), Ok(()));
         assert_eq!(sizes(PART_PLAIN_MAX + 1, 42), Err(PartError::PlainLimit));
         assert_eq!(sizes(1, PART_STORED_MAX + 1), Err(PartError::StoredLimit));
+    }
+
+    /// F8 (audit 188): a plain length is 1..=16,777,216 everywhere a reader meets one, and a salt
+    /// of the wrong length is a refusal, never a panic.
+    #[test]
+    fn a_plain_length_is_one_to_the_limit_and_a_wrong_salt_is_refused() {
+        let (key, salt) = (secret("key"), secret("salt"));
+        assert_eq!(part_proof(&salt, 1, 1, b""), Err(PartError::PlainLimit));
+        assert!(part_proof(&salt, 1, 1, b"-").is_ok());
+        let over = vec![0u8; PART_PLAIN_MAX as usize + 1];
+        assert_eq!(part_proof(&salt, 1, 1, &over), Err(PartError::PlainLimit));
+        let plain = b"a part of seam";
+        let frame = frame(14, &[block(true, 0, 14, plain)]);
+        let (item, stored) = seal(&frame, plain, &key, &salt);
+        assert_eq!(
+            open_part(&item, &key, &salt, "acme", ID, &stored).unwrap(),
+            plain
+        );
+        for plain_length in [0, PART_PLAIN_MAX + 1] {
+            let bad = HeldItem {
+                plain_length,
+                ..item
+            };
+            assert_eq!(bad.check_sizes(), Err(PartError::PlainLimit));
+            let got = open_part(&bad, &key, &salt, "acme", ID, &stored);
+            assert_eq!(got, Err(PartError::PlainLimit), "{plain_length}");
+        }
+        for n in [0, 31, 33, 64] {
+            let s = vec![7u8; n];
+            let got = open_part(&item, &key, &s, "acme", ID, &stored);
+            assert_eq!(got, Err(PartError::Proof), "salt of {n}");
+        }
     }
 
     #[test]

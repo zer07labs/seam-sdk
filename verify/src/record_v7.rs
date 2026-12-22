@@ -1758,4 +1758,17 @@ mod tests {
         assert_eq!(confidence_from_bits(f64::NAN.to_bits()), None);
         assert_eq!(confidence_from_bits(1.5f64.to_bits()), None);
     }
+
+    /// F4 (audit 188): the last second `i64` milliseconds can hold still finds its seal millisecond,
+    /// `i64::MAX` itself, without an overflow on the way.
+    #[test]
+    fn the_seal_millisecond_is_found_at_the_top_of_i64() {
+        let id = "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab";
+        let seal_ms = 9_223_372_036_854_775_807_i64;
+        let jti = tct_jti(id, seal_ms).unwrap();
+        assert_eq!(
+            seal_ms_of_token(id, 9_223_372_036_854_775, &jti),
+            Some(9_223_372_036_854_775_807)
+        );
+    }
 }

@@ -234,6 +234,13 @@ public final class Refusals {
     /** The runtime has no store for the content the decision came with. */
     public static final String NO_CONTENT_STORE_REASON = "NO_CONTENT_STORE";
 
+    /** The {@code reason_code} values a {@code TOO_LARGE} refusal names. */
+    public static final List<String> TOO_LARGE_CODES =
+            List.of("entry_too_large", "text_budget", "too_many_messages", "part_too_large", "too_many_items");
+
+    /** The one {@code reason_code} a {@code NO_CONTENT_STORE} refusal names. */
+    public static final String NO_CONTENT_STORE_CODE = "no_content_store";
+
     /**
      * A refusal of the decision's content that the same request always gets again. {@code reasonCode} is
      * the exact cause, or {@code null} when the runtime named none.
@@ -243,12 +250,26 @@ public final class Refusals {
     /**
      * The final content refusal {@code t} carries, or empty. Never retry one, and never treat it as an
      * outage: the request has to change. A byte budget (RESOURCE_EXHAUSTED without one of these reasons)
-     * is not final and may be retried.
+     * is not final and may be retried. Only the exact triples the runtime sends are final: INVALID_ARGUMENT
+     * with {@code TOO_LARGE} and one of {@link #TOO_LARGE_CODES}, or FAILED_PRECONDITION with {@code
+     * NO_CONTENT_STORE} and {@code no_content_store}.
      */
     public static Optional<FinalRefusal> finalRefusal(Throwable t) {
         if (t == null) return Optional.empty();
+        Status.Code status = Status.fromThrowable(t).getCode();
         return TenantRouting.errorInfo(t)
-                .filter(i -> List.of(TOO_LARGE_REASON, NO_CONTENT_STORE_REASON).contains(i.getReason()))
+                .filter(i -> {
+                    String code = i.getMetadataMap().get("reason_code");
+                    if (NO_CONTENT_STORE_CODE.equals(code)) {
+                        return status == Status.Code.FAILED_PRECONDITION
+                                && NO_CONTENT_STORE_REASON.equals(i.getReason());
+                    }
+                    // List.of(...).contains(null) throws: a missing reason_code is simply not final.
+                    return code != null
+                            && TOO_LARGE_CODES.contains(code)
+                            && status == Status.Code.INVALID_ARGUMENT
+                            && TOO_LARGE_REASON.equals(i.getReason());
+                })
                 .map(i -> new FinalRefusal(i.getReason(), i.getMetadataMap().get("reason_code")));
     }
 

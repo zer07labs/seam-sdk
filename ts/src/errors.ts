@@ -444,10 +444,14 @@ export function isVersionDrained(e: unknown): boolean {
  * says. It does not mean that Seam is away. `undefined` for any other error; the byte budget
  * (`RESOURCE_EXHAUSTED`, HTTP 429) is one, and may be retried. */
 export function finalRefusal(e: unknown): FinalRefusalCode | undefined {
-  const final =
-    (e instanceof InvalidArgumentError && e.reason === TOO_LARGE_REASON) ||
-    (e instanceof FailedPreconditionError && e.reason === NO_CONTENT_STORE_REASON);
-  return final ? FINAL_REFUSAL_CODES.find((code) => code === e.errorMetadata?.reason_code) : undefined;
+  // The exact triple, as Python's `content_refusal` reads it (audit 188 F7): TOO_LARGE on INVALID_ARGUMENT with
+  // one of its five codes, or NO_CONTENT_STORE on FAILED_PRECONDITION with its own. No other pairing is final.
+  let codes: readonly FinalRefusalCode[];
+  if (e instanceof InvalidArgumentError && e.reason === TOO_LARGE_REASON)
+    codes = FINAL_REFUSAL_CODES.filter((code) => code !== "no_content_store");
+  else if (e instanceof FailedPreconditionError && e.reason === NO_CONTENT_STORE_REASON) codes = ["no_content_store"];
+  else return undefined;
+  return codes.find((code) => code === e.errorMetadata?.reason_code);
 }
 
 /** True when re-invoking the same SDK call, unchanged, is safe and is the remedy. Today that is exactly

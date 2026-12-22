@@ -31,16 +31,14 @@ use crate::gate_v3::GateSealBody;
 use crate::person::{check_person_route, PersonRoute};
 use crate::record_v7::{
     bound_seal_ms_tct, check_without_binding, refused_for_unknown_item, statement_signed_by,
-    verify_record_v7_claims, RecordV7, SealKeyCertBody,
+    verify_record_v7_claims, RecordV7,
 };
 use crate::record_v8::{
     content_state, json_items_and_requester, public_field_needs_v8, ContentState, JsonBytes,
     PartOutcome, ReadAs, Shown, ShownItems, ShownRequester,
 };
 use crate::selection::{encode_body, selection_digest, SelectionBlock};
-use crate::stage_b::{
-    verify_record_entry_v7, ControlV1, DecisionIdV2, RecordEntryV7Refusal, RecordV1,
-};
+use crate::stage_b::{verify_record_entry_v7, DecisionIdV2, RecordEntryV7Refusal};
 use crate::voter::ContentContext;
 use crate::wire::{CommitmentPb, ExplanationEntryPb};
 use prost::Message;
@@ -260,18 +258,6 @@ pub(crate) fn hex_decode(s: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// Why an exported entry's token was refused, when that is an unknown critical item: the entry reader has
-/// one answer for every refusal of the token.
-fn unknown_item_of(pinned: &str, entry: &[u8], cert: &[u8], now_secs: u64) -> Option<ProofError> {
-    let entry = RecordV1::decode(entry).ok()?;
-    let cert = SealKeyCertBody::decode(&ControlV1::decode(cert).ok()?.body)?;
-    let cert_ref = cert.cert_ref();
-    let rec = RecordV7::decode(&entry.body, &|r| (*r == cert_ref).then(|| cert.clone())).ok()?;
-    let env = entry.header.decision_id.placement().env().as_str();
-    let refusal = verify_record_v7_claims(pinned, &rec, Some(env), now_secs).err()?;
-    refused_for_unknown_item(&refusal).then(|| record_refused("record_v7_signature", &refusal))
-}
-
 fn verify_export(
     export: &Value,
     pinned: &str,
@@ -296,8 +282,7 @@ fn verify_export(
         RecordEntryV7Refusal::PersonVoter(ref f) => {
             failed(format!("{}: voter verification: {f:?}: {f}", e.code()))
         }
-        RecordEntryV7Refusal::Signature => unknown_item_of(pinned, &entry, &cert, now_secs)
-            .unwrap_or_else(|| failed(format!("{}: {e:?}", e.code()))),
+        RecordEntryV7Refusal::UnknownItem(ref m) => record_refused(e.code(), m),
         _ => failed(format!("{}: {e:?}", e.code())),
     })?;
     let decision_id = v.decision_id.to_string();

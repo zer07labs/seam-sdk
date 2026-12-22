@@ -210,13 +210,17 @@ export interface PlainPart {
   plain: Uint8Array;
 }
 
+/** The most plain bytes one part holds (16 MiB), as the runtime bounds it. */
+export const PART_PLAIN_MAX = 16_777_216;
+
 /** The proof of a part: `HMAC-SHA256(salt, "seam.part.v1" ‖ role ‖ be16(media) ‖ be32(length) ‖ plain)`. */
 export function partProof(salt: Uint8Array, { role, media, plain }: PlainPart): Uint8Array {
   if (salt.length !== 32) throw new RangeError("a part salt is 32 bytes");
   const head = new Uint8Array(7);
   const view = new DataView(head.buffer);
-  for (const [name, n, max] of [["role", role, 0xff], ["media", media, 0xffff], ["plain", plain.length, 0xffffffff]] as const)
+  for (const [name, n, max] of [["role", role, 0xff], ["media", media, 0xffff], ["plain", plain.length, PART_PLAIN_MAX]] as const)
     if (!Number.isInteger(n) || n < 0 || n > max) throw new RangeError(`${name} is out of range`);
+  if (plain.length < 1) throw new RangeError("a part holds at least one plain byte");
   view.setUint8(0, role);
   view.setUint16(1, media, false);
   view.setUint32(3, plain.length, false);
@@ -226,7 +230,13 @@ export function partProof(salt: Uint8Array, { role, media, plain }: PlainPart): 
 /** Whether `plain` is the content `item` was sealed with: its length is the item's and so is its proof. */
 export function checkPartProof(salt: Uint8Array, item: HeldItem, plain: Uint8Array): boolean {
   if (salt.length !== 32 || plain.length !== item.plain_length) return false;
-  const made = partProof(salt, { role: item.role, media: item.media, plain });
+  if (plain.length < 1 || plain.length > PART_PLAIN_MAX) return false;
+  let made: Uint8Array;
+  try {
+    made = partProof(salt, { role: item.role, media: item.media, plain });
+  } catch {
+    return false; // a role or media type out of range is no part a seal holds: a check answers, never throws
+  }
   if (item.proof.length !== made.length) return false;
   let diff = 0; // constant time, as the other languages compare a proof
   for (let i = 0; i < made.length; i++) diff |= made[i] ^ item.proof[i];

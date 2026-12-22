@@ -344,6 +344,10 @@ func projectV8(c Commitment, personReader bool) (Commitment, CommitmentDigestFie
 		return c, none, refuse("public_gate_v1")
 	case c.Env == nil:
 		return c, none, refuse("public_env_missing")
+	case c.GateV2 == nil && c.CertificateDigest != nil:
+		// The body is slot 10's only source: a digest given alone (even an empty one) would be signed
+		// as nothing and every Gate rule skipped, so it is refused, never ignored (audit 188 F1).
+		return c, none, refuse("gate_digest_without_body")
 	}
 	f := CommitmentDigestFields{GoverningDocSha256: c.GoverningDocSha256, Env: c.Env}
 	if c.GateV2 != nil {

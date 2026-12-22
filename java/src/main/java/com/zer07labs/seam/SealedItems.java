@@ -64,6 +64,9 @@ public record SealedItems(
     public boolean proves(byte[] salt, byte[] plain) {
       return salt.length == 32
           && plain.length == plainLength
+          && plain.length >= 1
+          && plain.length <= MAX_PLAIN
+          && role >= 0 && role <= 0xFF && media >= 0 && media <= 0xFFFF
           && MessageDigest.isEqual(partProof(salt, role, media, plain), proof);
     }
   }
@@ -194,9 +197,12 @@ public record SealedItems(
     return SeamCrypto.sha256(h.toByteArray());
   }
 
+  /** The most bytes one held content has: 16 MiB. */
+  public static final int MAX_PLAIN = 16_777_216;
+
   /**
    * The proof of one held content: HMAC-SHA256 under its 32-byte {@code salt} over the role, the media
-   * type and the plain content.
+   * type and the plain content, which is 1 to {@link #MAX_PLAIN} bytes.
    */
   public static byte[] partProof(byte[] salt, int role, int media, byte[] plain) {
     if (salt.length != 32) {
@@ -204,6 +210,9 @@ public record SealedItems(
     }
     if (role < 0 || role > 0xFF || media < 0 || media > 0xFFFF) {
       throw new IllegalArgumentException("the role is one byte and the media type two");
+    }
+    if (plain.length < 1 || plain.length > MAX_PLAIN) {
+      throw new IllegalArgumentException("the content is 1 to 16,777,216 bytes");
     }
     try {
       Mac mac = Mac.getInstance("HmacSHA256");

@@ -147,8 +147,13 @@ final class SealKeyTokens {
 
   /** Compact JWS of {@code payloadJson} signed by {@code sealSeed}. */
   static String jws(byte[] sealSeed, String payloadJson) {
+    return jws(sealSeed, "{\"alg\":\"EdDSA\",\"typ\":\"aitp-tct+jwt\"}", payloadJson);
+  }
+
+  /** Compact JWS of {@code payloadJson} under the exact protected header {@code headerJson}. */
+  static String jws(byte[] sealSeed, String headerJson, String payloadJson) {
     String input =
-        b64("{\"alg\":\"EdDSA\",\"typ\":\"aitp-tct+jwt\"}".getBytes(StandardCharsets.UTF_8))
+        b64(headerJson.getBytes(StandardCharsets.UTF_8))
             + "."
             + b64(payloadJson.getBytes(StandardCharsets.UTF_8));
     return input + "." + b64(sign(sealSeed, input.getBytes(StandardCharsets.US_ASCII)));

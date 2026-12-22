@@ -347,7 +347,7 @@ export function checkProof(
  *
  * In order: the published explanation digest is there and the entries match it; the token verifies
  * under `issuerAid` ({@link verifyTct} states those checks); the commitment has the signed digest, under the
- * one version the statement names; with `opts.decisionId`, which a v8 record requires, the token names that decision, and
+ * one version the statement names; with `opts.decisionId` (optional at every version; a person's decision is refused without it), the token names that decision, and
  * a v7 or v8 record's `env` is the one that id's placement names (`env_not_the_placements`); every voter record
  * re-checks; the Gate seal kind agrees with the record; a person's decision follows the person rules
  * ({@link checkPersonRoute}); and a selection's winner recomputes.

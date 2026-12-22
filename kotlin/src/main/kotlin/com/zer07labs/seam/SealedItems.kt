@@ -67,7 +67,8 @@ class SealedItems private constructor(val items: List<Item>, val criticalTypes: 
 
         /** Whether [plain] is this item's content, given the item's [salt] from [ItemSecrets]. */
         fun proves(salt: ByteArray, plain: ByteArray): Boolean =
-            salt.size == 32 && plain.size.toLong() == plainLength &&
+            salt.size == 32 && plain.size in 1..MAX_PLAIN && plain.size.toLong() == plainLength &&
+                role in 0..0xFF && media in 0..0xFFFF &&
                 MessageDigest.isEqual(partProof(salt, role, media, plain), proof)
     }
 
@@ -191,6 +192,9 @@ class SealedItems private constructor(val items: List<Item>, val criticalTypes: 
             else -> throw CommitmentRefusal("item_value")
         }
 
+        /** The most content one proof covers, in bytes (16 MiB), as the runtime. */
+        const val MAX_PLAIN = 16_777_216
+
         /**
          * The proof an item seals of one piece of content: HMAC-SHA256 under the item's 32-byte [salt], over its
          * [role], its [media] type, its length and its bytes.
@@ -198,6 +202,7 @@ class SealedItems private constructor(val items: List<Item>, val criticalTypes: 
         @JvmStatic
         fun partProof(salt: ByteArray, role: Int, media: Int, plain: ByteArray): ByteArray {
             require(salt.size == 32) { "the salt is 32 bytes" }
+            require(plain.size in 1..MAX_PLAIN) { "the content is 1 to 16,777,216 bytes" }
             require(role in 0..0xFF && media in 0..0xFFFF) { "the role is one byte and the media type two" }
             val mac = Mac.getInstance("HmacSHA256")
             mac.init(SecretKeySpec(salt, "HmacSHA256"))

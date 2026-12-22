@@ -82,7 +82,7 @@ older. Move the SDK pin and the runtime image pin together across this boundary.
 
 This SDK signs every `Authorize` call with `call_sig` **v4** (`seam-authorize-call-v4`) and can no
 longer sign v3. The tag is pinned in all five languages: `python/seam_sdk/crypto.py:1488`,
-`ts/src/crypto.ts:1618`, `go/crypto/crypto.go:719`,
+`ts/src/crypto.ts:1627`, `go/crypto/crypto.go:735`,
 `java/src/main/java/com/zer07labs/seam/SeamCrypto.java:2336` and
 `kotlin/src/main/kotlin/com/zer07labs/seam/SeamCrypto.kt:236`. The framing is the runtime's
 `docs/specs/authorize.v1.md` "`call_sig` v4". Each port reproduces
@@ -957,7 +957,7 @@ values reached one digest. Measured against the pre-fix build, `recordDigestV2({
 only thing a digest does.
 
 The guard is `uintSlot` (`ts/src/bytes.ts:72`), which already governed the v3 record digest;
-`u64le`/`u32le` (`ts/src/crypto.ts:1095`) now route through it, so v2 and the attestation framing get
+`u64le`/`u32le` (`ts/src/crypto.ts:1105`) now route through it, so v2 and the attestation framing get
 the rule that was always written for them. Python got the same treatment: `_uint_slot`
 (`python/seam_sdk/crypto.py:1124`) was `_v3_uint`, and `record_digest_v2` shared it (both v2 and v3
 are now deleted; `record_digest_v4` uses it). Every
@@ -966,7 +966,7 @@ are now deleted; `record_digest_v4` uses it). Every
 **Read the `now` column as the record-digest arm.** In the chain-head **attestation** arm every one
 of these refusals was observed as `false` rather than as a thrown error, because
 `verifyChainHeadAttestation` wrapped its whole body in a catch that returned `false`
-(`const digest = chainHeadAttestationDigest({ ...a, attestedHead, issuerAid }, framingTenant);`, `ts/src/crypto.ts:1603`). The
+(`const digest = chainHeadAttestationDigest({ ...a, attestedHead, issuerAid }, framingTenant);`, `ts/src/crypto.ts:1613`). The
 distinction mattered for the `true` row in particular, where the attestation arm showed no
 caller-visible change at all — `false` before, `false` after — even though what it was refusing had
 changed. **§10 closed that**: the type checks now run before the `try`, so a wrong type throws there
@@ -1118,7 +1118,7 @@ writes without thinking about it.
 
 The guard is a rule, not a denylist: an object is accepted iff its prototype is a root — `null`, or
 something whose own prototype is `null` (`function isPlainObject(v: object): boolean {`,
-`ts/src/crypto.ts:905`). An enumeration of
+`ts/src/crypto.ts:915`). An enumeration of
 `Date | Map | Set | ...` is only correct until the next exotic type. Testing the prototype chain's
 *depth* rather than `proto === Object.prototype` is also what keeps objects from other realms (`vm`
 contexts, iframes) working — they have their own `Object.prototype`, and an identity check would

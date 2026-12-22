@@ -97,7 +97,7 @@ func VerifyCommitmentProof(issuerAID string, proof []byte, opts CommitmentProofO
 	if err != nil {
 		return none, proofRule(err, "tct_unverified")
 	}
-	version, signed, err := selectFromExt(env.ext)
+	version, signed, err := env.version()
 	if err != nil {
 		return none, proofRule(err, "commitment_unreadable")
 	}

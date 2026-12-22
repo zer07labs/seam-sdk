@@ -18,8 +18,10 @@
 //!
 //! # Exit codes
 //!
-//! `0` verified · `1` usage/IO error · `2` **VERIFICATION FAILED** · `3` verified, but **not an
-//! answer**: the v8 content is not complete (v8 SPEC §10 — the yes is verified AND complete) · `4`
+//! `0` verified and complete · `1` usage/IO error · `2` **VERIFICATION FAILED** · `3`
+//! **not an answer**: the v8 content is not complete (verified, but not a yes), or is erased (not
+//! verified: `--json` gives `verified:false`), or a bundle does not carry the decision's
+//! `commitment.json` at all; the last two lead their text output with NOT AN ANSWER (v8 SPEC §10 — the yes is verified AND complete) · `4`
 //! **not verified: unknown item** — a critical item this build does not know (v8 SPEC §3.3), which is
 //! neither a pass nor a forgery.
 #![forbid(unsafe_code)]
@@ -154,8 +156,9 @@ fn usage() -> ! {
                        person_decision_content_mismatch).\n\
          \n\
          EXIT CODES:\n    \
-             0  verified     1  usage/IO error     2  VERIFICATION FAILED\n    \
-             3  verified, not an answer (content not complete)     4  not verified: unknown item"
+             0  verified and complete     1  usage/IO error     2  VERIFICATION FAILED\n    \
+             3  not an answer (content not complete; a bundle erased or without commitment.json)\n    \
+             4  not verified: unknown item"
     );
     std::process::exit(1);
 }
@@ -216,13 +219,21 @@ fn unknown_item(msg: &str, json: bool) -> ExitCode {
     ExitCode::from(UNKNOWN_ITEM)
 }
 
-/// 0 for a yes; 3 for a verified record that is no answer (v8 SPEC §10). `None` is a bundle that
-/// disclosed no commitment, which has no content to state.
-fn verdict_code(state: Option<seam_verify::record_v8::ContentState>) -> ExitCode {
-    match state {
-        Some(s) if !s.answer(true) => ExitCode::from(NOT_AN_ANSWER),
-        _ => ExitCode::SUCCESS,
+/// 0 for a yes; 3 for a verified record that is no answer (v8 SPEC §10).
+fn verdict_code(state: seam_verify::record_v8::ContentState) -> ExitCode {
+    if state.answer(true) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(NOT_AN_ANSWER)
     }
+}
+
+/// The reason the manifest gives for withholding the Commitment.
+fn commitment_withheld(withheld: &[(String, String)]) -> Option<&str> {
+    withheld
+        .iter()
+        .find(|(item, _)| item == "commitment")
+        .map(|(_, why)| why.as_str())
 }
 
 /// The headline of a verified run; a run that is no answer says so in the spec's words.
@@ -790,11 +801,13 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     .map(|(i, why)| format!("{{\"item\":{},\"reason\":{}}}", q(i), q(why)))
                     .collect();
                 println!(
-                    "{{\"verified\":true,\"format\":{},\"decision_id\":{},\"tenant\":{},\
+                    "{{\"verified\":{},\"format\":{},\"decision_id\":{},\"tenant\":{},\
                      \"events\":{},\"links\":{},\"attestations\":{},\"covering_attestations\":{},\
                      \"base_len\":{},\"head\":\"{}\",\"tct\":{},\"voters_verified\":{},\"selection\":{},\
                      \"content_state\":{},\"requester_not_shown\":{},\"answer\":{},\"checks\":{},\
                      \"withheld\":[{}]}}",
+                    // v8 SPEC §10: "erased" is not "verified"; as a boolean it is false.
+                    r.content_state != Some(seam_verify::record_v8::ContentState::Erased),
                     q(seam_verify::bundle::FORMAT),
                     q(&r.decision_id),
                     q(&r.tenant),
@@ -828,13 +841,20 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     withheld.join(","),
                 );
             } else {
-                println!(
-                    "{}",
-                    verified_headline(
-                        &format!("EVIDENCE BUNDLE VERIFIED ({})", seam_verify::bundle::FORMAT),
-                        r.content_state
-                    )
-                );
+                let fmt = seam_verify::bundle::FORMAT;
+                let what = format!("EVIDENCE BUNDLE VERIFIED ({fmt})");
+                // Audit 188 F6: a bundle with nothing to answer with leads with NOT AN ANSWER, never
+                // VERIFIED (v8 SPEC §10: "erased" is not "verified"); its links still verified.
+                match (r.content_state, commitment_withheld(&r.withheld)) {
+                    (Some(seam_verify::record_v8::ContentState::Erased), _) => println!(
+                        "NOT AN ANSWER: erased ({fmt}) — the record's links verify, its content is gone"
+                    ),
+                    (None, why) => println!(
+                        "NOT AN ANSWER: the decision is not in this bundle ({}) — {fmt} links verified",
+                        why.unwrap_or("the bundle carries no commitment.json")
+                    ),
+                    (state, _) => println!("{}", verified_headline(&what, state)),
+                }
                 println!("  decision  : {}", r.decision_id);
                 println!("  tenant    : {}", r.tenant);
                 println!("  head      : {}", verify::hex(&r.head));
@@ -856,7 +876,12 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     println!("  - withheld: {item} ({why})");
                 }
             }
-            verdict_code(r.content_state)
+            // Exit 0 is verified AND complete: a bundle without its decision is no answer (v8 SPEC §10).
+            if r.answer {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(NOT_AN_ANSWER)
+            }
         }
     }
 }
@@ -968,7 +993,7 @@ fn cmd_commitment(
         }
         println!("  issuer      : {issuer}");
     }
-    verdict_code(Some(r.content_state))
+    verdict_code(r.content_state)
 }
 
 fn main() -> ExitCode {

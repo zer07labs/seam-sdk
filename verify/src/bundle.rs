@@ -107,8 +107,9 @@ pub struct BundleReport {
     /// The option-selection outcome (seam-runtime 0.90.0). `None` means "not a selection decision" (no
     /// Commitment disclosed, or one with no `selection` block) and never "passed".
     pub selection: Option<selection::SelectionVerified>,
-    /// The state of the Commitment's content, `None` when no Commitment was disclosed. A bundle holds no
-    /// parts, so a record that needs them is `not_shown`.
+    /// The state of the Commitment's content. A bundle holds no parts, so a record that needs them is
+    /// `not_shown`. With no Commitment it is `erased` when the manifest withholds it as erased, else `None`;
+    /// either way [`Self::answer`] is `false`.
     pub content_state: Option<ContentState>,
     /// The record seals a requester this bundle does not show.
     pub requester_not_shown: bool,
@@ -1323,7 +1324,7 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
         checks.push("SHA-256(policy.json) is the chained policy_rules_digest".into());
     }
 
-    let withheld = m
+    let withheld: Vec<(String, String)> = m
         .get("withheld")
         .and_then(serde_json::Value::as_array)
         .map(|a| {
@@ -1353,13 +1354,28 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
         tct_verified,
         voters_verified,
         selection: selection_outcome,
-        content_state: content.map(|(state, _)| state),
+        // No Commitment here: the exporter's reason for withholding it says whether the record is erased
+        // (the runtime's words, `seamd/src/evidence.rs`). Unsigned text, so it only names which "no" this
+        // is: with or without it the bundle is never an answer (v8 SPEC §10).
+        content_state: content
+            .map(|(state, _)| state)
+            .or_else(|| erased_by_manifest(&withheld).then_some(ContentState::Erased)),
         requester_not_shown: content.is_some_and(|(_, hidden)| hidden),
         // Every refusal has returned by now, so a Commitment that is here is verified.
         answer: content.is_some_and(|(state, _)| state.answer(true)),
         checks,
         withheld,
     })
+}
+
+/// The start of the reason the runtime gives for a member it withholds because the record is erased.
+pub const ERASED_REASON: &str = "the record is erased";
+
+/// The manifest withholds the Commitment because the record is erased.
+fn erased_by_manifest(withheld: &[(String, String)]) -> bool {
+    withheld
+        .iter()
+        .any(|(item, why)| item == "commitment" && why.starts_with(ERASED_REASON))
 }
 
 #[cfg(test)]

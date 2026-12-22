@@ -118,4 +118,5 @@ def mint(
     }
     if edit is not None:
         edit(payload)
-    return sign(seal, {"alg": "EdDSA", "typ": "aitp-tct+jwt"}, payload)
+    # The runtime's one header text, which a v8 statement requires byte for byte (audit 188 F5).
+    return sign(seal, b'{"alg":"EdDSA","typ":"aitp-tct+jwt"}', payload)

@@ -200,4 +200,30 @@ class RefusalsTest {
         )
         assertFalse(Refusals.isLifecycleNotBuilt(null))
     }
+
+    /** Audit 188 F7: a final refusal is the exact (status, reason, reason_code) the runtime sends. */
+    @Test
+    fun aFinalRefusalIsTheExactTriple() {
+        for (code in listOf(Status.Code.RESOURCE_EXHAUSTED, Status.Code.UNAVAILABLE)) {
+            assertNull(Refusals.finalRefusal(refused(code, "TOO_LARGE", md = mapOf("reason_code" to "entry_too_large"))))
+        }
+        for (reasonCode in listOf("no_content_store", "added_later")) {
+            val e = refused(Status.Code.INVALID_ARGUMENT, "TOO_LARGE", md = mapOf("reason_code" to reasonCode))
+            assertNull(Refusals.finalRefusal(e), reasonCode)
+        }
+        val wrongStatus = mapOf("reason_code" to "no_content_store")
+        assertNull(Refusals.finalRefusal(refused(Status.Code.INVALID_ARGUMENT, "NO_CONTENT_STORE", md = wrongStatus)))
+        assertEquals(
+            Refusals.FinalRefusal.ENTRY_TOO_LARGE,
+            Refusals.finalRefusal(
+                refused(Status.Code.INVALID_ARGUMENT, "TOO_LARGE", md = mapOf("reason_code" to "entry_too_large")),
+            ),
+        )
+        assertEquals(
+            Refusals.FinalRefusal.NO_CONTENT_STORE,
+            Refusals.finalRefusal(
+                refused(Status.Code.FAILED_PRECONDITION, "NO_CONTENT_STORE", md = mapOf("reason_code" to "no_content_store")),
+            ),
+        )
+    }
 }

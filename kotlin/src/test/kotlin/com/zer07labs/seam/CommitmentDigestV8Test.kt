@@ -339,7 +339,14 @@ class CommitmentDigestV8Test {
         assertEquals(21, certified)
     }
 
-    private fun token(issuerSeed: ByteArray, issuer: String, jti: String, digest: String): String {
+    private fun token(
+        issuerSeed: ByteArray,
+        issuer: String,
+        jti: String,
+        digest: String,
+        domain: String? = SeamCrypto.COMMITMENT_DIGEST_DOMAIN_V8,
+        header: String = """{"alg":"EdDSA","typ":"aitp-tct+jwt"}""",
+    ): String {
         val claims = SealKeyTokens.claims(SealKeyTokens.SEAL_SEED, SealKeyTokens.IAT)
         claims["exp"] = SealKeyTokens.IAT + 600
         claims["grants"] = listOf(SeamCrypto.ATTESTATION_GRANT)
@@ -348,11 +355,10 @@ class CommitmentDigestV8Test {
             SeamCrypto.COMMITMENT_EXT_NAMESPACE to mapOf(
                 "type" to SeamCrypto.COMMITMENT_STATEMENT,
                 "commitment_digest" to digest,
-                "commitment_digest_domain" to SeamCrypto.COMMITMENT_DIGEST_DOMAIN_V8,
-            ),
+            ) + listOfNotNull(domain?.let { "commitment_digest_domain" to it }),
             SeamCrypto.SEAL_KEY_CERT_EXT_KEY to SealKeyTokens.member(issuerSeed, issuer),
         )
-        return SealKeyTokens.jws(SealKeyTokens.SEAL_SEED, com.google.gson.Gson().toJson(claims))
+        return SealKeyTokens.jws(SealKeyTokens.SEAL_SEED, header, com.google.gson.Gson().toJson(claims))
     }
 
     /**
@@ -634,6 +640,116 @@ class CommitmentDigestV8Test {
         for ((where, text) in texts) {
             assertEquals("proof_malformed", ruleOf { auditVerify(text) }, where)
         }
+    }
+
+
+    // ── audit 188 ──────────────────────────────────────────────────────────────────────────────
+
+    private val v8Header = """{"alg":"EdDSA","typ":"aitp-tct+jwt"}"""
+
+    private fun fieldsOf(name: String) = CommitmentProof.commitmentOf(commitment(served(name)))
+
+    private fun domainOf(v: CommitmentVersion) = when (v) {
+        CommitmentVersion.V5 -> null
+        CommitmentVersion.V6 -> SeamCrypto.COMMITMENT_DIGEST_DOMAIN_V6
+        CommitmentVersion.V7 -> SeamCrypto.COMMITMENT_DIGEST_DOMAIN_V7
+        CommitmentVersion.V8 -> SeamCrypto.COMMITMENT_DIGEST_DOMAIN_V8
+    }
+
+    /** [c] under a certified [v] token with [header]. */
+    private fun tokenFor(v: CommitmentVersion, c: Commitment, header: String = v8Header) = token(
+        auditSeed, auditIssuer, auditJti, SeamCrypto.recomputeCommitmentDigest(v, c, true), domainOf(v), header,
+    )
+
+    /** F1: a v8 Gate digest beside no Gate body is refused, never read as a digest-only Gate. */
+    @Test
+    fun audit188GateDigestWithoutItsBody() {
+        val c = fieldsOf("gate_and_document")
+        val jws = tokenFor(CommitmentVersion.V8, c)
+        assertTrue(SeamCrypto.verifyTct(auditIssuer, jws, c, SealKeyTokens.IAT + 1))
+        val stripped = c.copy(certificateDigest = GateBlockV3.gateSealDigest(c.gateV2!!), gateV2 = null)
+        assertFalse(SeamCrypto.verifyTct(auditIssuer, jws, stripped, SealKeyTokens.IAT + 1))
+        assertThrows(RuntimeException::class.java) {
+            SeamCrypto.recomputeCommitmentDigest(CommitmentVersion.V8, stripped, true)
+        }
+    }
+
+    /** F2: items, critical types and a requester are refused on a v5, v6 or v7 statement. */
+    @Test
+    fun audit188PublicFieldNeedsV8() {
+        val c = fieldsOf("gate_and_document")
+        val v7 = tokenFor(CommitmentVersion.V7, c)
+        assertTrue(SeamCrypto.verifyTct(auditIssuer, v7, c, SealKeyTokens.IAT + 1))
+        val added = listOf(
+            c.copy(items = fieldsOf("hashes_only").items),
+            c.copy(items = SealedItems.Field(ByteArray(32), listOf(0x8001L))),
+            c.copy(requester = fieldsOf("hash_only_requester").requester),
+        )
+        val older = CommitmentVersion.entries.filter { it != CommitmentVersion.V8 }
+        // Without a Gate, so no other version rule can refuse first.
+        val bare = c.copy(certificateDigest = null, gateV2 = null, items = null, requester = null)
+        for (a in added) {
+            assertFalse(SeamCrypto.verifyTct(auditIssuer, v7, a, SealKeyTokens.IAT + 1))
+            val plain = bare.copy(items = a.items, requester = a.requester)
+            for (v in older) {
+                assertEquals("public_field_needs_v8", ruleOf { SeamCrypto.recomputeCommitmentDigest(v, plain, true) }, v.name)
+            }
+        }
+        for (f in listOf(
+            CommitmentDigestFields(itemsHash = ByteArray(32)),
+            CommitmentDigestFields(criticalTypes = listOf(0x8001L)),
+            CommitmentDigestFields(requesterHash = ByteArray(32)),
+        )) {
+            for (v in older) {
+                assertEquals("public_field_needs_v8", ruleOf { SeamCrypto.commitmentDigest(v, bare, f) }, v.name)
+            }
+        }
+    }
+
+    /** F4: the last second a Long holds still finds its millisecond. */
+    @Test
+    fun audit188SealedAtTheLastMillisecond() {
+        val jti = SeamCrypto.tctJti(auditDecision, Long.MAX_VALUE)
+        val last = SeamCrypto.TctEnvelope(9223372036854775L, jti, CommitmentVersion.V8, "")
+        assertEquals(Long.MAX_VALUE, CommitmentProof.sealedAtMs(auditDecision, last))
+        val past = SeamCrypto.TctEnvelope(9223372036854776L, jti, CommitmentVersion.V8, "")
+        assertThrows(CommitmentProofRefused::class.java) { CommitmentProof.sealedAtMs(auditDecision, past) }
+    }
+
+    /** F5: a v8 statement's protected header is exactly these bytes; an older one's is read as before. */
+    @Test
+    fun audit188ExactHeaderForV8() {
+        val c = fieldsOf("gate_and_document")
+        for (header in listOf(
+            """{"typ":"aitp-tct+jwt","alg":"EdDSA"}""",
+            """{"alg":"EdDSA","typ":"aitp-tct+jwt","crit":["x"]}""",
+        )) {
+            val v8 = tokenFor(CommitmentVersion.V8, c, header)
+            assertFalse(SeamCrypto.verifyTct(auditIssuer, v8, c, SealKeyTokens.IAT + 1), header)
+            val proof = commitment(served("gate_and_document"))
+            proof.add("signed_artifact", ints(v8.toByteArray()))
+            assertEquals("tct_header", ruleOf { auditVerify(proof.toString()) }, header)
+            val v7 = tokenFor(CommitmentVersion.V7, c, header)
+            assertTrue(SeamCrypto.verifyTct(auditIssuer, v7, c, SealKeyTokens.IAT + 1), header)
+        }
+        assertTrue(SeamCrypto.verifyTct(auditIssuer, tokenFor(CommitmentVersion.V8, c), c, SealKeyTokens.IAT + 1))
+    }
+
+    /** F8: a held item answers no to a salt of the wrong length, and a proof covers 1..=16 MiB. */
+    @Test
+    fun audit188PartProofBounds() {
+        val salt = ByteArray(32)
+        val plain = "hello".toByteArray()
+        val proof = SealedItems.partProof(salt, 1, 1, plain)
+        val held = SealedItems.Held(1, 1, 0, plain.size.toLong(), 42, proof, ByteArray(32))
+        assertTrue(held.proves(salt, plain))
+        assertFalse(held.proves(ByteArray(31), plain))
+        assertFalse(held.proves(ByteArray(33), plain))
+        val big = SealedItems.Held(1, 1, 0, 16_777_217L, 42, proof, ByteArray(32))
+        assertFalse(big.proves(salt, ByteArray(16_777_217)))
+        assertThrows(IllegalArgumentException::class.java) { SealedItems.partProof(salt, 1, 1, ByteArray(0)) }
+        assertThrows(IllegalArgumentException::class.java) { SealedItems.partProof(salt, 1, 1, ByteArray(16_777_217)) }
+        assertEquals(32, SealedItems.partProof(salt, 1, 1, ByteArray(16_777_216)).size)
     }
 
     private companion object {

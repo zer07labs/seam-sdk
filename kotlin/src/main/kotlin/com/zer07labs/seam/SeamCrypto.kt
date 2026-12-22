@@ -1073,6 +1073,17 @@ object SeamCrypto {
     /** Seconds of clock difference allowed on a token's `iat` and `exp`, as the runtime. */
     private const val TCT_CLOCK_SKEW_S = 30L
 
+    /** The one protected header a v8 statement is signed under, byte for byte, as the runtime emits it. */
+    private val TCT_HEADER_V8 = """{"alg":"EdDSA","typ":"aitp-tct+jwt"}""".toByteArray(Charsets.UTF_8)
+
+    /** Whether [ext] selects v8; a statement that selects nothing is refused later, at its own rule. */
+    private fun isV8Statement(ext: Map<*, *>): Boolean =
+        try {
+            selectFromExtObject(ext) == CommitmentVersion.V8
+        } catch (_: RuntimeException) {
+            false
+        }
+
     private fun readTctEnvelope(issuerAid: String, tctJws: String, nowS: Long): TctEnvelope {
         fun check(ok: Boolean, rule: String) {
             if (!ok) throw CommitmentRefusal(rule)
@@ -1098,6 +1109,8 @@ object SeamCrypto {
         check(ed25519VerifyStrict(cert.sealPk, signed, sig), "tct_unverified")
         val header = gson.fromJson(tokenJson(headerRaw, "tct_header"), Any::class.java) as? Map<*, *>
         check(header?.get("alg") == "EdDSA" && header["typ"] == "aitp-tct+jwt", "tct_header")
+        // A v8 statement's header is exactly the runtime's bytes: no reordering, no extra member (`crit`).
+        check(!isV8Statement(ext) || headerRaw.contentEquals(TCT_HEADER_V8), "tct_header")
         check(payload["ver"] == TCT_VER, "tct_ver")
         check(listOf("iss", "sub", "aud").all { payload[it] == cert.sealAid }, "tct_subject")
         check((payload["cnf"] as? Map<*, *>)?.get("jkt") == ed25519Jkt(cert.sealPk), "tct_cnf")

@@ -219,4 +219,39 @@ class RefusalsTest {
                         refused(Status.Code.INVALID_ARGUMENT, "GATE_LIFECYCLE_NOT_BUILT", "example.com", Map.of())));
         assertFalse(Refusals.isLifecycleNotBuilt(null));
     }
+
+    /** Audit 188 F7: a final refusal is the exact (status, reason, reason_code) the runtime sends. */
+    @Test
+    void aFinalRefusalIsTheExactTriple() {
+        for (Status.Code code : List.of(Status.Code.RESOURCE_EXHAUSTED, Status.Code.UNAVAILABLE)) {
+            assertEquals(
+                    Optional.empty(),
+                    Refusals.finalRefusal(
+                            refused(code, "TOO_LARGE", DOMAIN, Map.of("reason_code", "entry_too_large"))),
+                    code.name());
+        }
+        for (String reasonCode : List.of("no_content_store", "added_later")) {
+            assertEquals(
+                    Optional.empty(),
+                    Refusals.finalRefusal(
+                            refused(Status.Code.INVALID_ARGUMENT, "TOO_LARGE", DOMAIN,
+                                    Map.of("reason_code", reasonCode))),
+                    reasonCode);
+        }
+        assertEquals(
+                Optional.empty(),
+                Refusals.finalRefusal(
+                        refused(Status.Code.INVALID_ARGUMENT, "NO_CONTENT_STORE", DOMAIN,
+                                Map.of("reason_code", "no_content_store"))));
+        assertEquals(
+                Optional.of(new Refusals.FinalRefusal("TOO_LARGE", "entry_too_large")),
+                Refusals.finalRefusal(
+                        refused(Status.Code.INVALID_ARGUMENT, "TOO_LARGE", DOMAIN,
+                                Map.of("reason_code", "entry_too_large"))));
+        assertEquals(
+                Optional.of(new Refusals.FinalRefusal("NO_CONTENT_STORE", "no_content_store")),
+                Refusals.finalRefusal(
+                        refused(Status.Code.FAILED_PRECONDITION, "NO_CONTENT_STORE", DOMAIN,
+                                Map.of("reason_code", "no_content_store"))));
+    }
 }

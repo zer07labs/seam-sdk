@@ -198,8 +198,8 @@ public final class CommitmentProof {
    * bound only when the signed token's {@code jti} names it at one millisecond of its {@code iat} second,
    * else {@code record_v7_decision_binding}. It then scopes the voter records to its session and rebuilds a
    * person's decision; without it a {@code person_decided} seal is refused ({@code
-   * seal_person_decided_unchecked}). A v8 record needs it: with {@code null} it is refused as {@code
-   * record_v7_decision_binding}, because the binding is then not checked. A v7 or v8 record's {@code env}
+   * seal_person_decided_unchecked}). With {@code null}, under every version, no binding is checked and
+   * the record is read as the runtime's public check reads it. A v7 or v8 record's {@code env}
    * must be the one the id's placement names ({@code env_not_the_placements}). {@code namespace}, when not null, must be the namespace of a person's
    * record. {@code nowS} is the clock for the token's {@code iat} and {@code exp}, each with the runtime's
    * 30 seconds.
@@ -333,9 +333,11 @@ public final class CommitmentProof {
 
   /** The millisecond of the {@code iat} second at which {@code jti} names this decision, if any. */
   static OptionalLong sealedAtMs(String decisionId, long iat, String jti) {
-    if (iat < 0 || iat > (Long.MAX_VALUE - 999) / 1000) return OptionalLong.empty();
-    for (long ms = iat * 1000; ms < iat * 1000 + 1000; ms++) {
-      if (SeamCrypto.tctJti(decisionId, ms).equals(jti)) return OptionalLong.of(ms);
+    if (iat < 0 || iat > Long.MAX_VALUE / 1000) return OptionalLong.empty();
+    long base = iat * 1000;
+    // The last second a long holds is cut short at Long.MAX_VALUE: count up without overflowing.
+    for (long k = 0; k < 1000 && k <= Long.MAX_VALUE - base; k++) {
+      if (SeamCrypto.tctJti(decisionId, base + k).equals(jti)) return OptionalLong.of(base + k);
     }
     return OptionalLong.empty();
   }
