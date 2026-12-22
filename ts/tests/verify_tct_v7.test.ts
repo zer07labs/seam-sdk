@@ -159,6 +159,26 @@ for (const c of CASES) {
   });
 }
 
+test("the client refuses a v7 record served with v8 items or a requester, as the proof reader does", async () => {
+  const client = SeamClient.connect("http://127.0.0.1:1");
+  const now = Date.now;
+  Date.now = () => NOW_S * 1000;
+  try {
+    const good = response(proofOf("valid"));
+    const digest = new Uint8Array(32).fill(9);
+    for (const [name, extra] of [
+      ["neither", {}],
+      ["items", { items: { digest, criticalTypes: [] } }],
+      ["requester", { requester: { digest } }],
+    ] as const) {
+      (client as any).getCommitmentProof = async () => ({ ...good, commitment: { ...good.commitment, ...extra } });
+      assert.equal(await client.verifyDecision(DECISION, ISSUER, { sealedAtMs: SEAL_MS }), name === "neither", name);
+    }
+  } finally {
+    Date.now = now;
+  }
+});
+
 test("the client refuses a record sealed for another decision", async () => {
   for (const name of ["valid", "gate_disagrees_route_null"]) {
     assert.equal(await served(proofOf(name), DECISION, SEAL_MS), true, name);

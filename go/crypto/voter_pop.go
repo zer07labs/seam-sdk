@@ -431,6 +431,7 @@ func VoterRecordFailure(e ExplanationEntry) string {
 // AcceptedAtMs, and verifies the signature with the key Principal embeds. False for a missing record, a
 // non-"pop" method, a signer certificate, or anything that does not verify. It branches on the entry's
 // kind (see VoterRecordFailure). Twin of Python `verify_voter_record` and TypeScript `verifyVoterRecord`.
+// One entry's record only: true is not a verification of the decision record (VerifyTCT, VerifyCommitmentProof).
 func VerifyVoterRecord(e ExplanationEntry) bool { return VoterRecordFailure(e) == "" }
 
 // VoterDecision names the decision a commitment's voter records must belong to.
@@ -517,13 +518,17 @@ func CommitmentVotersFailure(entries []ExplanationEntry, issuer string, decision
 // Fail closed on a person's decision: a person_decision entry is refused here, because only
 // person-decision.v1's reader rule (CheckPersonRoute) rebuilds its content digest, and without it the
 // entry would verify on any record. A reader that runs that rule calls VerifyCommitmentVotersWithPerson.
+//
+// The voter records only: true says nothing of the token, the digest or whether the content is complete, so it is
+// not a verification of the decision record (VerifyTCT, VerifyCommitmentProof).
 func VerifyCommitmentVoters(entries []ExplanationEntry, issuer string, decision *VoterDecision) bool {
 	return CommitmentVotersFailure(entries, issuer, decision, VoterCheckOptions{}) == ""
 }
 
 // VerifyCommitmentVotersWithPerson is VerifyCommitmentVoters that also re-checks a person_decision entry's
 // record. The caller MUST also run CheckPersonRoute under the decision id the record is bound to
-// (CheckPersonDecisionRecord does both).
+// (CheckPersonDecisionRecord does both). The voter records only, like VerifyCommitmentVoters: not a
+// verification of the decision record.
 func VerifyCommitmentVotersWithPerson(entries []ExplanationEntry, issuer string, decision *VoterDecision) bool {
 	return CommitmentVotersFailure(entries, issuer, decision, VoterCheckOptions{PersonReader: true}) == ""
 }

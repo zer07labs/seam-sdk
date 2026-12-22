@@ -77,8 +77,12 @@ internal object SealKeyTokens {
     }
 
     /** Compact JWS of [payloadJson] signed by [sealSeed]. */
-    fun jws(sealSeed: ByteArray, payloadJson: String): String {
-        val input = b64("""{"alg":"EdDSA","typ":"aitp-tct+jwt"}""".toByteArray()) + "." + b64(payloadJson.toByteArray())
+    fun jws(sealSeed: ByteArray, payloadJson: String): String =
+        jws(sealSeed, """{"alg":"EdDSA","typ":"aitp-tct+jwt"}""", payloadJson)
+
+    /** Compact JWS of [payloadJson] under the exact protected header [headerJson]. */
+    fun jws(sealSeed: ByteArray, headerJson: String, payloadJson: String): String {
+        val input = b64(headerJson.toByteArray()) + "." + b64(payloadJson.toByteArray())
         return input + "." + b64(sign(sealSeed, input.toByteArray(Charsets.US_ASCII)))
     }
 

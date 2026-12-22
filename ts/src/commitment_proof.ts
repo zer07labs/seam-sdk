@@ -3,7 +3,7 @@
 // Python `verify_commitment_proof`.
 
 import { JsonReal, U64_MAX, b64DecodeStrict, checkParsedJson, isJsonObject, parseJsonStrict } from "./bytes.js";
-import { CommitmentRefusedError } from "./commitment_refused.js";
+import { CommitmentRefusedError, refuse } from "./commitment_refused.js";
 import {
   checkContent,
   commitmentExplanationDigest,
@@ -21,6 +21,7 @@ import {
   type VoterVerificationInput,
 } from "./crypto.js";
 import type { SealKind } from "./gate_v3.js";
+import { checkPublicItems, checkPublicRequester, isCompleteContent, readPublicObjects, type ContentState } from "./items.js";
 import type { PersonRoute } from "./person_decision.js";
 
 /** A commitment proof that does not hold. `rule` names the first check that failed. */
@@ -33,8 +34,8 @@ export class CommitmentProofRefusedError extends CommitmentRefusedError {
 
 /** Options of {@link verifyCommitmentProof}. */
 export interface CommitmentProofOptions {
-  /** The decision the proof was fetched for. The token must then name it. A person's decision is refused
-   * without it (`seal_person_decided_unchecked`). */
+  /** The decision the proof was fetched for. The token must then name it. Without it the binding is
+   * not checked, as in the runtime's public check, but a person's decision is refused (`seal_person_decided_unchecked`). */
   decisionId?: string | null;
   /** The namespace the caller expects a person's decision to be in. The record does not name one, so
    * without this option it is not checked. */
@@ -51,7 +52,13 @@ export interface CommitmentProofReport {
   /** `"person_decided"` when a named person decided after a route, else `null`. */
   route: PersonRoute;
   digestVersion: CommitmentDigestVersion;
-  /** The Gate seal kind of a v7 record, or `null`. */
+  /** How much of the record's content this proof shows. Always `complete` before v8. */
+  contentState: ContentState;
+  /** The record names a requester, and this proof does not show who. */
+  requesterNotShown: boolean;
+  /** `true` only when `contentState` is `complete`. A verified record that does not show everything is not a yes. */
+  answer: boolean;
+  /** The Gate seal kind of a v7 or v8 record, or `null` when it has no answered Gate body. */
   sealKind: SealKind | null;
   /** How many explanation entries carry a voter record. Every one was re-checked. */
   votersVerified: number;
@@ -247,7 +254,30 @@ function step<T>(rule: string, f: () => T): T {
   }
 }
 
-function check(issuerAid: string, proof: unknown, opts: CommitmentProofOptions): CommitmentProofReport {
+/** Reads a proof's token: its statement, and the check that binds the token to the decision asked for. */
+export type TokenReader = (
+  issuerAid: string,
+  token: string,
+  nowS?: number,
+) => { statement: Record<string, unknown>; bind: (decisionId: string | null) => void };
+
+const sealedToken: TokenReader = (issuerAid, token, nowS) => {
+  const { statement, iat, jti } = tctEnvelope(issuerAid, token, nowS);
+  return {
+    statement,
+    bind: (decisionId) => {
+      // No decision named: nothing to bind to, under every version, as the runtime's public check
+      // (`verify_sealed_commitment`). A person's decision is still refused without one, by its own rule.
+      if (decisionId === null) return;
+      if (!(typeof decisionId === "string" && namesDecision(decisionId, iat, jti)))
+        throw new CommitmentProofRefusedError("record_v7_decision_binding");
+    },
+  };
+};
+
+/** The signed half of the check: the digest, the token, and what the proof shows. The rules on the content come
+ * after it, in {@link checkProof}. Internal, for the tests, as {@link checkProof} is. */
+export function readSigned(issuerAid: string, proof: unknown, opts: CommitmentProofOptions, readToken: TokenReader) {
   // Any failure to parse is `proof_malformed`, as every unnamed error of this reader is.
   if (typeof proof === "string" || proof instanceof Uint8Array) proof = parseJsonStrict(proof);
   else checkParsedJson(proof);
@@ -264,14 +294,33 @@ function check(issuerAid: string, proof: unknown, opts: CommitmentProofOptions):
   const c = commitmentFrom(root);
   const token = tokenOf(root.signed_artifact);
   step("explanation_digest_mismatch", () => commitmentExplanationDigest(c));
-  const { statement, iat, jti } = step("tct_unverified", () => tctEnvelope(issuerAid, token, nowS ?? undefined));
-  const [digestVersion, digest] = step("commitment_unreadable", () => {
+  const { statement, bind } = step("tct_unverified", () => readToken(issuerAid, token, nowS ?? undefined));
+  const [digestVersion, digest, shown] = step("commitment_unreadable", () => {
     const version = selectFromStatementObject(statement);
-    return [version, tctCommitmentDigest(version, c, true)] as const;
+    if (version !== "v8") {
+      if (Object.hasOwn(root, "items") || Object.hasOwn(root, "requester")) refuse("public_field_needs_v8");
+      return [version, tctCommitmentDigest(version, c, true), { contentState: "complete", requesterNotShown: false }] as const;
+    }
+    const objects = readPublicObjects("rest", root);
+    const { content_state, ...items } = checkPublicItems(objects.items);
+    const { not_shown, requester_hash } = checkPublicRequester(objects.requester);
+    const digest = tctCommitmentDigest(version, { ...c, ...items, requester_hash }, true);
+    return [version, digest, { contentState: content_state, requesterNotShown: not_shown }] as const;
   });
   if (statement.commitment_digest !== digest) throw new CommitmentProofRefusedError("commitment_digest_mismatch");
-  if (decisionId !== null && !(typeof decisionId === "string" && namesDecision(decisionId, iat, jti)))
-    throw new CommitmentProofRefusedError("record_v7_decision_binding");
+  bind(decisionId);
+  return { c, decisionId, digestVersion, shown };
+}
+
+/** {@link verifyCommitmentProof} with the reading of the token given. Internal, for the tests: the frozen v8
+ * cases carry tokens that no `readToken` but theirs accepts. */
+export function checkProof(
+  issuerAid: string,
+  proof: unknown,
+  opts: CommitmentProofOptions,
+  readToken: TokenReader,
+): CommitmentProofReport {
+  const { c, decisionId, digestVersion, shown } = readSigned(issuerAid, proof, opts, readToken);
   const { gate, route } = checkContent(digestVersion, c, issuerAid, decisionId, { namespace: opts.namespace });
   const entries = c.explanation ?? [];
   const person = route !== "person_decided" ? undefined : entries.find((e) => e.kind === PERSON_DECISION_KIND);
@@ -280,6 +329,8 @@ function check(issuerAid: string, proof: unknown, opts: CommitmentProofOptions):
     decisionId,
     route,
     digestVersion,
+    ...shown,
+    answer: isCompleteContent(shown.contentState),
     sealKind: gate === null ? null : gate.seal_kind,
     votersVerified: entries.filter((e) => !absent(e.voter_verification)).length,
     participant: person?.participant ?? null,
@@ -296,10 +347,14 @@ function check(issuerAid: string, proof: unknown, opts: CommitmentProofOptions):
  *
  * In order: the published explanation digest is there and the entries match it; the token verifies
  * under `issuerAid` ({@link verifyTct} states those checks); the commitment has the signed digest, under the
- * one version the statement names; with `opts.decisionId`, the token names that decision, and a v7 record's
- * `env` is the one that id's placement names (`env_not_the_placements`); every voter record
+ * one version the statement names; with `opts.decisionId` (optional at every version; a person's decision is refused without it), the token names that decision, and
+ * a v7 or v8 record's `env` is the one that id's placement names (`env_not_the_placements`); every voter record
  * re-checks; the Gate seal kind agrees with the record; a person's decision follows the person rules
  * ({@link checkPersonRoute}); and a selection's winner recomputes.
+ *
+ * A v8 record also carries `items` and `requester`: each byte member of these two is a number array. A verified
+ * v8 record can still hold content the proof does not show, so act on `answer`, not on `verified`. An item of a
+ * type this reader must know and does not is refused (`unknown_item`).
  *
  * Returns a {@link CommitmentProofReport}. Throws {@link CommitmentProofRefusedError}, with the failed `rule`,
  * for anything else, malformed input included. */
@@ -309,7 +364,7 @@ export function verifyCommitmentProof(
   opts: CommitmentProofOptions = {},
 ): CommitmentProofReport {
   try {
-    return check(issuerAid, proof, opts);
+    return checkProof(issuerAid, proof, opts, sealedToken);
   } catch (e) {
     if (e instanceof CommitmentProofRefusedError) throw e;
     if (e instanceof CommitmentRefusedError) throw new CommitmentProofRefusedError(e.rule, e.message === e.rule ? undefined : e.message.slice(e.rule.length + 2));

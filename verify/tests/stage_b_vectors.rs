@@ -487,6 +487,59 @@ fn record_header_failures() {
     assert_eq!(RecordHeaderV1::decode(&b), Err(PayloadError::EmptyKeyRef));
 }
 
+/// audit 185 trap 7, the entry reader: a certificate ENTRY whose body holds an empty `cert`, or a `sig`
+/// that is not 64 bytes, is a malformed certificate entry, `record_v7_cert_entry`, as the runtime answers
+/// (its `SealKeyCertBody::decode` returns `None`, which `verify_record_entry_v7` maps to `CertEntry`). The
+/// splice refusal belongs to a record that resolves a listed certificate (`record_v8_vectors.rs`).
+#[test]
+fn a_certificate_entry_with_an_empty_cert_or_a_short_sig_is_a_cert_entry_refusal() {
+    let v = load("entry_record_vectors.json");
+    let signed = load("commitment_digest_v7_signed_vector.json");
+    let aid = s(&signed, "issuer_aid");
+    let body = unhex(s(
+        &rows(&signed, "seal_key_cert_entries")[0],
+        "control_body",
+    ));
+    let e = check_envelope(&rows(&v, "cases")[0], EntryKind::Record);
+    let cert_len = u32::from_le_bytes(body[1..5].try_into().unwrap()) as usize;
+    let sig = &body[5 + cert_len..];
+    assert_eq!(sig.len(), 64);
+    let refusal = |b: &[u8]| {
+        verify_record_entry_v7(
+            aid,
+            &e.payload,
+            &control_payload(7, b"cert-0001", 0, b),
+            NOW,
+        )
+        .unwrap_err()
+        .code()
+    };
+    let empty_cert = [&[1u8][..], &0u32.to_le_bytes(), sig].concat();
+    assert_eq!(refusal(&empty_cert), "record_v7_cert_entry", "empty cert");
+    assert_eq!(
+        refusal(&body[..body.len() - 1]),
+        "record_v7_cert_entry",
+        "63-byte sig"
+    );
+    assert_eq!(
+        refusal(&[&body[..], &[0]].concat()),
+        "record_v7_cert_entry",
+        "65-byte sig"
+    );
+    assert_eq!(
+        refusal(&body[..5 + cert_len]),
+        "record_v7_cert_entry",
+        "no sig"
+    );
+    let mut v2 = body.clone();
+    v2[0] = 2;
+    assert_eq!(refusal(&v2), "record_v7_cert_entry", "version byte");
+    assert_eq!(refusal(&body[..4]), "record_v7_cert_entry", "cut length");
+    let mut long = body.clone();
+    long[1..5].copy_from_slice(&u32::try_from(body.len()).unwrap().to_le_bytes());
+    assert_eq!(refusal(&long), "record_v7_cert_entry", "cert past the end");
+}
+
 #[test]
 fn entry_record_vectors_verify_end_to_end() {
     let v = load("entry_record_vectors.json");

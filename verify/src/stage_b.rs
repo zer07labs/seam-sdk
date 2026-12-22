@@ -26,8 +26,8 @@ use std::fmt;
 use sha2::{Digest, Sha256};
 
 use crate::record_v7::{
-    bound_seal_ms_tct, check_record_person_rule, verify_record_v7_tct, RecordPersonRefusal,
-    RecordV7, RecordV7Error, SealKeyCertBody,
+    bound_seal_ms_tct, check_record_person_rule, refused_for_unknown_item, verify_record_v7_tct,
+    RecordPersonRefusal, RecordV7, RecordV7Error, SealKeyCertBody,
 };
 
 /// How far a session id's v7 time may be from the chain leader's clock at open, either way: 5 minutes.
@@ -884,6 +884,23 @@ impl ErasureTag {
             mac: r.fixed()?,
         })
     }
+
+    /// The tag of the person `id` in `tenant`, under the tenant's erasure key. The same person has the same
+    /// tag in every decision of the tenant.
+    pub fn derive(erasure_key: &[u8], tenant: &str, id: &str) -> Self {
+        let hmac = |parts: &[&str]| -> [u8; 32] {
+            let mut framed = Vec::new();
+            for p in parts {
+                put(&mut framed, p.as_bytes());
+            }
+            crate::parts::hmac_sha256(erasure_key, &[&framed])
+        };
+        let number = hmac(&["seam-authz-commitment-kid-v1"]);
+        Self {
+            kid: [number[0], number[1], number[2], number[3]],
+            mac: hmac(&["seam.subject-tombstone.v1", tenant, id]),
+        }
+    }
 }
 
 impl fmt::Display for ErasureTag {
@@ -1029,6 +1046,15 @@ impl RecordHeaderV1 {
             Err(PayloadError::WrongChain)
         }
     }
+}
+
+/// The additional data that encrypts a record's body under its version 2 header: everything from
+/// `facts_digest` on. `None` for bytes that are no version 2 header; the rest of it is not checked here
+/// ([`RecordHeaderV1::decode`] does that).
+pub fn record_body_aad(header: &[u8]) -> Option<Vec<u8>> {
+    // The version byte, `id_day` and `admitted_at_ms` stay outside.
+    let bound = header.get(13..)?;
+    (header[0] == PAYLOAD_VERSION_V2).then(|| [&b"seam.record-body.v1\x01"[..], bound].concat())
 }
 
 /// The Record entry payload, version 1 or 2: the header, then `P(body)` (a record format v7, in clear).
@@ -1448,6 +1474,9 @@ pub enum RecordEntryV7Refusal {
     Record(RecordV7Error),
     /// No TCT, or the TCT does not verify under the pinned issuer and the placement's env.
     Signature,
+    /// The v8 record carries a critical item this version does not know (`unknown_item`): not a bad
+    /// signature, and never a pass. The text is the record check's refusal.
+    UnknownItem(String),
     /// The TCT's `jti` does not bind the header's decision id.
     DecisionBinding,
     /// person-decision.v1's reader rule, under the header's decision id (its own rule name).
@@ -1467,6 +1496,7 @@ impl RecordEntryV7Refusal {
             Self::CertEntry => "record_v7_cert_entry",
             Self::Record(e) => e.code(),
             Self::Signature => "record_v7_signature",
+            Self::UnknownItem(_) => "unknown_item",
             Self::DecisionBinding => "record_v7_decision_binding",
             Self::PersonRoute(e) => e.rule(),
             Self::PersonVoter(_) => "person_decision_voter_record",
@@ -1518,6 +1548,9 @@ pub fn verify_record_entry_v7(
     if control.kind != ControlKind::SealKeyCert {
         return Err(RecordEntryV7Refusal::CertEntry);
     }
+    // An empty cert or a sig that is not 64 bytes is a malformed certificate entry, as in the runtime
+    // (its `SealKeyCertBody::decode` is `None` there too); `record_v7_cert_splice` is the refusal of a
+    // record resolving a listed certificate ([`crate::record_v7::replay_record_without_binding`]).
     let cert = SealKeyCertBody::decode(&control.body).ok_or(RecordEntryV7Refusal::CertEntry)?;
     let cert_ref = cert.cert_ref();
     let record = RecordV7::decode(&entry.body, &|r| (*r == cert_ref).then(|| cert.clone()))
@@ -1527,8 +1560,13 @@ pub fn verify_record_entry_v7(
     if record.signed_artifact.is_empty() {
         return Err(RecordEntryV7Refusal::Signature);
     }
-    verify_record_v7_tct(pinned_aid, &record, Some(env), now_secs)
-        .map_err(|_| RecordEntryV7Refusal::Signature)?;
+    verify_record_v7_tct(pinned_aid, &record, Some(env), now_secs).map_err(|e| {
+        if refused_for_unknown_item(&e) {
+            RecordEntryV7Refusal::UnknownItem(e)
+        } else {
+            RecordEntryV7Refusal::Signature
+        }
+    })?;
     let sealed_at_ms = bound_seal_ms_tct(
         pinned_aid,
         &record,

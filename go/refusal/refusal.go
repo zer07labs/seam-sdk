@@ -103,6 +103,25 @@ var gateRetryClass = map[string]RetryClass{
 // holds. ErrorInfo.metadata["last_step_held"] is the highest step it holds. Not written until SB-F6.
 const StepGapReason = "STEP_GAP"
 
+// The reasons of the final refusals (section 13 of the page conformance/v8 pins). See FinalRefusal.
+const (
+	TooLargeReason       = "TOO_LARGE"        // INVALID_ARGUMENT
+	NoContentStoreReason = "NO_CONTENT_STORE" // FAILED_PRECONDITION
+)
+
+// FinalRefusalCode is ErrorInfo.metadata["reason_code"] of a final refusal. The value is the wire word.
+type FinalRefusalCode string
+
+const (
+	FinalEntryTooLarge   FinalRefusalCode = "entry_too_large"
+	FinalTextBudget      FinalRefusalCode = "text_budget"
+	FinalTooManyMessages FinalRefusalCode = "too_many_messages"
+	FinalPartTooLarge    FinalRefusalCode = "part_too_large"
+	// FinalTooManyItems also means that a session was resumed too often.
+	FinalTooManyItems   FinalRefusalCode = "too_many_items"
+	FinalNoContentStore FinalRefusalCode = "no_content_store"
+)
+
 // RefusedChallengeTexts returns the two runtime texts of a refused admission nonce. They are not
 // test-pinned runtime-side, so they are a logging hint only (RefusedChallengeHint), never a decision key.
 func RefusedChallengeTexts() []string {
@@ -205,6 +224,29 @@ func GateRetry(err error) Retry {
 	default:
 		return NoRetry
 	}
+}
+
+// FinalRefusal returns why the runtime refused the content of a request for good, and false when err is no such
+// refusal. Never send the same request again, and never treat it as Seam being unavailable. A byte budget that
+// is used up is RESOURCE_EXHAUSTED with RetryInfo: not final, so false.
+func FinalRefusal(err error) (FinalRefusalCode, bool) {
+	info := routing.SeamErrorInfo(err)
+	if info == nil {
+		return "", false
+	}
+	reason, wantStatus := TooLargeReason, codes.InvalidArgument
+	code := FinalRefusalCode(info.GetMetadata()["reason_code"])
+	switch code {
+	case FinalEntryTooLarge, FinalTextBudget, FinalTooManyMessages, FinalPartTooLarge, FinalTooManyItems:
+	case FinalNoContentStore:
+		reason, wantStatus = NoContentStoreReason, codes.FailedPrecondition
+	default:
+		return "", false
+	}
+	if info.GetReason() != reason || status.Code(err) != wantStatus {
+		return "", false
+	}
+	return code, true
 }
 
 // StepGap returns last_step_held of a STEP_GAP refusal, and false when err is not one, or when the

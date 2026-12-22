@@ -1,5 +1,5 @@
 {
-  "format": "seam-evidence-bundle.v2",
+  "format": "seam-evidence-bundle.v3",
   "scope": "decision",
   "decision_id": "dec:design-partner:d1-0000000000000000000",
   "tenant": "design-partner",

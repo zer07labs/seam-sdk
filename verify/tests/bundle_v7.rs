@@ -1,4 +1,4 @@
-//! `bundle` over commitment digests v6 and v7: the TCT's statement selects the version, and only that
+//! `bundle` over commitment digests v6, v7 and v8: the TCT's statement selects the version, and only that
 //! version's digest is recomputed.
 //!
 //! `fixtures/evidence-bundle/gated-v7/` is the runtime's own export of a gated v7 seal
@@ -13,11 +13,14 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use ed25519_dalek::{Signer, SigningKey};
-use seam_verify::bundle::{evidence_binding_digest, verify_bundle, BundleError, BundleReport};
+use seam_verify::bundle::{
+    evidence_binding_digest, parse_commitment, verify_bundle, BundleError, BundleReport,
+};
 use seam_verify::commitment::{
     commitment_digest_under, decode_commitment_trailers, explanation_digest, tct_jti,
     CommitmentDigestVersion,
 };
+use seam_verify::record_v8::{commitment_digest_v8, ContentState, DigestV8, SealedDigest};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -315,8 +318,13 @@ fn write_bundle(tag: &str, case: &Case) -> PathBuf {
             json!({"sha256": hex(&Sha256::digest(data.as_bytes())), "bytes": data.len()}),
         );
     }
+    let withheld: Vec<Value> = ["items", "requester"]
+        .iter()
+        .filter(|name| case.commitment.get(name).is_some())
+        .map(|name| json!({"item": name, "reason": "only its digest is shown"}))
+        .collect();
     let manifest = json!({
-        "format": "seam-evidence-bundle.v2", "scope": "decision", "decision_id": id, "tenant": tenant,
+        "format": "seam-evidence-bundle.v3", "scope": "decision", "decision_id": id, "tenant": tenant,
         "exported_at": bound_at,
         "issuer": {"aid": aid, "ed25519_public_key": hex(k.verifying_key().as_bytes()), "pin": ""},
         "inclusion": {
@@ -325,7 +333,7 @@ fn write_bundle(tag: &str, case: &Case) -> PathBuf {
             "batch_boundary": null, "anchor_offset": 3, "anchor_attested_len": 2,
             "window_events": 3, "window_links": 3, "window_attestations": 2,
         },
-        "files": files, "disclosed": ["commitment", "binding"], "withheld": [], "verify": [],
+        "files": files, "disclosed": ["commitment", "binding"], "withheld": withheld, "verify": [],
     });
     std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
     dir
@@ -691,11 +699,7 @@ fn an_edited_field_breaks_the_selected_digest() {
 
 #[test]
 fn a_statement_of_an_unknown_domain_is_refused() {
-    for domain in [
-        "seam-commitment-digest:v8",
-        "seam-commitment-digest:v9",
-        "x",
-    ] {
+    for domain in ["seam-commitment-digest:v9", "x"] {
         let mut c = v7_case("valid");
         let digest = c.bound_digest.clone();
         restate(&mut c, &digest, domain);
@@ -714,6 +718,249 @@ fn a_statement_naming_another_version_is_refused() {
     let digest = c.bound_digest.clone();
     restate(&mut c, &digest, "seam-commitment-digest:v7");
     refused("v6-as-v7", &c, 4, "v7_refuses_gate_body_v1");
+    let mut c = v7_case("valid");
+    let digest = c.bound_digest.clone();
+    restate(&mut c, &digest, "seam-commitment-digest:v8");
+    refused("v7-as-v8", &c, 4, "commitment_digest_mismatch");
+}
+
+/// The gated v7 case sealed again under v8, with an items digest that lists `critical` and a requester
+/// digest.
+/// The v7 record [`v8_case`] restates under v8.
+const V8_BASE: &str = "gate_disagrees_route_null";
+
+fn v8_case(critical: &[u32]) -> Case {
+    let mut c = v7_case(V8_BASE);
+    let (items, requester) = ([0x11; 32], [0x22; 32]);
+    let commitment = parse_commitment(&c.commitment).unwrap();
+    let gate = unhex(c.commitment["gate_v2"].as_str().unwrap());
+    let out = commitment_digest_v8(&DigestV8 {
+        commitment: &commitment,
+        explanation_digest: &explanation_digest(&commitment.explanation).unwrap(),
+        gate_body: Some(&gate),
+        env: c.commitment["env"].as_str(),
+        items: SealedDigest {
+            hash: &items,
+            critical_types: critical,
+        },
+        requester_hash: &requester,
+    })
+    .unwrap();
+    c.commitment["items"] = json!({"digest": hex(&items), "critical_types": critical});
+    c.commitment["requester"] = json!({"digest": hex(&requester)});
+    restate(&mut c, &out.digest, "seam-commitment-digest:v8");
+    c.bound_digest = out.digest.to_vec();
+    c
+}
+
+#[test]
+fn a_v8_bundle_verifies_and_is_no_answer_without_its_items() {
+    let r = passes("v8", &v8_case(&[]), "v8");
+    assert_eq!(r.content_state, Some(ContentState::NotShown));
+    assert!(r.requester_not_shown && !r.answer);
+
+    let mut c = v8_case(&[]);
+    c.commitment["items"]["digest"] = hex(&[0x12; 32]).into();
+    refused("v8-items", &c, 4, "commitment_digest_mismatch");
+}
+
+/// A must-understand item type this reader does not know has its own error, apart from every other refusal.
+#[test]
+fn an_unknown_critical_item_has_its_own_error() {
+    match run("v8-unknown", &v8_case(&[0x8384])) {
+        Err(BundleError::UnknownItem(_)) => {}
+        other => panic!("not the unknown item error: {other:?}"),
+    }
+}
+
+/// `case` as seamd's REST proof JSON (the `commitment` reader's input): the vector record `name` it was
+/// built from, with the case's token and, where it has them, its `items` and `requester` (bytes as
+/// integer arrays).
+fn rest_proof(name: &str, case: &Case) -> Value {
+    let doc = read_json("../conformance/v7/person_decision_records.json");
+    let mut p = doc["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == name)
+        .unwrap()["proof"]
+        .clone();
+    let c = &case.commitment;
+    p["signed_artifact"] = json!(c["signed_artifact"].as_str().unwrap().as_bytes());
+    let digest = |x: &Value| json!(unhex(x["digest"].as_str().unwrap()));
+    if c.get("items").is_some() {
+        p["items"] =
+            json!({"digest": digest(&c["items"]), "critical_types": c["items"]["critical_types"]});
+    }
+    if c.get("requester").is_some() {
+        p["requester"] = json!({"digest": digest(&c["requester"])});
+    }
+    p
+}
+
+/// Run the binary on `case`: `bundle DIR` on it written as a bundle, and `commitment FILE` on `proof`
+/// (its REST proof JSON), each human and `--json`. Returns (exit code, stdout + stderr) per run, in that
+/// order.
+fn cli(tag: &str, case: &Case, proof: &Value) -> Vec<(i32, String)> {
+    let dir = write_bundle(tag, case);
+    let aid = aid_of(&SigningKey::from_bytes(&case.seed));
+    let doc = dir.join("proof.json");
+    std::fs::write(&doc, proof.to_string()).unwrap();
+    let mut out = Vec::new();
+    for (cmd, path) in [("bundle", &dir), ("commitment", &doc)] {
+        for json in [false, true] {
+            let mut args = vec![cmd, path.to_str().unwrap(), "--issuer", &aid];
+            if cmd == "commitment" {
+                args.extend(["--decision", &case.decision_id]);
+            }
+            if json {
+                args.push("--json");
+            }
+            let o = std::process::Command::new(env!("CARGO_BIN_EXE_seam-verify"))
+                .args(&args)
+                .output()
+                .unwrap();
+            let mut s = String::from_utf8_lossy(&o.stdout).into_owned();
+            s.push_str(&String::from_utf8_lossy(&o.stderr));
+            out.push((o.status.code().unwrap_or(-1), s));
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    out
+}
+
+/// audit 185 trap 2: the exit code is the yes or no of v8 SPEC §10 — 0 only for verified AND content
+/// `complete`. A record that verifies with its items not shown is no (exit 3), and the printed verdict
+/// says so in the spec's words instead of a bare "VERIFIED".
+#[test]
+fn the_exit_code_is_yes_only_for_verified_and_complete() {
+    let complete = v7_case("valid");
+    let runs = cli("cli-complete", &complete, &rest_proof("valid", &complete));
+    for (i, (code, out)) in runs.into_iter().enumerate() {
+        assert_eq!(code, 0, "run {i}: {out}");
+        assert!(!out.contains("NOT AN ANSWER"), "run {i}: {out}");
+    }
+    let v8 = v8_case(&[]);
+    let runs = cli("cli-not-shown", &v8, &rest_proof(V8_BASE, &v8));
+    for (i, (code, out)) in runs.into_iter().enumerate() {
+        assert_eq!(code, 3, "run {i}: {out}");
+        if i % 2 == 1 {
+            let v: Value = serde_json::from_str(out.trim()).unwrap();
+            assert_eq!(
+                (&v["verified"], &v["answer"], &v["content_state"]),
+                (&json!(true), &json!(false), &json!("not_shown")),
+                "run {i}"
+            );
+        } else {
+            assert!(
+                out.contains("VERIFIED") && out.contains("NOT AN ANSWER: items present, not shown"),
+                "run {i}: {out}"
+            );
+        }
+    }
+}
+
+/// audit 185 trap 3: an unknown critical item prints "not verified: unknown item" (v8 SPEC §3.3, §10)
+/// with its own exit code, never the banner or the code of a signature failure.
+#[test]
+fn an_unknown_critical_item_prints_not_verified_unknown_item() {
+    let unknown = v8_case(&[0x8384]);
+    let runs = cli("cli-unknown", &unknown, &rest_proof(V8_BASE, &unknown));
+    for (i, (code, out)) in runs.into_iter().enumerate() {
+        assert_eq!(code, 4, "run {i}: {out}");
+        assert!(!out.contains("FAILED"), "run {i}: {out}");
+        if i % 2 == 1 {
+            let v: Value = serde_json::from_str(out.trim()).unwrap();
+            assert_eq!(v["verified"], false, "run {i}");
+            assert_eq!(v["content_state"], "unknown_item", "run {i}");
+            assert_eq!(v["verdict"], "not verified: unknown item", "run {i}");
+        } else {
+            assert!(out.contains("not verified: unknown item"), "run {i}: {out}");
+        }
+    }
+    // A signature failure is not that: exit 2, and no word of an unknown item.
+    let mut forged = v8_case(&[0x8384]);
+    let token = forged.commitment["signed_artifact"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let at = token.len() - 10;
+    let flip = if &token[at..=at] == "A" { "B" } else { "A" };
+    forged.commitment["signed_artifact"] =
+        format!("{}{flip}{}", &token[..at], &token[at + 1..]).into();
+    let runs = cli("cli-forged", &forged, &rest_proof(V8_BASE, &forged));
+    for (i, (code, out)) in runs.into_iter().enumerate() {
+        assert_eq!(code, 2, "run {i}: {out}");
+        assert!(!out.contains("unknown item"), "run {i}: {out}");
+    }
+}
+
+/// `doc` as text with member `key` of the object at `pointer` written twice (same value both times).
+fn doubled(doc: &Value, pointer: &str, key: &str) -> String {
+    let mut d = doc.clone();
+    let obj = d.pointer_mut(pointer).unwrap().as_object_mut().unwrap();
+    let v = obj.remove(key).unwrap_or_else(|| panic!("{pointer}/{key}"));
+    obj.insert("__doubled__".into(), json!(0));
+    let member = format!("{}:{}", json!(key), v);
+    let text = d.to_string();
+    assert_eq!(text.matches("\"__doubled__\":0").count(), 1);
+    text.replace("\"__doubled__\":0", &format!("{member},{member}"))
+}
+
+/// audit 185 trap 6: a member written twice is refused at every depth of `commitment.json`, in the
+/// bundle and in the `commitment` reader alike — also in a document without `items` or `requester`.
+#[test]
+fn a_member_written_twice_is_refused_at_every_depth() {
+    use seam_verify::proof::{verify_commitment_document, ProofError};
+    let v7 = v7_case("valid");
+    let v8 = v8_case(&[]);
+    assert!(v7.commitment.get("items").is_none() && v7.commitment.get("requester").is_none());
+    let cases = [
+        ("top", &v7, "valid", "", "id"),
+        ("entry", &v7, "valid", "/explanation/0", "kind"),
+        (
+            "voter",
+            &v7,
+            "valid",
+            "/explanation/0/voter_verification",
+            "method",
+        ),
+        ("items", &v8, V8_BASE, "/items", "digest"),
+        ("requester", &v8, V8_BASE, "/requester", "digest"),
+    ];
+    for (tag, case, name, pointer, key) in cases {
+        let aid = aid_of(&SigningKey::from_bytes(&case.seed));
+        // The `commitment` reader, on the REST proof and on it wrapped as `{"commitment": …}`.
+        let proof = rest_proof(name, case);
+        for doc in [proof.clone(), json!({"commitment": proof})] {
+            let at = if doc.get("commitment").is_some() {
+                format!("/commitment{pointer}")
+            } else {
+                pointer.to_owned()
+            };
+            match verify_commitment_document(&doubled(&doc, &at, key), &aid, None, None, NOW) {
+                Err(ProofError::Usage(m)) => assert!(m.contains("duplicate key"), "{tag}: {m}"),
+                other => panic!("{tag}: not refused: {:?}", other.map(|_| ())),
+            }
+        }
+        let text = doubled(&case.commitment, pointer, key);
+        // The bundle with this text as its commitment.json, the manifest's digest kept true to it.
+        let dir = write_bundle(&format!("dup-{tag}"), case);
+        std::fs::write(dir.join("commitment.json"), &text).unwrap();
+        let mpath = dir.join("manifest.json");
+        let mut m: Value = serde_json::from_slice(&std::fs::read(&mpath).unwrap()).unwrap();
+        m["files"]["commitment.json"] =
+            json!({"sha256": hex(&Sha256::digest(text.as_bytes())), "bytes": text.len()});
+        std::fs::write(&mpath, m.to_string()).unwrap();
+        let out = verify_bundle(&dir, &aid, NOW);
+        std::fs::remove_dir_all(&dir).unwrap();
+        match out {
+            Err(BundleError::Failed { message, .. }) => {
+                assert!(message.contains("duplicate key"), "{tag}: {message}")
+            }
+            other => panic!("{tag}: not refused: {other:?}"),
+        }
+    }
 }
 
 #[test]
@@ -933,6 +1180,49 @@ fn the_runtime_s_gated_bundle_altered_is_refused() {
                 assert!(message.contains(needle), "{tag}: {message}");
             }
             other => panic!("{tag}: not refused at step 4: {other:?}"),
+        }
+    }
+}
+
+/// audit 188 F1: a v8 commitment that carries `gate_digest_v2` in place of its Gate body is refused —
+/// slot 10 is only ever the digest of a body this reader decoded and checked — in a bundle and in the REST
+/// proof JSON alike.
+#[test]
+fn a_gate_digest_without_its_body_is_refused() {
+    let mut c = v8_case(&[]);
+    let gate = unhex(c.commitment["gate_v2"].as_str().unwrap());
+    let gd = seam_verify::gate::gate_digest_v2(&gate);
+    c.commitment.as_object_mut().unwrap().remove("gate_v2");
+    c.commitment["gate_digest_v2"] = hex(&gd).into();
+    let mut p = rest_proof(V8_BASE, &c);
+    p.as_object_mut().unwrap().remove("gate_v2");
+    p["gate_digest_v2"] = json!(gd.to_vec());
+    // Rust takes no caller-set gate digest: the member frames nothing, slot 10 stays "no Gate", and the
+    // token's v8 digest (which framed the body) no longer matches.
+    refused("f1", &c, 4, "commitment_digest_mismatch");
+    for (i, (code, out)) in cli("f1-cli", &c, &p).into_iter().enumerate() {
+        assert_eq!(code, 2, "run {i}: {out}");
+        assert!(out.contains("commitment_digest_mismatch"), "run {i}: {out}");
+    }
+}
+
+/// audit 188 F2: `items` (its hash and `critical_types`) or `requester` on a v5, v6 or v7 token is
+/// refused, never dropped: those versions frame none of them. The token states the true v7 digest of
+/// the same commitment, so the v8 field is the only defect.
+#[test]
+fn a_v8_field_under_an_older_version_is_refused() {
+    let v7_digest = v7_case(V8_BASE).bound_digest;
+    for k in ["items", "requester"] {
+        let mut c = v8_case(&[0x8001]);
+        let other = if k == "items" { "requester" } else { "items" };
+        c.commitment.as_object_mut().unwrap().remove(other);
+        restate(&mut c, &v7_digest, "seam-commitment-digest:v7");
+        c.bound_digest = v7_digest.clone();
+        refused(&format!("f2-{k}"), &c, 4, "public_field_needs_v8");
+        let p = rest_proof(V8_BASE, &c);
+        for (i, (code, out)) in cli(&format!("f2-cli-{k}"), &c, &p).into_iter().enumerate() {
+            assert_eq!(code, 2, "{k} run {i}: {out}");
+            assert!(out.contains("public_field_needs_v8"), "{k} run {i}: {out}");
         }
     }
 }

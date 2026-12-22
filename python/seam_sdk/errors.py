@@ -385,6 +385,14 @@ KEY_ACCESS_DENIED_REASON = "KEY_ACCESS_DENIED"
 #: A runtime that never sends it leaves every call unchanged.
 VERSION_DRAINED_REASON = "VERSION_DRAINED"
 
+#: ``INVALID_ARGUMENT`` (HTTP 413), no ``RetryInfo``: the decision is over a size limit of the door. Final:
+#: the same request is refused every time. :func:`content_refusal` says which limit.
+TOO_LARGE_REASON = "TOO_LARGE"
+
+#: ``FAILED_PRECONDITION`` (HTTP 409), no ``RetryInfo``: the request has a message part, but this cell has
+#: no store for parts. Final, like :data:`TOO_LARGE_REASON`.
+NO_CONTENT_STORE_REASON = "NO_CONTENT_STORE"
+
 _STATUS_DETAILS_KEY = "grpc-status-details-bin"
 _ERROR_INFO_TYPE = "type.googleapis.com/google.rpc.ErrorInfo"
 _RETRY_INFO_TYPE = "type.googleapis.com/google.rpc.RetryInfo"
@@ -656,6 +664,45 @@ def is_config_stale(exc: BaseException) -> bool:
     return (
         isinstance(exc, FailedPreconditionError) and exc.reason == CONFIG_STALE_REASON
     )
+
+
+class ContentRefusal(str, enum.Enum):
+    """Why the door refused a decision's content for good. The value is the wire word, carried as
+    ``ErrorInfo.metadata["reason_code"]``."""
+
+    #: The sealed entry.
+    ENTRY_TOO_LARGE = "entry_too_large"
+    #: The text of a decision, or one participant's share of it.
+    TEXT_BUDGET = "text_budget"
+    TOO_MANY_MESSAGES = "too_many_messages"
+    #: One part, or all parts together.
+    PART_TOO_LARGE = "part_too_large"
+    #: Too many items, or a session resumed too often (the older meaning of this code).
+    TOO_MANY_ITEMS = "too_many_items"
+    #: This cell has no store for message parts.
+    NO_CONTENT_STORE = "no_content_store"
+
+    def __str__(self) -> str:
+        return self.value
+
+
+def content_refusal(exc: BaseException) -> Optional[ContentRefusal]:
+    """Which final content refusal ``exc`` is, or ``None``.
+
+    Final: the same request is refused again, so never retry it, and never read it as "Seam is away" (it
+    is not an :class:`UnavailableError`). Never :func:`is_retryable`, and no classifier of this SDK retries
+    it. A used-up byte budget is another refusal (``RESOURCE_EXHAUSTED`` with a wait): ``None`` here."""
+    if isinstance(exc, InvalidArgumentError) and exc.reason == TOO_LARGE_REASON:
+        final = set(ContentRefusal) - {ContentRefusal.NO_CONTENT_STORE}
+    elif (
+        isinstance(exc, FailedPreconditionError)
+        and exc.reason == NO_CONTENT_STORE_REASON
+    ):
+        final = {ContentRefusal.NO_CONTENT_STORE}
+    else:
+        return None
+    code = (exc.error_metadata or {}).get("reason_code")
+    return next((r for r in final if r.value == code), None)
 
 
 def is_retryable(exc: BaseException) -> bool:

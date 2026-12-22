@@ -49,6 +49,8 @@ categories = ["command-line-utilities", "cryptography"]
 # body v3's, the seal-kind rule's and the person route rule's unit tests are in `src/gate_v3.rs`,
 # `src/gate_answer.rs` and `src/person.rs`, which ship. `tests/commitment_proof_cases.rs` too (it reads
 # `../conformance/v7/commitment_proof_cases.json`, the cases all six languages replay).
+# `tests/v8_parts_vectors.rs` and `tests/record_v8_vectors.rs` too (they read `../conformance/v8/`); read
+# format v8's unit tests are in `src/parts.rs` and `src/record_v8.rs`, which ship.
 exclude = [
     "tests/conformance.rs",
     "tests/commitment_vectors.rs",
@@ -63,6 +65,8 @@ exclude = [
     "tests/gate_block_v3_vectors.rs",
     "tests/person_decision_v1_vectors.rs",
     "tests/person_decision_records.rs",
+    "tests/v8_parts_vectors.rs",
+    "tests/record_v8_vectors.rs",
 ]
 
 # MSRV. There was NONE before publishing was contemplated, and crates.io would have accepted that
@@ -120,6 +124,9 @@ publish = ["zer07labs"]
 #
 #   prost          decode protobuf
 #   sha2           SHA-256 (the chain link, and the certificate's signed digest)
+#   hmac           HMAC-SHA256 (the proof of a sealed part, and a person's erasure tag)
+#   chacha20poly1305  open a stored part (XChaCha20-Poly1305)
+#   zstd           decompress a stored part (the C library, built from source)
 #   ed25519-dalek  verify the issuer's signature
 #   p256           verify a person decision signed with a P-256 key (ES256, high-S refused)
 #   base64         the AID's key encoding, and the JSON projection's bytes fields
@@ -135,6 +142,12 @@ publish = ["zer07labs"]
 [dependencies]
 prost = "0.14"
 sha2 = "0.10"
+# 0.12, not 0.13: 0.12 is the one that takes sha2 0.10.
+hmac = "0.12"
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+# The C library, not the pure Rust `ruzstd`: that one puts no bound on what one block decodes to, so a 6 KB
+# part can take hundreds of MB, and its releases from 0.8.3 on would raise the derived MSRV to 1.87.
+zstd = { version = "0.13", default-features = false }
 ed25519-dalek = "2"
 # ECDSA P-256 (ES256, low-S) for a person decision signed by a `aid:pubkey:p256:` key (person-decision.v1).
 # 0.13 (ecdsa 0.16), not 0.14: 0.14's ecdsa 0.17 would raise the derived MSRV to 1.87.

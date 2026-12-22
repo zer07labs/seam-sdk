@@ -39,17 +39,22 @@ type CommitmentProofOptions struct {
 }
 
 // CommitmentProofReport is a verified proof. DecisionID is the decision the record is bound to ("" when the
-// caller gave none). Route is PersonRouteDecided for a valid seal kind 6 and "" otherwise; Participant and
-// PersonAction are then the person's. SealKind is the Gate seal kind of a v7 record ("" when it has none).
+// caller gave none). Answer is whether the record can be read as an answer: it verified and its ContentState is
+// ContentComplete. A record verifies without that when it has content the proof does not show. RequesterNotShown is
+// whether it names a requester the proof does not show. Route is PersonRouteDecided for a valid seal kind 6 and ""
+// otherwise; Participant and PersonAction are then the person's. SealKind is the Gate seal kind of a v7 or v8 record ("" when it has none).
 type CommitmentProofReport struct {
-	Verified       bool
-	DecisionID     string
-	Route          string
-	DigestVersion  string
-	SealKind       string
-	VotersVerified int
-	Participant    string
-	PersonAction   string
+	Verified          bool
+	Answer            bool
+	ContentState      ContentState
+	RequesterNotShown bool
+	DecisionID        string
+	Route             string
+	DigestVersion     string
+	SealKind          string
+	VotersVerified    int
+	Participant       string
+	PersonAction      string
 }
 
 // VerifyCommitmentProof verifies seamd's REST commitment proof (`{"commitment": {...}, "issuer_aid": ...}`, or
@@ -58,14 +63,18 @@ type CommitmentProofReport struct {
 //
 // Pass the response's own JSON text. It is read strictly (strictJSON). The proof carries bytes as JSON integer
 // arrays or padded standard base64, a Gate body (`gate`, `gate_v2`) as lowercase hex, an integer array or
-// {"body": ...}, and `env` as the chain's env. In order, it checks:
+// {"body": ...}, and `env` as the chain's env. The bytes inside `items` and `requester` are integer arrays only.
+// In order, it checks:
 //
-//  1. the explanation_digest is published (explanation_digest_missing) and is the entries' own. Absent entries are the EMPTY explanation, so a
-//     proof whose person_decision entry was stripped does not pass on its published digest;
+//  1. the explanation_digest is published (explanation_digest_missing) and is the entries' own. Absent entries
+//     are the EMPTY explanation, so a proof whose person_decision entry was stripped does not pass on its
+//     published digest;
 //  2. the TCT envelope and its seal-key certificate under the pinned issuer;
-//  3. the statement selects v5, v6 or v7, and the digest is recomputed under that version only;
+//  3. the statement selects v5, v6, v7 or v8, and the digest is recomputed under that version only. v8's
+//     items and requester are first checked against their own bodies (unknown_item for a critical item this
+//     SDK does not know);
 //  4. opts.DecisionID, when given, is the decision the TCT's `jti` names at one millisecond of its `iat`
-//     second (a bare proof carries no seal time), else record_v7_decision_binding. A v7
+//     second (a bare proof carries no seal time), else record_v7_decision_binding. A v7 or v8
 //     record's env must then be the one that id's placement names (env_not_the_placements);
 //  5. the voter records, scoped to that decision's session, the seal kind against the Gate body, and
 //     person-decision.v1's reader rule (CheckPersonDecisionRecord). Without a decision id a person_decided
@@ -80,9 +89,6 @@ func VerifyCommitmentProof(issuerAID string, proof []byte, opts CommitmentProofO
 	if err != nil {
 		return none, err
 	}
-	if _, err := commitmentExplanationDigest(p.commitment); err != nil {
-		return none, proofRefused("explanation_digest_mismatch")
-	}
 	nowS := time.Now().Unix()
 	if opts.NowS != nil {
 		nowS = *opts.NowS
@@ -91,32 +97,52 @@ func VerifyCommitmentProof(issuerAID string, proof []byte, opts CommitmentProofO
 	if err != nil {
 		return none, proofRule(err, "tct_unverified")
 	}
-	version, signed, err := selectFromExt(env.ext)
+	version, signed, err := env.version()
 	if err != nil {
 		return none, proofRule(err, "commitment_unreadable")
 	}
-	digest, err := expectedCommitmentDigestFor(version, p.commitment, true)
-	if err != nil {
-		return none, proofRule(err, "commitment_unreadable")
-	}
-	if signed != digest {
-		return none, proofRefused("commitment_digest_mismatch")
+	if err := matchProofDigest(version, signed, p.commitment); err != nil {
+		return none, err
 	}
 	bound := ""
 	if opts.DecisionID != nil {
-		if !namesDecision(*opts.DecisionID, env) {
+		if _, ok := sealTimeOf(*opts.DecisionID, env); !ok {
 			return none, proofRefused("record_v7_decision_binding")
 		}
 		bound = *opts.DecisionID
 	}
-	c := p.commitment
-	row, _ := commitmentRow(version)
-	route, err := checkRecordContent(version, c, issuerAID, bound, opts.Namespace)
+	return reportProof(version, p.commitment, issuerAID, bound, opts.Namespace)
+}
+
+// matchProofDigest recomputes the digest under the version the statement selected and compares it with the
+// signed one.
+func matchProofDigest(version CommitmentVersion, signed string, c Commitment) error {
+	digest, err := expectedCommitmentDigestFor(version, c, true)
+	if err != nil {
+		return proofRule(err, "commitment_unreadable")
+	}
+	if signed != digest {
+		return proofRefused("commitment_digest_mismatch")
+	}
+	return nil
+}
+
+// reportProof is what remains once the token is known to seal c: the env, the voter records, the person's
+// decision and the selection. bound is the decision the token names, or "".
+func reportProof(version CommitmentVersion, c Commitment, issuerAID, bound string, namespace *string) (CommitmentProofReport, error) {
+	var none CommitmentProofReport
+	route, err := checkRecordContent(version, c, issuerAID, bound, namespace)
 	if err != nil {
 		return none, proofRule(err, "commitment_unreadable")
 	}
-	report := CommitmentProofReport{Verified: true, DecisionID: bound, Route: route, DigestVersion: version.String()}
-	if row.gateV2 {
+	// GateV2 is nil for a v5/v6 record: their projection refused one. A v8 record need not have one.
+	state := contentState(c.Items)
+	report := CommitmentProofReport{
+		Verified: true, Answer: state.Complete(), ContentState: state,
+		RequesterNotShown: c.Requester != nil && c.Requester.Raw == nil,
+		DecisionID:        bound, Route: route, DigestVersion: version.String(),
+	}
+	if c.GateV2 != nil {
 		gate, err := DecodeGateSealBody(c.GateV2)
 		if err != nil {
 			return none, proofRule(err, "commitment_unreadable")
@@ -147,22 +173,23 @@ func proofRule(err error, fallback string) error {
 	return proofRefused(fallback)
 }
 
-// namesDecision is the bare-proof binding: the `jti` is TCTJTI(decisionID, ms) for one ms in the `iat` second.
-func namesDecision(decisionID string, env tctEnvelope) bool {
+// sealTimeOf is the bare-proof binding: the ms in the `iat` second for which the `jti` is TCTJTI(decisionID, ms),
+// or false when there is none.
+func sealTimeOf(decisionID string, env tctEnvelope) (int64, bool) {
 	var jti string
 	if decisionID == "" || json.Unmarshal(env.jti, &jti) != nil || jti == "" {
-		return false
+		return 0, false
 	}
 	if env.iat < 0 || env.iat > math.MaxInt64/1000 {
-		return false
+		return 0, false
 	}
 	base := env.iat * 1000
 	for k := int64(0); k < 1000 && k <= math.MaxInt64-base; k++ {
 		if want, ok := TCTJTI(decisionID, base+k); ok && want == jti {
-			return true
+			return base + k, true
 		}
 	}
-	return false
+	return 0, false
 }
 
 // envIsThePlacements reports whether decisionID is a v2 id whose placement names env.
@@ -177,8 +204,9 @@ type parsedProof struct {
 	tct        string
 }
 
-// parseCommitmentProof reads the proof JSON. Member names are matched exactly: a struct decode would also
-// accept another letter case, and would drop a member it does not know.
+// parseCommitmentProof reads the proof JSON, and checks the published explanation digest against the entries.
+// Member names are matched exactly: a struct decode would also accept another letter case, and would drop a
+// member it does not know.
 func parseCommitmentProof(issuerAID string, proof []byte) (parsedProof, error) {
 	var out parsedProof
 	if !strictJSON(proof) {
@@ -230,15 +258,22 @@ func parseCommitmentProof(issuerAID string, proof []byte) (parsedProof, error) {
 		out.commitment.Explanation = append(out.commitment.Explanation, r.entry(raw))
 	}
 	token := r.bytes(root, "signed_artifact")
+	var err error
+	out.commitment.Items, out.commitment.Requester, err = readCommitmentParts(root, restBytes)
 	switch {
 	case r.bad:
 		return out, proofRefused("proof_malformed")
+	case err != nil:
+		return out, proofRule(err, "proof_malformed")
 	case !utf8.Valid(token):
 		return out, proofRefused("tct_not_compact_jws")
 	case len(token) == 0:
 		return out, proofRefused("signed_artifact_missing")
 	}
 	out.tct = string(token)
+	if _, err := commitmentExplanationDigest(out.commitment); err != nil {
+		return out, proofRefused("explanation_digest_mismatch")
+	}
 	return out, nil
 }
 

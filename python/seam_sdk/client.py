@@ -1813,7 +1813,12 @@ class SeamClient:
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> bool:
         """Server-side verification of a rooted commitment (the ``SeamTrust`` path). For zero-server-trust
-        verification prefer :meth:`verify_decision`, which verifies locally against a pinned issuer."""
+        verification prefer :meth:`verify_decision`, which verifies locally against a pinned issuer.
+
+        The runtime's answer, relayed (``VerifyResponse.valid``), not a verdict this SDK reached. The message
+        this sends carries the caller's ``Commitment`` as given, v8 ``items`` and ``requester`` (fields 16 and
+        17) included, each with its ``raw`` body when the caller has it; what the runtime makes of them is its
+        answer, not this SDK's."""
         return self._trust.VerifyCommitment(
             pb.VerifyCommitmentRequest(
                 commitment=commitment, signed_artifact=signed_artifact
@@ -1899,8 +1904,9 @@ class SeamClient:
         cannot substitute its own key. Get the issuer once via `issuer_aid()` and pin it; never trust the
         per-response issuer as the verification anchor.
 
-        Returns ``True`` iff the rooted TCT is cryptographically valid for the pinned issuer, ``False`` for
-        an ordinary invalid decision. Raises :class:`IssuerMismatchError` when the proof's issuer AID does
+        Returns ``True`` iff the rooted TCT is cryptographically valid for the pinned issuer and nothing is
+        missing (:func:`~seam_sdk.crypto.verify_tct`: a v8 record whose items are not shown is ``False``),
+        ``False`` for an ordinary invalid decision. Raises :class:`IssuerMismatchError` when the proof's issuer AID does
         not match `expected_issuer` — a distinct security signal (an attempted key substitution), never
         downgraded to a bland ``False``. Mirrors the Rust reference's distinct ``ClientError::Crypto``.
 
@@ -1962,7 +1968,10 @@ def commitment_view(c: "pb.Commitment") -> dict:
     present one is passed through as served, so a wrong length fails the digest closed rather than
     reading as ungoverned. Flows (#420): ``gate_body`` (the served ``gate.body``, the exact ``0x05``
     body) and ``env`` keep explicit presence too; under v6 the verifier rebuilds the raw trailers from
-    them and ``governing_doc_sha256`` (:func:`~seam_sdk.crypto.served_commitment_trailers`)."""
+    them and ``governing_doc_sha256`` (:func:`~seam_sdk.crypto.served_commitment_trailers`). Record
+    format v8: ``items`` (``digest``, ``critical_types``, ``raw`` when shown) and ``requester`` (``digest``,
+    ``raw`` when shown) are carried with explicit presence, so the reader checks each digest and calls a
+    v8 record a yes only when its content is complete."""
     return {
         "id": c.id,
         "action": c.action,
@@ -1990,6 +1999,22 @@ def commitment_view(c: "pb.Commitment") -> dict:
         # Record format v7: the exact Gate body v2/v3 (field 15); v7 digests it, v5/v6 refuse it.
         "gate_v2": bytes(c.gate_v2.body) if c.HasField("gate_v2") else None,
         "env": c.env if c.HasField("env") else None,
+        # Record format v8 (fields 16 and 17): both `optional` messages, so absent stays absent
+        # (the reader frames the empty sentinel); `raw` is `optional bytes` in each, and shown
+        # only when present, so the reader can tell "shown" from "held back".
+        "items": {
+            "digest": bytes(c.items.digest),
+            "critical_types": list(c.items.critical_types),
+            **({"raw": bytes(c.items.raw)} if c.items.HasField("raw") else {}),
+        }
+        if c.HasField("items")
+        else None,
+        "requester": {
+            "digest": bytes(c.requester.digest),
+            **({"raw": bytes(c.requester.raw)} if c.requester.HasField("raw") else {}),
+        }
+        if c.HasField("requester")
+        else None,
         # proto3 bytes cannot say "absent": empty means not published, and the entries decide.
         "explanation_digest": bytes(c.explanation_digest) or None,
         "explanation": [

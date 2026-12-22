@@ -210,9 +210,10 @@ class GateAnswerFacts:
     is decode context, v2 §5.2).
 
     ``instruction`` is the signed ``instruction.kind`` word (:data:`INSTRUCTION_KINDS`); ``explore_arm``
-    is ``"explore"`` / ``"control"``, or ``None`` when the answer carries no ``explore``. ``by_exploration`` is
-    authority ``exploration``. ``revealed_draw`` is decision-lifecycle-rules.v1 §2 step 2's draw: action ``automate``, authority ``exploration`` and
-    arm ``explore`` (an ``advise`` with ``explore_skipped`` also has arm ``explore``, and is not one)."""
+    is ``"explore"`` / ``"control"``, or ``None`` when the answer carries no ``explore``. ``revealed_draw``
+    is decision-lifecycle-rules.v1 §2 step 2's draw: action ``automate``, authority ``exploration`` and
+    arm ``explore`` (an ``advise`` with ``explore_skipped`` also has arm ``explore``, and is not one).
+    ``by_exploration`` is the authority alone: the answer was decided by exploration."""
 
     inputs_hash: bytes
     unit_source: str
@@ -223,8 +224,8 @@ class GateAnswerFacts:
     explore: bool
     instruction: str
     explore_arm: str | None
-    by_exploration: bool
     revealed_draw: bool
+    by_exploration: bool = False
 
 
 @dataclass(frozen=True)

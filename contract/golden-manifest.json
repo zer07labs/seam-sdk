@@ -65,7 +65,7 @@
     },
     {
       "name": "commitment_digest_v7_vector",
-      "sha256": "93c348d13d2c7c0ebb326b62a68f23cb120792028e1293f4342c77cd79db90fa",
+      "sha256": "6ec0da8a7a36d2dfbe018daf43d9c1d60a1b92ab4b87a8539a080283f7edb324",
       "copies": {
         "seam-sdk": [
           "conformance/v7/commitment_digest_v7_vector.json"
@@ -78,6 +78,15 @@
       "copies": {
         "seam-sdk": [
           "conformance/v7/commitment_digest_v7_signed_vector.json"
+        ]
+      }
+    },
+    {
+      "name": "sealed_entry_v8_vectors",
+      "sha256": "5095936fad5078081ab4295c006869005d7dbded5c6cc0164fc5fdbba670b7b4",
+      "copies": {
+        "seam-sdk": [
+          "conformance/v8/vectors.json"
         ]
       }
     },

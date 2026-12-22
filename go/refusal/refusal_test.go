@@ -1,7 +1,9 @@
 package refusal
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"testing"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -247,5 +249,56 @@ func TestGateRefusalFieldNamesTheField(t *testing.T) {
 	}
 	if IsLifecycleNotBuilt(refused(t, codes.InvalidArgument, "", "GATE_LIFECYCLE_NOT_BUILT", "example.com", nil)) {
 		t.Error("a foreign domain is not NOT_BUILT")
+	}
+}
+
+func TestFinalRefusalOnEveryErrorOfTheV8Vectors(t *testing.T) {
+	raw, err := os.ReadFile("../../conformance/v8/vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Errors []struct {
+			ReasonCode *string    `json:"reason_code"`
+			Reason     string     `json:"reason"`
+			GRPC       codes.Code `json:"grpc"`
+			MayRetry   bool       `json:"client_may_retry"`
+			SeamIsAway bool       `json:"means_seam_is_away"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Errors) != 7 {
+		t.Fatalf("%d cases, want 7", len(v.Errors))
+	}
+	for _, c := range v.Errors {
+		want, md := "", map[string]string{}
+		if c.ReasonCode != nil {
+			want = *c.ReasonCode
+			md["reason_code"] = want
+		}
+		err := refused(t, c.GRPC, "m", c.Reason, domain, md)
+		if code, final := FinalRefusal(err); final == c.MayRetry || string(code) != want {
+			t.Errorf("%v %q: FinalRefusal = %q, %v", c.GRPC, want, code, final)
+		}
+		if IsGateOutage(err) != c.SeamIsAway || (status.Code(err) == codes.Unavailable) != c.SeamIsAway {
+			t.Errorf("%v %q: read as Seam being away", c.GRPC, want)
+		}
+	}
+}
+
+func TestFinalRefusalNeedsItsOwnReasonAndStatus(t *testing.T) {
+	md := map[string]string{"reason_code": "text_budget"}
+	for name, err := range map[string]error{
+		"busy":           refused(t, codes.ResourceExhausted, "m", TooLargeReason, domain, md),
+		"another reason": refused(t, codes.InvalidArgument, "m", "OTHER", domain, md),
+		"foreign domain": refused(t, codes.InvalidArgument, "m", TooLargeReason, "example.com", md),
+		"unknown code":   refused(t, codes.InvalidArgument, "m", TooLargeReason, domain, map[string]string{"reason_code": "later"}),
+		"no details":     status.Error(codes.InvalidArgument, "m"),
+	} {
+		if code, final := FinalRefusal(err); final || code != "" {
+			t.Errorf("%s: %q, %v", name, code, final)
+		}
 	}
 }

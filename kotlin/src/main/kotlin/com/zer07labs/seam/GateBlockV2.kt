@@ -322,7 +322,7 @@ data class GateBodyV2(
  * [instruction] is the signed `instruction.kind` word ([GateBlockV2.INSTRUCTION_KINDS]); [exploreArm] is
  * `explore` / `control`, or `null` when the answer carries no `explore`. [revealedDraw] is
  * decision-lifecycle-rules.v1 §2 step 2's draw: action `automate`, authority `exploration` and arm `explore`.
- * [byExploration] is that authority alone, with or without an `explore` block.
+ * [byExploration] is that authority, with or without an `explore` part.
  */
 data class GateAnswerFacts(
     val inputsHash: ByteArray,

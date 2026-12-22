@@ -133,7 +133,9 @@ public final class SeamCrypto {
    * decodes it under every v6 rule; v5 refuses either. Setting either beside {@code trailers} is
    * refused. {@code gateV2} is the exact Gate seal body v2/v3 of a v7 record ({@code
    * Commitment.gate_v2 = 15} on the wire): with {@code env} it is what a v7 record is read from. v5 and
-   * v6 refuse it, and a v7 record refuses {@code gateBody} and {@code trailers}.
+   * v6 refuse it, and a v7 record refuses {@code gateBody} and {@code trailers}. {@code items} and {@code
+   * requester} are a v8 record's served {@code items = 16} and {@code requester = 17}, {@code null} when
+   * the record has none; every older version refuses either.
    */
   public record Commitment(
       String id,
@@ -151,13 +153,15 @@ public final class SeamCrypto {
       byte[] trailers,
       byte[] gateBody,
       String env,
-      byte[] gateV2) {
+      byte[] gateV2,
+      SealedItems.Field items,
+      SealedRequester.Field requester) {
     /** This commitment with this field-9 digest. */
     Commitment withSelectionDigest(byte[] digest) {
       return new Commitment(
           id, action, authority, supersedes, authMethod, trustBasis, committer, explanationDigest,
           explanation, digest, certificateDigest, governingDocSha256, trailers, gateBody, env,
-          gateV2);
+          gateV2, items, requester);
     }
 
     /** This commitment with these explanation entries. */
@@ -165,7 +169,39 @@ public final class SeamCrypto {
       return new Commitment(
           id, action, authority, supersedes, authMethod, trustBasis, committer, explanationDigest,
           entries, selectionDigest, certificateDigest, governingDocSha256, trailers, gateBody, env,
+          gateV2, items, requester);
+    }
+
+    /** This commitment without its v8 fields. */
+    Commitment withoutSealedFields() {
+      return new Commitment(
+          id, action, authority, supersedes, authMethod, trustBasis, committer, explanationDigest,
+          explanation, selectionDigest, certificateDigest, governingDocSha256, trailers, gateBody, env,
           gateV2);
+    }
+
+    /** A commitment with neither items nor a requester: every record before v8. */
+    public Commitment(
+        String id,
+        String action,
+        String authority,
+        String supersedes,
+        String authMethod,
+        String trustBasis,
+        String committer,
+        byte[] explanationDigest,
+        List<ExplanationEntry> explanation,
+        byte[] selectionDigest,
+        byte[] certificateDigest,
+        byte[] governingDocSha256,
+        byte[] trailers,
+        byte[] gateBody,
+        String env,
+        byte[] gateV2) {
+      this(
+          id, action, authority, supersedes, authMethod, trustBasis, committer, explanationDigest,
+          explanation, selectionDigest, certificateDigest, governingDocSha256, trailers, gateBody,
+          env, gateV2, null, null);
     }
 
     /** A commitment with no Gate seal body v2/v3 ({@code gateV2} absent): every v5 and v6 record. */
@@ -325,7 +361,7 @@ public final class SeamCrypto {
     return Base64.getUrlDecoder().decode(s + "=".repeat(pad));
   }
 
-  private static byte[] sha256(byte[] b) {
+  static byte[] sha256(byte[] b) {
     try {
       return MessageDigest.getInstance("SHA-256").digest(b);
     } catch (Exception e) {
@@ -439,7 +475,7 @@ public final class SeamCrypto {
         popNonce);
   }
 
-  private static void be64Frame(ByteArrayOutputStream out, byte[] b) {
+  static void be64Frame(ByteArrayOutputStream out, byte[] b) {
     out.writeBytes(ByteBuffer.allocate(8).putLong(b.length).array());
     out.writeBytes(b);
   }
@@ -985,8 +1021,8 @@ public final class SeamCrypto {
     checkSlot("selection_digest", c.selectionDigest());
     checkSlot("certificate_digest", c.certificateDigest());
     checkSlot("governing_doc_sha256", c.governingDocSha256());
-    return hashRow(
-        DIGEST_ROWS.get(CommitmentVersion.V5),
+    return hashSlots(
+        CommitmentVersion.V5,
         c,
         new CommitmentDigestFields(
             c.selectionDigest(), c.certificateDigest(), c.governingDocSha256(), null));
@@ -1265,6 +1301,12 @@ public final class SeamCrypto {
    * person decided is checked against its decision id, so this method returns {@code false} for it: use
    * {@link #verifyTctSealedAt(String, String, Commitment, long, String, long)}. {@link
    * CommitmentProof#verifyCommitmentProof} reads the same record as JSON and names the rule it breaks.
+   *
+   * <p><b>v8 records.</b> A yes is a verified record whose content is complete: items without their
+   * body, or with a held item ({@code 0x8001}) among the critical types, are content not shown, and
+   * this method returns {@code false} for them, as the runtime's reader says no ({@link
+   * CommitmentProof#verifyCommitmentProof} reports them as {@code not_shown}). A requester shown by
+   * its hash alone leaves the content complete.
    */
   public static boolean verifyTct(String issuerAid, String tctJws, Commitment c, long nowS) {
     return verifyTctAt(issuerAid, tctJws, c, nowS, null, null);
@@ -1335,7 +1377,7 @@ public final class SeamCrypto {
       } else if (c.explanation() != null
           && commitmentVotersFailure(c.explanation(), issuerAid, null, false) != null) {
         // Each vote, ballot and objection carries its voter's signed record. A person's decision exists
-        // only in a v7 record, so an entry of that kind is refused here too.
+        // only from v7 on, so an entry of that kind is refused here too.
         return false;
       }
       if (!token.commitmentDigest().equals(recomputeCommitmentDigest(version, c, readsGateV2))) {
@@ -1345,7 +1387,10 @@ public final class SeamCrypto {
         CommitmentProof.checkContent(
             version, c, issuerAid, sealed == null ? null : sealed.decisionId(), null, selection,
             null);
-        return true;
+        // A yes is a verified record whose content is complete (v8 SPEC.md, "Content states"): one that
+        // holds content the caller was not shown is a no here, and verifyCommitmentProof names it
+        // not_shown. A requester shown by its hash alone leaves the content complete.
+        return CommitmentProof.contentState(c.items()) == ContentState.COMPLETE;
       }
       return selection == null
           || (c.explanation() != null && verifySelection(selection, c.explanation(), c.action()).ok());
@@ -1411,7 +1456,8 @@ public final class SeamCrypto {
     }
     if (!(GSON.fromJson(tokenJson(headerRaw, "tct_header"), Object.class) instanceof Map<?, ?> header)
         || !"EdDSA".equals(header.get("alg"))
-        || !"aitp-tct+jwt".equals(header.get("typ"))) {
+        || !"aitp-tct+jwt".equals(header.get("typ"))
+        || isV8Statement(ext) && !Arrays.equals(headerRaw, TCT_HEADER_V8)) {
       throw refused("tct_header");
     }
     if (!TCT_VER.equals(payload.get("ver"))) throw refused("tct_ver");
@@ -1447,6 +1493,23 @@ public final class SeamCrypto {
     return new TctEnvelope(ext, iat, payload.get("jti") instanceof String jti ? jti : null);
   }
 
+  /**
+   * The protected header of a v8 statement, byte for byte: the runtime writes exactly these, so a
+   * reordered header or one with another member (such as {@code crit}) is {@code tct_header}. An older
+   * statement's header is read as before, by its {@code alg} and {@code typ}.
+   */
+  private static final byte[] TCT_HEADER_V8 =
+      "{\"alg\":\"EdDSA\",\"typ\":\"aitp-tct+jwt\"}".getBytes(StandardCharsets.UTF_8);
+
+  /** Whether {@code ext} states a v8 commitment. A statement that selects nothing is refused later. */
+  private static boolean isV8Statement(Map<?, ?> ext) {
+    try {
+      return selectFromExtObject(ext) == CommitmentVersion.V8;
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
   /** One JSON part of a token: strict UTF-8 and strict JSON, else refused as {@code rule}. */
   private static String tokenJson(byte[] raw, String rule) {
     String json = strictUtf8(raw, rule);
@@ -1480,12 +1543,7 @@ public final class SeamCrypto {
     try {
       byte[] field9 = selectionDigest(selectionBody(selection));
       if (c.selectionDigest() != null && !Arrays.equals(c.selectionDigest(), field9)) return false;
-      Commitment framed =
-          new Commitment(
-              c.id(), c.action(), c.authority(), c.supersedes(), c.authMethod(), c.trustBasis(),
-              c.committer(), c.explanationDigest(), c.explanation(), field9, c.certificateDigest(),
-              c.governingDocSha256(), c.trailers(), c.gateBody(), c.env(), c.gateV2());
-      return verifyTctAt(issuerAid, tctJws, framed, nowS, sealed, selection);
+      return verifyTctAt(issuerAid, tctJws, c.withSelectionDigest(field9), nowS, sealed, selection);
     } catch (RuntimeException | StackOverflowError e) {
       return false;
     }
@@ -1567,6 +1625,9 @@ public final class SeamCrypto {
   /** Domain tag of the v7 commitment digest. v5 and v6 are unchanged. */
   public static final String COMMITMENT_DIGEST_DOMAIN_V7 = "seam-commitment-digest:v7";
 
+  /** Domain tag of the v8 commitment digest. v5, v6 and v7 are unchanged. */
+  public static final String COMMITMENT_DIGEST_DOMAIN_V8 = "seam-commitment-digest:v8";
+
   /** Domain tag of the Gate digest v6 field 10 frames: SHA-256(F(tag) ‖ gate_body). */
   public static final String GATE_DIGEST_DOMAIN = "seam-gate-digest:v1";
 
@@ -1581,7 +1642,8 @@ public final class SeamCrypto {
   public enum CommitmentVersion {
     V5,
     V6,
-    V7
+    V7,
+    V8
   }
 
   /**
@@ -1607,10 +1669,26 @@ public final class SeamCrypto {
    * The digest-function inputs for fields 9-12 ({@link #commitmentDigest}). Each digest is {@code
    * null} when absent, else exactly 32 bytes; {@code env} is {@code null} when absent, else exactly
    * {@code "sandbox"} or {@code "live"}. Under v5 {@code gateDigest} is v5's opaque field-10 slot; under
-   * v6 it is {@link #gateDigest}, under v7 {@link GateBlockV3#gateSealDigest}.
+   * v6 it is {@link #gateDigest}, under v7 and v8 {@link GateBlockV3#gateSealDigest}.
+   *
+   * <p>{@code itemsHash} ({@link SealedItems#hash}), {@code criticalTypes} and {@code requesterHash}
+   * ({@link SealedRequester#hash}) are the v8 fields 13-15: all three are required under v8, where a
+   * record without content has the hash of the empty body, and refused under every older version.
    */
   public record CommitmentDigestFields(
-      byte[] selectionDigest, byte[] gateDigest, byte[] governingDocSha256, String env) {}
+      byte[] selectionDigest,
+      byte[] gateDigest,
+      byte[] governingDocSha256,
+      String env,
+      byte[] itemsHash,
+      List<Integer> criticalTypes,
+      byte[] requesterHash) {
+    /** The inputs of v5, v6 and v7. */
+    public CommitmentDigestFields(
+        byte[] selectionDigest, byte[] gateDigest, byte[] governingDocSha256, String env) {
+      this(selectionDigest, gateDigest, governingDocSha256, env, null, null, null);
+    }
+  }
 
   /**
    * A decoded Gate block v1 ({@code 0x05} body). {@code status} is {@code answered} or {@code
@@ -1660,7 +1738,7 @@ public final class SeamCrypto {
   }
 
   /** A strict reader over one body; every overrun refuses with {@code truncated}. */
-  private static final class Reader {
+  static final class Reader {
     private final byte[] b;
     private final String truncated;
     private int p;
@@ -1683,8 +1761,20 @@ public final class SeamCrypto {
       return take(1)[0] & 0xff;
     }
 
+    int be16() {
+      return ByteBuffer.wrap(take(2)).getShort() & 0xffff;
+    }
+
+    long be32() {
+      return ByteBuffer.wrap(take(4)).getInt() & 0xffff_ffffL;
+    }
+
     long be64() {
       return ByteBuffer.wrap(take(8)).getLong();
+    }
+
+    byte[] rest() {
+      return take(b.length - p);
     }
 
     byte[] framed() {
@@ -1700,7 +1790,7 @@ public final class SeamCrypto {
     }
   }
 
-  private static String strictUtf8(byte[] raw, String rule) {
+  static String strictUtf8(byte[] raw, String rule) {
     try {
       return StandardCharsets.UTF_8
           .newDecoder()
@@ -1971,12 +2061,13 @@ public final class SeamCrypto {
    * One digest version. {@code namedInStatement}: the signed statement names the domain (v5's does
    * not). {@code readsGateV2}: the record carries {@code gate_v2} and its own {@code env}, so {@link
    * #verifyTct} also checks the seal kind and the person's part of the route after the digest, and reads
-   * null entries as none.
+   * null entries as none. {@code bindsContent}: the record may have items and a requester.
    */
   private record DigestRow(
       String domain,
       boolean namedInStatement,
       boolean readsGateV2,
+      boolean bindsContent,
       EnvRule envRule,
       Projection projection,
       List<FieldEncoder> fields) {}
@@ -2012,42 +2103,106 @@ public final class SeamCrypto {
       slot(CommitmentDigestFields::governingDocSha256);
   private static final FieldEncoder ENV = (h, c, f) -> h.writeBytes(envSlotBytes(f.env()));
 
-  /** Fields 1-12 in order, per version; field 0 is the domain tag. A new version is a new row. */
+  private static final FieldEncoder ITEMS = (h, c, f) -> be64Frame(h, f.itemsHash());
+  private static final FieldEncoder CRITICAL_TYPES =
+      (h, c, f) -> {
+        ByteArrayOutputStream list = new ByteArrayOutputStream();
+        for (int type : f.criticalTypes()) {
+          list.write(type >>> 8);
+          list.write(type);
+        }
+        be64Frame(h, list.toByteArray());
+      };
+  private static final FieldEncoder REQUESTER = (h, c, f) -> be64Frame(h, f.requesterHash());
+
+  /** Fields 1 and on in order, per version; field 0 is the domain tag. A new version is a new row. */
   private static final Map<CommitmentVersion, DigestRow> DIGEST_ROWS =
       new EnumMap<>(
           Map.of(
               CommitmentVersion.V5,
               new DigestRow(
-                  COMMITMENT_DIGEST_DOMAIN, false, false,
+                  COMMITMENT_DIGEST_DOMAIN, false, false, false,
                   SeamCrypto::noEnv, SeamCrypto::projectV5,
                   List.of(
                       ID, ACTION, AUTHORITY, SUPERSEDES_TEXT, AUTH_METHOD, TRUST_BASIS, COMMITTER,
                       EXPLANATION, SELECTION, GATE, GOVERNING_DOC)),
               CommitmentVersion.V6,
               new DigestRow(
-                  COMMITMENT_DIGEST_DOMAIN_V6, true, false,
+                  COMMITMENT_DIGEST_DOMAIN_V6, true, false, false,
                   SeamCrypto::envUnderGoverningDoc, SeamCrypto::projectV6,
                   List.of(
                       ID, ACTION, AUTHORITY, SUPERSEDES_TEXT, AUTH_METHOD, TRUST_BASIS, COMMITTER,
                       EXPLANATION, SELECTION, GATE, GOVERNING_DOC, ENV)),
               CommitmentVersion.V7,
               new DigestRow(
-                  COMMITMENT_DIGEST_DOMAIN_V7, true, true,
+                  COMMITMENT_DIGEST_DOMAIN_V7, true, true, false,
                   SeamCrypto::envKnown, SeamCrypto::projectV7,
                   List.of(
                       ID, ACTION, AUTHORITY, SUPERSEDES_BINARY, AUTH_METHOD, TRUST_LEVEL, COMMITTER,
-                      EXPLANATION, SELECTION, GATE, GOVERNING_DOC, ENV))));
+                      EXPLANATION, SELECTION, GATE, GOVERNING_DOC, ENV)),
+              CommitmentVersion.V8,
+              new DigestRow(
+                  COMMITMENT_DIGEST_DOMAIN_V8, true, true, true,
+                  SeamCrypto::envKnown, SeamCrypto::projectV8,
+                  List.of(
+                      ID, ACTION, AUTHORITY, SUPERSEDES_BINARY, AUTH_METHOD, TRUST_LEVEL, COMMITTER,
+                      EXPLANATION, SELECTION, GATE, GOVERNING_DOC, ENV, ITEMS, CRITICAL_TYPES,
+                      REQUESTER))));
 
   /** Whether a record of {@code version} carries {@code gate_v2} and its own {@code env}. */
   static boolean readsGateV2(CommitmentVersion version) {
     return DIGEST_ROWS.get(version).readsGateV2();
   }
 
-  private static String hashRow(DigestRow row, Commitment c, CommitmentDigestFields f) {
+  /** Each field of the digest preimage as it is hashed, field 0 (the domain) first. */
+  static List<byte[]> digestSlots(
+      CommitmentVersion version, Commitment c, CommitmentDigestFields f) {
+    DigestRow row = DIGEST_ROWS.get(version);
+    List<FieldEncoder> fields = new ArrayList<>();
+    fields.add((h, x, y) -> be64Frame(h, row.domain().getBytes(StandardCharsets.UTF_8)));
+    fields.addAll(row.fields());
+    List<byte[]> slots = new ArrayList<>();
+    for (FieldEncoder field : fields) {
+      ByteArrayOutputStream h = new ByteArrayOutputStream();
+      field.put(h, c, f);
+      slots.add(h.toByteArray());
+    }
+    return slots;
+  }
+
+  private static String hashSlots(CommitmentVersion version, Commitment c, CommitmentDigestFields f) {
     ByteArrayOutputStream h = new ByteArrayOutputStream();
-    be64Frame(h, row.domain().getBytes(StandardCharsets.UTF_8));
-    for (FieldEncoder field : row.fields()) field.put(h, c, f);
+    for (byte[] slot : digestSlots(version, c, f)) h.writeBytes(slot);
     return hex(sha256(h.toByteArray()));
+  }
+
+  /** An older digest does not cover items or a requester, so a value there would only look sealed. */
+  private static void refuseUnboundContent(DigestRow row, Commitment c) {
+    if (!row.bindsContent() && (c.items() != null || c.requester() != null)) {
+      throw refused("public_field_needs_v8");
+    }
+  }
+
+  /** The v8 fields 13-15 of {@code f}, which must be the ones {@code c} carries, if any. */
+  private static void checkContentFields(Commitment c, CommitmentDigestFields f) {
+    requireHash(f.itemsHash(), "items_hash_missing");
+    SealedItems.checkCriticalTypes(f.criticalTypes());
+    requireHash(f.requesterHash(), "requester_hash_missing");
+    if (c.items() != null) {
+      requireAgree("items", c.items().digest(), f.itemsHash());
+      if (!f.criticalTypes().equals(c.items().criticalTypes())) {
+        throw new IllegalArgumentException("critical_types on the commitment disagrees with the field");
+      }
+    }
+    if (c.requester() != null) {
+      requireAgree("requester", c.requester().digest(), f.requesterHash());
+    }
+  }
+
+  /** A required hash: absent or empty is {@code missing}. */
+  static void requireHash(byte[] digest, String missing) {
+    if (digest == null || digest.length == 0) throw refused(missing);
+    if (digest.length != 32) throw refused("digest_length");
   }
 
   private static void noEnv(CommitmentDigestFields f) {
@@ -2113,7 +2268,9 @@ public final class SeamCrypto {
    * CommitmentVersion#V6} is {@code seam-commitment-digest:v6} (v5's framing plus field 12, {@code
    * 0x00} or {@code 0x01 ‖ F(env)}); {@link CommitmentVersion#V7} is {@code
    * seam-commitment-digest:v7} (v6's framing with field 4 in binary and field 6 without the committer
-   * repeated).
+   * repeated); {@link CommitmentVersion#V8} is {@code seam-commitment-digest:v8} (v7's framing plus
+   * fields 13-15). Items or a requester under an older version are refused ({@code
+   * public_field_needs_v8}).
    *
    * @throws IllegalArgumentException ({@link CommitmentRefusal} for a spec rule) on any refusal.
    */
@@ -2125,6 +2282,12 @@ public final class SeamCrypto {
       throw refused("slot_length_not_32");
     }
     DigestRow row = DIGEST_ROWS.get(version);
+    refuseUnboundContent(row, c);
+    if (row.bindsContent()) {
+      checkContentFields(c, f);
+    } else if (f.itemsHash() != null || f.criticalTypes() != null || f.requesterHash() != null) {
+      throw refused("public_field_needs_v8");
+    }
     row.envRule().check(f);
     // A value on the commitment that this version does not hash would look sealed when it is not.
     if (c.gateV2() != null) {
@@ -2140,7 +2303,7 @@ public final class SeamCrypto {
     requireAgree("selection_digest", c.selectionDigest(), f.selectionDigest());
     requireAgree("certificate_digest", c.certificateDigest(), f.gateDigest());
     requireAgree("governing_doc_sha256", c.governingDocSha256(), f.governingDocSha256());
-    return hashRow(row, c, f);
+    return hashSlots(version, c, f);
   }
 
   /**
@@ -2150,8 +2313,9 @@ public final class SeamCrypto {
    */
   static String recomputeCommitmentDigest(
       CommitmentVersion version, Commitment c, boolean personReader) {
-    return commitmentDigest(
-        version, c, DIGEST_ROWS.get(version).projection().read(c, personReader));
+    DigestRow row = DIGEST_ROWS.get(version);
+    refuseUnboundContent(row, c);
+    return commitmentDigest(version, c, row.projection().read(c, personReader));
   }
 
   /** v5: the slots carried on the commitment, with field 11 from the trailers when they are given. */
@@ -2211,6 +2375,41 @@ public final class SeamCrypto {
     return f;
   }
 
+  /**
+   * v8: a served record. Its env is required and its Gate body is not. A raw items or requester body must
+   * be the one its hash names, and a critical item this reader does not know refuses the record.
+   */
+  private static CommitmentDigestFields projectV8(Commitment c, boolean personReader) {
+    if (c.trailers() != null) throw refused("v7_trailers_not_read");
+    if (c.gateBody() != null) throw refused("public_gate_v1");
+    if (c.env() == null) throw refused("public_env_missing");
+    byte[] gate = null;
+    if (c.gateV2() != null) {
+      GateBlockV3.GateSealBody body = GateBlockV3.decodeGateSealBody(c.gateV2());
+      if (GateBlockV3.PERSON_DECIDED.equals(body.sealKind()) && !personReader) {
+        throw refused("seal_person_decided_unchecked");
+      }
+      gate = body.digest();
+    } else if (c.explanation() != null
+        && c.explanation().stream().anyMatch(e -> PersonDecision.KIND.equals(e.kind()))) {
+      throw refused("person_decision_without_gate");
+    }
+    byte[] nothing = new byte[0];
+    if (c.items() != null) SealedItems.check(c.items());
+    if (c.requester() != null) SealedRequester.check(c.requester());
+    List<Integer> critical = c.items() == null ? List.of() : c.items().criticalTypes();
+    if (SealedItems.hasUnknown(critical)) throw refused("unknown_item");
+    CommitmentDigestFields f =
+        new CommitmentDigestFields(
+            c.selectionDigest(), gate, c.governingDocSha256(), c.env(),
+            c.items() == null ? SealedItems.hash(nothing) : c.items().digest(), critical,
+            c.requester() == null ? SealedRequester.hash(nothing) : c.requester().digest());
+    envKnown(f);
+    requireUtf8Texts(c);
+    requireUtf8Entries(c.explanation());
+    return f;
+  }
+
   /** Java encodes a lone surrogate as {@code ?}, which would hash as another text. */
   private static void requireUtf8(String... texts) {
     for (String t : texts) {
@@ -2246,8 +2445,8 @@ public final class SeamCrypto {
    * compared after JSON unescaping ({@code "type"} and {@code "type"} are one name). The
    * {@code com.zer07labs.seam} member must exist; members exactly {@code {type, commitment_digest}}
    * select v5, exactly {@code {type, commitment_digest, commitment_digest_domain}} select the version
-   * whose domain is that string: {@code seam-commitment-digest:v6} or {@code
-   * seam-commitment-digest:v7}. Any other set, domain ({@code statement_domain_not_v6}), {@code type}, or
+   * whose domain is that string: {@code seam-commitment-digest:v6}, {@code seam-commitment-digest:v7} or
+   * {@code seam-commitment-digest:v8}. Any other set, domain ({@code statement_domain_not_v6}), {@code type}, or
    * a {@code commitment_digest} that is not 64 lowercase hex refuses. Member order is not significant.
    *
    * @throws CommitmentRefusal on any refusal.
@@ -3267,7 +3466,9 @@ public final class SeamCrypto {
    * audience)}; when {@code decision} is given, that is the records' own; and each record re-checks
    * ({@link #verifyVoterRecord}). An explanation with no voter-kind entries passes. {@code
    * content_digest} is not re-derived: what it covers is not in the commitment. Twin of Python {@code
-   * verify_commitment_voters}.
+   * verify_commitment_voters}. One component check, not a verdict on a record: {@code true} says
+   * nothing about the token, the commitment digest or a v8 record's content state; that verdict is
+   * {@link #verifyTct}'s or {@link CommitmentProof#verifyCommitmentProof}'s.
    *
    * <p><b>Fails closed on a person's decision</b>: any {@code person_decision} entry is refused here.
    * Only person-decision.v1's reader rule rebuilds its {@code content_digest}; a reader that runs it

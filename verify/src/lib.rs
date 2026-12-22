@@ -48,12 +48,12 @@
 //!   long as the real one, so length alone is not the whole claim. A caller who does not supply one
 //!   is in exactly the position this crate was always in: it can prove the chain it was **given** is
 //!   consistent, and nothing more.
-//! * **Evidence bundles** (`seam-evidence-bundle.v2`, seam-sdk#225) — a decision-scoped directory an
+//! * **Evidence bundles** (`seam-evidence-bundle.v3`, seam-sdk#225) — a decision-scoped directory an
 //!   operator hands an adverse party, verified from its files and the pinned issuer AID alone
 //!   ([`verify_bundle`]): the manifest's hashes, the anchored window (the same calls as
 //!   `chain --from-anchor`), the decision's inclusion, the Commitment's TCT, the issuer's
 //!   signed binding of that Commitment to the chain link, and the disclosed context and policy.
-//! * **The commitment digest** (`seam-commitment-digest:v5` to `v7`, the version the signed statement selects, with `seam-explanation-digest:v2`) and
+//! * **The commitment digest** (`seam-commitment-digest:v5` to `v8`, the version the signed statement selects, with `seam-explanation-digest:v2`) and
 //!   the self-issued TCT that carries it ([`commitment`]) — implemented for the bundle's step 4, and
 //!   pinned by the spec's worked examples and the shared `conformance/` vectors.
 //! * **The voters** (seam-runtime#1687, [`voter`]): every sealed vote, ballot and objection's
@@ -123,9 +123,11 @@ pub mod gate_answer;
 pub mod gate_v3;
 pub mod manifest;
 pub mod merkle;
+pub mod parts;
 pub mod person;
 pub mod proof;
 pub mod record_v7;
+pub mod record_v8;
 pub mod selection;
 pub mod stage_b;
 pub mod verify;

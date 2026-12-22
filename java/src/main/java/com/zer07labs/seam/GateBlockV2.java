@@ -96,8 +96,8 @@ public final class GateBlockV2 {
    * <p>{@code instruction} is the signed {@code instruction.kind} word ({@link #INSTRUCTION_KINDS});
    * {@code exploreArm} is {@code "explore"} / {@code "control"}, or {@code null} when the answer
    * carries no {@code explore}. {@code revealedDraw} is decision-lifecycle-rules.v1 §2 step 2's draw:
-   * action {@code automate}, authority {@code exploration} and arm {@code explore}. {@code byExploration}
-   * is that authority alone, with or without an {@code explore} block.
+   * action {@code automate}, authority {@code exploration} and arm {@code explore}. {@code
+   * byExploration} is that authority, with or without an {@code explore} part.
    */
   public record GateAnswerFacts(
       byte[] inputsHash,

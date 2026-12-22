@@ -272,7 +272,7 @@ sibling reads: the protos via `buf`, `../seam-runtime/docs/**`, `../seam-runtime
 > checkpoint trail lives in git history (`git log -p -- PROGRESS.md`); nothing here carries over.
 >
 > **Done in Phase 1 (2026-08-31).** Delivery was verified against this tree — `record_digest_v3` (since the
-> protocol pass, `record_digest_v4`) at `python/seam_sdk/crypto.py:1194`, `ts/src/crypto.ts:1424`, `verify/src/verify.rs:648`; the 6a/6b
+> protocol pass, `record_digest_v4`) at `python/seam_sdk/crypto.py:1199`, `ts/src/crypto.ts:1434`, `verify/src/verify.rs:648`; the 6a/6b
 > streamed arms live at `python/seam_sdk/admin.py:141` and `ts/src/admin.ts:163`; KATs at
 > `conformance/vectors.json:70` — and the plan is now `plans/archive/record-digest-v3.md`.
 > `plans/authorize-single-canonicalization.md` turned out to be delivered too (issue #60, closed
@@ -389,7 +389,7 @@ sibling reads: the protos via `buf`, `../seam-runtime/docs/**`, `../seam-runtime
   `python/pyproject.toml` and `ts/package.json` (version stamps) — no line number cited anywhere in
   the plan moved. Merge commit `68e92c2`; branch `feat/publish-integrity-and-tracking-state`.
 - **Delivery verified against code, not status tables** (the whole point of the phase):
-  `record_digest_v3` at `python/seam_sdk/crypto.py:933`, `ts/src/crypto.ts:1424`,
+  `record_digest_v3` at `python/seam_sdk/crypto.py:933`, `ts/src/crypto.ts:1434`,
   `verify/src/verify.rs:648`; streamed v3 arms at `python/seam_sdk/admin.py:141` (with `:107`
   refusing `schema_version > 3`) and `ts/src/admin.ts:163` (with `:109` the matching ceiling
   refusal); KATs at `conformance/vectors.json:70`;
@@ -4715,7 +4715,7 @@ green before any code changed.
      unknown-event-tag audit (relayed to seam-runtime, closed): no SDK verifier re-serializes a
      whole decoded `seam.event.v1` message to compute a digest/chain hash — Rust
      (`verify/src/wire.rs:16-80,161-211`, `verify/src/verify.rs:559-585`), Python
-     (`python/seam_sdk/crypto.py:704-741,731`), and TypeScript (`ts/src/crypto.ts:1424`) all
+     (`python/seam_sdk/crypto.py:704-741,731`), and TypeScript (`ts/src/crypto.ts:1434`) all
      hand-build their preimage from an explicit, spec-transcribed field list. An unsealed,
      non-preimage field just flows through harmlessly, same conclusion as that audit reached for
      the sealed-vs-unsealed question in general.
@@ -5681,3 +5681,13 @@ Status: DONE locally. Strict Ed25519 in one helper per language and the CI guard
 the env and selection rules in the shared content check of every v7 reader; F1 parsed-input walk (TS, Python);
 Rust voters before the person route; 178 shared cases run as text and parsed in all six. Each new test seen red
 with the repair taken out (or on the old head) and green with it.
+
+## Audit 185 reader traps (#576) — 2026-12-21
+Status: DONE (draft PR #576; it stays a draft until the v8 vectors are in the hub golden list). All seven traps are checked
+with a test in every language. Three gaps were fixed: Python null `raw`, seam-verify exit codes 3 and 4, and the Rust
+library's splice refusal for a listed certificate. The runtime's order for unknown_item is kept (DECISIONS.md).
+
+## Audit 188 repairs (#576) — 2026-12-22
+Status: DONE (draft PR #576). F1 to F7 repaired, each with a test seen red first; F1 and F2 tested in all six
+languages, F4 (the last 808 ms of i64) in all six. F8 points 1 and 2: comments corrected, a part-proof check answers
+false and never throws, plain length 1 to 16,777,216 in every language. Decisions in DECISIONS.md.

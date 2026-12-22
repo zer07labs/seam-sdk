@@ -13,20 +13,24 @@ import java.util.Base64
  * pinned issuer. Same checks, order and rule names as Python's `verify_commitment_proof` and `seam-verify`.
  */
 object CommitmentProof {
-    private val INTEGER = Regex("0|[1-9][0-9]*")
+    internal val INTEGER = Regex("0|[1-9][0-9]*")
 
     /**
      * Verify [proof], the proof as JSON text: `{"issuer_aid", "commitment": {...}}` or the commitment object
      * itself. The token is checked first ([SeamCrypto.verifyTct]), then the digest is recomputed under the one
-     * version its statement names (v5, v6 or v7), then the voter records, the seal kind, the person route and
+     * version its statement names (v5, v6, v7 or v8), then the voter records, the seal kind, the person route and
      * the selection.
      *
      * [decisionId] is the decision the caller asked about; the signed token must name it
      * (`record_v7_decision_binding` otherwise). Without one, a `person_decided` record is refused, because its
      * signature is about one decision. [namespace], when given, must be the one the person signed for.
      *
-     * With a decision id, a v7 record's `env` must be the one the id's placement names
+     * With a decision id, a v7 or v8 record's `env` must be the one the id's placement names
      * (`env_not_the_placements`).
+     *
+     * A v8 record may have `items` and a `requester`. Their digests are sealed; the bodies are there only when the
+     * server shows them, and [CommitmentProofReport.answer] is true only when no content is left unshown. An item
+     * this reader must know and does not is `unknown_item`: a newer SDK is needed to read the record.
      *
      * The text is read strictly: a repeated member name, a number past a double, a lone surrogate or nesting
      * past 127 levels is `proof_malformed`. `explanation_digest` is required (`explanation_digest_missing`). An
@@ -45,7 +49,9 @@ object CommitmentProof {
         nowS: Long = System.currentTimeMillis() / 1000,
     ): CommitmentProofReport =
         try {
-            verify(issuerAid, proof, decisionId, namespace, nowS)
+            checkProof(issuerAid, proof, decisionId, namespace, { SeamCrypto.tctEnvelope(issuerAid, it, nowS) }) { tct ->
+                if (decisionId != null) sealedAtMs(decisionId, tct)
+            }
         } catch (e: CommitmentProofRefused) {
             throw e
         } catch (e: CommitmentRefusal) {
@@ -56,12 +62,17 @@ object CommitmentProof {
             throw malformed()
         }
 
-    private fun verify(
+    /**
+     * [verifyCommitmentProof] with its two steps about the token as arguments: [readToken] checks and reads it,
+     * [bind] ties it to the decision. The conformance tokens can pass neither, so only tests pass others.
+     */
+    internal fun checkProof(
         issuerAid: String,
         proof: String,
         decisionId: String?,
         namespace: String?,
-        nowS: Long,
+        readToken: (String) -> SeamCrypto.TctEnvelope,
+        bind: (SeamCrypto.TctEnvelope) -> Unit,
     ): CommitmentProofReport {
         if (!SeamCrypto.isStrictJson(proof)) throw malformed()
         val outer = JsonParser.parseString(proof) as? JsonObject ?: throw malformed()
@@ -80,7 +91,7 @@ object CommitmentProof {
         val token = signedArtifactOf(served)
         val entries = c.explanation.orEmpty()
         orRefuse("explanation_digest_mismatch") { SeamCrypto.commitmentExplanationDigest(c) }
-        val tct = SeamCrypto.tctEnvelope(issuerAid, token, nowS)
+        val tct = readToken(token)
         val expected = orRefuse("commitment_unreadable") {
             // The record's own rules come first, then its selection block, which field 9 is computed from.
             val unselected = SeamCrypto.recomputeCommitmentDigest(tct.version, plain, personReader = true)
@@ -91,9 +102,7 @@ object CommitmentProof {
             }
         }
         if (tct.digest != expected) throw CommitmentProofRefused("commitment_digest_mismatch")
-        if (decisionId != null && !namesDecision(decisionId, tct)) {
-            throw CommitmentProofRefused("record_v7_decision_binding")
-        }
+        bind(tct)
         val content = SeamCrypto.checkContent(tct.version, c, issuerAid, decisionId, namespace = namespace)
         val person = if (content.route == "person_decided") entries.first { it.kind == PersonDecision.KIND } else null
         return CommitmentProofReport(
@@ -105,6 +114,8 @@ object CommitmentProof {
             votersVerified = entries.count { it.voterVerification != null },
             participant = person?.participant,
             personAction = person?.value,
+            contentState = c.items?.contentState ?: ContentState.COMPLETE,
+            requesterNotShown = c.requester != null && c.requester.raw == null,
         )
     }
 
@@ -118,18 +129,22 @@ object CommitmentProof {
             throw CommitmentProofRefused(rule)
         }
 
-    /** The `jti` is derived from the decision id and the seal millisecond, which is one of the `iat` second. */
-    private fun namesDecision(decisionId: String, tct: SeamCrypto.TctEnvelope): Boolean {
+    /**
+     * The seal millisecond: the one of the `iat` second from which, with [decisionId], the token's `jti` is
+     * derived. There is none when the token names another decision (`record_v7_decision_binding`).
+     */
+    internal fun sealedAtMs(decisionId: String, tct: SeamCrypto.TctEnvelope): Long {
+        val refused = CommitmentProofRefused("record_v7_decision_binding")
         try {
             PersonDecision.utf8(decisionId)
         } catch (e: IllegalArgumentException) {
-            return false
+            throw refused
         }
-        val base = tct.iat * 1000 // the envelope check keeps this inside a Long
-        return (0L..999L).any { k ->
-            val ms = base + k
-            ms >= 0 && SeamCrypto.tctJti(decisionId, ms) == tct.jti
-        }
+        if (tct.iat !in 0..Long.MAX_VALUE / 1000) throw refused
+        val base = tct.iat * 1000
+        // The last second of a Long ends early: past it, base + k is negative.
+        return (0L..999L).map { base + it }.firstOrNull { it >= 0 && SeamCrypto.tctJti(decisionId, it) == tct.jti }
+            ?: throw refused
     }
 
     /** The served commitment as [Commitment]. Every member is type-checked (`proof_malformed`). */
@@ -142,6 +157,7 @@ object CommitmentProof {
         // Required, and never trusted alone, or removed entries would go unseen.
         val published = c.bytes("explanation_digest")?.takeIf { it.isNotEmpty() }
             ?: throw CommitmentProofRefused("explanation_digest_missing")
+        val (items, requester) = SealedObjects.read(c, SealedObjects.Form.REST)
         return Commitment(
             id = c.requiredText("id"),
             action = c.requiredText("action"),
@@ -156,6 +172,8 @@ object CommitmentProof {
             gateBody = c.gateBytes("gate"),
             env = env,
             gateV2 = c.gateBytes("gate_v2"),
+            items = items,
+            requester = requester,
         )
     }
 
@@ -291,8 +309,11 @@ object CommitmentProof {
         val v = given(key) ?: return null
         if (v is JsonObject) return v.bytes("body") ?: ByteArray(0)
         if (!v.isString()) return byteArray(array(v))
-        val hex = v.asString
-        if (hex.length % 2 != 0 || hex.any { it !in '0'..'9' && it !in 'a'..'f' }) throw malformed()
+        return lowercaseHex(v.asString) ?: throw malformed()
+    }
+
+    internal fun lowercaseHex(hex: String): ByteArray? {
+        if (hex.length % 2 != 0 || hex.any { it !in '0'..'9' && it !in 'a'..'f' }) return null
         return ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
     }
 
@@ -303,9 +324,12 @@ object CommitmentProof {
 
 /**
  * What a verified commitment proof says. [decisionId] is the id the caller asked about, now shown to be the
- * token's own, or `null` when none was given. [digestVersion] is `v5`, `v6` or `v7`. [sealKind] is the v7 Gate
- * seal kind, `null` under v5/v6 or when the Gate was unavailable. [votersVerified] counts the voter records
+ * token's own, or `null` when none was given. [digestVersion] is `v5`, `v6`, `v7` or `v8`. [sealKind] is the Gate
+ * seal kind of a v7 or v8 record, `null` under v5/v6, without a Gate block or when the Gate was unavailable. [votersVerified] counts the voter records
  * checked. [participant] and [personAction] are the person and their choice when [route] is `person_decided`.
+ *
+ * [contentState] says whether the record has content this proof does not show; [requesterNotShown] whether it names a
+ * requester this proof does not show. Read a record as an answer only when [answer] is true.
  */
 data class CommitmentProofReport(
     val verified: Boolean,
@@ -316,7 +340,12 @@ data class CommitmentProofReport(
     val votersVerified: Int,
     val participant: String?,
     val personAction: String?,
-)
+    val contentState: ContentState,
+    val requesterNotShown: Boolean,
+) {
+    /** The record verifies and nothing of its content is left unshown. */
+    val answer: Boolean get() = verified && contentState == ContentState.COMPLETE
+}
 
 /** [CommitmentProof.verifyCommitmentProof] refused the proof; [rule] names why. */
 class CommitmentProofRefused(rule: String) : CommitmentRefusal(rule)

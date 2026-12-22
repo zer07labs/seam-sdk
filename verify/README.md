@@ -13,7 +13,12 @@ cargo run -- bundle ./evidence --issuer aid:pubkey:...           # an evidence b
 cargo run -- commitment proof.json --issuer aid:pubkey:... --decision dec:...  # one sealed record (0.19.0)
 ```
 
-Exit **0** = verified · **1** = usage/IO error · **2** = **verification FAILED**.
+Exit **0** = verified **and complete** · **1** = usage/IO error · **2** = **verification FAILED** ·
+**3** = **not an answer** (v8 SPEC §10: the content is not complete — not shown, missing, not available
+now, which is verified but not a yes — or erased, which is not verified; a `bundle` that does not carry the
+decision's `commitment.json`, erased or withheld for any other reason, is here too, and its text output
+leads with NOT AN ANSWER rather than VERIFIED) · **4** = **not verified: unknown item** (a critical item
+this build does not know).
 
 ---
 
@@ -432,12 +437,13 @@ directory, produced by `seam-ops export-evidence --decision <id> --bundle <DIR>`
 | `context.json`, `policy.json` | opt-in disclosures of what the decision consumed and which rules gated it |
 
 ```
-EVIDENCE BUNDLE VERIFIED (seam-evidence-bundle.v2)
+EVIDENCE BUNDLE VERIFIED (seam-evidence-bundle.v3)
   decision  : dec:d1
   tenant    : design-partner
   head      : f8c1…
   selection : not a selection decision
-  - manifest: seam-evidence-bundle.v2, issuer is the pinned AID, every listed file matches its SHA-256 and size
+  content   : complete
+  - manifest: seam-evidence-bundle.v3, issuer is the pinned AID, every listed file matches its SHA-256 and size
   - window authenticated from the issuer-signed anchor (base_len 2): 4 link(s), 1 covering attestation(s)
   - decision 'dec:d1' is a chained link of tenant 'design-partner' inside the authenticated window
   - 2 voter verification record(s) re-verify offline (seam-voter-pop-v1), all addressed to the pinned issuer from this decision's session
@@ -448,9 +454,14 @@ EVIDENCE BUNDLE VERIFIED (seam-evidence-bundle.v2)
   - withheld: participation (participation[].subject is the GDPR erasure predicate; …)
 ```
 
-The six steps run in the spec's order and the first failure refuses with exit 2, naming the step:
+The six steps run in the spec's order and the first failure refuses with exit 2, naming the step. A
+bundle that passes them all but does not carry `commitment.json` exits 3, NOT AN ANSWER: its links
+verify, the decision is not in it. When the manifest withholds the commitment because the record is
+erased, `content_state` is `erased` and `--json` says `"verified":false` (v8 SPEC §10).
 
-1. **Manifest** — `format` is `seam-evidence-bundle.v2` (any other is refused), `issuer.aid` is the AID
+The steps:
+
+1. **Manifest** — `format` is `seam-evidence-bundle.v3` (any other is refused), `issuer.aid` is the AID
    **you** pinned, every listed file exists with its listed SHA-256 and size, `events.jsonl` and
    `anchor.json` are listed, `commitment.json`/`binding.json` come as a pair, and `disclosed` agrees with
    `files`. A listed member that is missing is a refusal, not an IO error.

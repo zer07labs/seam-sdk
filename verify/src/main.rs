@@ -9,7 +9,7 @@
 //! seam-verify chain <FILE> --issuer <AID>          # + AUTHENTICITY: every issuer-signed head verifies
 //! seam-verify chain <FILE> --issuer <AID> --allow-uncovered  # diagnostic report; never exit 0 over one
 //! seam-verify erasure-cert <FILE> --issuer <AID>   # a GDPR erasure certificate, from the issuer AID alone
-//! seam-verify bundle <DIR> --issuer <AID>          # a seam-evidence-bundle.v2 directory, end to end
+//! seam-verify bundle <DIR> --issuer <AID>          # a seam-evidence-bundle.v3 directory, end to end
 //! seam-verify commitment <FILE> --issuer <AID> [--decision <ID>] [--namespace <NS>]
 //!                                                  # one sealed record: a REST proof or a record export
 //! ```
@@ -18,7 +18,12 @@
 //!
 //! # Exit codes
 //!
-//! `0` verified · `1` usage/IO error · `2` **VERIFICATION FAILED**
+//! `0` verified and complete · `1` usage/IO error · `2` **VERIFICATION FAILED** · `3`
+//! **not an answer**: the v8 content is not complete (verified, but not a yes), or is erased (not
+//! verified: `--json` gives `verified:false`), or a bundle does not carry the decision's
+//! `commitment.json` at all; the last two lead their text output with NOT AN ANSWER (v8 SPEC §10 — the yes is verified AND complete) · `4`
+//! **not verified: unknown item** — a critical item this build does not know (v8 SPEC §3.3), which is
+//! neither a pass nor a forgery.
 #![forbid(unsafe_code)]
 
 // The verification logic lives in `lib.rs` so it is EMBEDDABLE, not only invocable: an auditor
@@ -31,6 +36,10 @@ use std::process::ExitCode;
 use wire::Event;
 
 const FAILED: u8 = 2;
+/// Verified, but the content is not complete: no answer to act on (v8 SPEC §10).
+const NOT_AN_ANSWER: u8 = 3;
+/// A critical item this build does not know: "not verified: unknown item" (v8 SPEC §3.3).
+const UNKNOWN_ITEM: u8 = 4;
 
 fn usage() -> ! {
     eprintln!(
@@ -118,7 +127,7 @@ fn usage() -> ! {
              signature mean anything: a forged certificate verifies perfectly against its own forger.\n\
          \n\
          bundle <DIR> --issuer <AID>\n    \
-             Verify a seam-evidence-bundle.v2 directory (docs/evidence-bundle.v1.md) against the pinned\n    \
+             Verify a seam-evidence-bundle.v3 directory (docs/evidence-bundle.v1.md) against the pinned\n    \
              issuer AID, in the spec's order, refusing at the first failure: (1) the manifest: format,\n    \
              pinned issuer, every listed file's sha256 and size; (2) the window, exactly as `chain\n    \
              events.jsonl --issuer AID --from-anchor anchor.json`; (3) the decision's chained\n    \
@@ -147,7 +156,9 @@ fn usage() -> ! {
                        person_decision_content_mismatch).\n\
          \n\
          EXIT CODES:\n    \
-             0  verified     1  usage/IO error     2  VERIFICATION FAILED"
+             0  verified and complete     1  usage/IO error     2  VERIFICATION FAILED\n    \
+             3  not an answer (content not complete; a bundle erased or without commitment.json)\n    \
+             4  not verified: unknown item"
     );
     std::process::exit(1);
 }
@@ -189,6 +200,48 @@ fn fail(msg: &str, json: bool, banner: &str) -> ExitCode {
         eprintln!("\n{banner}\n\n{msg}");
     }
     ExitCode::from(FAILED)
+}
+
+/// The exit-4 path: an authentic record holding a critical item this build does not know. It is
+/// reported as v8 SPEC §3.3 words it, "not verified: unknown item", never as a signature failure.
+fn unknown_item(msg: &str, json: bool) -> ExitCode {
+    let verdict = seam_verify::record_v8::ContentState::UnknownItem.text();
+    if json {
+        println!(
+            "{{\"verified\":false,\"content_state\":\"unknown_item\",\"answer\":false,\"verdict\":{},\
+             \"error\":{}}}",
+            q(verdict),
+            q(msg)
+        );
+    } else {
+        eprintln!("\n{verdict}\n\n{msg}");
+    }
+    ExitCode::from(UNKNOWN_ITEM)
+}
+
+/// 0 for a yes; 3 for a verified record that is no answer (v8 SPEC §10).
+fn verdict_code(state: seam_verify::record_v8::ContentState) -> ExitCode {
+    if state.answer(true) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(NOT_AN_ANSWER)
+    }
+}
+
+/// The reason the manifest gives for withholding the Commitment.
+fn commitment_withheld(withheld: &[(String, String)]) -> Option<&str> {
+    withheld
+        .iter()
+        .find(|(item, _)| item == "commitment")
+        .map(|(_, why)| why.as_str())
+}
+
+/// The headline of a verified run; a run that is no answer says so in the spec's words.
+fn verified_headline(what: &str, state: Option<seam_verify::record_v8::ContentState>) -> String {
+    match state {
+        Some(s) if !s.answer(true) => format!("{what} — NOT AN ANSWER: {}", s.text()),
+        _ => what.to_owned(),
+    }
 }
 
 /// The exit-1 (usage/IO/parse) path. Under `--json` a CI consumer parses stdout — an error that left
@@ -737,6 +790,8 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
             json,
             "EVIDENCE BUNDLE FAILED VERIFICATION",
         ),
+        // Not a failure: the record is authentic, and this build is too old for it.
+        Err(e @ seam_verify::BundleError::UnknownItem(_)) => unknown_item(&e.to_string(), json),
         Ok(r) => {
             if json {
                 let checks: Vec<&str> = r.checks.iter().map(String::as_str).collect();
@@ -746,11 +801,13 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     .map(|(i, why)| format!("{{\"item\":{},\"reason\":{}}}", q(i), q(why)))
                     .collect();
                 println!(
-                    "{{\"verified\":true,\"format\":{},\"decision_id\":{},\"tenant\":{},\
+                    "{{\"verified\":{},\"format\":{},\"decision_id\":{},\"tenant\":{},\
                      \"events\":{},\"links\":{},\"attestations\":{},\"covering_attestations\":{},\
                      \"base_len\":{},\"head\":\"{}\",\"tct\":{},\"voters_verified\":{},\"selection\":{},\
-                     \"checks\":{},\
+                     \"content_state\":{},\"requester_not_shown\":{},\"answer\":{},\"checks\":{},\
                      \"withheld\":[{}]}}",
+                    // v8 SPEC §10: "erased" is not "verified"; as a boolean it is false.
+                    r.content_state != Some(seam_verify::record_v8::ContentState::Erased),
                     q(seam_verify::bundle::FORMAT),
                     q(&r.decision_id),
                     q(&r.tenant),
@@ -776,11 +833,28 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                             s.votes_linked
                         )
                     ),
+                    r.content_state
+                        .map_or_else(|| "null".to_owned(), |s| q(s.as_str())),
+                    r.requester_not_shown,
+                    r.answer,
                     q_arr(&checks),
                     withheld.join(","),
                 );
             } else {
-                println!("EVIDENCE BUNDLE VERIFIED ({})", seam_verify::bundle::FORMAT);
+                let fmt = seam_verify::bundle::FORMAT;
+                let what = format!("EVIDENCE BUNDLE VERIFIED ({fmt})");
+                // Audit 188 F6: a bundle with nothing to answer with leads with NOT AN ANSWER, never
+                // VERIFIED (v8 SPEC §10: "erased" is not "verified"); its links still verified.
+                match (r.content_state, commitment_withheld(&r.withheld)) {
+                    (Some(seam_verify::record_v8::ContentState::Erased), _) => println!(
+                        "NOT AN ANSWER: erased ({fmt}) — the record's links verify, its content is gone"
+                    ),
+                    (None, why) => println!(
+                        "NOT AN ANSWER: the decision is not in this bundle ({}) — {fmt} links verified",
+                        why.unwrap_or("the bundle carries no commitment.json")
+                    ),
+                    (state, _) => println!("{}", verified_headline(&what, state)),
+                }
                 println!("  decision  : {}", r.decision_id);
                 println!("  tenant    : {}", r.tenant);
                 println!("  head      : {}", verify::hex(&r.head));
@@ -792,6 +866,9 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     (None, Some(_)) => println!("  selection : not a selection decision"),
                     (None, None) => {}
                 }
+                if let Some(state) = r.content_state {
+                    print_content("  content   : ", state, r.requester_not_shown);
+                }
                 for c in &r.checks {
                     println!("  - {c}");
                 }
@@ -799,8 +876,26 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     println!("  - withheld: {item} ({why})");
                 }
             }
-            ExitCode::SUCCESS
+            // Exit 0 is verified AND complete: a bundle without its decision is no answer (v8 SPEC §10).
+            if r.answer {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(NOT_AN_ANSWER)
+            }
         }
+    }
+}
+
+/// Only a complete content is an answer to act on, so the text says so where it is not.
+fn print_content(label: &str, state: seam_verify::record_v8::ContentState, hidden: bool) {
+    let act = if state.answer(true) {
+        ""
+    } else {
+        " (no answer to act on)"
+    };
+    println!("{label}{}{act}", state.as_str());
+    if hidden {
+        println!("  - the record seals a requester that is not shown here");
     }
 }
 
@@ -824,6 +919,7 @@ fn cmd_commitment(
         Ok(r) => r,
         Err(ProofError::Usage(m)) => return io_error(&m, json),
         Err(ProofError::Failed(m)) => return fail(&m, json, "COMMITMENT FAILED VERIFICATION"),
+        Err(ProofError::UnknownItem(m)) => return unknown_item(&m, json),
     };
     let c = &r.commitment;
     let opt = |s: Option<&str>| s.map_or_else(|| "null".to_owned(), q);
@@ -832,7 +928,7 @@ fn cmd_commitment(
             "{{\"verified\":true,\"input\":{},\"id\":{},\"committer\":{},\"explanation_entries\":{},\
              \"voters_verified\":{},\"explanation_digest\":\"{}\",\"governing_doc_sha256\":{},\
              \"selection\":{},\"env\":{},\"decision_id\":{},\"sealed_at_ms\":{},\"gate_v2\":{},\
-             \"route\":{}}}",
+             \"route\":{},\"content_state\":{},\"requester_not_shown\":{},\"answer\":{}}}",
             q(r.input.word()),
             q(&c.id),
             q(&c.committer),
@@ -853,9 +949,18 @@ fn cmd_commitment(
             // The runtime's word: the TCT binds the body; its answer is read only by the route rule.
             opt(r.gate_v2.as_ref().map(|_| "bound_not_inspected")),
             opt(r.route.word()),
+            q(r.content_state.as_str()),
+            r.requester_not_shown,
+            r.answer,
         );
     } else {
-        println!("COMMITMENT VERIFIED ({})", r.input.word());
+        println!(
+            "{}",
+            verified_headline(
+                &format!("COMMITMENT VERIFIED ({})", r.input.word()),
+                Some(r.content_state)
+            )
+        );
         println!("  id          : {}", c.id);
         println!("  committer   : {}", c.committer);
         if let Some(d) = &r.decision_id {
@@ -876,6 +981,7 @@ fn cmd_commitment(
                  from the record for this decision"
             );
         }
+        print_content("  content     : ", r.content_state, r.requester_not_shown);
         println!("  explanation : {} entr(y/ies)", c.explanation.len());
         println!(
             "  voters      : {} verified (distinct keys, not distinct parties)",
@@ -887,7 +993,7 @@ fn cmd_commitment(
         }
         println!("  issuer      : {issuer}");
     }
-    ExitCode::SUCCESS
+    verdict_code(r.content_state)
 }
 
 fn main() -> ExitCode {

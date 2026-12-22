@@ -287,6 +287,8 @@ Commitment/gate
 Commitment/gate_v2
 Commitment/governing_doc_sha256
 Commitment/id
+Commitment/items
+Commitment/requester
 Commitment/selection
 Commitment/signed_artifact
 Commitment/supersedes
@@ -417,6 +419,9 @@ GrantView/grantor
 GrantView/tenant
 GrantView/to_ns
 IssuerAidResponse/issuer_aid
+ItemsRecord/critical_types
+ItemsRecord/digest
+ItemsRecord/raw
 LegalHoldView/decision_id
 LegalHoldView/origin
 LegalHoldView/placed_by
@@ -516,6 +521,8 @@ ReportOutcomeResponse/recorded
 ReportOutcomeResponse/wire_features
 Requester/id
 Requester/kind
+RequesterRecord/digest
+RequesterRecord/raw
 ResolveContextRequest/refs
 ResolveContextResponse/bindings
 RetentionRequest/commitment_only_days

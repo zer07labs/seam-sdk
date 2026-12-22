@@ -180,6 +180,22 @@ export const VERSION_DRAINED_REASON = "VERSION_DRAINED";
  * not the SDK's, to judge. */
 export const KEY_ACCESS_DENIED_REASON = "KEY_ACCESS_DENIED";
 
+/** `ErrorInfo.reason` of an `INVALID_ARGUMENT` (HTTP 413) refusal of content over a limit. See {@link finalRefusal}. */
+export const TOO_LARGE_REASON = "TOO_LARGE";
+/** `ErrorInfo.reason` of a `FAILED_PRECONDITION` (HTTP 409) refusal: this cell holds no content store. See
+ * {@link finalRefusal}. */
+export const NO_CONTENT_STORE_REASON = "NO_CONTENT_STORE";
+/** The `reason_code` values of a refusal that the same call always gets again. */
+export const FINAL_REFUSAL_CODES = [
+  "entry_too_large",
+  "text_budget",
+  "too_many_messages",
+  "part_too_large",
+  "too_many_items",
+  "no_content_store",
+] as const;
+export type FinalRefusalCode = (typeof FINAL_REFUSAL_CODES)[number];
+
 const STATUS_DETAILS_KEY = "grpc-status-details-bin";
 const ERROR_INFO_TYPE = "google.rpc.ErrorInfo";
 const RETRY_INFO_TYPE = "google.rpc.RetryInfo";
@@ -421,6 +437,21 @@ export function isConfigStale(e: unknown): boolean {
  * `reason` is {@link VERSION_DRAINED_REASON}. Never {@link isRetryable}: reopening is the remedy. */
 export function isVersionDrained(e: unknown): boolean {
   return e instanceof FailedPreconditionError && e.reason === VERSION_DRAINED_REASON;
+}
+
+/** The `reason_code` of a refusal that is final: the content is over a limit, or there is no store to hold it.
+ * The same call is always refused again, so {@link withSessionRetry} never repeats it, whatever its classifier
+ * says. It does not mean that Seam is away. `undefined` for any other error; the byte budget
+ * (`RESOURCE_EXHAUSTED`, HTTP 429) is one, and may be retried. */
+export function finalRefusal(e: unknown): FinalRefusalCode | undefined {
+  // The exact triple, as Python's `content_refusal` reads it (audit 188 F7): TOO_LARGE on INVALID_ARGUMENT with
+  // one of its five codes, or NO_CONTENT_STORE on FAILED_PRECONDITION with its own. No other pairing is final.
+  let codes: readonly FinalRefusalCode[];
+  if (e instanceof InvalidArgumentError && e.reason === TOO_LARGE_REASON)
+    codes = FINAL_REFUSAL_CODES.filter((code) => code !== "no_content_store");
+  else if (e instanceof FailedPreconditionError && e.reason === NO_CONTENT_STORE_REASON) codes = ["no_content_store"];
+  else return undefined;
+  return codes.find((code) => code === e.errorMetadata?.reason_code);
 }
 
 /** True when re-invoking the same SDK call, unchanged, is safe and is the remedy. Today that is exactly

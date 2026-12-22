@@ -227,9 +227,9 @@ export interface GateAnswerFacts {
   explore: boolean;
   instruction: GateInstructionKind;
   explore_arm: GateExploreArm | null;
-  revealed_draw: boolean;
-  /** The answer's authority is exploration, with or without an `explore` block. */
+  /** The answer's authority is `exploration`, whether or not it carries `explore`. */
   by_exploration: boolean;
+  revealed_draw: boolean;
 }
 
 /** What a seal binds the answer to (the request and the runtime's own state). Digests are 32 raw bytes.
@@ -353,8 +353,8 @@ export function compactAnswerFacts(payload: Uint8Array): GateAnswerFacts {
     explore: bit(4),
     instruction,
     explore_arm,
-    revealed_draw: automate && byExploration && explore_arm === "explore",
     by_exploration: byExploration,
+    revealed_draw: automate && byExploration && explore_arm === "explore",
   };
 }
 

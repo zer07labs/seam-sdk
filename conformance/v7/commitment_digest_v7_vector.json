@@ -282,8 +282,8 @@
       "expect": "v6"
     },
     {
-      "name": "domain_v8",
-      "statement": "{\"type\":\"seam:commitment\",\"commitment_digest\":\"c5d2bd28e1b7014faf8ef1bb0716140cce2741a06e1adf214cfb5ae5b2f2b65f\",\"commitment_digest_domain\":\"seam-commitment-digest:v8\"}",
+      "name": "domain_v0",
+      "statement": "{\"type\":\"seam:commitment\",\"commitment_digest\":\"c5d2bd28e1b7014faf8ef1bb0716140cce2741a06e1adf214cfb5ae5b2f2b65f\",\"commitment_digest_domain\":\"seam-commitment-digest:v0\"}",
       "expect": "refused",
       "rule": "statement_domain_not_v6"
     },

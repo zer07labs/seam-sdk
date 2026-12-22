@@ -716,7 +716,7 @@ wrong answers rather than misses:
 - **In a table row the subject wins.** `PROGRESS.md`'s repo-map row for `python/seam_sdk/crypto.py`
   names `python/seam_sdk/admin.py:153` mid-sentence and then continues with four more bare
   references, all of which are crypto.py. Binding them to the nearer citation reports
-  `python/seam_sdk/crypto.py:1147` as past-EOF — it is `_opt_bytes`, and the claim is true.
+  `python/seam_sdk/crypto.py:1152` as past-EOF — it is `_opt_bytes`, and the claim is true.
 - **Inheritance must not cross a line.** `PROGRESS.md` writes `p1a:103-107` followed by bare
   companions, where `p1a` is a shorthand alias for a sibling-repo spec and not a path at all. A
   paragraph-scoped resolver walks past it and binds those references to whatever file the previous
@@ -3891,7 +3891,7 @@ runtime change that touches either spec or a manifest-tracked message. Tracked i
   majority among the SDKs. The runtime itself has a rule, and six readers that agree with each other but not
   with the runtime still give a caller the wrong answer.
 - **The rule.** `exp` and `iat` are JSON integers in int64 (Go: `exp, ok := jsonInt64(rawClaims["exp"])`,
-  `go/crypto/crypto.go:635`). A token is expired iff `exp < now - 30` and not yet
+  `go/crypto/crypto.go:661`). A token is expired iff `exp < now - 30` and not yet
   valid iff `iat > now + 30`. `ver` is exactly `aitp/0.3`. Source: `aitp-0.25.2/src/tct/verifier.rs`, which the
   runtime calls.
 - **Where the runtime has no rule, the stricter reading wins.** Examples: the runtime's proof parser reads the
@@ -3904,3 +3904,79 @@ runtime change that touches either spec or a manifest-tracked message. Tracked i
   every case.
 - **Left open:** the other token checks of the runtime (unknown claims, `jti` as a UUID v4, unknown header
   members), and the plain signature checks outside the commitment path.
+
+## 2026-12-21 — a v8 proof read with no decision named, as the runtime reads it (finish-raft/sdk-readers)
+
+- **Decision.** Every language reads a v8 commitment proof without a named decision, as it reads v5–v7. With no
+  id there is nothing to bind the token's `jti` to, so `record_v7_decision_binding` is not checked. A person's
+  decision (seal kind 6) is still refused without one (`seal_person_decided_unchecked`, sealed-entry-v8 SPEC.md
+  line 774).
+- **Why.** The rule is "what the runtime does; else the stricter one". The runtime's public check reads a v8
+  commitment with no decision: `verify_sealed_commitment` in seam-client passes `decision = None` (seam-runtime
+  v8 codec branch, not yet merged). The format agrees (SPEC.md line 903: a missing `decision_id` means the
+  caller named none). Python, Go, Kotlin and Rust already did this. TS and Java refused, and now read it.
+- **Rejected: refuse in all six.** That is stricter, but the stricter reading applies only where the runtime has
+  no rule. Here it has one. A proof the runtime verifies must not be refused by an SDK for the same input.
+
+## 2026-12-21 — a yes/no verifyTct on v8 says yes only for complete content (finish-raft/sdk-readers)
+
+- **Decision.** `verifyTct` / `verify_tct` / `VerifyTCT` and the clients' `verifyDecision` answer yes on a v8 record
+  only when it verifies and its content state is `complete` (sealed-entry-v8 SPEC.md line 613, "Content states"
+  line 782): items without their body, or with a held item `0x8001` among the critical types, are a no. A
+  requester shown by its hash alone leaves the content complete. `verifyCommitmentProof` still says which state.
+- **Why.** The runtime's reader (`verify_sealed_commitment` in seam-client, seam-runtime v8 codec branch) says yes only on complete.
+  Go, Java and Kotlin said yes to `hashes_only`; Python already followed the rule; TS said no to every v8 record.
+- **TS is stricter.** A TS `Commitment` carries the items' hash, never their body, so only a record that sealed
+  no items can be complete there: `raw_items_only` is a yes in the runtime and a no in TS. The served stubs carry
+  no fields 16 and 17, so every client's `verifyDecision` reads a served record as sealing none, as Python did;
+  the digest then holds only for a record that sealed none.
+- **Rust** has no bare v8 yes/no: `verify_commitment_tct` refuses v7 and v8 statements, which go through the
+  record and proof reports that carry the content state.
+
+## 2026-12-21 — v8 proof refusals kept where the runtime's full reader refuses (finish-raft/sdk-readers)
+
+- **The eight refusals** of accepted public_form cases (three `Missing` content, five `selection_malformed`)
+  match the runtime's full `verify_sealed`, which checks the voters (#1687) and the selection; its admission
+  check alone accepts them. The SDKs keep them.
+- **`person_not_asked`** is refused as `seal_unit_ref_mismatch`: the runtime runs `check_seal_kind` at
+  admission but not in the reader's `check_person_route`. The stricter reading is kept, and the vector point is
+  reported to the format owner; the frozen vectors are unchanged.
+- **An unknown critical item** is a refusal in the SDKs and the state `unknown_item` in the runtime
+  (`content_state` in seam-trust-aitp, same branch). Neither is a yes.
+
+## 2026-12-21 — audit 185's seven reader traps, checked in every language (finish-raft/sdk-readers)
+
+- **Two faults on one public form, an unknown item one of them.** The page orders step 3 (route, selection,
+  voters) before step 6 (unknown item); the runtime raises `unknown_item` while the digest is computed
+  (`sealed_v8.rs`), and Go, TS, Java, Kotlin and Python meet it there too. All SDKs keep the runtime's order;
+  either answer is a refusal, never `not_shown` and never a bad signature. A Python reorder to the page's order
+  was tried and dropped: it changed eight frozen public_form cases away from their `digest_mismatch`.
+- **A `raw` of JSON null** in `items` or `requester` is `json_field` in Python too (it read as left out).
+- **Rust CLI exit codes.** `seam-verify` exits 3 for a verified record that is not an answer (`not_shown`) and
+  4 for an unknown critical item; 2 stays the signature and form failure, 0 only verified and complete.
+- **An empty cert or a sig not 64 bytes.** A record that resolves a listed certificate built this way is
+  `record_v7_cert_splice` in Rust: the library checks it (`replay_record_without_binding`), as the page says
+  (sealed-entry-v8 SPEC.md:533), the runtime does (audit-185 F6), and vector `certificate_signature_63_bytes`
+  expects. A certificate entry with such a body stays `record_v7_cert_entry`, as the runtime's entry reader
+  answers. The other five languages read no record body.
+
+## 2026-12-22 — audit 188's repairs: version-bound fields, the v8 header, and an erased bundle (finish-raft/sdk-readers)
+- **A field a caller gives either has its content checked or is refused.** A v8 `gate_digest_v2` with no Gate body is
+  refused as `gate_digest_without_body` (Python, TS; Go refuses it the same; Java and Kotlin under their slot-10 rule;
+  Rust never reads a caller's gate digest). The three v8 public fields (items hash, critical types, requester hash) on
+  v5 to v7 are `public_field_needs_v8` in all six. The sweep added, as the stricter reading: `gate_digest` on v7/v8
+  (Python), `gate_digest_v2` on v5/v6 (`gate_body_v2_outside_v7`, Python and TS), `certificate_digest` on v7/v8
+  (`certificate_digest_outside_v5`, Python and TS). Left as it is: an empty-but-present v6 gate digest in Go (legacy, PARK).
+- **Exact header bytes for v8 statements only** (`{"alg":"EdDSA","typ":"aitp-tct+jwt"}`, SPEC §9), refused as
+  `tct_header` in Python, TS, Go, Java, Kotlin, as Rust does. v5 to v7 tokens keep the JSON header reading.
+- **An erased bundle is no answer.** seam-verify reports `content_state` erased, `verified` false, headline
+  NOT AN ANSWER, exit 3; a bundle whose commitment is missing for any other reason also exits 3. Exit 0 means verified
+  AND complete (SPEC §10). The runtime uses its own exit 2 for a no and never says erased for a bundle; this CLI's
+  exit codes are its own (0 yes, 1 usage, 2 refused, 3 not an answer, 4 unknown item).
+- **Unknown item has its own Rust variant** (`RecordEntryV7Refusal::UnknownItem`, code `unknown_item`).
+- **Same verdict, a different first code (left as is).** Rust never reads a caller's gate digest, so audit 188's F1
+  case reaches it as `commitment_digest_mismatch`, not `gate_digest_without_body`. Go checks the v8 header after the
+  ext and member checks, so a token with more than one fault may name another code first. Both are refusals.
+- **Number forms (correction of an earlier PR note).** On JSON text all six refuse `1.0`, `1e0` and `-0`. Only an
+  object the caller has already parsed differs: Python takes `-0`, TypeScript takes `1.0`/`1e0` (both are the same
+  JavaScript number once parsed).

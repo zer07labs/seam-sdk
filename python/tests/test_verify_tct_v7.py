@@ -158,6 +158,21 @@ def test_verify_decision_refuses_another_decisions_record(at_the_seal, ask, name
     assert ask(_proto(name), OTHER, sealed_at_ms=SEAL_MS) is False
 
 
+@pytest.mark.parametrize("ask", [_sync, _async])
+@pytest.mark.parametrize("extra", ["items", "requester"])
+def test_a_v7_record_served_with_v8_items_or_a_requester_is_refused(
+    at_the_seal, ask, extra
+):
+    """Items and a requester are v8 fields: a v7 record that carries one is refused, as the proof reader does."""
+    proof = _proto("valid")
+    assert ask(proof, DECISION, sealed_at_ms=SEAL_MS) is True
+    if extra == "items":
+        proof.commitment.items.digest = bytes(32)
+    else:
+        proof.commitment.requester.digest = bytes(32)
+    assert ask(proof, DECISION, sealed_at_ms=SEAL_MS) is False
+
+
 # ── the env and selection rules, through every entry point ───────────────────────────────────────────
 
 SHARED = json.loads(

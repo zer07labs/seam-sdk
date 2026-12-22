@@ -212,7 +212,7 @@ type GateAnswerFacts struct {
 	Instruction  string // "delegate" | "option" | "escalate" | "refuse"
 	ExploreArm   string // "explore" | "control" | "" (no explore)
 	RevealedDraw bool
-	// ByExploration is set when the answer's authority is exploration, with or without an explore block.
+	// ByExploration: the answer's authority is `exploration`, with or without an explore part.
 	ByExploration bool
 }
 

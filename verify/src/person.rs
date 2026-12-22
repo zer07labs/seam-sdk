@@ -128,6 +128,9 @@ pub fn voter_key(aid: &str) -> Option<VoterKey> {
 /// Verify a 64-byte signature under the key `voter_aid` embeds: strict Ed25519, or P-256 ECDSA over
 /// SHA-256(`signed`) with `R`/`S` in `1..n` and **high-S refused** (RFC-AITP-0001 §5.4.7). The algorithm is
 /// the AID's, never the signature's.
+///
+/// This checks one signature only. A `true` here is not a verified record or commitment and says
+/// nothing of its content; the yes of v8 SPEC §10 is the `answer` of a full verification.
 pub fn person_decision_signature_ok(voter_aid: &str, signed: &[u8], signature: &[u8]) -> bool {
     let Ok(sig) = <[u8; PERSON_DECISION_SIGNATURE_LEN]>::try_from(signature) else {
         return false;
