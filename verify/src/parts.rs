@@ -517,7 +517,8 @@ mod tests {
             assert_eq!(got, Err(PartError::PlainLimit), "{plain_length}");
         }
         for n in [0, 31, 33, 64] {
-            let s = vec![7u8; n];
+            // The test's own salt, cut or repeated to n bytes: no hard-coded value (CodeQL).
+            let s: Vec<u8> = salt.iter().copied().cycle().take(n).collect();
             let got = open_part(&item, &key, &s, "acme", ID, &stored);
             assert_eq!(got, Err(PartError::Proof), "salt of {n}");
         }
