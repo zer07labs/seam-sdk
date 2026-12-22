@@ -1,4 +1,9 @@
-<!-- Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ 5367a23a5 on runtime main (refreshed 2026-12-09).
+<!-- Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ ba59a903c on runtime main (refreshed 2026-12-22).
+     seam-runtime#2997 (the sealed entry v8) merged: the bundle format is now `seam-evidence-bundle.v3`; `commitment.json`
+     can carry `items`, `requester` and `explanation_digest`, and `withheld` follows fixed rules. A v1 or v2 bundle is
+     refused. seam-verify already reads v3 (`verify/src/bundle.rs` FORMAT).
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ 5367a23a5 on runtime main (refreshed 2026-12-09).
      seam-runtime#2297 (SB-F3 PR A, 0.171.0) merged: wording only. The decision id form `dec:{tenant}:{session_id}`
      (since P5) is now named in the binding-frame note. The vectors and seam-verify are unchanged.
      Prior pin, kept for history:
@@ -77,12 +82,14 @@
      verifier refuses a bundle that breaks its pairing with receipt_hash or its closed vocabulary.
 -->
 
-# `seam-evidence-bundle.v2` — the self-contained evidence bundle
+# `seam-evidence-bundle.v3` — the self-contained evidence bundle
 
 > The file keeps its `.v1` name (other repos link it). The format is v2 since S-3 (Merkle batch sealing): the
-> chain links seal batches, so `inclusion` carries the record's batch proof. A v1 bundle is refused.
+> chain links seal batches, so `inclusion` carries the record's batch proof. It is v3 since the sealed entry v8:
+> `commitment.json` can carry `items`, `requester` and `explanation_digest`, and `withheld` follows fixed rules. A v1
+> or v2 bundle is refused.
 
-**Status:** normative · **Format tag:** `seam-evidence-bundle.v2` · **Binding domain:** `seam.evidence-binding.v1` · **Owner:** `seam-runtime` · **Issue:** #806
+**Status:** normative · **Format tag:** `seam-evidence-bundle.v3` · **Binding domain:** `seam.evidence-binding.v1` · **Owner:** `seam-runtime` · **Issue:** #806
 
 An evidence bundle is what an operator hands to an **adverse party**: someone who disputes a decision,
 has no runtime access and no reason to trust the operator. With the bundle and the issuer AID, pinned
@@ -120,7 +127,7 @@ All files sit flat in one directory. `manifest.json` lists every other file.
 | `manifest.json` | yes | The index (below). |
 | `events.jsonl` | yes | The window: `seam-event.v1` JSON lines from the anchor attestation through the first attestation of the same partition that covers the decision. |
 | `anchor.json` | yes | The bare `ChainHeadAttestationEvent` the window starts from (the `seam-verify --from-anchor` shape). |
-| `commitment.json` | when the record opens | The decrypted Commitment and its TCT. |
+| `commitment.json` | when the record opens | The decrypted Commitment and its TCT. Without it the bundle exits `2`, intact, decision not shown (§ steps). |
 | `binding.json` | with `commitment.json` | The issuer's signed binding of that Commitment to the chain link. |
 | `context.json` | `--disclose context` | The record's context bindings, in stored order. |
 | `policy.json` | `--disclose policy` | The bound policy definition as its JCS bytes. |
@@ -132,7 +139,7 @@ unlinked from the chain, and a binding without its Commitment proves nothing.
 
 ```json
 {
-  "format": "seam-evidence-bundle.v2",
+  "format": "seam-evidence-bundle.v3",
   "scope": "decision",
   "decision_id": "dec:{tenant}:{flow}:{l|s<v>}:{uuid}",
   "tenant": "…",
@@ -179,17 +186,27 @@ convenience.
   "selection": "<hex>" | null,
   "gate": "<hex>",       // only when the record carries a Gate block (v6)
   "gate_v2": "<hex>",    // only for a gated (v7) seal: its Gate body v2/v3
-  "env": "live" | "sandbox",  // only when the digest binds an env (v6 field 12, v7 the chain's)
+  "env": "live" | "sandbox",  // only when the digest binds an env (v6 field 12, v7 and v8 the chain's)
+  "items": { "digest": "<64 hex>", "critical_types": [32769] },  // only a v8 record that has items
+  "requester": { "digest": "<64 hex>" },                         // only a v8 record that has a requester
+  "explanation_digest": "<64 hex>",                              // every record
   "issuer_aid": "…", "commitment_digest": "<64 hex>" }
 ```
 
 `gate`, `gate_v2` and `env` (#2364) are present only when the record's digest binds them. `gate` is the v6 Gate
-block, `gate_v2` the exact Gate body v2 or v3 the v7 record stores in its chain entry, both lowercase hex. For a v7
+block, `gate_v2` the exact Gate body v2 or v3 the v7 or v8 record stores in its chain entry, both lowercase hex. For a v7 or v8
 record `env` is the env of the chain the record sits on, which must be the placement env of the manifest's
 `decision_id`: a verifier refuses another env. A verifier lifts them with the TCT through the one shared
 projection (`seam_trust_aitp::project_commitment`) and refuses `gate` beside `gate_v2`, a v7 TCT without
 `gate_v2` or without `env`, and `gate_v2` under a pre-v7 TCT. The body is bound, not inspected: no decision-api
 field inside it is checked offline.
+
+`items` and `requester` are present only for a `seam-commitment-digest:v8` record, and are left out when the record
+has none. The exporter writes their hashes only, never the contents, and lists each in `withheld`.
+`explanation_digest` (the hash of `explanation`) is written for every record; only a v8 record's digest binds it. A bundle that does carry the contents has them as `raw` (lowercase hex) beside `digest`; a
+verifier then checks `raw` against `digest`. A verifier recomputes the explanation digest from `explanation` and
+refuses a v8 record whose `explanation_digest` is absent or different. The content secrets of the held items are never
+in a bundle. The full rules are in `contract/sealed-entry-v8/SPEC.md` (§9, §12) of the `seam` repo.
 
 `id`, `action`, `authority`, `auth_method`, `trust_basis`, `supersedes`, `committer`,
 `governing_doc_sha256` and `explanation` are the `Commitment` exactly as the [`seam-commitment-digest:v5`](seam-commitment-digest.v5.md)
@@ -294,6 +311,7 @@ what the adverse party is told.
 | `participation` | always | `participation[].subject` is the GDPR erasure predicate (stored as the subject's keyed tag `hmac-sha256:<ekid>:<hex>`, never raw). Only `participation_digest` is chained and published. |
 | `context` | without `--disclose context`, or the record is erased | A disclosure decision, made by the exporter per bundle. An erased record's context is withheld even when disclosure is asked for, because the bindings are personal data that survive the shred in plaintext. |
 | `policy` | without `--disclose policy`, no policy bound, or the bound bytes are no longer loadable | As stated in the reason. |
+| `items`, `requester` | a v8 record has them | "not disclosed by the exporter: a bundle shows the hashes only". The hash stays in `commitment.json`, so the digest still verifies. |
 | `commitment`, `binding` | the record is erased (key destroyed or erasure decided; a legal hold wins), epoch-archived, or missing | An erased record's plaintext is withdrawn, though its link still verifies. An epoch-archived record carries the reason "the record is epoch-archived — read it from the archive and re-export". |
 
 An erased item (`context`, `commitment`, `binding`) carries one shared reason: "the record is erased (its key is
@@ -310,10 +328,14 @@ which the chain step frames into `digest_v4` as an opaque string. The same step 
 `seam-verify bundle <DIR> --issuer <AID>` runs these steps in order and refuses (exit 2) at the first
 failure:
 
-1. **Manifest.** `format` is `seam-evidence-bundle.v2`. `issuer.aid` equals the pinned AID. Every
+1. **Manifest.** `format` is `seam-evidence-bundle.v3`. `issuer.aid` equals the pinned AID. Every
    listed file exists with the listed `sha256` and `bytes`. `events.jsonl` and `anchor.json` are
    listed. `commitment.json` and `binding.json` are both listed or both absent. `disclosed` agrees
-   with `files`.
+   with `files`. Then three v3 rules, in this order. The v8 members of `commitment.json` are well-formed
+   (`json_field`). No listed file name starts with `part-` (`bundle_part_file`): a stored part is not in a bundle.
+   `withheld` is a list of objects, each with a text `item` (`bundle_withheld`). With a `commitment.json`, `items`
+   and `requester` are each listed exactly once when the record has them without `raw`, and otherwise not listed. The
+   `reason` is shown, not checked.
 2. **Chain.** `seam-verify chain events.jsonl --issuer <AID> --from-anchor anchor.json` passes:
    the anchor is signed by the pinned issuer, every link holds from the anchored head, every chained
    kind carries its chain fields, every `DECISION_SEALED` recomputes under record digest v4 (tags
@@ -350,7 +372,13 @@ failure:
 6. **Disclosures.** `context.json` recomputes the chained `context_digest`. `SHA256(policy.json)` is
    the chained `policy_rules_digest`.
 
-Exit `0` verified · `1` usage/IO error · `2` verification failed.
+Exit `0` verified, with the decision shown and its contents complete · `1` usage/IO error · `2` verification
+failed, or verified without the decision, or verified with contents that are not complete (SPEC §10 of
+`contract/sealed-entry-v8/`: an answer that is only yes or no is yes only for verified and `complete`). Only the
+first `2` says `FAILED`. A bundle without `commitment.json` (the record erased, epoch-archived or missing) still runs
+every step it can, then prints `EVIDENCE BUNDLE INTACT, DECISION NOT SHOWN` with the `withheld` reason for
+`commitment`. A bundle whose decision's contents are not complete prints `EVIDENCE BUNDLE CONTENTS NOT SHOWN` and the
+state; a v8 decision with items is such a bundle: the exporter never shows them.
 
 A verifier with only the published chain verifier still runs step 2 with the manifest's first
 `verify` command. Steps 4 and 5 need only the TCT verification every SDK already ships plus the
@@ -359,7 +387,7 @@ binding framing above.
 ## Versioning
 
 Any change to the file set's meaning, a file's shape, or the binding framing is a new format tag
-(`seam-evidence-bundle.v2`) or a new binding domain (`seam.evidence-binding.v2`). Adding a new
+(`seam-evidence-bundle.v3`) or a new binding domain (`seam.evidence-binding.v2`). Adding a new
 optional file with its own `disclosed` item is not a change to an existing file, but a v1 verifier
 does not check it. A verifier MUST refuse a `format` it does not know.
 

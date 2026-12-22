@@ -82,7 +82,7 @@ import {
   type VoterVerificationInput,
 } from "./crypto.js";
 import { selectFromStatementObject, tctEnvelope, verifyTctAsked } from "./commitment_reader.js";
-import { ITEMS_HASH_NONE, REQUESTER_HASH_NONE } from "./items.js";
+import { checkPublicItems, checkPublicRequester } from "./items.js";
 import {
   authorizeRecordError,
   errorMappingInterceptor,
@@ -2535,9 +2535,9 @@ export class SeamClient {
   // ── Trust / verification (data plane) ─────────────────────────────────────────────────────────
 
   /** The runtime's answer on a rooted commitment, relayed: not a verdict this SDK reached. The message
-   * this sends carries no v8 `items` or `requester` (fields 16 and 17 are not in these stubs), so the
-   * runtime reads none, and a `true` on a v8 commitment holds only for a record with no items. For a
-   * local, zero-server-trust verdict use {@link verifyDecision}, which answers yes only on complete content. */
+   * this sends carries the caller's `Commitment` as given, v8 `items` and `requester` (fields 16 and 17)
+   * included, each with its `raw` body when the caller has it; what the runtime makes of them is its answer.
+   * For a local, zero-server-trust verdict use {@link verifyDecision}, which answers yes only on complete content. */
   async verifyCommitment(
     commitment: Commitment,
     signedArtifact: Uint8Array,
@@ -2623,15 +2623,18 @@ export class SeamClient {
     // #1687: the voter records must come from THIS decision's session — `(tenant, session)` of its id.
     const decision = decisionOf(decisionId);
     if (decision === undefined) return false;
+    const served = servedUnder(sealedVersionOf(expectedIssuer, tct), c);
+    if (served === null) return false;
     return verifyTctAsked(
       expectedIssuer,
       tct,
-      servedUnder(sealedVersionOf(expectedIssuer, tct), commitmentView(c)),
+      served.view,
       undefined,
       // P4: the evidence grade binds the jti to the record this proof was asked for.
       { decision, sealedAtMs, decisionId: sealedAtMs === undefined ? undefined : decisionId },
       // A v7 record must name that decision even when the caller has no seal time.
       decisionId,
+      served.contentComplete,
     );
   }
 }
@@ -2681,13 +2684,33 @@ function sealedVersionOf(issuer: string, tct: string): string | undefined {
   }
 }
 
-/** The served record as the selected version reads it. The stubs carry no v8 items or requester, so under a v8
- * statement the record is read as sealing none, as Python reads it: the digest holds only for a record that did.
- * Under any older version the three stay absent (audit 188 F2). */
-function servedUnder(version: string | undefined, view: CommitmentView): CommitmentView {
-  return version === "v8"
-    ? { ...view, items_hash: ITEMS_HASH_NONE, critical_types: [], requester_hash: REQUESTER_HASH_NONE }
-    : view;
+/** The served record as the selected version reads it, or `null` for a record that version refuses. Under v8 the
+ * served `items` and `requester` (fields 16 and 17) are read as the proof reader reads its own: each digest must
+ * name something ("none" is said by leaving the object out), shown raw bodies must hash to it, an unknown
+ * critical type is refused, and the content is complete only when the items are shown and none is held back. A
+ * requester shown by its hash alone leaves the content complete. Under any older version a served `items` or
+ * `requester` is refused (`public_field_needs_v8`), as the proof reader refuses it. */
+function servedUnder(
+  version: string | undefined,
+  c: Commitment,
+): { view: CommitmentView; contentComplete?: boolean } | null {
+  const view = commitmentView(c);
+  if (version !== "v8") return c.items === undefined && c.requester === undefined ? { view } : null;
+  try {
+    const { content_state, ...items } = checkPublicItems(
+      c.items && {
+        digest: c.items.digest,
+        critical_types: [...c.items.criticalTypes],
+        ...(c.items.raw === undefined ? {} : { raw: c.items.raw }),
+      },
+    );
+    const { requester_hash } = checkPublicRequester(
+      c.requester && { digest: c.requester.digest, ...(c.requester.raw === undefined ? {} : { raw: c.requester.raw }) },
+    );
+    return { view: { ...view, ...items, requester_hash }, contentComplete: content_state === "complete" };
+  } catch {
+    return null;
+  }
 }
 
 export function commitmentView(c: Commitment): CommitmentView {
@@ -2709,8 +2732,11 @@ export function commitmentView(c: Commitment): CommitmentView {
     // A v7 record's Gate block, the exact Gate body v2 or v3; v5 and v6 refuse it.
     gate_v2: c.gateV2 === undefined ? null : c.gateV2.body,
     env: c.env ?? null,
-    // No v8 items or requester here: the stubs carry neither (fields 16 and 17), and a v5 to v7 reader refuses
-    // any of the three (public_field_needs_v8). verifyDecision adds "none" only under a v8 statement.
+    // Record format v8 (fields 16 and 17), explicit presence: a served digest is carried as served, an absent
+    // one stays absent. A v5 to v7 reader refuses any of the three (public_field_needs_v8); verifyDecision reads
+    // the two objects whole under a v8 statement (servedUnder), raw bodies and content state included.
+    ...(c.items === undefined ? {} : { items_hash: c.items.digest, critical_types: [...c.items.criticalTypes] }),
+    ...(c.requester === undefined ? {} : { requester_hash: c.requester.digest }),
     selection:
       c.selection === undefined
         ? null

@@ -1294,7 +1294,9 @@ QUOTED = [
         # (seam-adapters#330, e486374, L1-adapters-req). Then 0.181.0,<0.182 -> 0.242.2,<0.243 on
         # 2026-12-16 by seam-adapters v0.50.0 (seam-adapters#338, ed92aee, a person's decision and
         # seal kind 6, seam-sdk#563); adapters 0.48.0 (91d24ff) and 0.49.0 (a66ec6c), both untagged, kept 0.181.0.
-        "seam-sdk>=0.242.2,<0.243",
+        # Then 0.242.2,<0.243 -> 0.242.3,<0.243 on 2026-12-22 by seam-adapters 0.51.0 (seam-adapters#345,
+        # e34dd8a, untagged; an outcome report carries its label, class and source event).
+        "seam-sdk>=0.242.3,<0.243",
     ),
     (
         "COMPATIBILITY.md",

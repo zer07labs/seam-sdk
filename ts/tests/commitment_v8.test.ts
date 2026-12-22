@@ -15,7 +15,8 @@ import * as reader from "../src/commitment_reader.js";
 import { toSeamError } from "../src/errors.js";
 import * as seam from "../src/index.js";
 import { ITEMS_HASH_NONE, readPublicObjects, REQUESTER_HASH_NONE } from "../src/items.js";
-import { CommitmentSchema } from "../gen/seam/api/v1/seam_pb.js";
+import { create, toBinary } from "@bufbuild/protobuf";
+import { CommitmentSchema, ItemsRecordSchema, RequesterRecordSchema } from "../gen/seam/api/v1/seam_pb.js";
 import { mintSealKeyTct, untaggedAid } from "./seal_key_mint.js";
 
 type Row = Record<string, any>;
@@ -459,14 +460,16 @@ test("verifyTct on v8 says yes only when nothing is held back: it has the hashes
   }
 });
 
-test("verifyDecision is a yes on a good v8 decision with no items, as in Python", async () => {
-  const sealMs = BigInt(Date.now());
-  const c = PUBLIC.find((x) => x.name === "nothing")!;
-  const proof = sealed(c, undefined, sealMs);
-  // The token itself is good: the proof verifies where its content state can be told.
-  assert.equal(seam.verifyCommitmentProof(ISSUER, JSON.stringify(proof), { decisionId: DECISION }).answer, true);
+/** The record a case's proof shows, as the runtime serves it (a `Commitment`), items and requester included. */
+function served(c: Row, proof: Row): Row {
   const f = c.fields;
-  const commitment = {
+  const shown = (o: { digest: number[]; raw?: number[] }) => ({
+    digest: Uint8Array.from(o.digest),
+    ...(o.raw === undefined ? {} : { raw: Uint8Array.from(o.raw) }),
+  });
+  const items = c.new_fields_rest?.items;
+  const requester = c.new_fields_rest?.requester;
+  return {
     id: f.id,
     action: f.action,
     authority: f.authority,
@@ -474,23 +477,68 @@ test("verifyDecision is a yes on a good v8 decision with no items, as in Python"
     trustBasis: f.trust_basis,
     supersedes: f.supersedes ?? undefined,
     committer: f.committer,
-    env: f.env,
+    env: f.env ?? undefined,
+    governingDocSha256: f.governing_doc_sha256 == null ? undefined : bin(f.governing_doc_sha256),
+    gateV2: f.gate_v2 == null ? undefined : { body: bin(f.gate_v2) },
+    items: items === undefined ? undefined : { ...shown(items), criticalTypes: [...items.critical_types] },
+    requester: requester === undefined ? undefined : shown(requester),
     signedArtifact: new Uint8Array(proof.signed_artifact),
-    explanationDigest: bin(f.explanation_digest),
+    explanationDigest: f.explanation_digest == null ? new Uint8Array() : bin(f.explanation_digest),
     explanation: [],
   };
+}
+
+test("verifyDecision reads the served items and requester and answers as the proof reader does", async () => {
   const client = seam.SeamClient.connect("http://127.0.0.1:1", { allowInsecure: true });
+  const seen = new Set<string>();
+  for (const c of PUBLIC) {
+    // A served record maps its explanation and selection field for field elsewhere; these cases test the v8 fields.
+    if ((c.fields.explanation ?? []).length > 0 || c.fields.selection != null || c.fields.gate != null) continue;
+    const proof = sealed(c);
+    const got = outcome(() => verify(proof));
+    const yes = "result" in got && (got.result as Row).answer === true;
+    const commitment = served(c, proof);
+    (client as any).getCommitmentProof = async () => ({ issuerAid: ISSUER, commitment });
+    assert.equal(await client.verifyDecision(DECISION, ISSUER), yes, c.name);
+    if ("result" in got) seen.add(`${c.new_fields_rest?.items ? "items" : c.new_fields_rest?.requester ? "requester" : "neither"}:${yes}`);
+  }
+  // Each kind of record is met, with a yes and a no where both can be.
+  for (const k of ["items:true", "items:false", "requester:true", "neither:true"]) assert.ok(seen.has(k), [...seen].join());
+});
+
+test("verifyDecision is a no on a v8 record whose served items are not the sealed ones", async () => {
+  const sealMs = BigInt(Date.now());
+  const client = seam.SeamClient.connect("http://127.0.0.1:1", { allowInsecure: true });
+  const whole = caseNamed("raw_items_only");
+  const proof = sealed(whole, undefined, sealMs);
+  const commitment = served(whole, proof);
   (client as any).getCommitmentProof = async () => ({ issuerAid: ISSUER, commitment });
-  // The stubs carry no items or requester (fields 16 and 17), so a served record is read as having none: the
-  // digest then holds only for a record that sealed none, and only that record is a yes.
-  assert.equal(await client.verifyDecision(DECISION, ISSUER), true);
   assert.equal(await client.verifyDecision(DECISION, ISSUER, { sealedAtMs: sealMs }), true);
-  const other = sealed(PUBLIC.find((x) => x.name === "hashes_only")!, undefined, sealMs);
-  (client as any).getCommitmentProof = async () => ({
-    issuerAid: ISSUER,
-    commitment: { ...commitment, signedArtifact: new Uint8Array(other.signed_artifact) },
-  });
+  // The same token over a record served without its items: the digest no longer holds.
+  (client as any).getCommitmentProof = async () => ({ issuerAid: ISSUER, commitment: { ...commitment, items: undefined } });
   assert.equal(await client.verifyDecision(DECISION, ISSUER, { sealedAtMs: sealMs }), false);
+  // Raw items that are not the sealed ones: refused, a no.
+  const other = { ...commitment, items: { ...commitment.items, raw: Uint8Array.from([0xff]) } };
+  (client as any).getCommitmentProof = async () => ({ issuerAid: ISSUER, commitment: other });
+  assert.equal(await client.verifyDecision(DECISION, ISSUER, { sealedAtMs: sealMs }), false);
+});
+
+test("verifyCommitment sends the items and requester as the caller gives them", async () => {
+  const client = seam.SeamClient.connect("http://127.0.0.1:1", { allowInsecure: true });
+  const c = caseNamed("raw_for_a_record_reader");
+  const proof = sealed(c);
+  const given = create(CommitmentSchema, served(c, proof));
+  const sent: Row[] = [];
+  (client as any).trust = {
+    verifyCommitment: async (req: Row) => {
+      sent.push(req);
+      return { valid: true };
+    },
+  };
+  assert.equal(await client.verifyCommitment(given, given.signedArtifact), true);
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0]!.commitment.items?.raw?.length > 0 && sent[0]!.commitment.requester?.raw?.length > 0);
+  assert.deepEqual(toBinary(CommitmentSchema, create(CommitmentSchema, sent[0]!.commitment)), toBinary(CommitmentSchema, given));
 });
 
 // ── the final refusals ───────────────────────────────────────────────────────────────────────────────
@@ -554,8 +602,8 @@ test("audit 185 trap 1 and 7: this SDK decodes no record body and no certificate
 });
 
 test("audit 185 trap 2: no yes/no verdict on a v8 commitment is a yes unless the content is complete", () => {
-  // verifyTct reads a Commitment, which carries the items' hash and never their body: a yes only for a record
-  // that sealed no items. The control is a record with none; hidden items, and an unknown item, are a no.
+  // verifyTct given hashes alone cannot see the items' body: a yes only for a record that sealed no items. The
+  // control is a record with none; hidden items, and an unknown item, are a no.
   const tctOn = (name: string): boolean => {
     const c = caseNamed(name);
     const proof = sealed(c);
@@ -571,11 +619,22 @@ test("audit 185 trap 2: no yes/no verdict on a v8 commitment is a yes unless the
   };
   assert.equal(tctOn("nothing"), true);
   for (const name of ["hashes_only", "hidden_unknown_item", "raw_unknown_item"]) assert.equal(tctOn(name), false, name);
-  // SeamClient.verifyCommitment relays the runtime's answer for the commitment it sends. The message carries
-  // no `items` (16) and no `requester` (17), so the runtime reads "none" and its digest holds only for a
-  // record that sealed no items: a complete one. Stubs that carry the two fields make this a decision.
-  const numbers = CommitmentSchema.fields.map((f) => f.number);
-  assert.ok(numbers.includes(15) && !numbers.includes(16) && !numbers.includes(17), numbers.join());
+  // The client's yes reads every field the stubs carry: verifyDecision reads `items` (16) and `requester` (17)
+  // whole, raw bodies included, and is a yes only when the items are shown and none is held back (the test
+  // "verifyDecision reads the served items and requester"). A field the stubs gain is one nobody reads yet, and
+  // a yes that ignores it could be false: it goes red here until the readers handle it.
+  const handled = {
+    Commitment: "1:id 2:action 3:authority 4:auth_method 5:trust_basis 6:supersedes 7:signed_artifact 8:committer " +
+      "9:explanation_digest 10:explanation 11:governing_doc_sha256 12:selection 13:gate 14:env 15:gate_v2 16:items 17:requester",
+    ItemsRecord: "1:digest 2:critical_types 3:raw",
+    RequesterRecord: "1:digest 2:raw",
+  };
+  for (const [name, schema] of [
+    ["Commitment", CommitmentSchema],
+    ["ItemsRecord", ItemsRecordSchema],
+    ["RequesterRecord", RequesterRecordSchema],
+  ] as const)
+    assert.equal(schema.fields.map((f) => `${f.number}:${f.name}`).join(" "), handled[name], name);
   // The voter check is a check of the voter records only: true on a record whose items are not shown.
   const hidden = sealed(caseNamed("hashes_only"));
   const report = verify(hidden);

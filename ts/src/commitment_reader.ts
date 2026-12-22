@@ -619,7 +619,9 @@ export function checkContent(
 
 /** {@link verifyTct}, plus `askedDecisionId`: the decision a caller asked for when it holds no seal time. A
  * record with a Gate seal body must then name that decision at some millisecond of the token's second. The
- * public function has no such argument, because half of the seal-time rule must never look like all of it. */
+ * public function has no such argument, because half of the seal-time rule must never look like all of it.
+ * `contentComplete` is a v8 record's content state as read from its items themselves (the served `items`,
+ * checked against `items_hash` by the caller): given, a verified v8 record is a yes exactly when it is `true`. */
 export function verifyTctAsked(
   issuerAid: string,
   tctJws: string,
@@ -627,6 +629,7 @@ export function verifyTctAsked(
   nowS?: number,
   opts?: VerifyTctOptions,
   askedDecisionId?: string,
+  contentComplete?: boolean,
 ): boolean {
   // Any malformed/forged input must fail closed (return false), never throw.
   try {
@@ -649,11 +652,12 @@ export function verifyTctAsked(
       const bound = opts?.decisionId ?? askedDecisionId;
       if (bound !== undefined && !namesDecision(bound, iat, jti)) return false;
       checkContent(version, c, issuerAid, bound ?? null, { decision: opts?.decision });
-      // A yes is a verified record whose content is complete (v8 SPEC.md, "Content states"). A Commitment
-      // carries the items' hash, never their body, so only a record that sealed no items is complete here: one
-      // with items is a no, even where the runtime, which holds them, says yes. verifyCommitmentProof reads the
-      // items themselves. A requester shown by its hash alone leaves the content complete.
-      return version !== "v8" || (sealsNoItems(c.items_hash) && c.critical_types?.length === 0);
+      // A yes is a verified record whose content is complete (v8 SPEC.md, "Content states"). Given hashes alone,
+      // only a record that sealed no items is complete: one with items is a no, even where the runtime, which
+      // holds them, says yes. A caller that read the items themselves says so in `contentComplete`. A requester
+      // shown by its hash alone leaves the content complete.
+      if (version !== "v8") return true;
+      return contentComplete ?? (sealsNoItems(c.items_hash) && c.critical_types?.length === 0);
     }
     // #1687: with the entries given, every sealed voter record is re-checked (verifyCommitmentVoters).
     const entries = commitment.explanation;

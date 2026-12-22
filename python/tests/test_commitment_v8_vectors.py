@@ -573,8 +573,17 @@ def test_a_doubled_member_is_refused_and_an_unknown_one_ignored():
 
 
 def _message(root):
-    """The case as the published stubs carry it: they have no field for the items or the requester."""
+    """The case as a served ``Commitment``: items (16) and requester (17) as the stubs carry them."""
     c = pb.Commitment(signed_artifact=bytes(root["signed_artifact"]))
+    if "items" in root:
+        c.items.digest = bytes(root["items"]["digest"])
+        c.items.critical_types.extend(root["items"]["critical_types"])
+        if "raw" in root["items"]:
+            c.items.raw = bytes(root["items"]["raw"])
+    if "requester" in root:
+        c.requester.digest = bytes(root["requester"]["digest"])
+        if "raw" in root["requester"]:
+            c.requester.raw = bytes(root["requester"]["raw"])
     for k in ("explanation_digest", "governing_doc_sha256"):
         if k in root:
             setattr(c, k, bytes(root[k]))
@@ -617,11 +626,10 @@ def _ask(proof, client):
 
 
 @pytest.mark.parametrize("client", [SeamClient, aio.SeamClient])
-def test_verify_decision_is_a_no_for_content_the_stubs_cannot_carry(
-    client, monkeypatch
-):
-    """The stubs drop the items and the requester, so the digest does not match: a no, never a yes for a
-    decision whose items the client did not see. Without either one the same decision is a yes."""
+def test_verify_decision_reads_the_served_items_and_requester(client, monkeypatch):
+    """The served items (16) and requester (17) reach the reader, shown or not: verify_decision answers as
+    verify_commitment_proof does on the same record, a yes only when the content is complete. Dropping them
+    on the way would make every record that has them a no, and one shown whole is a yes."""
     monkeypatch.setattr(crypto.time, "time", lambda: float(IAT))
     jti = tct_jti(DECISION, SEALED_AT_MS)
     seen = set()
@@ -629,10 +637,45 @@ def test_verify_decision_is_a_no_for_content_the_stubs_cannot_carry(
         root = _proof(case, jti)
         if name in REFUSED_HERE or root.get("explanation") or "selection" in root:
             continue  # `_message` leaves these out
+        yes = _verify(root).answer
+        assert _ask(_message(root), client) is yes, name
         new = [k for k in ("items", "requester") if k in root]
-        assert _ask(_message(root), client) is (new == []), name
-        seen.update(new or ["neither"])
-    assert seen == {"items", "requester", "neither"}
+        seen.update(f"{k}:{yes}" for k in new or ["neither"])
+    assert {"items:True", "items:False", "requester:True", "neither:True"} <= seen, seen
+
+
+@pytest.mark.parametrize("client", [SeamClient, aio.SeamClient])
+def test_verify_commitment_sends_the_items_and_requester_as_given(client):
+    """The runtime is asked about the commitment the caller holds, fields 16 and 17 included."""
+    root = _proof(ACCEPTED[WHOLE], tct_jti(DECISION, SEALED_AT_MS))
+    given = _message(root).commitment
+    assert given.HasField("items") and given.HasField("requester")
+    sent = []
+
+    def answer(request, timeout=None):
+        sent.append(request)
+        return pb.VerifyResponse(valid=True)
+
+    async def answer_async(request, timeout=None):
+        return answer(request, timeout)
+
+    async def run():
+        c = client.connect("127.0.0.1:1")
+        c._trust = SimpleNamespace(VerifyCommitment=answer_async)
+        try:
+            return await c.verify_commitment(given, b"artifact")
+        finally:
+            await c.close()
+
+    if client is SeamClient:
+        c = client.connect("127.0.0.1:1")
+        c._trust = SimpleNamespace(VerifyCommitment=answer)
+        assert c.verify_commitment(given, b"artifact") is True
+    else:
+        assert asyncio.run(run()) is True
+    assert sent[0].commitment == given
+    assert sent[0].commitment.items.raw == bytes(root["items"]["raw"])
+    assert sent[0].commitment.requester.raw == bytes(root["requester"]["raw"])
 
 
 # ── the final refusals of the door ─────────────────────────────────────────
