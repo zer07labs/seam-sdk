@@ -264,8 +264,11 @@ def part_proof(salt: bytes, role: int, media: int, plain: bytes) -> bytes:
 
 def check_part_proof(item: HeldItem, salt: bytes, plain: bytes) -> bool:
     """Whether ``plain`` is the very text ``item`` was sealed with. Never raises: a salt that is not 32
-    bytes, or a text outside 1 byte to 16 MiB, is simply not it (audit 188 F8)."""
+    bytes, a text outside 1 byte to 16 MiB, or a role outside 0..0xFF or media outside 0..0xFFFF, is simply
+    not it (audit 188 F8, audit 192 N2)."""
     if len(salt) != 32 or not 1 <= len(plain) <= _PART_MAX_LEN:
+        return False
+    if not (0 <= item.role <= 0xFF and 0 <= item.media <= 0xFFFF):
         return False
     if len(plain) != item.plain_length:
         return False

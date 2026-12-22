@@ -106,6 +106,8 @@ test("F2: v8 fields on a v7 token are refused (public_field_needs_v8)", () => {
     const given = { ...c, ...extra };
     assert.equal(seam.verifyTct(V7_ISSUER, tokenOf(proof), given, V7_NOW_S, opts), false, name);
     assert.equal(ruleOf(() => reader.tctCommitmentDigest("v7", given, true)), "public_field_needs_v8", name);
+    // Audit 192 N1: the plain v7 digest refuses it too (commitment_reader.ts digestInput).
+    assert.equal(ruleOf(() => seam.seamCommitmentDigestV7(given)), "public_field_needs_v8", `digest v7 ${name}`);
   }
 });
 

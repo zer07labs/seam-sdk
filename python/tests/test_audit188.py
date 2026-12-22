@@ -8,6 +8,7 @@ F4: the last second of int64. F5: a v8 token's protected header is the one exact
 
 from __future__ import annotations
 
+import dataclasses
 import base64
 import copy
 import json
@@ -297,6 +298,14 @@ def _held(plain_length):
 @pytest.mark.parametrize("salt_len", [0, 31, 33])
 def test_f8_a_wrong_salt_length_is_a_no_not_an_error(salt_len):
     assert check_part_proof(_held(1), bytes(salt_len), b"x") is False
+
+
+@pytest.mark.parametrize("role,media", [(-1, 1), (0x100, 1), (1, -1), (1, 0x10000)])
+def test_n2_a_role_or_media_out_of_range_is_a_no_not_an_error(role, media):
+    """Audit 192 N2: a held item whose role is outside 0..0xFF or media outside 0..0xFFFF cannot be the
+    text it was sealed with; check_part_proof answers False, never struct.error."""
+    item = dataclasses.replace(_held(1), role=role, media=media)
+    assert check_part_proof(item, bytes(32), b"x") is False
 
 
 def test_f8_a_length_past_the_limit_is_a_no_not_an_error():
