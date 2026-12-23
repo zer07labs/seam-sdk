@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.242.4 — 2026-12-23
+
 ### Added — all six SDKs read v8 sealed records
 
 The runtime now seals records in format v8. Up to 0.242.3 the readers stop at v7, so `verify_decision` answers
