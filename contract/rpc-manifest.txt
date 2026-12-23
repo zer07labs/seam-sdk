@@ -55,6 +55,7 @@ SeamCoordination/GetCommitmentProof
 SeamCoordination/GetDecision
 SeamCoordination/OpenSession
 SeamCoordination/PrepareDecision
+SeamCoordination/ReadItems
 SeamCoordination/ReplayDecision
 SeamCoordination/ReportOutcome
 SeamCoordination/RunDecision

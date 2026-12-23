@@ -16,6 +16,16 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — all six SDKs read v8 sealed records
+
+The runtime now seals records in format v8. Up to 0.242.3 the readers stop at v7, so `verify_decision` answers
+`False` for a valid v8 decision. This release reads v8 in Python, TypeScript, Go, Java, Kotlin and Rust (#576).
+
+### Not wrapped yet — `ReadItems`
+
+`SeamCoordination.ReadItems`, which reads a sealed decision's items and attachments back, is in the generated stubs.
+The Python and TypeScript clients have no method for it yet (DEFERRED.md).
+
 ## 0.242.3 — 2026-12-21
 
 ### Added — Python `report_outcome` sends the outcome label fields
