@@ -1,4 +1,9 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 1e61e1b0d on runtime main (refreshed 2026-12-21).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 5629e1249 on runtime main (refreshed 2026-12-23).
+     seam-runtime#3004, #3031 and #3047 merged: SESSION_LIFECYCLE has a second phase, `"ended_unsealed"`, for a session
+     removed because it can never seal (its subject erased or its tenant destroyed); the old audit table and its writers
+     are gone. Text only for seam-verify: SESSION_LIFECYCLE is advisory and unchained (no generated-type or wire change).
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 1e61e1b0d on runtime main (refreshed 2026-12-21).
      seam-runtime#2934, #2952 and #2973 merged: a re-drive appends its wrappers 128 per transaction and a failed
      transaction answers UNAVAILABLE naming what was re-driven; the `LearningOutcome` label fields (tags 8-14) are
      produced behind SEAM_OUTCOME_LABELS (off by default); a retention purge batch is one audit entry with id
@@ -300,7 +305,7 @@ enum EventKind {
   BUDGET_BREACH     // ADVISORY — the 6.2 R9 escalation signal (not chained; tag 17)
   ERASURE_CERTIFICATE // the signed GDPR erasure attestation (CHAINED; tag 18)
   CHAIN_HEAD_ATTESTATION // the issuer-signed audit chain head (A14; CHAINED; tag 22)
-  SESSION_LIFECYCLE // ADVISORY — a session lifecycle transition, "opened" only today (not chained; tag 21)
+  SESSION_LIFECYCLE // ADVISORY — a session lifecycle transition, "opened" or "ended_unsealed" (not chained; tag 21)
   AUTHORIZE_EVALUATED // ADVISORY — one advisory authorization was evaluated (not chained; tag 23)
   // tag 24 RESERVED — POLICY_DENIED retired in Authorize D3; a refusal is a chained `commit.policy_deny` AUDIT_ENTRY
   EVENT_REDRIVEN    // ADVISORY — an operator re-drove an existing outbox event by reference; wraps its bytes (not chained; tag 26)
@@ -314,7 +319,8 @@ enum EventKind {
 > against it silently matched nothing). It returns **with its producer in the same change**, exactly as
 > the removal note demanded: the runtime emits `phase: "opened"` on every INTERACTIVE session open (the
 > producer the control plane's fail-closed retire/drain workflow consumes to learn which sessions are
-> live). Terminals stay observable via `DECISION_SEALED`; a one-shot `run_decision` emits no "opened"
+> live). Terminals stay observable via `DECISION_SEALED`, or `phase: "ended_unsealed"` for a session that can never
+> seal; a one-shot `run_decision` emits no "opened"
 > (its seal arrives in the same call). The `spec_kind_sync` conformance test
 > (`seam-store/tests/spec_kind_sync.rs`) continues to pin spec-set == emitted-set, and its dedicated
 > revival guard now asserts the kind stays implemented. Tag 21 was reserved for precisely this revival
@@ -480,8 +486,8 @@ certificate: see [erasure certificate v3](#erasure-certificate-v3-sb-p65--normat
 
 > **Not emitted; replaced later by a per-tenant signed tick.** The runtime's chain-head attestation worker,
 > its boot check and its anchors are deleted (old-engine-gone/offline-check-delete). The kind stays defined
-> so the wire and the goldens do not move. One writer remains until moves go: a tenant move's seal still
-> signs a v1 attestation (moves are refused on Raft cells).
+> so the wire and the goldens do not move. No database cell writes one: tenant moves, whose seal signed the last
+> of them, are refused there.
 
 The audit chain's `(len, head)` **signed by the runtime issuer key** — the keyed root that closes the
 fabricated-chain gap. An unkeyed SHA-256 chain with a public genesis lets a transport-controlling adversary
@@ -681,7 +687,7 @@ above, supplied out of band — e.g. one element of the public `GET /v1/anchors`
   sole tenant is gone, since it seeded a tenant chain from a signature that never named that tenant.
 - **Note — accepted-restart points in the production chain (#1009).** A verifier or tracker that assumes
   one unbroken chain per `tenant` WILL see breaks in production history that are not forks or loss: the
-  legacy global-chained prefix (`audit_entry.tenant_seq` NULL — the audit column, not the wire field), a tenant whose per-tenant chain re-roots at genesis
+  legacy global-chained prefix, a tenant whose per-tenant chain re-roots at genesis
   where an older tenant's links to a backfilled legacy row, and two interleaved system sub-chains in the
   NULL partition. They are enumerated, with how to confirm them read-only, in
   [`docs/runbooks/audit-chain-boundaries.md`](../runbooks/audit-chain-boundaries.md); resolve each with a
@@ -790,12 +796,18 @@ bytes, framed), each `erased` id, the count of `held` (framed likewise), each `h
 
 A session lifecycle transition for the session named by the envelope `session_id`. **Advisory**: it
 carries no `digest`/`checksum` and never perturbs the audit chain (a verifier keys on field presence,
-§Ordering & integrity). Emitted on interactive session opens only; consumers MUST tolerate unknown
-`phase` values (additive vocabulary).
+§Ordering & integrity). Consumers MUST tolerate unknown `phase` values (additive vocabulary). Two are emitted:
+
+- `"opened"`, on every interactive session open.
+- `"ended_unsealed"`, when the runtime removed a session that can never seal, because its subject is erased or its
+  tenant destroyed ([`session-lifecycle.md`](session-lifecycle.md)). That session
+  never seals. A `DECISION_SEALED` with the same session id can still follow, from a new one-shot decision under that id.
+  It says neither the reason nor the person. `mode`, `policy_version` and `opened_at_millis` are those of the open. It can be delivered twice with one `event_id`. A tenant whose
+  stream already takes no events gets none.
 
 ```proto
 message SessionLifecycle {           // envelope tag 21
-  string phase = 1;                  // "opened" (only phase emitted today; vocabulary is additive)
+  string phase = 1;                  // "opened" | "ended_unsealed" (vocabulary is additive)
   string mode = 2;                   // the canonical MACP mode id the session opened in
   string policy_version = 3;         // the policy the binding named at open — STAGED, not "bound"
   uint64 opened_at_millis = 4;       // the caller-injected session clock at open
@@ -812,9 +824,10 @@ JSON: `session_lifecycle.pins: [{"agent_id": "...", "version": "..."}]`, **omitt
 
 **In-flight accounting (B-INFLIGHT, #1359).** A consumer derives the live sessions per `(tenant, agent,
 version)` from the stream alone: a `SESSION_LIFECYCLE` `"opened"` adds one per pin; the session's
-`DECISION_SEALED` (same envelope `tenant` + `session_id`) removes it. Every terminal state seals —
-`Resolved`, `Cancelled`, and a TTL-elapsed session is sealed `Expired` before eviction (a session is
-never evicted unsealed). One-shot decisions emit no `"opened"`; their seal arrives immediately. There
+`DECISION_SEALED`, or its `SESSION_LIFECYCLE` `"ended_unsealed"` (same envelope `tenant` + `session_id`), removes it.
+Every terminal state seals — `Resolved`, `Cancelled`, and a TTL-elapsed session is sealed `Expired` before eviction. A
+session is removed unsealed only when its seal is refused for good, and `"ended_unsealed"` says so. One-shot decisions emit no `"opened"`; their seal arrives immediately. A
+consumer removes a session at most once per id: a one-shot's seal after `"ended_unsealed"` under the same id removes nothing. There
 is no caught-up marker on the stream: a follow-tail consumer declares itself caught up at the head it
 reads. **Restart gap:** live sessions are process-resident, so a runtime restart drops any still-open
 session without a seal; such an `"opened"` is never followed by its `DECISION_SEALED`, and a consumer
@@ -1309,8 +1322,8 @@ window is INCOMPLETE BATCH.
 **Positions.** A batch covers `leaf_count` chain positions: an attestation's `attested_len`, an anchor's
 length and `GET /v1/audit`'s `chain_index` all count members, not entries.
 
-**The store.** A seal batch's `audit_entry` row is named `batch:<lowercase hex root>`, with `batch_root` and
-`leaf_count` columns; each sealed record stores its `batch_root`, `leaf_index`, `leaf_count` and
+**The store.** A seal batch's entry is named `batch:<lowercase hex root>`, with its `batch_root` and
+`leaf_count`; each sealed record stores its `batch_root`, `leaf_index`, `leaf_count` and
 `inclusion_path`. Any other chained entry is a batch of one under its own entry id. A store verifier
 proves every record of a seal batch into its root and refuses a batch whose present (non-tenant-destroyed)
 members are not exactly `leaf_count`.
@@ -1334,11 +1347,9 @@ lets a verifier start mid-chain states it, and the verifier checks the window ag
 `ArchiveBundle` V5, also stated it until retention E0 retired it; under the epoch archive the boundary row
 stays hot, `plans/retention-epoch-archive.md`.) A stated boundary that disagrees with the links (moved up or down, or dropped while the chain has a batch) is refused.
 
-In the store the boundary is the `audit_batch_boundary` row of the chain (migration 0062), written once by an
-insert trigger on the chain's first `batch_root` row, inside the writer's transaction under its chain lock,
-and never changed (the app role only reads it). The database also refuses a pre-S-3 row on a chain that has
-a boundary. A chain with no row is all pre-S-3; a batch row on such a chain fails verification, so a boundary
-deleted out of band reads as tampering, as does a moved one. The runtime never writes a pre-S-3 link.
+The runtime never writes a pre-S-3 link, and a database keeps no such chain any more (layout 0112), so a boundary
+only comes from the artifact that states it. A chain with no stated boundary is all pre-S-3; a batch row on such a
+chain fails verification, so a dropped boundary reads as tampering, as does a moved one.
 
 ### Per-tenant `tenant_seq` (tag 25) — deleted
 
@@ -2166,8 +2177,8 @@ The **only** tenant-less events are the three **system-partition kinds**: `AUDIT
 `""`; see [`CHAIN_HEAD_ATTESTATION`](#chain_head_attestation-additive-tag-22--chained--a14), *Per partition*).
 The reserved E7 action `archive_reverified` (above) joins this set when its producer ships: it is the cell
 chain's own daily record, and it names no tenant.
-They are the system partition (`tenant == ""` on the wire, `tenant_id IS NULL` in Postgres) and are written
-only through `commit_system_audit`, each by its own tenant-less producer method (`audit_system_management`,
+They are the system partition (`tenant == ""` on the wire, `tenant_id IS NULL` in Postgres) and no database
+cell writes one any more; the in-memory development store writes them through `commit_system_audit`, each by its own tenant-less producer method (`audit_system_management`,
 `record_system_chain_head_attestation`); the tenant-taking paths still refuse `""`. Any other kind or action
 with an empty `tenant` is a producer defect. A legal hold on a decision with no tenant-bound sealed record
 cannot be audited and is refused before it takes effect (a no-op place/release is unchanged). Adding a kind or

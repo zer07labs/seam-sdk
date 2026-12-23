@@ -723,21 +723,28 @@ def test_the_committed_manifest_enum_section_is_not_vacuous_and_covers_every_enu
         f"only {len(entries)} enum values declared — the section emptied, or the extractor broke"
     )
     names = {e.split("#", 1)[0] for e in entries}
-    assert names == {
-        "AllocationAvailability",
-        "AuthorizeVerdict",
-        "CollectiveVerdict",
-        "BallotChoice",
-        "ExplanationKind",
-        "SealAttestationAvailability",
-        "SealReason",
-        "VoterVerification",  # #1687, runtime 0.87.0
-        "RequesterKind",  # #381, runtime 0.95.0 (request-only)
-        "Proof",  # R5b, runtime 0.153.0 (AuthorizeRecordView.proof)
-        "LabelClass",  # L0.5c, runtime 0.165.0 (contract only, DECISIONS 2026-12-01)
-        "LabelProvenance",  # L0.5c, runtime 0.165.0
-        "SealStatus",  # L0.5c, runtime 0.165.0
-    }, names
+    assert (
+        names
+        == {
+            "AllocationAvailability",
+            "AuthorizeVerdict",
+            "CollectiveVerdict",
+            "BallotChoice",
+            "ExplanationKind",
+            "SealAttestationAvailability",
+            "SealReason",
+            "VoterVerification",  # #1687, runtime 0.87.0
+            "RequesterKind",  # #381, runtime 0.95.0 (request-only)
+            "Proof",  # R5b, runtime 0.153.0 (AuthorizeRecordView.proof)
+            "LabelClass",  # L0.5c, runtime 0.165.0 (contract only, DECISIONS 2026-12-01)
+            "LabelProvenance",  # L0.5c, runtime 0.165.0
+            "DecisionRelation",  # seam-runtime #3027 and the items before it (contract only, DEFERRED.md 2026-12-23)
+            "HeldContentKind",  # seam-runtime #3027 and the items before it (contract only, DEFERRED.md 2026-12-23)
+            "HeldContentMedia",  # seam-runtime #3027 and the items before it (contract only, DEFERRED.md 2026-12-23)
+            "ItemsState",  # seam-runtime #3027 and the items before it (contract only, DEFERRED.md 2026-12-23)
+            "SealStatus",  # L0.5c, runtime 0.165.0
+        }
+    ), names
     # UNSPECIFIED zero values are DECLARED, never filtered — removing the fail-safe default every
     # OTHER value's fail-closed behaviour depends on is exactly as real a breaking change as removing
     # any other value.
