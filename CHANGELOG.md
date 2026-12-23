@@ -24,7 +24,13 @@ The runtime now seals records in format v8. Up to 0.242.3 the readers stop at v7
 ### Not wrapped yet — `ReadItems`
 
 `SeamCoordination.ReadItems`, which reads a sealed decision's items and attachments back, is in the generated stubs.
-The Python and TypeScript clients have no method for it yet (DEFERRED.md).
+The Python and TypeScript clients have no method for it yet (DEFERRED.md). The same goes for the new request fields
+`items` (`RunDecisionRequest`, `OpenSessionRequest`) and `requester` (`RunDecisionRequest`): set them on the generated
+messages.
+
+### Changed
+
+- `verify/docs/seam-event.v1.md` is re-pinned to runtime 5629e1249 (text only for `seam-verify`).
 
 ## 0.242.3 — 2026-12-21
 
