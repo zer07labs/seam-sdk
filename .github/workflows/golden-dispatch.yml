@@ -30,9 +30,9 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: golden-dispatch-${{ github.ref }}
-  cancel-in-progress: true
+# No `concurrency` group, on purpose. Each run compares only its own `before..sha`, so every push needs its own run.
+# A group would drop some: `cancel-in-progress: true` stops the running one, and with `false` a group still keeps
+# only one waiting run. The runs share nothing, and a second dispatch only makes the hub check again.
 
 jobs:
   notify-hub:

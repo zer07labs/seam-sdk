@@ -63,7 +63,7 @@ rm -rf "$dir"
 # ── The release's actual entries land under the dated heading, not lost above it ───────────────────
 dir="$(fixture)"
 "$STAMP" 9.9.9 2026-10-01 "$dir" >/dev/null 2>&1
-if awk '/^## 9\.9\.9/{f=1} f && /something new/{print; found=1} /^## 0\.7\.26/{f=0}' "$dir/CHANGELOG.md" | grep -q .; then
+if [ -n "$(awk '/^## 9\.9\.9/{f=1} f && /something new/{print; found=1} /^## 0\.7\.26/{f=0}' "$dir/CHANGELOG.md")" ]; then
     ok "this release's own entries stayed under its new dated heading"
 else
     bad "entries did not land under the dated heading"

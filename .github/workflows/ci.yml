@@ -333,7 +333,7 @@ jobs:
           chmod +x "$GITHUB_WORKSPACE/seam-server"
           # A missing library or a too old GLIBC is said here, before the suites blame themselves. `ldd`
           # asks the dynamic loader; only a problem is shown.
-          if ! libs="$(ldd "$GITHUB_WORKSPACE/seam-server" 2>&1)" || grep -q 'not found' <<< "$libs"; then
+          if ! libs="$(ldd "$GITHUB_WORKSPACE/seam-server" 2>&1)" || [[ "$libs" == *'not found'* ]]; then
             echo "::error::seam-server cannot start on this runner: a library or its version is missing."
             exit 1
           fi
@@ -622,7 +622,7 @@ jobs:
             /^\[/               { in_pkg = 0 }
             in_pkg && /^rust-version[[:space:]]*=/ { print; exit }
           ' verify/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/' || true)"
-          if ! printf '%s' "$VERSION" | grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$'; then
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
             echo "::error::could not read a version from verify/Cargo.toml's \`rust-version\` (got: '${VERSION}')."
             echo "::error::Refusing to continue — an empty value here would silently install \`stable\` and"
             echo "::error::this job would pass while checking nothing, which is worse than not running."
