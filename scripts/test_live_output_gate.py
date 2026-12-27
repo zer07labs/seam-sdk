@@ -38,7 +38,7 @@ NODE = ["node", "--test", "--test-reporter=junit", "--test-reporter-destination=
 
 
 def _suite(tmp: Path, name: str, text: str, command: list[str]) -> subprocess.CompletedProcess:
-    (tmp / "tests").mkdir()
+    (tmp / "tests").mkdir(exist_ok=True)
     (tmp / "tests" / name).write_text(text)
     return subprocess.run(
         [sys.executable, RUNNER, "the suite", "--", *command, f"tests/{name}"],
@@ -60,6 +60,14 @@ const test = require("node:test");
 test("ok", () => {{}});
 test("reads the record", () => {{ console.log("{MARK}"); throw new Error("Its output:\\n{MARK}"); }});
 """
+#: As tsx reports a TypeScript file: the stack names the .ts line.
+TS_FAILS = f"""
+const test = require("node:test");
+test("ok", () => {{}});
+test("reads the record", () => {{
+  const e = new Error("{MARK}"); e.stack = "Error: {MARK}\\n    at (/w/ts/tests/y.test.ts:12:3)"; throw e;
+}});
+"""
 
 
 @pytest.mark.parametrize(
@@ -67,24 +75,39 @@ test("reads the record", () => {{ console.log("{MARK}"); throw new Error("Its ou
     [
         ("test_x.py", PY_FAILS, PYTEST, "test_reads_the_record", "tests/test_x.py:6"),
         ("x.test.js", JS_FAILS, NODE, "reads the record", ""),
+        ("y.test.js", TS_FAILS, NODE, "reads the record", "tests/y.test.ts:12"),
     ],
-    ids=["pytest", "node"],
+    ids=["pytest", "node", "node on TypeScript"],
 )
 def test_a_failed_test_is_named_and_nothing_else_is_shown(
     name: str, text: str, command: list[str], failed: str, where: str, tmp_path: Path
 ) -> None:
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "y.test.ts").touch()
     r = _suite(tmp_path, name, text, command)
     said = r.stdout + r.stderr
     assert r.returncode == 1 and MARK not in said, said
+    assert f"run in {tmp_path.name}/" in said and "junit" not in said
     assert "1 passed, 1 failed" in said and failed in said and where in said
     assert "tests/other.py" not in said, "only our own test files are named"
     assert "SEAM_GRPC_BIN" in said and f"tests/{name}" in said, "it must say how to run it yourself"
 
 
-def test_a_suite_that_dies_before_a_test_says_so(tmp_path: Path) -> None:
-    r = _suite(tmp_path, "test_x.py", f"raise SystemExit('{MARK}')", PYTEST)
+@pytest.mark.parametrize(
+    ("name", "text", "command"),
+    [
+        ("test_x.py", f"raise SystemExit('{MARK}')", PYTEST),
+        ("x.test.js", "", ["node", "-e", f"console.log('{MARK}'); throw '{MARK}'"]),
+    ],
+    ids=["pytest", "node"],
+)
+def test_a_suite_that_dies_before_a_test_says_so(
+    name: str, text: str, command: list[str], tmp_path: Path
+) -> None:
+    r = _suite(tmp_path, name, text, command)
     said = r.stdout + r.stderr
-    assert r.returncode == 1 and MARK not in said and "::error::" in said, said
+    shown = said.split("run in ")[0]  # after it comes our own command line
+    assert r.returncode == 1 and MARK not in shown and "::error::" in shown, said
 
 
 @pytest.mark.parametrize(
@@ -135,7 +158,7 @@ def test_nothing_of_the_job_is_kept_or_dumped() -> None:
 
 def _smoke(tmp: Path, server: str) -> subprocess.CompletedProcess:
     binary = tmp / "seam-server"
-    binary.write_text(f"#!{sys.executable}\nimport socket, sys, time\nprint('{MARK}', flush=True)\n{server}\n")
+    binary.write_text(f"#!{sys.executable}\nimport socket, sys, time\nprint('{MARK}', flush=True); print('{MARK}', file=sys.stderr, flush=True)\n{server}\n")
     binary.chmod(0o755)
     bin_dir = tmp / "bin"
     bin_dir.mkdir()
@@ -171,7 +194,11 @@ def test_a_server_that_serves_passes_without_its_words(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     ("ldd", "ok"),
-    [("echo libc.so.6", True), ("echo 'libx => not found'", False), ("exit 1", False)],
+    [
+        (f"echo libc.so.6 {MARK}; echo {MARK} >&2", True),
+        (f"echo 'libx => not found' {MARK}", False),
+        (f"echo {MARK} >&2; exit 1", False),
+    ],
 )
 def test_the_image_step_does_not_run_or_describe_the_binary(ldd: str, ok: bool, tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
@@ -198,12 +225,16 @@ case "$1" in login) cat > /dev/null ;; create) echo cid ;;
     assert ("::error::" in r.stdout) != ok
 
 
-def test_a_build_from_source_that_fails_shows_none_of_it(tmp_path: Path) -> None:
+@pytest.mark.parametrize("code", [0, 101])
+def test_a_build_from_source_shows_none_of_it(code: int, tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name in ("sudo", "rustup"):
         (bin_dir / name).write_text("#!/bin/bash\n")
-    (bin_dir / "cargo").write_text(f"#!/bin/bash\necho {MARK}; echo {MARK} >&2; exit 101\n")
+    (bin_dir / "cargo").write_text(f"#!/bin/bash\necho {MARK}; echo {MARK} >&2; exit {code}\n")
+    built = tmp_path / "target/release/seam-server"
+    built.parent.mkdir(parents=True)
+    built.write_text(f"#!/bin/bash\necho {MARK}\n")
     for f in bin_dir.iterdir():
         f.chmod(0o755)
     env = {
@@ -213,5 +244,5 @@ def test_a_build_from_source_that_fails_shows_none_of_it(tmp_path: Path) -> None
     }
     run = _step("build seam-server from source")["run"]
     r = subprocess.run(["bash", "-c", run], env=env, capture_output=True, text=True, cwd=tmp_path)
-    assert r.returncode != 0 and MARK not in r.stdout + r.stderr
-    assert "::error::" in r.stdout
+    assert (r.returncode == 0) == (code == 0) and MARK not in r.stdout + r.stderr, r.stdout + r.stderr
+    assert ("::error::" in r.stdout) == (code != 0)

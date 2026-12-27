@@ -6,7 +6,7 @@
 set -euo pipefail
 if [ "$HAVE" = true ]; then
   echo "have=true" >> "$GITHUB_OUTPUT"
-elif [ "$ON_MAIN" = false ]; then
+elif [ "$HAVE" = false ] && [ "$ON_MAIN" = false ]; then
   echo "::notice::this check needs a key that this run does not have. It runs on main."
   echo "have=false" >> "$GITHUB_OUTPUT"
 else
