@@ -689,6 +689,13 @@ jobs:
         with:
           path: /tmp/published
           key: published-${{ github.run_id }}-${{ github.run_attempt }}
+      # A failed save is only a warning. Look the cache up, so that it fails here, in the job to re-run.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /tmp/published
+          key: published-${{ github.run_id }}-${{ github.run_attempt }}
+          lookup-only: true
+          fail-on-cache-miss: true
 
   registry-smoke:
     name: install from Cloudsmith and run the vectors
@@ -754,7 +761,16 @@ jobs:
             exit 1
           fi
           mkdir -p /tmp/npmsmoke && cd /tmp/npmsmoke && npm init -y >/dev/null
-          npm install --silent --ignore-scripts /tmp/published/npm/*.tgz
+          ok=0
+          for attempt in 1 2 3; do
+            if npm install --loglevel=error --no-audit --no-fund --ignore-scripts /tmp/published/npm/*.tgz; then ok=1; break; fi
+            echo "attempt $attempt: the package does not install with its dependencies"
+            [ "$attempt" = 3 ] || sleep 30
+          done
+          if [ "$ok" != 1 ]; then
+            echo "::error::the npm package does not install with its dependencies."
+            exit 1
+          fi
 
           VECTORS="$GITHUB_WORKSPACE/conformance/vectors.json" node --input-type=module - <<'JS'
           import { Agent, buildPresentation } from "@zer07labs/seam-sdk";

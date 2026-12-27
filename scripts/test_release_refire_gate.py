@@ -822,6 +822,44 @@ def test_a_new_version_is_released(main_version: str, sdk_tags: tuple, tmp_path:
     assert {"v1.10.0", "go/v1.10.0"} <= set(r["origin_tags"])
 
 
+@pytest.mark.parametrize(
+    ("version", "git_fails", "ok"),
+    [("2.0.0", "", True), ("1.5.0", "", False), ("2.0.0", "ls-remote", False), ("2.0.0", "fetch", False)],
+)
+def test_the_new_version_check_asks_origin_and_needs_its_answers(
+    version: str, git_fails: str, ok: bool, tmp_path: Path
+) -> None:
+    """The checkout is behind: it is at 1.0.0, while origin's main is at 2.0.0."""
+    origin, wc, bin_dir = tmp_path / "origin", tmp_path / "wc", tmp_path / "bin"
+
+    def git(*a: str, cwd: Path) -> None:
+        user = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(["git", *user, *a], cwd=cwd, check=True, capture_output=True)
+
+    (origin / "ts").mkdir(parents=True)
+    git("init", "-b", "main", cwd=origin)
+    for v in ("1.0.0", "2.0.0"):
+        (origin / "ts/package.json").write_text(json.dumps({"version": v}))
+        git("add", "-A", cwd=origin)
+        git("commit", "-m", v, cwd=origin)
+        if not wc.exists():
+            git("clone", str(origin), str(wc), cwd=tmp_path)
+    bin_dir.mkdir()
+    real = shutil.which("git")
+    (bin_dir / "git").write_text(
+        f'#!/bin/bash\n[ "$1" = "{git_fails}" ] && exit 128\nexec {real} "$@"\n'
+    )
+    (bin_dir / "git").chmod(0o755)
+    r = subprocess.run(
+        [REPO / "scripts/check_release_is_new.sh", version],
+        cwd=wc,
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+    )
+    assert (r.returncode == 0) == ok, r.stdout + r.stderr
+
+
 def test_the_version_is_known_to_be_new_before_anything_else_is_done_with_the_checkout() -> None:
     new = _at(name="The version must be new here")
     assert "/checkout@" in _steps()[new - 1]["uses"]

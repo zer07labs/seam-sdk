@@ -49,6 +49,8 @@ def pip(python: str, index: str, *args: str) -> bool:
     env = {k: v for k, v in os.environ.items() if k.upper() in PIP_MAY_SEE}
     # The index goes through the environment, so its credential is not in the process list.
     env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_CACHE_DIR="1", PIP_INDEX_URL=index)
+    # Otherwise pip also asks the index for itself.
+    env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
     return subprocess.run([python, "-m", "pip", *args], env=env).returncode == 0
 
 

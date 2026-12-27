@@ -1013,6 +1013,30 @@ def test_a_dependency_install_that_fails_at_first_is_tried_again() -> None:
     assert said == "ok" and calls == ["resolve", "download", "install", "install"]
 
 
+def test_pip_gets_a_fixed_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = REPO / "scripts/install_published_wheel.py"
+    ns: dict = {"__name__": "under_test"}
+    exec(compile(script.read_text(), str(script), "exec"), ns)
+    seen: list[dict] = []
+
+    def run(_cmd: list, env: dict) -> subprocess.CompletedProcess:
+        seen.append(env)
+        return subprocess.CompletedProcess([], 0)
+
+    ns["subprocess"] = type("Spy", (), {"run": staticmethod(run)})
+    for name in ("SEAM_INDEX", "CLOUDSMITH_API_KEY", "PIP_FIND_LINKS", "PYTHONPATH"):
+        monkeypatch.setenv(name, KEY)
+    ns["pip"]("python", "https://d.example/simple/", "install", "x")
+    [env] = seen
+    assert KEY not in env.values()
+    assert {k: v for k, v in env.items() if k.startswith("PIP_")} == {
+        "PIP_CONFIG_FILE": os.devnull,
+        "PIP_NO_CACHE_DIR": "1",
+        "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+        "PIP_INDEX_URL": "https://d.example/simple/",
+    }
+
+
 def _registry_jobs() -> tuple[dict, dict]:
     jobs = yaml.safe_load(PUBLISH.read_text())["jobs"]
     return jobs["registry-fetch"], jobs["registry-smoke"]
@@ -1048,7 +1072,10 @@ def test_both_jobs_use_pinned_actions_and_store_no_credential() -> None:
 
 def test_the_packages_are_handed_over_by_exact_key_and_never_as_an_artifact() -> None:
     fetch, smoke = _registry_jobs()
-    [save] = [s["with"] for s in fetch["steps"] if "/cache/save@" in s.get("uses", "")]
+    uses = [s.get("uses", "") for s in fetch["steps"]]
+    assert "/cache/save@" in uses[-2] and "/cache/restore@" in uses[-1]
+    save, looked_up = (s["with"] for s in fetch["steps"][-2:])
+    assert looked_up == {**save, "lookup-only": True, "fail-on-cache-miss": True}
     [restore] = [
         s["with"] for s in smoke["steps"] if "/cache/restore@" in s.get("uses", "")
     ]
@@ -1161,6 +1188,38 @@ def test_the_npm_package_is_fetched_with_the_key_and_installed_without(
         assert r.returncode != 0 and not installed.exists() and why in _said(r)
     assert not (tmp_path / "npmfetch").exists()
     assert _files_with_the_key(tmp_path) == []
+
+
+@pytest.mark.parametrize("failures", [2, 3])
+def test_the_npm_install_is_retried_and_says_when_it_fails(
+    failures: int, tmp_path: Path
+) -> None:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "sleep").write_text("#!/bin/bash\n")
+    (bin_dir / "npm").write_text(
+        f"""#!/bin/bash
+[ "$1" = install ] || exit 0
+echo x >> {tmp_path}/tries
+[ "$(wc -l < {tmp_path}/tries)" -gt {failures} ]
+"""
+    )
+    for f in bin_dir.iterdir():
+        f.chmod(0o755)
+    package = tmp_path / "published/npm/p.tgz"
+    package.parent.mkdir(parents=True)
+    package.write_bytes(b"p")
+    script = (
+        _step(*SMOKE_NPM)["run"].split("VECTORS=")[0].replace("/tmp/", f"{tmp_path}/")
+    )
+    env = {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "SHA256": hashlib.sha256(b"p").hexdigest(),
+    }
+    r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+    assert len((tmp_path / "tries").read_text().splitlines()) == 3
+    assert (r.returncode == 0) == (failures == 2)
+    assert ("::error::" in r.stdout) == (failures == 3)
 
 
 def test_a_dependency_that_would_have_to_be_built_is_not_installed(
