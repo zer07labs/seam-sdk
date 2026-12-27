@@ -420,8 +420,17 @@ def test_release_outcome_does_not_report_a_promotion_failure_as_a_failed_release
 def test_the_cli_is_pinned_in_both_workflows() -> None:
     """`copy` and `promote` are different operations in this CLI; an unpinned upgrade that
     reshuffled them would turn a mirror into a migration."""
-    for wf in (PUBLISH, BACKFILL):
-        assert "cloudsmith-cli==1.11.1" in wf.read_text(), wf.name
+    install = "--require-hashes --only-binary :all: -r scripts/cloudsmith-cli-requirements.txt"
+    for wf, job in ((PUBLISH, "promote-partner"), (BACKFILL, "backfill")):
+        spec = yaml.safe_load(wf.read_text())["jobs"][job]
+        runs = [s.get("run", "") for s in spec["steps"]]
+        assert [r.strip() for r in runs if "pip install" in r] == [f"python -m pip install --quiet {install}"], wf.name
+        [at] = [n for n, r in enumerate(runs) if "pip install" in r]
+        assert at < min(n for n, s in enumerate(spec["steps"]) if "secrets." in str(s)), "no key exists yet when pip runs"
+        assert "secrets." not in str({k: v for k, v in spec.items() if k != "steps"}), wf.name
+        [checkout] = [s for s in spec["steps"] if "checkout" in s.get("uses", "")]
+        assert checkout["with"]["persist-credentials"] is False, wf.name
+    assert "\ncloudsmith-cli==1.11.1 \\\n" in (REPO / "scripts/cloudsmith-cli-requirements.txt").read_text()
 
 
 def test_the_backfill_is_a_separate_workflow_from_publish() -> None:

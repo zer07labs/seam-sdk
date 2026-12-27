@@ -183,7 +183,7 @@ def test_credential_free_lane_keeps_what_it_claims_to_prove() -> None:
     body = yaml.safe_dump(jobs[LANE])
     for banned, why in (
         ("BUF_TOKEN", "a credential"),
-        ("buf-setup-action", "the contract toolchain"),
+        ("install_buf", "the contract toolchain"),
         ("make generate", "generated code"),
     ):
         assert banned not in body, (

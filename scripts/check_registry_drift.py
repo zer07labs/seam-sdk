@@ -283,7 +283,7 @@ UPLOAD_STAMP = re.compile(
 #: `yank.yml` has no timeout; a hung GET in a scheduled job is a silent multi-hour burn.
 CURL_MAX_SECONDS = 60
 
-#: Resolved from `CLOUDSMITH_API_KEY` / `CARGO_REGISTRIES_ZER07LABS_TOKEN` by the workflow shell,
+#: Resolved from `CLOUDSMITH_PARTNER_API_KEY` / `CLOUDSMITH_API_KEY` by the workflow shell,
 #: not here, so the resolution is testable as shell the way `yank.yml:55-63`'s is.
 TOKEN_ENV = "SEAM_REGISTRY_TOKEN"
 
@@ -644,8 +644,8 @@ def registry_token() -> str:
     token = os.environ.get(TOKEN_ENV, "")
     if not token.strip():
         raise InfraError(
-            f"{TOKEN_ENV} is unset or empty. The workflow resolves it from CLOUDSMITH_API_KEY "
-            "with a CARGO_REGISTRIES_ZER07LABS_TOKEN fallback; if both are empty in this context "
+            f"{TOKEN_ENV} is unset or empty. The workflow resolves it from "
+            "CLOUDSMITH_PARTNER_API_KEY with a CLOUDSMITH_API_KEY fallback; if both are empty in this context "
             "the query cannot be made. Refusing rather than reporting an unqueried registry as "
             "behind the source."
         )

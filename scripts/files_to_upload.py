@@ -70,7 +70,6 @@ def ask(version: str, key: str) -> dict[str, list[str | None]]:
 def main(argv: list[str]) -> int:
     [folder] = argv
     key = os.environ.get("CLOUDSMITH_API_KEY", "").strip()
-    key = key or os.environ.get("CARGO_REGISTRIES_ZER07LABS_TOKEN", "").removeprefix("Bearer ").strip()
     if not key:
         raise SystemExit("::error::no key to ask Cloudsmith with (CLOUDSMITH_API_KEY). Nothing was uploaded.")
     files = sorted(Path(folder).iterdir())
