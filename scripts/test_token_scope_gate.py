@@ -167,7 +167,10 @@ ENVIRONMENTS = {
 def test_every_job_with_a_key_names_its_environment() -> None:
     named, need = {}, set()
     for path in WORKFLOWS:
-        for job, spec in _jobs(path).items():
+        whole = yaml.safe_load(path.read_text())
+        shared = str({k: v for k, v in whole.items() if k != "jobs"})
+        assert "secrets" not in shared, f"{path.name}: a secret for the whole workflow reaches every job"
+        for job, spec in whole["jobs"].items():
             if "environment" in spec:
                 named[(path.name, job)] = spec["environment"]
             assert not re.search(r"secrets\s*\[|toJSON\(\s*secrets", str(spec)), f"{path.name} {job}: name the secret"
