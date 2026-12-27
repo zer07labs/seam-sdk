@@ -9,9 +9,9 @@ are conditional on `preflight` outputs, so a PR where a secret does not resolve 
 core test jobs and still shows green**. The gate therefore distinguishes:
 
   * REQUIRED — must report `success`. A skip means its assertions never ran.
-  * ADVISORY — may skip, must not fail. `integration`, `spec-pin` and `sibling-quotes`, each of
-    which needs a secret a fork PR cannot have. Advisory is not tolerance: one of these RUNNING and
-    FAILING still blocks the merge.
+  * ADVISORY — may skip on a pull request, must not fail, and may not skip on main. Only
+    `integration`, which needs a secret a fork PR cannot have. `spec-pin` and `sibling-quotes` need
+    one too, but they always run and decide for themselves (scripts/key_or_skip.sh).
 
 Keeping that list minimal is the whole point, so it is asserted here too.
 
@@ -37,35 +37,10 @@ SCRIPTS = Path(__file__).resolve().parent
 LANE = "workflow-guards"
 GATE = "ci-ok"
 
-#: Jobs allowed to SKIP without reddening the gate. Both are here for the same reason and no
-#: other: they need a secret a fork PR cannot have, so requiring them outright would block every
-#: outside contribution forever. Advisory does NOT mean tolerated — a job in this set that RUNS
-#: and FAILS still blocks the merge.
-#:
-#:   * integration — needs a live seam-grpc, lifted from the published (internal) seamd image via a
-#:     scoped seam-deps-bot App token. It had ALWAYS skipped until 2026-08-25, because it gated on a
-#:     `RUNTIME_REPO_TOKEN` that was never configured anywhere — a job in every check list that had
-#:     never once executed. That is the sharpest argument for this file existing: advisory made the
-#:     silence survivable, and nothing else would have noticed.
-#:   * spec-pin    — reads the private runtime spec it compares against (via a scoped seam-deps-bot
-#:     App token), which a fork PR's secretless run cannot do. It is
-#:     the only job that can check the vendored copy at all, because the proof lives in another
-#:     repository; drift blocking the merge was a deliberate call, since the copy went stale three
-#:     times and a warning would have been ignored a fourth. Its CHECKER is separately exercised
-#:     in `workflow-guards`, which needs no credential, so a fork PR still proves the logic.
-#:   * sibling-quotes — reads the PRIVATE seam-adapters repo through a scoped
-#:     seam-deps-bot App token, which a fork PR's secretless run cannot mint. Added 2026-09-10 for
-#:     seam-sdk#103, and the reasoning is worth stating because "advisory" is what this entry is
-#:     fixing, not what it is asking for: the sibling half of `QUOTED` was checked by NOTHING in CI
-#:     before it. `test_the_quoted_claims_still_match_their_source_word_for_word` skips those rows —
-#:     `../seam-adapters` is not checked out here and never will be — so a claim whose source
-#:     changes value in place was verified only on a workstation that happened to have the siblings
-#:     cloned. It had already let one through: seam-aegis bumped `seam-agent-core[sdk]` 0.5 -> 0.6
-#:     on 2026-09-05 and CI stayed green. So this trades a SILENT skip for a DECLARED one, and adds
-#:     real coverage on every non-fork PR. Its checker is separately exercised in `workflow-guards`
-#:     against a stubbed `gh`, needing no credential, so a fork PR still proves the logic — the same
-#:     property spec-pin has, and the reason both are tolerable here.
-ALLOWED_ADVISORY = {"integration", "spec-pin", "sibling-quotes"}
+#: Jobs allowed to SKIP on a pull request. `integration` cannot generate the stubs without BUF_TOKEN,
+#: which a fork PR does not have. It had ALWAYS skipped until 2026-08-25, because it gated on a secret
+#: that was never configured anywhere: that is why a skip on main is a failure.
+ALLOWED_ADVISORY = {"integration"}
 
 
 def _workflow() -> dict:
@@ -137,7 +112,7 @@ def _script() -> str:
     return _gate_step()["run"].replace("${{ toJSON(needs) }}", "$NEEDS")
 
 
-def _run(results: dict[str, str]) -> subprocess.CompletedProcess:
+def _run(results: dict[str, str], on_main: str = "false") -> subprocess.CompletedProcess:
     import json
 
     needs = json.dumps({k: {"result": v} for k, v in results.items()})
@@ -146,6 +121,7 @@ def _run(results: dict[str, str]) -> subprocess.CompletedProcess:
         env={
             "NEEDS": needs,
             "ADVISORY": ",".join(sorted(_advisory())),
+            "ON_MAIN": on_main,
             "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
         },
         capture_output=True,
@@ -256,6 +232,15 @@ def test_gate_script_executes_correctly(
     )
     if not should_pass:
         assert "not every required job succeeded" in proc.stdout + proc.stderr
+
+
+def test_nothing_may_skip_on_main() -> None:
+    results = {"python": "success", "integration": "skipped"}
+    assert _run(results, on_main="false").returncode == 0
+    assert _run(results, on_main="true").returncode == 1
+    assert _run({**results, "integration": "success"}, on_main="true").returncode == 0
+    on_main = _gate_step()["env"]["ON_MAIN"]
+    assert on_main == "${{ github.ref == 'refs/heads/main' }}", "a pull request must not count as main"
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -298,8 +298,11 @@ def test_the_job_actually_runs_the_checker() -> None:
     )
 
 
-def test_the_job_skips_rather_than_fails_without_the_app() -> None:
-    """A fork PR cannot mint the token. Without the guard the job fails and blocks every fork PR."""
-    assert "have_bot_app" in str(_job().get("if", "")), (
-        f"{JOB} has no bot-app guard, so a secretless fork PR runs it and fails on token minting"
-    )
+def test_the_job_decides_itself_what_a_missing_key_means() -> None:
+    """A fork PR cannot mint the token and must pass; main must not (scripts/key_or_skip.sh)."""
+    assert "if" not in _job(), "a job that is skipped cannot fail on main"
+    steps = _job()["steps"]
+    at = next(i for i, s in enumerate(steps) if s.get("run") == "./scripts/key_or_skip.sh")
+    assert steps[at]["id"] == "key" and "if" not in steps[at]
+    for step in steps[at + 1 :]:
+        assert step["if"] == "steps.key.outputs.have == 'true'", step

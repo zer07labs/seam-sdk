@@ -10,10 +10,11 @@ name: ci
 # `integration` job it gated skipped on every run this repo has ever had. It is not replaced with an
 # equivalent: see the note on that job for why pulling a published image is a narrower grant than
 # checking out private source.
-# Jobs that need a secret self-skip when it is absent — but the single required check (`ci-ok`) treats a
+# A job that needs a secret skips when it is absent, and the single required check (`ci-ok`) treats a
 # skipped REQUIRED job as a failure, so a missing BUF_TOKEN turns the run red at the gate rather than
-# silently green. `integration` and `spec-pin` are the only advisory jobs (may skip, must not fail) — see
-# the ci-ok job below.
+# silently green. `integration` is the only job that may skip, and not on main. `spec-pin` and
+# `sibling-quotes` always run and decide themselves: without the key they pass on a pull request and
+# fail on main (scripts/key_or_skip.sh).
 
 # Push runs on main only. A bare `push:` ran the whole suite a second time for every push to a PR
 # branch (the `pull_request` run already covers it) and once more per release tag (`v*` and `go/v*`
@@ -26,6 +27,12 @@ on:
     # before main moves or any tag exists (#375).
     branches: [main, "release/**"]
   pull_request:
+
+# What this workflow's own token may do. A job that needs more names it itself, and a job that reads
+# another repository mints its own token for that one repository. scripts/test_token_scope_gate.py
+# holds every workflow to that.
+permissions:
+  contents: read
 
 # A new push to a PR cancels that PR's superseded run. Every other run gets its own group (keyed by
 # run_id, not ref): a shared group on main would let a newer main push cancel a pending one, and the
@@ -67,32 +74,17 @@ jobs:
     runs-on: blacksmith-2vcpu-ubuntu-2404
     outputs:
       have_buf_token: ${{ steps.check.outputs.have_buf_token }}
-      have_bot_app: ${{ steps.check.outputs.have_bot_app }}
       can_integrate: ${{ steps.check.outputs.can_integrate }}
     steps:
       - id: check
         env:
           BUF_TOKEN: ${{ secrets.BUF_TOKEN }}
-          SEAM_BOT_APP_ID: ${{ secrets.SEAM_BOT_APP_ID }}
-          SEAM_BOT_PRIVATE_KEY: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
         run: |
           if [ -n "$BUF_TOKEN" ]; then
             echo "have_buf_token=true" >> "$GITHUB_OUTPUT"
           else
             echo "have_buf_token=false" >> "$GITHUB_OUTPUT"
             echo "BUF_TOKEN not set — skipping the build/test jobs (cannot read the private contract)"
-          fi
-          # `spec-pin` reads ONE doc out of the private runtime through the API and builds nothing,
-          # so it needs neither BUF_TOKEN nor a checkout — just something that can read that repo.
-          # It uses the seam-deps-bot App rather than a PAT: the App already exists org-wide, is
-          # already installed on seam-runtime (see seam's golden-gate.yml, which scopes a token to
-          # exactly that repo), and its token is short-lived and scoped per run. A PAT would have
-          # meant a new long-lived credential for a read two org workflows already perform.
-          if [ -n "$SEAM_BOT_APP_ID" ] && [ -n "$SEAM_BOT_PRIVATE_KEY" ]; then
-            echo "have_bot_app=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "have_bot_app=false" >> "$GITHUB_OUTPUT"
-            echo "seam-deps-bot App secrets absent — skipping spec-pin (a fork PR cannot read the private spec)"
           fi
           # `integration` needs only BUF_TOKEN. It pulls the seamd image with the workflow's own
           # GITHUB_TOKEN, so it adds no secret of its own — but BUF_TOKEN is what a fork PR lacks,
@@ -111,6 +103,8 @@ jobs:
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -187,6 +181,8 @@ jobs:
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
@@ -262,6 +258,7 @@ jobs:
     # starts serving instead of exiting, an unbounded job waits on the 6-hour platform default.
     timeout-minutes: 20  # 45 while SEAM_RUNTIME_BUILD_REF is set (see below); back to 20 when cleared
     permissions:
+      contents: read
       packages: read
     env:
       # Set to a seam-runtime commit to build seam-grpc from source instead of lifting it from
@@ -272,15 +269,18 @@ jobs:
       SEAM_RUNTIME_BUILD_REF: ""  # cleared: R5 (seam-runtime#2166 → 363d45fb, call_sig v4 only) is on main and seamd:main is built from it
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+        with:
+          persist-credentials: false
       - name: Mint a seam-deps-bot App token, scoped to seam-runtime
         if: env.SEAM_RUNTIME_BUILD_REF != ''
         id: app
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.SEAM_BOT_APP_ID }}
           private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
           owner: zer07labs
           repositories: seam-runtime
+          permission-contents: read
       - name: check out seam-runtime at the pinned ref
         if: env.SEAM_RUNTIME_BUILD_REF != ''
         uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
@@ -298,10 +298,13 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends protobuf-compiler pkg-config
           rustup toolchain install 1.94.1 --profile minimal  # = seam-runtime Dockerfile + rust-version
           # = the runtime Dockerfile since seam-runtime #1949 (postgres always on; the feature is gone)
-          cargo +1.94.1 build --release --locked -p seamd --bin seam-server
+          if ! cargo +1.94.1 build --release --locked -p seamd --bin seam-server > "$RUNNER_TEMP/build.log" 2>&1; then
+            echo "::error::seam-server does not build at SEAM_RUNTIME_BUILD_REF. The compiler's output is not"\
+                 'shown here; build that commit in a seam-runtime checkout to see it.'
+            exit 1
+          fi
           cp target/release/seam-server "$GITHUB_WORKSPACE/seam-server"
           chmod +x "$GITHUB_WORKSPACE/seam-server"
-          ldd "$GITHUB_WORKSPACE/seam-server"
       - name: lift seam-server out of the published seamd image
         if: env.SEAM_RUNTIME_BUILD_REF == ''
         env:
@@ -332,19 +335,16 @@ jobs:
           # here rather than leaving it in the environment for the rest of the job.
           docker logout ghcr.io >/dev/null
           chmod +x "$GITHUB_WORKSPACE/seam-server"
-          # Prove it actually executes on this runner before the suites blame themselves for a
-          # binary that cannot start. `--version` may not be a supported flag; the exit code is not
-          # what is being checked, the dynamic loader is.
-          # `timeout` because the failure mode is not "wrong exit code" but "starts serving": an
-          # unrecognised flag could leave this waiting forever. The exit code is not what is being
-          # checked here — `ldd` below is the real assertion, and it invokes the dynamic loader, so
-          # it catches a missing library or a GLIBC symbol-version mismatch rather than mere presence.
-          timeout 10s "$GITHUB_WORKSPACE/seam-server" --version 2>&1 | head -1 || true
-          ldd "$GITHUB_WORKSPACE/seam-server"
-      # The suites now capture the server's output per spawn (python/tests/live_server.py), so this
-      # step is no longer the only place a startup failure is visible. It stays because it fails
-      # FAST and unambiguously: if the binary itself cannot serve, this reddens before pip, npm and
-      # codegen have run, and it does so with the binary's own output rather than a test-suite error.
+          # A missing library or a too old GLIBC is said here, before the suites blame themselves. `ldd`
+          # asks the dynamic loader; only a problem is shown.
+          if ! libs="$(ldd "$GITHUB_WORKSPACE/seam-server" 2>&1)" || grep -q 'not found' <<< "$libs"; then
+            echo "::error::seam-server cannot start on this runner: a library or its version is missing."
+            exit 1
+          fi
+      # None of the server's output is shown or kept anywhere in this job: this repository is public and
+      # the server is not. The smoke step below fails first when the binary itself cannot serve, and
+      # scripts/run_live_tests.py says which tests failed and how to run them yourself.
+      # scripts/test_live_output_gate.py runs both against a server that says something.
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -361,7 +361,7 @@ jobs:
         run: |
           set -uo pipefail
           SEAM_LISTEN=127.0.0.1:0 SEAM_GRPC_LISTEN=127.0.0.1:8099 SEAM_DEV_INSECURE=1 SEAM_ENFORCE_SUBJECT=0 \
-            "$GITHUB_WORKSPACE/seam-server" > /tmp/seam-grpc.log 2>&1 &
+            "$GITHUB_WORKSPACE/seam-server" > "$RUNNER_TEMP/seam-grpc.log" 2>&1 &
           pid=$!
           # Reap it, do not merely signal it. SIGTERM starts a graceful drain, so a bare `kill`
           # followed by `exit 0` leaves this step's server still holding 8099 while later steps run.
@@ -386,9 +386,11 @@ jobs:
             kill -0 "$pid" 2>/dev/null || break   # it died; stop waiting on a corpse
             sleep 0.5
           done
-          echo "::error::seam-grpc did not serve. Its own output follows — this is the binary's"\
-               ' failure, not the test suite'"'"'s.'
-          cat /tmp/seam-grpc.log
+          if kill -0 "$pid" 2>/dev/null; then state='is running but does not answer'; else wait "$pid"; state="ended with exit code $?"; fi
+          reap "$pid"
+          echo "::error::seam-server $state after its start; the test suites did not run. This is the server's"\
+               'failure, not theirs. Its output is not shown here. To see it, start seam-server from'\
+               "seam-runtime's main with this step's variables, on your machine."
           exit 1
       - uses: actions/setup-node@v4
         with:
@@ -419,7 +421,8 @@ jobs:
           # test_streamed_decode.py and test_verify_attestation.py self-skipped here forever while
           # `npm test` ran their TypeScript twins in full. That asymmetry is exactly how the stale
           # `schema_version == 2` assertion survived on the Python side and was caught on the TS one.
-          pytest -q tests/test_integration.py tests/test_admin.py \
+          ../scripts/run_live_tests.py "python live suite" -- pytest -q --junitxml=JUNIT_XML \
+                    tests/test_integration.py tests/test_admin.py \
                     tests/test_streamed_decode.py tests/test_verify_attestation.py \
                     tests/test_verify_anchor.py \
                     tests/test_mgmt_dpop_live.py
@@ -429,70 +432,71 @@ jobs:
           SEAM_GRPC_BIN: ${{ github.workspace }}/seam-server
         run: |
           npm ci
-          npm test
-      # #85's explicit ask. The old fixtures sent the server's output to DEVNULL, so a failure that
-      # did not reproduce left NOTHING behind — and every re-run overwrote the smoke log too. The
-      # helper now writes one log per spawn; these two steps are what make those logs survive a run
-      # that goes red, so the next occurrence is diagnosed from evidence rather than re-theorised.
-      #
-      # They are LAST in the job on purpose. A step runs at its own position and nowhere else, so an
-      # `if: failure()` dump placed above `typescript live round-trip` is evaluated — and skipped,
-      # nothing having failed yet — before that step ever runs, leaving the TS lane with no dump and
-      # no artifact. Last is the only position that covers both live lanes.
-      - name: the server's own output, when a live suite fails
-        if: failure()
-        run: |
-          set -uo pipefail
-          echo "::group::smoke-step log"
-          cat /tmp/seam-grpc.log 2>/dev/null || echo "(none)"
-          echo "::endgroup::"
-          # `find` must reach pytest's tmp_path, not just its root. Every fixture passes `tmp_path`,
-          # so a per-spawn log lands at /tmp/pytest-of-runner/pytest-N/<testname>0/seam-grpc-N.log —
-          # FOUR levels below /tmp. The `-maxdepth 3` this replaced stopped one short and printed
-          # nothing at all, which is precisely the failure this step exists to prevent.
-          # The roots are deduplicated because `find /tmp /tmp ...` reports every match twice.
-          roots="/tmp"
-          if [ -n "${TMPDIR:-}" ] && [ "${TMPDIR%/}" != "/tmp" ]; then
-            roots="$roots ${TMPDIR%/}"
-          fi
-          # Everything found is ALSO staged under one fixed directory, because the upload step's
-          # `path:` is a static glob and cannot follow $TMPDIR. Staging makes the artifact
-          # independent of where pytest actually put its tmp_path, rather than silently uploading
-          # nothing — the same "the glob quietly stopped matching" failure as the depth bug above.
-          stage=/tmp/seam-live-logs
-          mkdir -p "$stage" 2>/dev/null || true   # guarded, for the reason `cat` is — see below
-          cp /tmp/seam-grpc.log "$stage/smoke.log" 2>/dev/null || true
-          found=0
-          # `-type f` and `|| true`: this step runs while things are already broken, so one
-          # unreadable or vanished match must not abort the loop under `bash -e` and take the
-          # remaining logs — and the warning below — down with it. The `mkdir` above carries the
-          # same guard for the same reason: the commit that added these guards introduced an
-          # unguarded `mkdir`, and with $stage existing as a regular file the whole step exited 1
-          # before printing a single log. Every command in this step must be unable to abort it.
-          for f in $(find $roots -maxdepth 6 -type f -name 'seam-grpc-*.log' 2>/dev/null | head -40); do
-            found=1
-            echo "::group::$f"
-            cat "$f" || true
-            echo "::endgroup::"
-            cp "$f" "$stage/$(printf '%s' "${f#/}" | tr / _)" 2>/dev/null || true
-          done
-          if [ "$found" = 0 ]; then
-            echo "::warning::no per-spawn seam-grpc log found under $roots — either no live fixture" \
-                 "ran, or live_server.py's log_dir no longer lands there"
-          fi
-      - name: keep the live-server logs as an artifact
-        if: failure()
-        uses: actions/upload-artifact@v4
+          # `npm test` with a report. The report's options must stand before the files.
+          ../scripts/run_live_tests.py "typescript live suite" -- node --import tsx --test \
+            --test-reporter=junit --test-reporter-destination=JUNIT_XML tests/*.test.ts
+
+  # ── The vendored spec claims to be VERBATIM; this is the only thing that can check it ─────────
+  # `verify/docs/seam-event.v1.md` is a pinned copy of seam-runtime's spec, and it is what a third
+  # party builds a verifier from when they have no runtime checkout — the whole independence claim.
+  # It went stale three times, and each time a person or a review gate caught it, because no test
+  # in this repo COULD: the proof lives in another repository and has to be fetched.
+  #
+  # This is the only job that reaches out and fetches it. It reads a private repo, so without the key
+  # (a fork PR) it leaves the check out and passes; on main that is a failure. Drift
+  # still blocks the merge. That is the point, and it was a deliberate call: a warning nobody acts
+  # on is how all three stalenesses survived.
+  #
+  # WHEN THIS GOES RED: re-copy the spec whole-file (never cherry-pick — verbatim is the property
+  # being claimed) and update the sha in its header. The failure message spells out the commands.
+  # If the diff changes normative behaviour, the verifier and its tests need the same change too.
+  spec-pin:
+    name: spec pin (the vendored spec is verbatim and current)
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    steps:
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
         with:
-          name: live-server-logs
-          # `warn`, not `ignore`: an empty upload is indistinguishable from a successful one, and a
-          # glob that silently stops matching is how this evidence would disappear again.
-          if-no-files-found: warn
-          retention-days: 14
-          path: |
-            /tmp/seam-grpc.log
-            /tmp/seam-live-logs/**
-            /tmp/**/seam-grpc-*.log
+          persist-credentials: false
+      - name: is the key here?
+        id: key
+        env:
+          HAVE: ${{ secrets.SEAM_BOT_APP_ID != '' && secrets.SEAM_BOT_PRIVATE_KEY != '' }}
+          ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+        run: ./scripts/key_or_skip.sh
+      - uses: actions/setup-python@v5
+        if: steps.key.outputs.have == 'true'
+        with:
+          python-version: "3.11"
+      # Scoped to seam-runtime and nothing else. The App can reach several repos (seam's
+      # golden-gate.yml scopes it to three); this job reads one file, so it asks for one repo.
+      - name: Mint a seam-deps-bot App token, scoped to seam-runtime
+        id: app
+        if: steps.key.outputs.have == 'true'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.SEAM_BOT_APP_ID }}
+          private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
+          owner: zer07labs
+          repositories: seam-runtime
+          permission-contents: read
+      - name: the vendored spec must match seam-runtime, byte for byte
+        if: steps.key.outputs.have == 'true'
+        env:
+          # NOT github.token: seam-runtime is private and the default token is scoped to this repo,
+          # so it would 404 and this gate would fail for a reason unrelated to the spec.
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: python scripts/check_vendored_spec.py --from gh
+
+  golden-local:
+    # Seam golden byte-identity gate, layer 1: this repo's hub-pinned goldens vs the pins in the vendored slice
+    # (contract/golden-manifest.json, a byte copy of the hub's contract/slices/seam-sdk.json). Zero auth, stdlib python.
+    # The hub's golden-gate.yml runs layer 2 (cross-repo). Fails closed on an unchecked copy: scripts/golden_local.sh.
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/golden_local.sh
 
   # The Go/Java/Kotlin crypto shims are standalone (no generated transport) — they need no BUF_TOKEN and
   # run unconditionally, verifying byte-for-byte reproduction of conformance/vectors.json.
@@ -653,60 +657,22 @@ jobs:
       - name: test at the declared MSRV
         run: cd verify && cargo test --locked
 
-  # The credential-free lane: guards that hold on a bare checkout, with no BUF_TOKEN and no
-  # generated code. Everything else that tests Python is gated on `preflight` — so if this lane
-  # ever needed a token, the guards below would vanish in exactly the situations they matter.
-  # ── The vendored spec claims to be VERBATIM; this is the only thing that can check it ─────────
-  # `verify/docs/seam-event.v1.md` is a pinned copy of seam-runtime's spec, and it is what a third
-  # party builds a verifier from when they have no runtime checkout — the whole independence claim.
-  # It went stale three times, and each time a person or a review gate caught it, because no test
-  # in this repo COULD: the proof lives in another repository and has to be fetched.
-  #
-  # This is the only job that reaches out and fetches it. Advisory in `ci-ok` — it reads a private
-  # repo, so it cannot run on a fork PR — but advisory means "may skip, must not fail", so drift
-  # still blocks the merge. That is the point, and it was a deliberate call: a warning nobody acts
-  # on is how all three stalenesses survived.
-  #
-  # WHEN THIS GOES RED: re-copy the spec whole-file (never cherry-pick — verbatim is the property
-  # being claimed) and update the sha in its header. The failure message spells out the commands.
-  # If the diff changes normative behaviour, the verifier and its tests need the same change too.
-  spec-pin:
-    name: spec pin (the vendored spec is verbatim and current)
-    needs: preflight
-    if: needs.preflight.outputs.have_bot_app == 'true'
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 5
-    steps:
-      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      # Scoped to seam-runtime and nothing else. The App can reach several repos (seam's
-      # golden-gate.yml scopes it to three); this job reads one file, so it asks for one repo.
-      - name: Mint a seam-deps-bot App token, scoped to seam-runtime
-        id: app
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ secrets.SEAM_BOT_APP_ID }}
-          private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
-          owner: zer07labs
-          repositories: seam-runtime
-      - name: the vendored spec must match seam-runtime, byte for byte
-        env:
-          # NOT github.token: seam-runtime is private and the default token is scoped to this repo,
-          # so it would 404 and this gate would fail for a reason unrelated to the spec.
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-        run: python scripts/check_vendored_spec.py --from gh
-
   sibling-quotes:
     name: sibling quotes (claims about seam-adapters)
-    needs: preflight
-    if: needs.preflight.outputs.have_bot_app == 'true'
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+        with:
+          persist-credentials: false
+      - name: is the key here?
+        id: key
+        env:
+          HAVE: ${{ secrets.SEAM_BOT_APP_ID != '' && secrets.SEAM_BOT_PRIVATE_KEY != '' }}
+          ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+        run: ./scripts/key_or_skip.sh
       - uses: actions/setup-python@v5
+        if: steps.key.outputs.have == 'true'
         with:
           python-version: "3.11"
       # Scoped to seam-adapters, the sibling `QUOTED` names. `spec-pin` above asks for
@@ -716,23 +682,29 @@ jobs:
       # cannot be widened on one side only.
       - name: Mint a seam-deps-bot App token, scoped to seam-adapters
         id: app
-        uses: actions/create-github-app-token@v2
+        if: steps.key.outputs.have == 'true'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.SEAM_BOT_APP_ID }}
           private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
           owner: zer07labs
           repositories: seam-adapters
+          permission-contents: read
       # This is the ONLY place the sibling half of `QUOTED` is checked in CI. The pytest that owns
       # that table skips those entries — `../seam-adapters` is not checked out here and never will
       # be — so before this job the only mechanism that can catch a claim whose source changes value
       # in place ran on a workstation and nowhere else (seam-sdk#103).
       - name: quoted claims about sibling repos still match their source
+        if: steps.key.outputs.have == 'true'
         env:
           # NOT github.token: seam-adapters is private and the default token is scoped to this
           # repo, so it would 404 — and a 404 here is reported as INFRASTRUCTURE, never as drift.
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: python scripts/check_sibling_quotes.py
 
+  # The credential-free lane: guards that hold on a bare checkout, with no BUF_TOKEN and no
+  # generated code. Everything else that tests Python is gated on `preflight` — so if this lane
+  # ever needed a token, the guards below would vanish in exactly the situations they matter.
   workflow-guards:
     name: guards (no credentials required)
     runs-on: blacksmith-2vcpu-ubuntu-2404
@@ -806,8 +778,8 @@ jobs:
       # a return value. No network and no `uv` needed on any asserted path.
       - name: a crashed co-install probe exits as infrastructure, never as a verdict
         run: python -m pytest scripts/test_framework_coinstall_gate.py -q
-      # The `sibling-quotes` job above needs an App token a fork PR cannot mint, so it is
-      # ADVISORY. These prove its CHECKER against a stubbed `gh` with no credential at all, which
+      # The `sibling-quotes` job needs an App token a fork PR cannot mint, so there it passes without
+      # checking. These prove its CHECKER against a stubbed `gh` with no credential at all, which
       # is what makes that exemption tolerable: a fork PR still proves the logic even though it
       # cannot run the job. Same property `spec-pin` has, for the same reason.
       - name: the sibling-quote checker fires, and cannot pass by checking nothing
@@ -815,6 +787,12 @@ jobs:
 
       # A plain Ed25519 verify accepts one fixed signature over any message from a small-order key; the
       # runtime refuses that key. One helper per language makes the library call, and nothing else may.
+      # The live job in this public log: what it may say, and which token may do what.
+      - name: the live tests show nothing of the server's output
+        run: python -m pytest scripts/test_live_output_gate.py -q
+      - name: every token asks for exactly what it needs
+        run: python -m pytest scripts/test_token_scope_gate.py -q
+
       - name: every Ed25519 check goes through the strict helper
         run: python scripts/check_strict_ed25519.py
       - name: the strict-Ed25519 check fires on a plain verify in every language
@@ -846,13 +824,10 @@ jobs:
   # gated on `preflight`, so a PR where BUF_TOKEN does not resolve skips the SDK's core test jobs
   # and still shows green.
   #
-  # So the gate splits the difference explicitly: REQUIRED jobs must succeed; ADVISORY jobs may
-  # skip but must not fail. Two jobs are advisory, both for the same reason and no other — they
-  # need a secret a fork PR cannot have: `integration` pulls the published seamd image to get a live
-  # seam-grpc, and `spec-pin` reads the private spec it compares against. Both mint a short-lived
-  # seam-deps-bot App token, which a fork run cannot do. Documented decisions, not accidents. Note
-  # what advisory does NOT mean: a job here that RUNS and FAILS still reddens this gate — which is
-  # why spec-pin drift blocks a merge, and why `integration` finally running now carries real teeth.
+  # So the gate splits the difference explicitly: REQUIRED jobs must succeed; ADVISORY jobs may skip on
+  # a pull request but must not fail. On main nothing may skip: main has every key, so a skip there is a
+  # check that silently stopped. `integration` is the only advisory job, because a fork PR has no key to
+  # generate the stubs with.
   ci-ok:
     if: always()
     needs:
@@ -877,14 +852,15 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           # Comma-separated. scripts/test_ci_gate.py asserts this list stays minimal.
-          ADVISORY: integration,spec-pin,sibling-quotes
+          ADVISORY: integration
+          ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
         run: |
           set -euo pipefail
-          bad=$(printf '%s' "$NEEDS" | jq -r --arg adv "$ADVISORY" '
+          bad=$(printf '%s' "$NEEDS" | jq -r --arg adv "$ADVISORY" --arg main "$ON_MAIN" '
             ($adv | split(",")) as $a
             | to_entries[]
             | select(
-                if (.key as $k | $a | index($k))
+                if $main == "false" and (.key as $k | $a | index($k))
                 then (.value.result | . != "success" and . != "skipped")
                 else .value.result != "success"
                 end)
@@ -899,13 +875,3 @@ jobs:
             exit 1
           fi
           echo "all required jobs succeeded"
-
-  golden-local:
-    # Seam golden byte-identity gate, layer 1: this repo's hub-pinned goldens vs the pins in the vendored slice
-    # (contract/golden-manifest.json, a byte copy of the hub's contract/slices/seam-sdk.json). Zero auth, stdlib python.
-    # The hub's golden-gate.yml runs layer 2 (cross-repo). Fails closed on an unchecked copy: scripts/golden_local.sh.
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - run: scripts/golden_local.sh
