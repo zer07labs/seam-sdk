@@ -108,9 +108,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - uses: bufbuild/buf-setup-action@v1
-        with:
-          github_token: ${{ github.token }}
+      # One version, compared with its hash.
+      - name: install buf
+        run: ./scripts/install_buf.sh
       - name: buf login
         env:
           BUF_TOKEN: ${{ secrets.BUF_TOKEN }}
@@ -188,9 +188,9 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: ts/package-lock.json
-      - uses: bufbuild/buf-setup-action@v1
-        with:
-          github_token: ${{ github.token }}
+      # One version, compared with its hash.
+      - name: install buf
+        run: ./scripts/install_buf.sh
       - name: buf login
         env:
           BUF_TOKEN: ${{ secrets.BUF_TOKEN }}
@@ -394,9 +394,9 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: ts/package-lock.json
-      - uses: bufbuild/buf-setup-action@v1
-        with:
-          github_token: ${{ github.token }}
+      # One version, compared with its hash.
+      - name: install buf
+        run: ./scripts/install_buf.sh
       - name: buf login
         env:
           BUF_TOKEN: ${{ secrets.BUF_TOKEN }}

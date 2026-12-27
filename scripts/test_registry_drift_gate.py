@@ -2046,15 +2046,15 @@ def _token_script() -> str:
     )
 
 
-def _run_token_script(dedicated: str | None, cargo: str | None) -> subprocess.CompletedProcess[str]:
+def _run_token_script(partner: str | None, org: str | None) -> subprocess.CompletedProcess[str]:
     # `/usr/bin:/bin` gives the step a real `sed`, `tr` and `python3` — the last of which is what
     # reads the exported variable back. Deliberately NOT the ambient PATH: the step must not be
     # able to reach anything this machine happens to have installed.
     env = {"PATH": "/usr/bin:/bin"}
-    if dedicated is not None:
-        env["CLOUDSMITH_API_KEY"] = dedicated
-    if cargo is not None:
-        env["CARGO_REGISTRIES_ZER07LABS_TOKEN"] = cargo
+    if partner is not None:
+        env["CLOUDSMITH_PARTNER_API_KEY"] = partner
+    if org is not None:
+        env["CLOUDSMITH_API_KEY"] = org
     # Plain `bash -c`, NOT `bash -e`. The step sets its own `set -euo pipefail`; running it under
     # an externally imposed `-e` would hide the removal of that line.
     return subprocess.run(
@@ -2147,25 +2147,25 @@ def test_the_cron_cannot_step_over_the_warn_band() -> None:
 
 
 @pytest.mark.parametrize(
-    ("dedicated", "cargo", "expected"),
+    ("partner", "org", "expected"),
     [
-        ("cs-key", "", "cs-key"),
-        ("", "Bearer cargo-tok", "cargo-tok"),
-        ("", "cargo-tok", "cargo-tok"),
-        ("Bearer cs-key", "", "cs-key"),
-        ("cs-key", "Bearer cargo-tok", "cs-key"),
-        ("Bearer ", "Bearer cargo-tok", "cargo-tok"),
+        ("partner-key", "", "partner-key"),
+        ("", "Bearer org-tok", "org-tok"),
+        ("", "org-tok", "org-tok"),
+        ("Bearer partner-key", "", "partner-key"),
+        ("partner-key", "Bearer org-tok", "partner-key"),
+        ("Bearer ", "Bearer org-tok", "org-tok"),
         # Beyond the ten `scripts/test_yank_gate.py:93-140` covers. `yank.yml` tests the RAW value
         # with `-z`, so a secret that is a single space is not empty: the fallback is never
-        # consulted and a perfectly good Cargo token in scope is discarded. That is a permanent
+        # consulted and a perfectly good second key in scope is discarded. That is a permanent
         # exit 2 whose log says the credential is missing while the repository can see one.
-        ("   ", "Bearer cargo-tok", "cargo-tok"),
-        ("\n", "cargo-tok", "cargo-tok"),
+        ("   ", "Bearer org-tok", "org-tok"),
+        ("\n", "org-tok", "org-tok"),
         # And a usable value with whitespace around it must arrive trimmed rather than being
         # refused or sent malformed. `Bearer` followed by more than one space is the same case:
         # `${TOKEN#Bearer }` eats exactly one and leaves the rest leading the header value.
-        ("  cs-key  ", "", "cs-key"),
-        ("Bearer   cs-key", "", "cs-key"),
+        ("  partner-key  ", "", "partner-key"),
+        ("Bearer   partner-key", "", "partner-key"),
         # The rule the shell's comment promises: `Bearer` is a prefix only when something separates
         # it from the value. Without these two, `s/^Bearer[[:space:]]*//` (zero-or-more) and
         # `s/^Bearer  *//` (literal spaces only) both pass — the first eats six characters off a
@@ -2175,23 +2175,23 @@ def test_the_cron_cannot_step_over_the_warn_band() -> None:
         # A secret pasted from Windows, and one pasted with a stray second line. The second is the
         # one that mattered: `::add-mask::` registers one line, so an unhandled multi-line token
         # printed its tail into the run log as ordinary text.
-        ("cs-key\r", "", "cs-key"),
+        ("partner-key\r", "", "partner-key"),
         # A CR in the MIDDLE, which neither trim can reach — and the only shape that distinguishes
         # `tr -d '\r'` from the trailing-whitespace rule. It matters because the value goes into
         # `X-Api-Key: <token>`, where a bare CR is a header-splitting shape.
         ("cs\rkey", "", "cskey"),
-        ("cs-key\nrubbish", "", "cs-key"),
+        ("partner-key\nrubbish", "", "partner-key"),
     ],
     ids=[
-        "dedicated-only",
-        "cargo-with-bearer",
-        "cargo-without-bearer",
-        "dedicated-with-bearer",
+        "partner-only",
+        "org-with-bearer",
+        "org-without-bearer",
+        "partner-with-bearer",
         "both-set",
-        "prefix-only-dedicated-falls-through",
-        "whitespace-only-dedicated-falls-through",
-        "newline-only-dedicated-falls-through",
-        "dedicated-surrounded-by-whitespace",
+        "prefix-only-partner-falls-through",
+        "whitespace-only-partner-falls-through",
+        "newline-only-partner-falls-through",
+        "partner-surrounded-by-whitespace",
         "bearer-followed-by-several-spaces",
         "bearer-with-no-separator-is-not-a-prefix",
         "bearer-separated-by-a-tab",
@@ -2201,15 +2201,15 @@ def test_the_cron_cannot_step_over_the_warn_band() -> None:
     ],
 )
 def test_the_credential_reaches_the_checker_by_the_name_it_reads(
-    dedicated: str, cargo: str, expected: str
+    partner: str, org: str, expected: str
 ) -> None:
     """The same six shapes `scripts/test_yank_gate.py:93-113` covers, asserted on the export.
 
-    `cargo-with-bearer` is the shape that was broken in `yank.yml`: the org Cargo token carries the
-    prefix, and a token still wearing `Bearer ` arrives as `X-Api-Key: Bearer …` and authenticates
+    `org-with-bearer` is the shape that was broken in `yank.yml`: a token stored with the
+    prefix and a token still wearing `Bearer ` arrives as `X-Api-Key: Bearer …` and authenticates
     as nothing. Here that is not a closed failure — every run exits 2 and the check is dead.
     """
-    p = _run_token_script(dedicated, cargo)
+    p = _run_token_script(partner, org)
     assert p.returncode == 0, f"the step refused a usable credential: {p.stdout}{p.stderr}"
     assert f"RESOLVED=[{expected}]" in p.stdout, (
         f"SEAM_REGISTRY_TOKEN is not {expected!r} — got {p.stdout.strip()!r}. The checker reads "
@@ -2219,7 +2219,7 @@ def test_the_credential_reaches_the_checker_by_the_name_it_reads(
 
 
 @pytest.mark.parametrize(
-    ("dedicated", "cargo"),
+    ("partner", "org"),
     [
         ("", ""),
         (None, None),
@@ -2234,16 +2234,16 @@ def test_the_credential_reaches_the_checker_by_the_name_it_reads(
     ids=[
         "both-empty",
         "both-unset",
-        "cargo-is-only-the-prefix",
-        "dedicated-is-only-the-prefix",
+        "org-is-only-the-prefix",
+        "partner-is-only-the-prefix",
         "both-are-whitespace",
-        "dedicated-is-a-newline",
-        "dedicated-is-prefix-plus-spaces",
-        "cargo-is-prefix-plus-a-tab",
+        "partner-is-a-newline",
+        "partner-is-prefix-plus-spaces",
+        "org-is-prefix-plus-a-tab",
     ],
 )
 def test_a_missing_credential_is_infrastructure_and_exits_2_not_1(
-    dedicated: str | None, cargo: str | None
+    partner: str | None, org: str | None
 ) -> None:
     """**Exit 2, and the digit is the whole point.**
 
@@ -2255,7 +2255,7 @@ def test_a_missing_credential_is_infrastructure_and_exits_2_not_1(
     `both-unset` is the case `set -u` decides: a bare `${VAR#Bearer }` on an absent variable
     aborts the step with bash's own status, not with the refusal.
     """
-    p = _run_token_script(dedicated, cargo)
+    p = _run_token_script(partner, org)
     assert p.returncode == 2, (
         f"an unusable credential exited {p.returncode}, not 2. 1 is the drift verdict; a missing "
         f"secret reported as drift is a wrong answer, not a loud one. Output: {p.stdout}{p.stderr}"
@@ -2827,7 +2827,7 @@ def test_the_secrets_are_actually_wired_into_the_step() -> None:
     # Job-level and step-level are equivalent here; requiring the step's own `env:` would redden
     # on a purely cosmetic move.
     env = {**(_job().get("env") or {}), **(_drift_step().get("env") or {})}
-    for name in ("CLOUDSMITH_API_KEY", "CARGO_REGISTRIES_ZER07LABS_TOKEN"):
+    for name in ("CLOUDSMITH_PARTNER_API_KEY", "CLOUDSMITH_API_KEY"):
         assert name in env, (
             f"the step does not receive {name}. The shell below resolves it correctly and finds "
             f"nothing there, which is a permanent exit 2 with the secret sitting in scope."

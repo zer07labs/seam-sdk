@@ -1315,12 +1315,42 @@ def test_no_job_with_the_publish_key_runs_what_a_build_brings_along() -> None:
         assert "BUF_TOKEN" not in str(jobs[job])
 
 
-def test_twine_and_all_it_needs_are_pinned_by_hash() -> None:
-    text = _code((REPO / "scripts/twine-requirements.txt").read_text())
+@pytest.mark.parametrize("tool", ["twine", "cloudsmith-cli"])
+def test_the_tool_and_all_it_needs_are_pinned_by_hash(tool: str) -> None:
+    text = _code((REPO / f"scripts/{tool}-requirements.txt").read_text())
     entries = re.split(r"\n(?=\S)", text.strip())
-    assert any(e.startswith("twine==") for e in entries)
+    assert any(e.startswith(f"{tool}==") for e in entries)
     for e in entries:
         assert re.fullmatch(r"[a-z0-9-]+==[0-9][0-9a-z.]*( \\\n +--hash=sha256:[0-9a-f]{64})+", e), e
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_buf_is_installed_only_if_it_is_the_expected_file(same: bool, tmp_path: Path) -> None:
+    script = (REPO / "scripts/install_buf.sh").read_text()
+    [sha] = re.findall(r"^SHA256=([0-9a-f]{64})$", script, re.M)
+    script = script.replace(sha, hashlib.sha256(b"buf").hexdigest())
+    curl = tmp_path / "curl"
+    curl.write_text(
+        f"#!/bin/bash\necho \"${{@: -1}}\" > {tmp_path}/asked\n"
+        f'while [ "$1" != -o ]; do shift; done\nprintf {"buf" if same else "other"} > "$2"\n'
+    )
+    curl.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path), "GITHUB_PATH": f"{tmp_path}/path"}
+    r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+    url = r"https://github\.com/bufbuild/buf/releases/download/v\d+\.\d+\.\d+/buf-Linux-x86_64\n"
+    assert re.fullmatch(url, (tmp_path / "asked").read_text())
+    assert (r.returncode == 0) == same and (tmp_path / "path").exists() == same
+    assert [f.name for f in (tmp_path / "buf").iterdir()] == (["buf"] if same else [])
+
+
+def test_every_workflow_installs_buf_that_way() -> None:
+    for path in sorted((REPO / ".github/workflows").glob("*.y*ml")):
+        assert "buf-setup-action" not in path.read_text() and "buf-action" not in path.read_text(), path.name
+        for job, spec in yaml.safe_load(path.read_text())["jobs"].items():
+            runs = [_code(s.get("run", "")) for s in spec.get("steps", [])]
+            uses = [n for n, r in enumerate(runs) if re.search(r"\bbuf |make generate", r)]
+            if uses:
+                assert "./scripts/install_buf.sh" in runs[: uses[0]], f"{path.name}: {job}"
 
 
 def test_what_needs_no_key_is_done_before_either_upload(tmp_path: Path) -> None:
@@ -1647,7 +1677,7 @@ done
         self.last = subprocess.run(["bash", "-ec", script], env=env, cwd=cwd, capture_output=True, text=True)
         return dict(ln.split("=", 1) for ln in out.read_text().splitlines())
 
-    def job(self, read_key: str = "read-key", key: str = KEY, fallback: str = "") -> bool:
+    def job(self, read_key: str = "read-key", key: str = KEY) -> bool:
         address = f"http://127.0.0.1:{self.server.server_port}/"
         check = _step("python", "the files are the ones")
         assert check["env"] == {"SHA256": "${{ needs.python-build.outputs.sha256 }}"}
@@ -1658,11 +1688,9 @@ done
         if self.last.returncode != 0:
             return False
         left = _step("python", "leave out what")
-        both = ("CLOUDSMITH_API_KEY", "CARGO_REGISTRIES_ZER07LABS_TOKEN")
-        assert left["id"] == "left" and left["env"] == {k: f"${{{{ secrets.{k} }}}}" for k in both}
+        assert left["id"] == "left" and left["env"] == {"CLOUDSMITH_API_KEY": "${{ secrets.CLOUDSMITH_API_KEY }}"}
         script = left["run"].replace("python scripts/", f"{sys.executable} {REPO}/scripts/")
-        keys = {"CLOUDSMITH_API_KEY": read_key, "CARGO_REGISTRIES_ZER07LABS_TOKEN": fallback}
-        got = self._run(script, self.root, PACKAGES_API=address, INTERVAL="0", **keys)
+        got = self._run(script, self.root, CLOUDSMITH_API_KEY=read_key, PACKAGES_API=address, INTERVAL="0")
         if self.last.returncode != 0:
             return False
         upload = _step(*UPLOAD_WHEEL)
@@ -1705,11 +1733,6 @@ def test_a_file_that_was_not_checked_is_not_uploaded(case: str, python_job: _Pyt
         (python_job.dist / "seam_sdk-1.2.3-py2-none-any.whl").write_bytes(b"unchecked")
     assert not python_job.job(key="" if case == "no key" else KEY)
     assert python_job.sent() == [] and "Nothing was uploaded" in _said(python_job.last)
-
-
-def test_the_other_read_key_is_used_when_the_first_is_missing(python_job: _Python) -> None:
-    assert python_job.job(read_key="", fallback="Bearer read-key"), _said(python_job.last)
-    assert len(python_job.sent()) == 2
 
 
 def test_files_of_another_release_are_not_taken_for_this_one(python_job: _Python) -> None:

@@ -509,6 +509,8 @@ def _dry_run(
             f"#!/bin/bash\necho stubbed gate\nexit {contract_exit}\n"
         )
         (seed / "scripts/check-contract.sh").chmod(0o755)
+        (seed / "scripts/install_buf.sh").write_text("#!/bin/bash\necho stubbed buf\n")
+        (seed / "scripts/install_buf.sh").chmod(0o755)
         (seed / "scripts/check_vendored_spec.py").write_text("print('stubbed spec pin')\n")
         (seed / "scripts/check_sibling_quotes.py").write_text(f"raise SystemExit({quotes_exit})\n")
         if main_version:
