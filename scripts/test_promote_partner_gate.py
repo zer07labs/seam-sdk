@@ -428,6 +428,8 @@ def test_the_cli_is_pinned_in_both_workflows() -> None:
         [at] = [n for n, r in enumerate(runs) if "pip install" in r]
         assert at < min(n for n, s in enumerate(spec["steps"]) if "secrets." in str(s)), "no key exists yet when pip runs"
         assert "secrets." not in str({k: v for k, v in spec.items() if k != "steps"}), wf.name
+        [checkout] = [s for s in spec["steps"] if "checkout" in s.get("uses", "")]
+        assert checkout["with"]["persist-credentials"] is False, wf.name
     assert "\ncloudsmith-cli==1.11.1 \\\n" in (REPO / "scripts/cloudsmith-cli-requirements.txt").read_text()
 
 

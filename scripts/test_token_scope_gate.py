@@ -168,6 +168,7 @@ def test_a_job_with_a_key_checks_out_with_the_pinned_action_and_shares_no_cache(
         assert "uses" not in spec, f"{where}: a called workflow is not read by this test"
         for step in spec.get("steps", []):
             uses, given = step.get("uses", ""), step.get("with") or {}
+            assert not uses or re.search(r"@[0-9a-f]{40}$", uses), f"{where}: {uses} is not pinned"
             assert not uses.startswith("useblacksmith/"), f"{where}: {uses}"
             if "checkout" in uses:
                 assert uses == CHECKOUT, f"{where}: {uses}"
@@ -180,3 +181,12 @@ def test_a_job_with_a_key_checks_out_with_the_pinned_action_and_shares_no_cache(
             else:
                 assert not [k for k in given if "cache" in k], f"{where}: {uses} has a cache"
             assert not re.match(r"(gradle/|Swatinem/|astral-sh/setup-uv|actions/setup-go)", uses), f"{where}: {uses}"
+
+
+def test_every_job_of_a_release_checks_out_with_the_pinned_action() -> None:
+    """Also the ones without a key: the upload waits for what they say."""
+    for job, spec in _jobs(REPO / ".github/workflows/publish.yml").items():
+        for step in spec["steps"]:
+            if "checkout" in step.get("uses", ""):
+                assert step["uses"] == CHECKOUT, job
+                assert step["with"]["persist-credentials"] is False, job

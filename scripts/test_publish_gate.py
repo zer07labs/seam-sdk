@@ -1332,14 +1332,15 @@ def test_buf_is_installed_only_if_it_is_the_expected_file(same: bool, tmp_path: 
     script = script.replace(sha, hashlib.sha256(b"buf").hexdigest())
     curl = tmp_path / "curl"
     curl.write_text(
-        f"#!/bin/bash\necho \"${{@: -1}}\" > {tmp_path}/asked\n"
+        f"#!/bin/bash\necho \"$*\" > {tmp_path}/asked\n"
         f'while [ "$1" != -o ]; do shift; done\nprintf {"buf" if same else "other"} > "$2"\n'
     )
     curl.chmod(0o755)
     env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path), "GITHUB_PATH": f"{tmp_path}/path"}
     r = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+    flags = f"-sSfL --proto =https --retry 5 --retry-all-errors --max-time 120 -o {tmp_path}/buf/download "
     url = r"https://github\.com/bufbuild/buf/releases/download/v\d+\.\d+\.\d+/buf-Linux-x86_64\n"
-    assert re.fullmatch(url, (tmp_path / "asked").read_text())
+    assert re.fullmatch(re.escape(flags) + url, (tmp_path / "asked").read_text())
     assert (r.returncode == 0) == same and (tmp_path / "path").exists() == same
     assert [f.name for f in (tmp_path / "buf").iterdir()] == (["buf"] if same else [])
     if same:
