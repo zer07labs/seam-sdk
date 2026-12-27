@@ -1,4 +1,4 @@
-//! Runtime-produced entry vectors (plan `plans/verify-a4-parity.md`, Phase 0; seam-sdk#316).
+//! Runtime-produced entry vectors (seam-sdk#316).
 //!
 //! # Provenance
 //!

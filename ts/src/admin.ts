@@ -804,7 +804,7 @@ function streamCursor(positions: Iterable<ChainLocator>): ChainLocator[] {
 }
 
 // ── Enrolment proof-of-possession (#205) ─────────────────────────────────────────────────────────
-// Kept at the end of the file so it shifts no line cited by COMPATIBILITY.md / DECISIONS.md above it.
+// Kept at the end of the file so it shifts no line cited by COMPATIBILITY.md above it.
 
 /** Validate an enrolment proof client-side, refusing early in the SDK's `InvalidArgumentError` style
  * rather than sending what the runtime would refuse. `undefined` stays `undefined` — the field is left

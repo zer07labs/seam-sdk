@@ -45,10 +45,10 @@ DISCUSSING_NOT_CLAIMING = (
     # both found by the whole-feature verification round:
     #
     #   * `retraction` became live ACDP contract vocabulary (P2, tag 11) and now appears in README,
-    #     CHANGELOG, CLAUDE.md, COMPATIBILITY and ASSUMPTIONS — so any paragraph mentioning the
+    #     CHANGELOG, CLAUDE.md and COMPATIBILITY — so any paragraph mentioning the
     #     FIELD exempted itself. Measured: appending "The published verifier detects truncation for
     #     chains of any length." to README's `retraction` paragraph passed 27/27.
-    #   * `plans/cross-repo/README.md` was exempt because it names this very file —
+    #   * one document was exempt because it names this very file —
     #     "test_retracted_claims.py" contains "retracted". The guard was excused by its own filename.
     #
     # Replaced with markers that carry the discussing-not-claiming sense and cannot be a field name.

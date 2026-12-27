@@ -464,7 +464,7 @@ fn an_unmodelled_kind_is_verified_as_a_link_but_disclosed_as_unverified_content(
 
 #[test]
 fn unverified_content_is_disclosed_as_zero_when_every_kind_is_modelled() {
-    // The other half of the vacuity proof (plans/gate-blindness-hardening.md). A counter that goes
+    // The other half of the vacuity proof. A counter that goes
     // non-zero on the right stream is worth nothing until it is shown to stay zero on the wrong one —
     // otherwise it could be counting links, or chained-but-unrecomputed events, or anything.
     //

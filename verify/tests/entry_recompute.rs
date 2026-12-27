@@ -1,4 +1,4 @@
-//! (b′) entry recompute under `--issuer` (plan `plans/verify-a4-parity.md`, Phases 2 and 3; seam-sdk#316):
+//! (b′) entry recompute under `--issuer` (seam-sdk#316):
 //! `AUDIT_ENTRY`, `CHAIN_HEAD_ATTESTATION` and `ERASURE_CERTIFICATE`.
 //!
 //! The oracle is `tests/goldens/entry_domains.jsonl`, written by seam-runtime's own code (provenance in

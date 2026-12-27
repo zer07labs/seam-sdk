@@ -1,4 +1,4 @@
-"""Every `file:line` citation in `COMPATIBILITY.md`, `DECISIONS.md` and `PROGRESS.md` must resolve.
+"""Every `file:line` citation in `COMPATIBILITY.md` must resolve.
 
 `COMPATIBILITY.md` closes by stating its own rule:
 
@@ -24,38 +24,8 @@ Three levels of check, because line numbers rot in three different ways:
    upstream refresh, that presumption is false, and the `VENDORED` rule below now rejects the
    attempt outright (issue #73).
 
-`DECISIONS.md` was brought under the same checks later, and the argument for it is the argument
-against ever scoping a check to the tidiest document. It is a live record a reader trusts exactly as
-much as COMPATIBILITY.md, and it had rotted the same way in three distinct ways at once:
-
-* **A drifted line.** It cited `.github/workflows/ci.yml:289-297` for the zero-Seam-crates gate.
-  COMPATIBILITY.md cited *the same claim in the same file*, and that copy was repaired — by this
-  test — while this one stayed stale, because nothing was reading this document. Both are now
-  anchored, and `cited` is scoped per document precisely so one cannot cover for the other.
-* **Bare paths.** Five citations named sibling-repo files with no repo prefix
-  (`scripts/sdk-digest-parity.sh`, `crates/seam-store/src/lib.rs`, three adapter `pyproject.toml`s).
-  Those are not merely untidy — `scripts/sdk-digest-parity.sh` reads as a local file, this repo has
-  its own `scripts/` directory, and nothing mechanical can tell the two apart. Unresolvable
-  citations are why the rot was invisible.
-* **A citation repointed by hand five times**, as the vendored spec it pointed into was refreshed
-  and its header rewritten. That is the same signal that made the anchored check find its needle
-  rather than pin a line; it just took a second document to notice it applied here too. (It read
-  "three times in one session" until the drift was measured rather than remembered — see `VENDORED`
-  below for the actual history. Understating your own evidence is its own small version of this
-  file's subject.)
-
-`PROGRESS.md` was brought under the same checks later still, for a reason distinct from either
-document above: it is not a reader-facing record, it is what `/implement` reads *instead of
-re-scanning the repo* on a resumed run, so a wrong anchor there misdirects the next run's actions
-rather than merely a reader's understanding. Two citations had drifted 16 and 22 lines
-(`ts/src/client.ts` for `collectiveOutcomeOf`/`submitCommit`), resolving fine under the structural
-check the whole time — the same "resolves but does not say what it claims" failure `DECISIONS.md`
-demonstrated above, now against the document a resumed run trusts most. A third citation
-line-anchored into `ts/gen/seam/api/v1/seam_pb.ts`, a **gitignored, regenerated file**: worse than a
-`VENDORED` anchor, since `VENDORED` at least survives until upstream's next refresh, while a
-generated stub is invalidated by the citing contributor's own next `make generate` and cannot be
-checked at all on a checkout that has never run codegen. The `GENERATED` rule below is `VENDORED`'s
-shape applied to that case.
+Two working logs, `DECISIONS.md` and `PROGRESS.md`, were held to the same checks until they left this
+repository. Comments below still name them where they record how a rule was found.
 """
 
 from __future__ import annotations
@@ -69,33 +39,10 @@ REPO = pathlib.Path(__file__).parents[2]
 
 #: Every document whose `file:line` citations are checked, and the minimum each must carry.
 #:
-#: `DECISIONS.md` was added after a citation in it had to be hand-repointed five times — the same
-#: signal that motivated rewriting the anchored check below to find its needle instead of pinning a
-#: line. It is a live document that a reader trusts exactly as much as
-#: COMPATIBILITY.md, and it had drifted the same way: one citation pointed at a line that had moved
-#: 26 lines, and five more were **bare paths with no repo prefix** (`scripts/sdk-digest-parity.sh`,
-#: which reads as a local file and is seam-runtime's) — unresolvable by anything mechanical, which
-#: is why nothing had noticed.
-#:
 #: The floor per document is a guard-the-guard: a gutted document, or a regex that stopped matching
 #: its format, would otherwise make every check below pass vacuously.
-#:
-#: `PROGRESS.md` was added after Phase 6 of the gate-blindness-hardening plan measured it as the
-#: single most-cited unguarded document in the repo — the previous plan's own Phase 6 divergence
-#: note had flagged the case as "evidence, not tidiness" and left it undone. `PROGRESS.md` is not a
-#: narrative like `COMPATIBILITY.md`/`DECISIONS.md`: it is what `/implement` reads *instead of
-#: re-scanning the repo* on a resumed run, so a wrong anchor there misdirects the next run's
-#: actions, not merely a reader's understanding. Measured rot at the time it was added: two citations
-#: drifted 16 and 22 lines (`ts/src/client.ts` for `collectiveOutcomeOf`/`submitCommit`), and one
-#: line-anchored into a **gitignored, regenerated file** (`ts/gen/...`) — worse than a `VENDORED`
-#: anchor, since it cannot be verified at all on a fresh clone before its first `make generate`. The
-#: floor is 30 against a measured 81 resolved citations at the commit that added it — comfortably
-#: below the true count (the same ~1/3 margin `COMPATIBILITY.md`'s 10-of-27 floor uses), high enough
-#: that gutting the document or breaking `CITATION`'s match shape cannot pass unnoticed.
 DOCS = {
     "COMPATIBILITY.md": 10,
-    "DECISIONS.md": 10,
-    "PROGRESS.md": 30,
 }
 
 #: `path/to/file.ext:12` or `path/to/file.ext:12-34`, inside backticks.
@@ -585,21 +532,6 @@ def test_sibling_citations_skip_cleanly_with_no_sibling_repos_checked_out(
 #: needs no maintenance when unrelated edits shift a file.
 ANCHORED = [
     ("COMPATIBILITY.md", "CHANGELOG.md", "No yank"),
-    # seam-sdk#179. Both citations below claim the cited line records that the OLDER 0.7.39–0.7.43
-    # band was spared. They sat 129–244 lines stale and green, because a bare number resolves
-    # whatever it lands on; the release bot's citation shift preserves a wrong target faithfully.
-    ("DECISIONS.md", "CHANGELOG.md", "**0.7.39–0.7.43 was NOT deleted**"),
-    ("PROGRESS.md", "CHANGELOG.md", "**0.7.39–0.7.43 was NOT deleted**"),
-    # The `--write-manifest` delete-scoping comment. Anchored because this citation was WRONG for two
-    # rounds and no check could tell: it pointed at the FIELD-manifest write, and each time the file
-    # moved the number was faithfully remapped — which preserves a wrong target rather than finding
-    # it. A remap keeps a citation pointing where it already pointed; only an anchor checks that
-    # where it points is where it claims.
-    (
-        "PROGRESS.md",
-        "scripts/check-contract.sh",
-        "# Scoped to the API write, deliberately",
-    ),
     # ── §10 / the 2026-09-04 DECISIONS entries ───────────────────────────────────────────────────
     # Both of these were written WRONG on the first pass and the guard did not notice, because a bare
     # line number resolves whatever it lands on: `ts/src/crypto.ts:270` pointed into an error
@@ -611,7 +543,6 @@ ANCHORED = [
         "ts/src/crypto.ts",
         "function isPlainObject(v: object): boolean {",
     ),
-    ("DECISIONS.md", "go/crypto/crypto.go", 'exp, ok := jsonInt64(rawClaims["exp"])'),
     # `authorize()` is where the aliased digest was actually SIGNED, so this is the citation that
     # carries §10's weight — the exported helper is only how a caller reaches the same code on purpose.
     (
@@ -677,134 +608,8 @@ ANCHORED = [
         "def _uint_slot(name: str, value: int, bits: int) -> int:",
     ),
     ("COMPATIBILITY.md", "python/seam_sdk/crypto.py", "_uint_slot(name, value, bits)"),
-    ("DECISIONS.md", "ts/src/bytes.ts", "must be a number or bigint, not "),
-    ("PROGRESS.md", "ts/src/crypto.ts", "export function recordDigestV4(d: {"),
-    # `record_digest_v4` (was v3) and `_opt_bytes`, cited from PROGRESS.md and DECISIONS.md respectively.
-    # A verification round mutated `PROGRESS.md`'s `python/seam_sdk/crypto.py` citation to line 1 and
-    # the whole suite stayed green — while the TS twin in the *same sentence* was anchored and did go
-    # red. That asymmetry is why these are here: the file had drifted 25 lines and only the guarded
-    # half of the claim noticed.
-    ("PROGRESS.md", "python/seam_sdk/crypto.py", "def record_digest_v4("),
-    (
-        "DECISIONS.md",
-        "python/seam_sdk/crypto.py",
-        "def _opt_bytes(b: bytes | None) -> bytes:",
-    ),
     ("COMPATIBILITY.md", "README.md", "crypto shims + conformance tests only"),
     ("COMPATIBILITY.md", ".github/workflows/ci.yml", "must link NOTHING"),
-    # DECISIONS.md's own load-bearing three. The zero-Seam-crates gate is cited from BOTH
-    # documents and drifted in both — it was repaired in COMPATIBILITY.md and left stale here,
-    # which is exactly the argument for checking every document rather than the tidiest one.
-    ("DECISIONS.md", ".github/workflows/ci.yml", "must link NOTHING"),
-    # The sentence the whole v1-skip decision rests on used to be pinned here, and was repointed
-    # five times as the vendored spec was refreshed. It moved to QUOTED (bottom of this file)
-    # under issue #73 — same needle, same uniqueness assertion, no line number to rot.
-    ("DECISIONS.md", "CHANGELOG.md", "this SDK cannot express its own"),
-    # "No yank" is cited from BOTH documents. It was anchored in COMPATIBILITY.md only — so when
-    # Phase 9's own CHANGELOG entry moved it, COMPATIBILITY.md's copy went red and was repaired
-    # while DECISIONS.md's sat 87 lines stale, passing the in-range check. That is verbatim the
-    # `ci.yml` failure recorded above, repeating because the lesson was written down and not wired.
-    ("DECISIONS.md", "CHANGELOG.md", "No yank"),
-    # The four references in the v1-skip entry. They were written as bare `:N` shorthand continuing
-    # an earlier path, which `CITATION` cannot match — so nothing resolved them and nothing checked
-    # them, and all three of the bare ones had rotted by 5 to 66 lines before Phase 8 repointed
-    # them. Repointing alone would have fixed the instance and left the class: a full path earns
-    # them the range check, and these entries earn them the content check that would have caught
-    # the rot in the first place.
-    #
-    # The protocol pass (#265) deleted the v1 skip and the four tests these anchored; the entry now
-    # cites the two tests that replaced them, and the content check carries over to those.
-    (
-        "DECISIONS.md",
-        "verify/tests/authenticity.rs",
-        "fn a_v1_record_is_refused_as_retired_not_link_verified",
-    ),
-    (
-        "DECISIONS.md",
-        "verify/tests/authenticity.rs",
-        "fn every_retired_schema_version_is_refused_never_skipped",
-    ),
-    # PROGRESS.md's own two rotted anchors, Phase 6 of gate-blindness-hardening (measured at HEAD
-    # before the fix): `collectiveOutcomeOf` had drifted 16 lines (cited `:202`, actually `:218`)
-    # and `submitCommit` had drifted 22 (cited `:654`, which is a `submitObjection` doc comment;
-    # actually `:676`). Both resolved fine under the structural check the whole time — this is the
-    # concrete case for anchoring PROGRESS.md's load-bearing citations rather than only counting
-    # them: "resolves" and "says what it claims" are different properties.
-    ("PROGRESS.md", "ts/src/client.ts", "export function collectiveOutcomeOf"),
-    ("PROGRESS.md", "ts/src/client.ts", "  async submitCommit("),
-    # Added in Phase 4 of consumer-decoders-and-event-surface, because this pair had by then been
-    # wrong TWICE — once before that phase (cited `:601,637` while sitting at 623/659) and once
-    # inside the very commit whose message claimed it had shifted every citation below `:239`.
-    # Both times it was written as a comma-list, `` `ts/src/client.ts:723,759` ``, which matches
-    # CITATION *not at all* (the regex needs the closing backtick straight after the number), so it
-    # was invisible to every check here. It is now two ordinary citations, and anchoring them is what
-    # makes them checkable rather than merely countable: a citation that resolves but cannot be wrong
-    # is the vacuity this file exists against. See the margin note below — this narrowed the tightest
-    # margin in this table, deliberately, and that trade is recorded rather than absorbed.
-    ("PROGRESS.md", "ts/src/client.ts", "  async submitEvaluation("),
-    ("PROGRESS.md", "ts/src/client.ts", "  async submitObjection("),
-    # Added in the round-5 fixes of consumer-decoders-and-event-surface, for the same reason the
-    # four above were: the commit that CLOSED a stale-citation finding broke five of its own. It
-    # added 5 lines of comment to check-contract.sh and 22 to test_field_manifest_gate.py above
-    # these five constructs and repointed only one row, so `:226` landed on a comment, `:266` landed
-    # inside `fields_ts`'s awk body, and `:69` landed on a blank line — all three still "resolved".
-    # These are files this repo edits constantly, which is exactly the case the QUOTED trade-off note
-    # says line anchors are the right mechanism for; what was missing was the anchoring, not the
-    # citation.
-    ("PROGRESS.md", "scripts/check-contract.sh", "fields_python() {"),
-    ("PROGRESS.md", "scripts/check-contract.sh", "fields_ts() {"),
-    ("PROGRESS.md", "scripts/check-contract.sh", "manifest_fields() {"),
-    (
-        "PROGRESS.md",
-        "scripts/check-contract.sh",
-        "# Scoped to seam.api.v1 — and seam.event.v1 is now manifested too",
-    ),
-    ("PROGRESS.md", "python/tests/test_field_manifest_gate.py", "def _run("),
-    # Added in round 7, and the reason is the round-6 fix repeating itself one document over: the
-    # commit that repointed and anchored the five citations above shifted `DECISIONS.md` by +8 lines
-    # and repointed none of the citations INTO it. `PROGRESS.md:87` landed on the yank/no-yank
-    # decision instead of the buf-plugin one, and `:158` on a line of prose instead of the section
-    # heading it calls a "lookup key". Both still resolved. `DECISIONS.md` is a file this repo edits
-    # constantly and every reconcile pass prepends to it, which makes it the highest-drift citation
-    # target in the repo and the one that had no anchors at all.
-    (
-        "PROGRESS.md",
-        "DECISIONS.md",
-        "### Why a floor-pinned install, rather than pinning the buf plugins",
-    ),
-    (
-        "PROGRESS.md",
-        "DECISIONS.md",
-        "## 2026-08-24 — reconcile `plans/record-digest-v3.md`'s ASSUMPTIONS.md (4 entries)",
-    ),
-    # `DECISIONS.md` -> `scripts/check-contract.sh`, the five citations in the field-manifest
-    # decision record. Found by sweeping every citation into a file the round-7 commit changed and
-    # diffing the cited line's content across it. All five were ALREADY stale at `origin/main` —
-    # `:383` was `awk '`, `:262` was `expected_local_lag_age_days() {` — so nothing on this branch
-    # broke them; they had simply never been checked beyond "the line exists". The script has roughly
-    # doubled in length since they were written, which is what makes an unanchored line number into
-    # this file a claim with a shelf life rather than a citation.
-    (
-        "DECISIONS.md",
-        "scripts/check-contract.sh",
-        '_fwant="$(manifest_fields)"',
-    ),
-    ("DECISIONS.md", "scripts/check-contract.sh", "  exit 6"),
-    (
-        "DECISIONS.md",
-        "scripts/check-contract.sh",
-        'fields_python "$PY_GEN" >> "$ftmp"',
-    ),
-    (
-        "DECISIONS.md",
-        "scripts/check-contract.sh",
-        "# against TS is deliberate and is the reason the Python extractor must not read",
-    ),
-    (
-        "DECISIONS.md",
-        "scripts/check-contract.sh",
-        'err "the moment someone DECIDES whether this SDK carries it. Decide first — wire it into the"',
-    ),
 ]
 
 #: How far a citation may sit from the needle's true line and still count. A citation naming a block
@@ -821,17 +626,6 @@ CITATION_SLACK = 3
 #: and that is fine: the candidate set is then both of that row's citations, which is still far
 #: narrower than every citation of the path in the document.
 CLAIM_LINES = {
-    # seam-sdk#179: each document's own claim line about the spared older band.
-    (
-        "DECISIONS.md",
-        "CHANGELOG.md",
-        "**0.7.39–0.7.43 was NOT deleted**",
-    ): "records that the *older*",
-    (
-        "PROGRESS.md",
-        "CHANGELOG.md",
-        "**0.7.39–0.7.43 was NOT deleted**",
-    ): "band was deliberately spared",
     (
         "COMPATIBILITY.md",
         "ts/src/client.ts",
@@ -842,19 +636,6 @@ CLAIM_LINES = {
         "ts/src/crypto.ts",
         "function isPlainObject(v: object): boolean {",
     ): "An enumeration of",
-    (
-        "DECISIONS.md",
-        "go/crypto/crypto.go",
-        'exp, ok := jsonInt64(rawClaims["exp"])',
-    ): "are JSON integers in int64",
-    ("PROGRESS.md", "python/seam_sdk/crypto.py", "def record_digest_v4("): (
-        "`verify/src/verify.rs:648`; the 6a/6b"
-    ),
-    (
-        "DECISIONS.md",
-        "python/seam_sdk/crypto.py",
-        "def _opt_bytes(b: bytes | None) -> bytes:",
-    ): "past-EOF",
     # COMPATIBILITY.md
     # Phase 2's integer-slot guards. COMPATIBILITY.md cites `ts/src/crypto.ts` three times and
     # `python/seam_sdk/crypto.py` three times, so without these the anchors could be satisfied by a
@@ -912,124 +693,6 @@ CLAIM_LINES = {
         ".github/workflows/publish.yml",
         'TWINE_REPOSITORY_URL: "https://python.cloudsmith.io',
     ): "**Python** (`seam-sdk`)",
-    # DECISIONS.md
-    (
-        "DECISIONS.md",
-        ".github/workflows/ci.yml",
-        "must link NOTHING",
-    ): "runs `scripts/check-independence.sh`",
-    (
-        "DECISIONS.md",
-        "CHANGELOG.md",
-        "this SDK cannot express its own",
-    ): "whatever number the runtime's history computes",
-    # Same reversal, from the other citing document. DECISIONS.md's bullet was amended rather than
-    # deleted (the reversal removed its support, not its conclusion), so the citation now sits on
-    # the line quoting what the argument originally said.
-    ("DECISIONS.md", "CHANGELOG.md", "No yank"): "records no-yank for 0.7.13-0.7.19",
-    (
-        "DECISIONS.md",
-        "verify/tests/authenticity.rs",
-        "fn a_v1_record_is_refused_as_retired_not_link_verified",
-    ): "`a_v1_record_is_refused_as_retired_not_link_verified`).",
-    (
-        "DECISIONS.md",
-        "verify/tests/authenticity.rs",
-        "fn every_retired_schema_version_is_refused_never_skipped",
-    ): "`every_retired_schema_version_is_refused_never_skipped`.",
-    # PROGRESS.md — the four Phase 4 anchors.
-    (
-        "PROGRESS.md",
-        "ts/src/client.ts",
-        "export function collectiveOutcomeOf",
-    ): "the TS twin",
-    (
-        "PROGRESS.md",
-        "ts/src/client.ts",
-        "  async submitCommit(",
-    ): "`submit_commit` / `submitCommit`",
-    (
-        "PROGRESS.md",
-        "ts/src/client.ts",
-        "  async submitEvaluation(",
-    ): "`submit_evaluation` / `submit_objection`",
-    (
-        "PROGRESS.md",
-        "ts/src/client.ts",
-        "  async submitObjection(",
-    ): "`submit_evaluation` / `submit_objection`",
-    # PROGRESS.md — the five round-5 anchors. Both paths are cited more than once in the document,
-    # so `test_the_claim_line_map_covers_every_needle_that_needs_it` requires every one of them here.
-    # `fields_python` and `fields_ts` share a claim line on purpose: one repo-map row makes one claim
-    # about both extractors, and it now carries a full citation for each rather than a bare `:248`.
-    (
-        "PROGRESS.md",
-        "scripts/check-contract.sh",
-        "fields_python() {",
-    ): "**Phase 5 did NOT touch them**",
-    (
-        "PROGRESS.md",
-        "scripts/check-contract.sh",
-        "fields_ts() {",
-    ): "**Phase 5 did NOT touch them**",
-    (
-        "PROGRESS.md",
-        "scripts/check-contract.sh",
-        "# Scoped to the API write, deliberately",
-    ): "**Re-targeted:** it pointed at the FIELD-manifest write for two rounds",
-    (
-        "PROGRESS.md",
-        "scripts/check-contract.sh",
-        "manifest_fields() {",
-    ): "its stripper claims every",
-    (
-        "PROGRESS.md",
-        "scripts/check-contract.sh",
-        "# Scoped to seam.api.v1 — and seam.event.v1 is now manifested too",
-    ): "The comment #88 was filed from",
-    (
-        "PROGRESS.md",
-        "python/tests/test_field_manifest_gate.py",
-        "def _run(",
-    ): "the scratch-copy-plus-env-override pattern",
-    # Round 7's two, into the document every reconcile pass prepends to.
-    (
-        "PROGRESS.md",
-        "DECISIONS.md",
-        "### Why a floor-pinned install, rather than pinning the buf plugins",
-    ): "Unpinned remote plugins",
-    (
-        "PROGRESS.md",
-        "DECISIONS.md",
-        "## 2026-08-24 — reconcile `plans/record-digest-v3.md`'s ASSUMPTIONS.md (4 entries)",
-    ): "which are lookup keys that must match",
-    # DECISIONS.md -> check-contract.sh. Three claim lines carry two citations each; the binding
-    # still narrows, because `allc` is every check-contract.sh citation in the document.
-    (
-        "DECISIONS.md",
-        "scripts/check-contract.sh",
-        '_fwant="$(manifest_fields)"',
-    ): "set-compared per language in both directions",
-    (
-        "DECISIONS.md",
-        "scripts/check-contract.sh",
-        "  exit 6",
-    ): "set-compared per language in both directions",
-    (
-        "DECISIONS.md",
-        "scripts/check-contract.sh",
-        'fields_python "$PY_GEN" >> "$ftmp"',
-    ): "with TypeScript as the cross-check",
-    (
-        "DECISIONS.md",
-        "scripts/check-contract.sh",
-        "# against TS is deliberate and is the reason the Python extractor must not read",
-    ): "with TypeScript as the cross-check",
-    (
-        "DECISIONS.md",
-        "scripts/check-contract.sh",
-        'err "the moment someone DECIDES whether this SDK carries it. Decide first — wire it into the"',
-    ): "puts the escape second",
 }
 
 
@@ -1154,9 +817,8 @@ def test_the_anchored_table_is_not_empty() -> None:
     in a file whose stated discipline is a third."""
     # Raise this when anchors are added. Lowering it is the loud, reviewable edit that deleting an
     # anchor is supposed to require — which is the entire purpose of the number.
-    # 46 -> 44 in the protocol pass (#265): the four v1-skip anchors into `authenticity.rs` went with
-    # the tests they named (v1-v3 retired), replaced by two anchors on the tests that superseded them.
-    _COMMITTED_ANCHOR_COUNT = 44
+    # 44 -> 15 when DECISIONS.md and PROGRESS.md left the repository: every COMPATIBILITY.md anchor stayed.
+    _COMMITTED_ANCHOR_COUNT = 15
     assert len(ANCHORED) >= _COMMITTED_ANCHOR_COUNT, (
         f"ANCHORED has shrunk to {len(ANCHORED)}, below the committed {_COMMITTED_ANCHOR_COUNT}; "
         "entries are being deleted"
@@ -1242,13 +904,6 @@ def test_the_load_bearing_citations_still_point_at_the_right_thing(
 #: Uniqueness in the target file is asserted for the same reason `ANCHORED` asserts it, and the same
 #: guidance holds: if a needle stops being unique, LENGTHEN it, do not relax the assertion.
 QUOTED = [
-    # The sentence the whole v1-skip decision rests on. Held in ANCHORED until issue #73; moved here
-    # after its line anchor into the vendored spec had to be repointed five times in six days.
-    (
-        "DECISIONS.md",
-        "verify/docs/seam-event.v1.md",
-        "Every payload **must** carry `ciphertext_digest`",
-    ),
     # Originally COMPATIBILITY.md §2's two sibling-repo rows. Both rotted while their citations stayed green,
     # which is the whole argument for this mechanism over `ANCHORED`:
     #
@@ -1528,8 +1183,6 @@ def test_each_bound_bare_citation_resolves(
 #: number instead is how 156 unchecked references accumulated in the first place.
 UNBOUND_BARE_CEILING = {
     "COMPATIBILITY.md": 0,
-    "DECISIONS.md": 26,
-    "PROGRESS.md": 68,
 }
 
 
@@ -1553,17 +1206,6 @@ def test_the_ceiling_is_not_slack() -> None:
             f"check exists because a ceiling with headroom is a ceiling that permits exactly the "
             f"drift it claims to stop."
         )
-
-
-def test_the_corpus_actually_contains_bare_citations() -> None:
-    """Guard the guard: if `BARE_CITATION` stopped matching, every check above passes vacuously."""
-    total = sum(len(_bind_bare_citations(doc)[0]) for doc in DOCS)
-    assert total >= 50, (
-        f"only {total} bare citations bind across {list(DOCS)}. Either the documents were gutted "
-        f"or `BARE_CITATION`/`_FULL_TOKEN`/`_SUBJECT_CELL` stopped matching the real format — and "
-        f"in that case `test_each_bound_bare_citation_resolves` is parametrized to nothing and is "
-        f"asserting nothing at all."
-    )
 
 
 def test_a_bound_bare_citation_past_eof_is_caught(tmp_path: pathlib.Path) -> None:

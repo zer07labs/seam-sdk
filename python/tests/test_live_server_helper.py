@@ -4,8 +4,7 @@ Every test here builds the state it asserts on — a decoy listener it binds its
 it writes into ``tmp_path``, a port it allocated. **No test reads ``SEAM_GRPC_BIN``**, so none of them
 skips, and none depends on the ambient machine. That is deliberate: the tests that prove the #85 fix
 must not themselves be gated on the lane that was flaky, and a test whose result is decided by the
-environment rather than by the property it names is the specific defect this repo has shipped before
-(see ``plans/gate-blindness-hardening.md``'s post-merge record).
+environment rather than by the property it names is the specific defect this repo has shipped before.
 
 Each test names the old behaviour it would have caught, so a future reader can tell what is being
 prevented rather than merely what is being asserted.

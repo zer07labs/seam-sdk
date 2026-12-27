@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 #: The docs the citation gate reads — keep in step with DOCS in test_compatibility_citations_resolve.py.
-DOCS = ("COMPATIBILITY.md", "DECISIONS.md", "PROGRESS.md")
+DOCS = ("COMPATIBILITY.md",)
 
 CITE = re.compile(r"CHANGELOG\.md:(\d+)(?:-(\d+))?")
 

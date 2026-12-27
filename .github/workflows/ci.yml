@@ -835,6 +835,10 @@ jobs:
       # seam-adapters relies on (seam-sdk#54).
       - name: errors.py is loadable standalone (seam-adapters reads it without installing us)
         run: python -m pytest python/tests/test_errors_is_import_light.py -q
+      # Also runs inside the `python` job; here it needs no credentials, so a fork's pull request is
+      # checked too.
+      - name: no plan files or working logs in this public repository
+        run: python -m pytest python/tests/test_no_plan_files.py -q
 
   # The single check branch protection requires. Requiring the jobs directly does not work here:
   # `integration` is SKIPPED on every PR that cannot reach a live runtime, and a skipped required

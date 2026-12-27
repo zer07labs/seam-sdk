@@ -191,7 +191,7 @@ def test_refusal_unrecorded_on_an_unguarded_call_keeps_the_ticket(h, verb):
 def test_the_retry_of_a_guarded_write_carries_a_new_ticket_and_never_meets_request_replayed(
     h, verb
 ):
-    """The leader's acceptance for the ticket-drop decision (DECISIONS.md 2026-11-27): wrapped in the
+    """What dropping the burned ticket has to achieve: wrapped in the
     opt-in helper, a replay-guarded write refused ``REFUSAL_UNRECORDED`` re-admits, re-signs under the
     NEW ticket, and succeeds — the runtime's seen-proof cache never sees the burned signature twice."""
     wire = _BurningWire(verb)

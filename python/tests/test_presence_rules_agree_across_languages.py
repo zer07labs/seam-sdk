@@ -2,8 +2,8 @@
 
 Nothing regenerates these. They are prose in `python/seam_sdk/_policy.py`,
 `python/seam_sdk/_collective.py`, `ts/src/client.ts` and the two `errors` modules, describing a
-runtime this repository cannot read: `PROGRESS.md`'s clean-room constraint forbids `seam-runtime`'s
-Rust sources, and CI does not check that repository out at all. So a codegen refresh will not fix
+runtime this repository cannot read: `seam-runtime` is
+private, and CI does not check that repository out at all. So a codegen refresh will not fix
 them, and no gate here can check them against the runtime.
 
 What CAN be checked is the failure mode that actually happened. seam-sdk#107 found FOUR stale sites

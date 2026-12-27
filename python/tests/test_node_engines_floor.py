@@ -12,9 +12,9 @@ of one fact, and this test is what keeps them one fact.
 Deliberately a FLOOR and nothing else — there is no upper bound, and adding one would be a fabricated
 constraint. The claim that Node >= 24 corrupts canonical JSON was investigated and refuted: it was a
 harness artifact, Python's `str.splitlines()` splitting a single JSON-lines record in two because it
-treats U+2028/U+2029/U+0085 as line terminators. The TypeScript suite passes on current Node. See
-`DECISIONS.md` for the write-up; this comment exists so nobody re-derives the scare and pins a
-ceiling against a bug that was never there.
+treats U+2028/U+2029/U+0085 as line terminators. The TypeScript suite passes on current Node.
+This comment exists so nobody re-derives the scare and pins a ceiling against a bug that was never
+there.
 """
 
 from __future__ import annotations
@@ -65,7 +65,7 @@ def test_no_upper_bound_is_declared() -> None:
     for forbidden in ("<", "^", "~"):
         assert forbidden not in spec, (
             f"engines.node is {spec!r} — that bounds Node from above. The only reason ever offered "
-            "for a ceiling here was refuted (see DECISIONS.md); pinning one strands consumers on "
+            "for a ceiling here was refuted (module docstring); pinning one strands consumers on "
             "current Node to guard against a bug that does not exist."
         )
 

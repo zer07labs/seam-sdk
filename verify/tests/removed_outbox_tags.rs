@@ -1,7 +1,6 @@
 //! seam-runtime#2821 (1a98cc4e0): `SeamEvent.seq` (tag 3), `tenant_seq` (tag 25) and `chain` (tag 29,
 //! `ChainRef`) are deleted from seam-event.v1 and reserved, as is `EventRedriven.original_seq` (tag 3). An
-//! event's position is `chain_locator` (tag 34); its dedup identity is `event_id` plus `chain_locator`
-//! (verify/DECISIONS.md, "Tag 34 is part of seam-verify's dedup identity").
+//! event's position is `chain_locator` (tag 34); its dedup identity is `event_id` plus `chain_locator`.
 //!
 //! So a reader holds those tags as unknown fields: ignored on both transports and never part of the
 //! canonical identity. A copy that carries one is the same event as a copy that does not. A

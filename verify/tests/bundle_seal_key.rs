@@ -5,8 +5,8 @@
 //! **The fixtures' TCTs were re-minted here, and only they.** `fixtures/evidence-bundle/` is the runtime's
 //! own export (see `tests/bundle.rs`); its TCTs were signed by the issuer key directly, which S-4 refuses
 //! with no backward compatibility. The runtime at #2031 mints `seam-commitment-digest:v6` statements, which
-//! `seam-verify bundle` does not read yet (the v6 bundle lands with the writer wave, DECISIONS.md
-//! 2026-11-22, A-FW2-3), so a fresh export is not an option. Instead each `commitment.json`'s
+//! `seam-verify bundle` does not read yet (the v6 bundle lands with the
+//! writer), so a fresh export is not an option. Instead each `commitment.json`'s
 //! `signed_artifact` was re-minted the way the runtime's own S-4 token differs from its pre-S-4 one
 //! (seam-runtime `S4_COMMITMENT_TCT`): the header, `jti`, `iat`, `exp`, `ver`, `grants` and the statement are
 //! unchanged; `iss`/`sub`/`aud`/`cnf` become the seal key's, and the certificate member is added. The seal

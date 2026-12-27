@@ -6,7 +6,7 @@ every other session. Presence means "this is a selection session", never "the th
 verifier input: the winner a verifier trusts is the one ``verify_selection`` recomputes from the sealed
 ``SelectionRecord``.
 
-The hand-written wrappers return the generated ``SessionStep`` unchanged (DECISIONS 2026-11-21), so these
+The hand-written wrappers return the generated ``SessionStep`` unchanged, so these
 tests pin the wire number (field 8: field 7 is ``decided_value``) and that presence survives the wrappers.
 """
 

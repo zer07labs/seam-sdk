@@ -1,8 +1,7 @@
 # CI cost
 
 This is the record of what seam-sdk's GitHub Actions spend is, and what each cost pass changed.
-Decisions behind it are in `DECISIONS.md` (D-CI-PUSH-MAIN, D-CI-CONCURRENCY, D-CI-RUNNER, D-CI-PATHS);
-the path-filter call is also A-BP8S-2 in `ASSUMPTIONS.md`.
+What was considered and not adopted is at the end.
 
 ## How it is billed
 
@@ -79,11 +78,10 @@ rate halves as estimated. Run 42534222847 (PR #338) against run 42500484461 (mai
 
 ## Considered and not adopted
 
-- **Path filters (D-CI-PATHS).** seam-sdk has no merge queue, so there is no `merge_group` run to filter. On
+- **Path filters.** seam-sdk has no merge queue, so there is no `merge_group` run to filter. On
   `pull_request`, skipping a language's jobs would mean `ci-ok` deciding which skips are legitimate, and
   `publish.yml` / `release-on-runtime.yml` read `ci-ok` by SHA as a full-suite green. A per-path `ci-ok` would
   let a release commit's green mean less than it does now. The PR-event analogue would save about 145 min per
   30 days, about $1 a month after pass 2.
 - **Back to GitHub-hosted runners.** Reverting #279 would make non-publish CI free on this public repo (about
-  $20 a month of non-publish spend before this pass, roughly $12-15 after it, → $0). #279 was an org-level Blacksmith migration, so it is the owner's call,
-  recorded in `DEFERRED.md`.
+  $20 a month of non-publish spend before this pass, roughly $12-15 after it, → $0). #279 was an org-level Blacksmith migration, so it is the owner's call.
