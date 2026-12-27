@@ -206,7 +206,7 @@ def _resolved_script_path(workflow_path: Path, job: str) -> Path:
 
     `"check-independence.sh" in run` alone cannot catch a wrong RELATIVE depth — `ci.yml`'s `verify`
     job has no working-directory default, so it must reach the script as `./scripts/...`, while
-    `publish.yml`'s `publish-verify` job sets `defaults.run.working-directory: verify`, so from
+    `publish.yml`'s `verify-build` job sets `defaults.run.working-directory: verify`, so from
     there it must reach it as `../scripts/...`. Swapping either script's leading `../`/`./` count
     still contains the substring "check-independence.sh" and would still satisfy a bare substring
     check, while dying "No such file or directory" on the actual runner. Resolving the path is the
@@ -245,13 +245,13 @@ def test_ci_yml_invokes_the_script() -> None:
 
 
 def test_publish_yml_invokes_the_script() -> None:
-    step = _step(PUBLISH, "publish-verify")
+    step = _step(PUBLISH, "verify-build")
     assert "check-independence.sh" in str(step.get("run", "")), (
-        f"publish.yml's publish-verify job no longer calls scripts/check-independence.sh: {step}"
+        f"publish.yml's verify-build job no longer calls scripts/check-independence.sh: {step}"
     )
-    resolved = _resolved_script_path(PUBLISH, "publish-verify")
+    resolved = _resolved_script_path(PUBLISH, "verify-build")
     assert resolved == SCRIPT.resolve() and resolved.exists(), (
-        f"publish.yml's publish-verify job's run step resolves to {resolved}, not "
+        f"publish.yml's verify-build job's run step resolves to {resolved}, not "
         f"{SCRIPT.resolve()} — that job's `defaults.run.working-directory` is `verify`, so the "
         f"script must be reached as `../scripts/check-independence.sh`; a bare "
         f"`./scripts/check-independence.sh` there would fail with 'No such file or directory' on "

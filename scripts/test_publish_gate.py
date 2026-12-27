@@ -37,8 +37,10 @@ import tempfile
 import textwrap
 import threading
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import yaml
@@ -324,7 +326,7 @@ def _run_floor_step(root: Path) -> subprocess.CompletedProcess:
     (bin_dir / "python").chmod(0o755)
 
     return subprocess.run(
-        ["bash", "-c", _step("python", "re-derive the dependency floors")["run"]],
+        ["bash", "-c", _step("python-build", "re-derive the dependency floors")["run"]],
         cwd=root,
         env={
             "PATH": f"{bin_dir}:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
@@ -341,7 +343,7 @@ def test_the_floors_are_re_derived_after_generation_and_before_the_wheel_is_buil
 ):
     """Order is the whole mechanism. Re-deriving before `make generate` would measure the
     gencode of a previous run, which is exactly the stale answer `ci.yml` already gives."""
-    names = _step_names("python")
+    names = _step_names("python-build")
     gen = next(i for i, n in enumerate(names) if "generate the transport stubs" in n)
     derive = next(
         i for i, n in enumerate(names) if "re-derive the dependency floors" in n
@@ -451,7 +453,7 @@ def test_stubs_in_the_wrong_place_fail_rather_than_skip_the_guard(
 def _floor_parse_snippet() -> str:
     """Just the `FLOOR=...`/`GRPCIO_FLOOR=...` derivations out of the build step — the part that
     can run without a wheel, a venv, or a network."""
-    run = _step("python", "build (")["run"]
+    run = _step("python-build", "build (")["run"]
     return run[run.index("FLOOR=$(") : run.index("python -m venv /tmp/floorcheck")]
 
 
@@ -519,7 +521,7 @@ def test_no_grpcio_floor_declared_refuses_at_the_grpcio_branch(tmp_path: Path) -
 def test_the_floor_pinned_install_has_no_unconstrained_fallback() -> None:
     """A `|| pip install dist/*.whl` rescue would recreate the exact blind spot: the
     unconstrained resolution always satisfies the gencode/convention, so it can only ever pass."""
-    run = _step("python", "build (")["run"]
+    run = _step("python-build", "build (")["run"]
     tail = run[run.index("FLOOR=$(") :]
     assert 'protobuf==$FLOOR" "grpcio==$GRPCIO_FLOOR" dist/*.whl' in tail, (
         "the floor-pinned install is gone, or grpcio is no longer pinned in the SAME install as "
@@ -1258,10 +1260,11 @@ def test_a_pre_release_is_found_under_pythons_spelling(indexes: Path) -> None:
 
 # ── the key that uploads ──────────────────────────────────────────────────────────────────────
 
-PACK, UPLOAD_NPM = ("npm", "build and check the tarball"), ("npm", "upload the checked tarball")
-BUILD, UPLOAD_WHEEL = ("python", "build ("), ("python", "upload the checked wheel")
+PACK, UPLOAD_NPM = ("npm-build", "build and check the tarball"), ("npm", "upload the checked tarball")
+BUILD, UPLOAD_WHEEL = ("python-build", "build ("), ("python", "upload the checked wheel")
+NPM_UPLOAD = REPO / "scripts/npm_upload.sh"
 UPLOADS = {
-    UPLOAD_NPM: "npm publish --ignore-scripts",
+    UPLOAD_NPM: "./scripts/npm_upload.sh",
     UPLOAD_WHEEL: "twine upload",
     ("publish-verify", "publish to Cloudsmith"): "cargo publish --no-verify",
 }
@@ -1290,10 +1293,177 @@ def test_only_the_steps_that_upload_get_the_key_and_they_build_nothing() -> None
         assert "GITHUB_ENV" not in code
 
 
+def test_no_job_with_the_publish_key_runs_what_a_build_brings_along() -> None:
+    """A runner keeps every secret its job names until the job ends, so the split is between jobs."""
+    jobs = yaml.safe_load(PUBLISH.read_text())["jobs"]
+    held = {job for job, spec in jobs.items() if "CLOUDSMITH_PUBLISH_API_KEY" in str(spec)}
+    assert held == {"npm", "python", "publish-verify"}
+    for job in held:
+        code = "\n".join(_code(s.get("run", "")) for s in jobs[job]["steps"])
+        code += "\n" + _code(NPM_UPLOAD.read_text()) if job == "npm" else ""
+        installs = [ln for ln in code.splitlines() if re.search(r"\b(install|download)\b", ln)]
+        if job == "python":
+            [line] = installs
+            steps = jobs[job]["steps"]
+            [at] = [n for n, s in enumerate(steps) if line in s.get("run", "")]
+            assert at < min(n for n, s in enumerate(steps) if "secrets." in str(s)), "no key exists yet when pip runs"
+            assert "--require-hashes --only-binary :all: -r scripts/twine-requirements.txt" in line
+        else:
+            assert installs == []
+        for word in ("npm ci", "npm run", "npx", "npm pack", "-m build", "cargo test", "cargo build", "make ", "buf "):
+            assert word not in code, f"{word.strip()} in {job}, which has the key"
+        assert "BUF_TOKEN" not in str(jobs[job])
+
+
+def test_twine_and_all_it_needs_are_pinned_by_hash() -> None:
+    text = _code((REPO / "scripts/twine-requirements.txt").read_text())
+    entries = re.split(r"\n(?=\S)", text.strip())
+    assert any(e.startswith("twine==") for e in entries)
+    for e in entries:
+        assert re.fullmatch(r"[a-z0-9-]+==[0-9][0-9a-z.]*( \\\n +--hash=sha256:[0-9a-f]{64})+", e), e
+
+
+def test_what_needs_no_key_is_done_before_either_upload(tmp_path: Path) -> None:
+    ready = yaml.safe_load(PUBLISH.read_text())["jobs"]["upload-ready"]
+    assert "secrets." not in str(ready) and ready["needs"] == ["npm-build", "python-build"]
+    install = _step("python", "install twine by hash")["run"].strip()
+    assert _step("upload-ready", "twine installs")["run"].strip().startswith(install)
+    for name, content in (("packed", b"npm"), ("dist", b"wheel")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "file").write_bytes(content)
+    check = _step("upload-ready", "both are the files")
+    assert check["env"] == {
+        "NPM": "${{ needs.npm-build.outputs.sha256 }}",
+        "PYTHON": "${{ needs.python-build.outputs.sha256 }}",
+    }
+    right = {"NPM": _set_hash(tmp_path / "packed"), "PYTHON": _set_hash(tmp_path / "dist")}
+    for wrong in ("", "NPM", "PYTHON"):
+        env = {"PATH": os.environ["PATH"], **right, **({wrong: "0" * 64} if wrong else {})}
+        script = check["run"].replace("/tmp/", f"{tmp_path}/")
+        r = subprocess.run(["bash", "-ec", script], env=env, capture_output=True, text=True)
+        assert (r.returncode != 0) == bool(wrong), _said(r)
+
+
+def _set_hash(folder: Path) -> str:
+    run = subprocess.run("sha256sum ./* | sha256sum", shell=True, cwd=folder, capture_output=True, text=True, check=True)
+    return run.stdout.split()[0]
+
+
+def test_every_step_that_installs_packages_to_build_runs_in_the_container() -> None:
+    """On the runner itself a build job runs our own scripts and the pinned actions, and nothing else."""
+    for job, image, count in (("npm-build", "node", 1), ("python-build", "python", 2)):
+        inside = [s for s in _steps(job) if "in_container.sh" in s.get("shell", "")]
+        assert len(inside) == count
+        for s in inside:
+            up = "../" if "working-directory" in s else ""
+            assert s["shell"] == f"bash {up}scripts/in_container.sh {image} {{0}}"
+            assert "env" not in s
+        for s in _steps(job):
+            if "run" in s and s not in inside:
+                assert "shell" not in s
+                for word in ("npm ", "node ", "pip ", "python ", "/out"):
+                    assert word not in _code(s["run"]), f"{word.strip()} on the runner in {job}: {s['name']}"
+
+
+def test_what_the_container_is_given(tmp_path: Path) -> None:
+    repo, bin_dir, temp = tmp_path / "repo", tmp_path / "bin", tmp_path / "temp"
+    for d in (repo / "scripts", repo / "ts", bin_dir, temp):
+        d.mkdir(parents=True)
+    shutil.copy(REPO / "scripts/in_container.sh", repo / "scripts")
+    (repo / "ts/source.ts").write_text("x")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x")
+    (repo / "ts/generated.ts").write_text("not in git, but part of the sources")
+    (bin_dir / "docker").write_text(f"#!/bin/bash\nprintf '%s\\n' \"$@\" > {tmp_path}/got\nexit 7\n")
+    (bin_dir / "docker").chmod(0o755)
+    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "RUNNER_TEMP": str(temp), "HOME": str(tmp_path)}
+    env |= {"BUF_TOKEN": KEY, "ACTIONS_RUNTIME_TOKEN": KEY}
+    command = ["bash", "../scripts/in_container.sh", "node", "/runner/step"]
+    r = subprocess.run(command, env=env, cwd=repo / "ts", capture_output=True, text=True)
+    assert r.returncode == 7, "the step's own exit code: " + _said(r)
+    got = (tmp_path / "got").read_text().splitlines()
+    assert KEY not in "\n".join(got) and "docker.sock" not in "\n".join(got) and "--privileged" not in got
+    [copy] = temp.glob("copy.*")
+    pairs = list(zip(got, got[1:], strict=False))
+    epoch = _git(repo, "log", "-1", "--format=%ct").strip()
+    assert [b for a, b in pairs if a == "-v"] == [f"{copy}:/work", f"{temp}/out:/out", "/runner/step:/step.sh:ro"]
+    assert [b for a, b in pairs[:-2] if a == "-e"] == [
+        "HOME=/tmp", "CI=true", "GITHUB_WORKSPACE=/work", f"SOURCE_DATE_EPOCH={epoch}",
+    ]
+    assert ("--cap-drop", "ALL") in pairs and ("--security-opt", "no-new-privileges") in pairs
+    assert ("-w", "/work/ts") in pairs and ("--user", f"{os.getuid()}:{os.getgid()}") in pairs
+    assert got[-3:] == ["bash", "-e", "/step.sh"]
+    assert re.fullmatch(r"node:20-slim@sha256:[0-9a-f]{64}", got[-4])
+    assert (copy / "ts/generated.ts").exists() and not (copy / ".git").exists()
+
+
+@pytest.mark.parametrize("case", ["right", "missing", "one more", "hidden", "a link", "a folder", "too large"])
+def test_only_the_expected_files_are_taken_from_the_container(case: str, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "a.whl").write_bytes(b"wheel")
+    if case != "missing":
+        (out / "b.tar.gz").write_bytes(b"sdist" if case != "too large" else b"x" * 5_000_001)
+    if case in ("one more", "hidden"):
+        (out / (".npmrc" if case == "hidden" else "c")).write_bytes(b"x")
+    if case in ("a link", "a folder"):
+        (out / "b.tar.gz").unlink()
+        (out / "b.tar.gz").symlink_to("/etc/hosts") if case == "a link" else (out / "b.tar.gz").mkdir()
+    output = tmp_path / "output"
+    env = {"PATH": os.environ["PATH"], "RUNNER_TEMP": str(tmp_path), "GITHUB_OUTPUT": str(output)}
+    command = [str(REPO / "scripts/take_built.sh"), str(tmp_path / "taken"), "a.whl", "b.tar.gz"]
+    r = subprocess.run(command, env=env, capture_output=True, text=True)
+    if case != "right":
+        assert r.returncode != 0 and not output.exists() and "Nothing was handed over" in r.stdout
+        return
+    assert r.returncode == 0, _said(r)
+    assert {f.name: f.read_bytes() for f in (tmp_path / "taken").iterdir()} == {"a.whl": b"wheel", "b.tar.gz": b"sdist"}
+    assert output.read_text() == f"sha256={_set_hash(tmp_path / 'taken')}\n"
+
+
+@pytest.mark.parametrize(("tag", "python"), [("1.2.3", "1.2.3"), ("1.3.0-rc.1", "1.3.0rc1")])
+def test_the_files_are_taken_by_the_tags_version(tag: str, python: str, tmp_path: Path) -> None:
+    (tmp_path / "scripts").mkdir()
+    take = tmp_path / "scripts/take_built.sh"
+    take.write_text(f'#!/bin/bash\necho "$*" >> {tmp_path}/took\n')
+    take.chmod(0o755)
+    env = {"PATH": os.environ["PATH"], "GITHUB_REF_NAME": f"v{tag}"}
+    for job, step in (("npm-build", "take the tarball"), ("python-build", "take the wheel")):
+        subprocess.run(["bash", "-ec", _step(job, step)["run"]], env=env, cwd=tmp_path, check=True)
+    assert (tmp_path / "took").read_text().splitlines() == [
+        f"/tmp/packed zer07labs-seam-sdk-{tag}.tgz",
+        f"/tmp/dist seam_sdk-{python}-py3-none-any.whl seam_sdk-{python}.tar.gz",
+    ]
+
+
+def test_the_verifier_jobs_use_one_fixed_toolchain() -> None:
+    used = [s["with"]["toolchain"] for j in ("verify-build", "publish-verify") for s in _steps(j) if "rust-toolchain@" in s.get("uses", "")]
+    assert len(used) == 2 and used[0] == used[1] and re.fullmatch(r"1\.\d+\.\d+", used[0])
+
+
+def test_what_was_built_is_handed_over_by_exact_key_and_hash() -> None:
+    jobs = yaml.safe_load(PUBLISH.read_text())["jobs"]
+    for build, upload in (("npm-build", "npm"), ("python-build", "python")):
+        save, looked_up = (s["with"] for s in jobs[build]["steps"][-2:])
+        assert looked_up == {**save, "lookup-only": True, "fail-on-cache-miss": True}
+        assert "github.run_id" in save["key"] and "github.run_attempt" in save["key"]
+        assert jobs[build]["outputs"]["key"] == save["key"]
+        [restore] = [s["with"] for s in jobs[upload]["steps"] if "/cache/restore@" in s.get("uses", "")]
+        key = f"${{{{ needs.{build}.outputs.key }}}}"
+        assert restore == {"path": save["path"], "key": key, "fail-on-cache-miss": True}
+        assert jobs[upload]["needs"] == ["npm-build", "python-build", "upload-ready"]
+        assert jobs[build]["needs"] == ["version-check", "ci-green"]
+        ready = [s["with"] for s in jobs["upload-ready"]["steps"] if "/cache/restore@" in s.get("uses", "")]
+        assert restore in ready
+        for job in (build, "upload-ready", upload):  # one cache store: GitHub's
+            assert jobs[job]["runs-on"] == "ubuntu-24.04" and "blacksmith" not in str(jobs[job]).lower()
+
+
 def test_every_job_that_has_a_secret_uses_pinned_actions_and_keeps_no_credential() -> None:
     jobs = yaml.safe_load(PUBLISH.read_text())["jobs"]
     held = {job: spec for job, spec in jobs.items() if "secrets." in str(spec)}
-    assert {"npm", "python", "publish-verify", "registry-fetch", "promote-partner"} == set(held)
+    assert {"npm-build", "python-build", "npm", "python", "publish-verify", "registry-fetch", "promote-partner"} == set(held)
     for job, spec in held.items():
         for step in spec["steps"]:
             if "uses" in step:
@@ -1302,16 +1472,35 @@ def test_every_job_that_has_a_secret_uses_pinned_actions_and_keeps_no_credential
                 assert step["with"]["persist-credentials"] is False, job
 
 
-def test_the_verifier_is_built_from_its_package_before_the_step_with_the_key() -> None:
-    names = [s.get("run") for s in _steps("publish-verify")]
-    assert names[-2] == "cargo package --locked" and "cargo publish" in names[-1]
-
-
 def test_the_files_that_are_uploaded_are_the_ones_that_were_checked() -> None:
-    for (built, done), step in (((PACK, "pack"), UPLOAD_NPM), ((BUILD, "build"), UPLOAD_WHEEL)):
+    jobs = yaml.safe_load(PUBLISH.read_text())["jobs"]
+    package = ("verify-build", "cargo package")
+    again = ("publish-verify", "pack it again")
+    npm, wheel = ("npm-build", "take the tarball"), ("python-build", "take the wheel")
+    for built, done, step in ((npm, "pack", UPLOAD_NPM), (wheel, "build", UPLOAD_WHEEL), (package, "package", again)):
         assert _step(*built)["id"] == done
-        assert _step(*step)["env"]["SHA256"] == f"${{{{ steps.{done}.outputs.sha256 }}}}"
-        assert _step(*built)["run"].rstrip().endswith('echo "sha256=${SHA%% *}" >> "$GITHUB_OUTPUT"')
+        assert jobs[built[0]]["outputs"]["sha256"] == f"${{{{ steps.{done}.outputs.sha256 }}}}"
+        assert _step(*step)["env"]["SHA256"] == f"${{{{ needs.{built[0]}.outputs.sha256 }}}}"
+        ends = 'echo "sha256=${SHA%% *}" >> "$GITHUB_OUTPUT"' if done == "package" else ""
+        assert _step(*built)["run"].rstrip().endswith(ends)
+        assert ends or "./scripts/take_built.sh /tmp/" in _step(*built)["run"]
+    assert "cargo package --locked\n" in _step(*package)["run"]
+    assert jobs["publish-verify"]["needs"] == ["verify-build"]
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_the_verifier_is_packed_again_and_compared(same: bool, tmp_path: Path) -> None:
+    cargo = tmp_path / "cargo"
+    cargo.write_text(
+        f'#!/bin/bash\necho "$*" >> {tmp_path}/ran\nmkdir -p target/package\nprintf crate > target/package/v.crate\n'
+    )
+    cargo.chmod(0o755)
+    sha = hashlib.sha256(b"crate" if same else b"another").hexdigest()
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "SHA256": sha}
+    script = _step("publish-verify", "pack it again")["run"]
+    r = subprocess.run(["bash", "-c", script], env=env, cwd=tmp_path, capture_output=True, text=True)
+    assert (tmp_path / "ran").read_text() == "package --no-verify --locked\n"
+    assert (r.returncode == 0) == same and ("Nothing was uploaded" in r.stdout) != same
 
 
 class _TakesNpm(http.server.BaseHTTPRequestHandler):
@@ -1359,10 +1548,11 @@ def test_the_npm_upload_sends_the_checked_tarball_under_the_right_tag(
         pack = ["npm", "pack", "--silent", "--ignore-scripts", "--pack-destination", str(tmp_path / "packed")]
         subprocess.run(pack, cwd=src, check=True, capture_output=True)
         [tarball] = (tmp_path / "packed").iterdir()
-        checked = tarball.read_bytes()
+        checked, sha = tarball.read_bytes(), _set_hash(tmp_path / "packed")
         if case == "changed":
             tarball.write_bytes(checked + b"x")
-        script = _step(*UPLOAD_NPM)["run"]
+        assert _step(*UPLOAD_NPM)["run"] == "./scripts/npm_upload.sh /tmp/packed"
+        script = NPM_UPLOAD.read_text()
         for old, new in (
             ("https://npm.cloudsmith.io/zer07labs/internal", f"http://{address}"),
             ("npm.cloudsmith.io/zer07labs/internal", address),
@@ -1374,10 +1564,11 @@ def test_the_npm_upload_sends_the_checked_tarball_under_the_right_tag(
             "PATH": os.environ["PATH"],
             "HOME": str(tmp_path),
             "GITHUB_REF_NAME": f"v{version}",
-            "SHA256": hashlib.sha256(checked).hexdigest(),
+            "SHA256": sha,
             "CLOUDSMITH_API_KEY": "" if case == "no key" else KEY,
         }
-        r = subprocess.run(["bash", "-c", script], env=env, cwd=tmp_path, capture_output=True, text=True)
+        run = ["bash", "-c", script, "npm_upload.sh", str(tmp_path / "packed")]
+        r = subprocess.run(run, env=env, cwd=tmp_path, capture_output=True, text=True)
         registry.shutdown()
     if case != "right":
         assert r.returncode != 0 and registry.taken == [] and "Nothing was uploaded" in r.stdout  # type: ignore[attr-defined]
@@ -1392,37 +1583,203 @@ def test_the_npm_upload_sends_the_checked_tarball_under_the_right_tag(
     assert KEY not in _said(r) and _files_with_the_key(tmp_path) == []
 
 
-@pytest.mark.parametrize("case", ["right", "changed", "one more file", "no key"])
-def test_the_wheel_upload_sends_the_checked_files(case: str, tmp_path: Path) -> None:
-    dist, bin_dir = tmp_path / "dist", tmp_path / "bin"
-    dist.mkdir()
-    bin_dir.mkdir()
-    (dist / "a.whl").write_bytes(b"wheel")
-    (dist / "b.tar.gz").write_bytes(b"sdist")
-    twine = bin_dir / "twine"
-    twine.write_text(f'#!/bin/bash\necho "$TWINE_USERNAME $TWINE_PASSWORD $*" > {tmp_path}/twine-got\n')
-    twine.chmod(0o755)
-    build = _step(*BUILD)["run"]
-    hash_lines = "\n".join(ln for ln in build.splitlines() if ln.startswith(("SHA=", 'echo "sha256=')))
-    out = tmp_path / "out"
-    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(out)}
-    subprocess.run(["bash", "-c", hash_lines], env=env, cwd=tmp_path, check=True)
+class _Packages(http.server.BaseHTTPRequestHandler):
+    """Cloudsmith's package list: `server.has` is [(filename, sha256)], `server.answers` what to say first: a code
+    or a body. A 302 leads to an address that must never be asked."""
+
+    def do_GET(self) -> None:
+        server: Any = self.server
+        query = parse_qs(urlsplit(self.path).query)["query"][0]
+        server.asked.append(query)
+        code, said = 200, None
+        if self.path.startswith("/elsewhere"):
+            server.led_away.append(self.headers.get("X-Api-Key"))
+        elif server.answers:
+            code = server.answers.pop(0)
+            if not isinstance(code, int):
+                code, said = 200, code
+        if self.headers.get("X-Api-Key") != "read-key":
+            code = 401
+        rows = [{"filename": name, "checksum_sha256": sha} for name, sha in server.has]
+        body = json.dumps(rows if said is None else said).encode() if code == 200 else b"{}"
+        self.send_response(code)
+        if code == 302:
+            self.send_header("Location", f"http://127.0.0.1:{server.server_port}/elsewhere?query=x")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: object) -> None: ...
+
+
+WHEEL, SDIST = "seam_sdk-1.2.3-py3-none-any.whl", "seam_sdk-1.2.3.tar.gz"
+
+
+class _Python:
+    """The python job's two last steps, run as the runner does, with a twine that adds to the package list."""
+
+    def __init__(self, root: Path, server: Any) -> None:
+        self.root, self.server, self.dist = root, server, root / "dist"
+        server.has, server.answers, server.asked, server.led_away = [], [], [], []
+        (root / "python/dist").mkdir(parents=True)
+        (root / "python/dist" / WHEEL).write_bytes(b"wheel")
+        (root / "python/dist" / SDIST).write_bytes(b"sdist")
+        twine = root / "twine/bin/twine"
+        twine.parent.mkdir(parents=True)
+        twine.write_text(
+            f"""#!/bin/bash
+echo "$TWINE_USERNAME $TWINE_PASSWORD" >> {root}/login
+for f in "${{@:5}}"; do
+  [ -e {root}/stop-before-sdist ] && [[ "$f" == *.tar.gz ]] && exit 1
+  echo "$(basename "$f") $(sha256sum < "$f" | cut -d' ' -f1) ${{*:1:4}}" >> {root}/sent
+done
+"""
+        )
+        twine.chmod(0o755)
+        shutil.move(root / "python/dist", self.dist)
+        self.checked = _set_hash(self.dist)
+
+    def _run(self, script: str, cwd: Path, **env: str) -> dict[str, str]:
+        out = self.root / "output"
+        out.write_text("")
+        env = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(out), **env}
+        script = script.replace("/tmp/", f"{self.root}/")
+        self.last = subprocess.run(["bash", "-ec", script], env=env, cwd=cwd, capture_output=True, text=True)
+        return dict(ln.split("=", 1) for ln in out.read_text().splitlines())
+
+    def job(self, read_key: str = "read-key", key: str = KEY, fallback: str = "") -> bool:
+        address = f"http://127.0.0.1:{self.server.server_port}/"
+        check = _step("python", "the files are the ones")
+        assert check["env"] == {"SHA256": "${{ needs.python-build.outputs.sha256 }}"}
+        names = _step_names("python")
+        order = [_step("python", n)["name"] for n in ("the files are the ones", "leave out what", "upload the checked")]
+        assert [n for n in names if n in order] == order
+        self._run(check["run"], self.root, SHA256=self.checked)
+        if self.last.returncode != 0:
+            return False
+        left = _step("python", "leave out what")
+        both = ("CLOUDSMITH_API_KEY", "CARGO_REGISTRIES_ZER07LABS_TOKEN")
+        assert left["id"] == "left" and left["env"] == {k: f"${{{{ secrets.{k} }}}}" for k in both}
+        script = left["run"].replace("python scripts/", f"{sys.executable} {REPO}/scripts/")
+        keys = {"CLOUDSMITH_API_KEY": read_key, "CARGO_REGISTRIES_ZER07LABS_TOKEN": fallback}
+        got = self._run(script, self.root, PACKAGES_API=address, INTERVAL="0", **keys)
+        if self.last.returncode != 0:
+            return False
+        upload = _step(*UPLOAD_WHEEL)
+        assert upload["if"] == "steps.left.outputs.files != ''"
+        assert upload["env"]["FILES"] == "${{ steps.left.outputs.files }}"
+        if got["files"]:
+            self._run(upload["run"], self.root, CLOUDSMITH_API_KEY=key, SHA256=self.checked, FILES=got["files"])
+        for name, sha, *_ in self.sent():
+            if (name, sha) not in self.server.has:
+                self.server.has.append((name, sha))
+        return self.last.returncode == 0
+
+    def sent(self) -> list[list[str]]:
+        file = self.root / "sent"
+        return [ln.split(" ", 2) for ln in file.read_text().splitlines()] if file.exists() else []
+
+
+@pytest.fixture
+def python_job(tmp_path: Path) -> Iterator[_Python]:
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Packages) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield _Python(tmp_path, server)
+        server.shutdown()
+
+
+def test_the_wheel_upload_sends_the_checked_files(python_job: _Python) -> None:
+    assert python_job.job(), _said(python_job.last)
+    how = "upload --non-interactive --repository-url https://python.cloudsmith.io/zer07labs/internal/"
+    shas = [hashlib.sha256(b).hexdigest() for b in (b"wheel", b"sdist")]
+    assert python_job.sent() == [[WHEEL, shas[0], how], [SDIST, shas[1], how]]
+    assert (python_job.root / "login").read_text() == f"token {KEY}\n"
+    assert python_job.server.asked == ["name:^seam-sdk$ AND version:^1.2.3$ AND format:python"]
+
+
+@pytest.mark.parametrize("case", ["changed", "one more file", "no key"])
+def test_a_file_that_was_not_checked_is_not_uploaded(case: str, python_job: _Python) -> None:
     if case == "changed":
-        (dist / "a.whl").write_bytes(b"another")
+        (python_job.dist / WHEEL).write_bytes(b"another")
     if case == "one more file":
-        (dist / "c.whl").write_bytes(b"unchecked")
-    env["SHA256"] = out.read_text().strip().removeprefix("sha256=")
-    env["CLOUDSMITH_API_KEY"] = "" if case == "no key" else KEY
+        (python_job.dist / "seam_sdk-1.2.3-py2-none-any.whl").write_bytes(b"unchecked")
+    assert not python_job.job(key="" if case == "no key" else KEY)
+    assert python_job.sent() == [] and "Nothing was uploaded" in _said(python_job.last)
+
+
+def test_the_other_read_key_is_used_when_the_first_is_missing(python_job: _Python) -> None:
+    assert python_job.job(read_key="", fallback="Bearer read-key"), _said(python_job.last)
+    assert len(python_job.sent()) == 2
+
+
+def test_files_of_another_release_are_not_taken_for_this_one(python_job: _Python) -> None:
+    """Both are in Cloudsmith already, so without the check this would pass and upload nothing."""
+    for f in list(python_job.dist.iterdir()):
+        f.rename(f.with_name(f.name.replace("1.2.3", "1.2.2")))
+    python_job.server.has = [
+        (f.name, hashlib.sha256(f.read_bytes()).hexdigest()) for f in python_job.dist.iterdir()
+    ]
+    assert not python_job.job() and python_job.server.asked == []
+    assert "not the files that python-build checked" in _said(python_job.last)
+
+
+@pytest.mark.parametrize("case", ["changed", "no key"])
+def test_the_step_with_the_key_checks_the_files_itself(case: str, python_job: _Python) -> None:
+    if case == "changed":
+        (python_job.dist / WHEEL).write_bytes(b"another")
+    files = f"{python_job.dist / WHEEL} {python_job.dist / SDIST}"
+    key = "" if case == "no key" else KEY
     script = _step(*UPLOAD_WHEEL)["run"]
-    r = subprocess.run(["bash", "-c", script], env=env, cwd=tmp_path, capture_output=True, text=True)
-    got = tmp_path / "twine-got"
-    if case != "right":
-        assert r.returncode != 0 and not got.exists() and "Nothing was uploaded" in r.stdout
-        return
-    assert r.returncode == 0, _said(r)
-    url = "https://python.cloudsmith.io/zer07labs/internal/"
-    upload = f"upload --non-interactive --repository-url {url} dist/a.whl dist/b.tar.gz"
-    assert got.read_text().split("\n")[0] == f"token {KEY} {upload}"
+    python_job._run(script, python_job.root, CLOUDSMITH_API_KEY=key, SHA256=python_job.checked, FILES=files)
+    assert python_job.last.returncode != 0 and python_job.sent() == []
+    assert "Nothing was uploaded" in _said(python_job.last)
+
+
+def test_an_upload_that_stopped_halfway_is_finished_by_the_second_run(python_job: _Python) -> None:
+    stop = python_job.root / "stop-before-sdist"
+    stop.touch()
+    assert not python_job.job()
+    assert [name for name, *_ in python_job.sent()] == [WHEEL]
+    stop.unlink()
+    assert python_job.job(), _said(python_job.last)
+    assert [name for name, *_ in python_job.sent()] == [WHEEL, SDIST], "each file once"
+    # and a third run has nothing to do
+    assert python_job.job() and len(python_job.sent()) == 2
+
+
+def test_a_file_that_is_there_with_other_content_is_a_refusal(python_job: _Python) -> None:
+    python_job.server.has = [(WHEEL, "0" * 64)]
+    assert not python_job.job() and python_job.sent() == []
+    assert f"Cloudsmith has another {WHEEL}" in _said(python_job.last)
+
+
+def test_a_file_cloudsmith_is_still_reading_is_waited_for(python_job: _Python) -> None:
+    python_job.server.has = [(WHEEL, None)]
+    assert not python_job.job() and python_job.sent() == []
+    assert "Run this job again" in _said(python_job.last)
+
+
+@pytest.mark.parametrize(
+    ("answers", "read_key", "goes_on", "asks"),
+    [
+        ([503], "read-key", True, 2),
+        ([503] * 3, "read-key", False, 3),
+        ([302] * 3, "read-key", False, 3),
+        ([{}] * 3, "read-key", False, 3),
+        ([""] * 3, "read-key", False, 3),
+        ([[{"filename": "x", "checksum_sha256": "y"}] * 100] * 3, "read-key", False, 3),
+        ([], "wrong", False, 1),
+        ([], "", False, 0),
+    ],
+)
+def test_no_answer_about_the_files_is_a_refusal(
+    answers: list, read_key: str, goes_on: bool, asks: int, python_job: _Python
+) -> None:
+    python_job.server.answers = answers
+    assert python_job.job(read_key=read_key) == goes_on
+    assert python_job.server.led_away == [], "the key went to another address"
+    assert len(python_job.server.asked) == asks and bool(python_job.sent()) == goes_on
+    assert goes_on or "Nothing was uploaded" in _said(python_job.last)
 
 
 @pytest.mark.parametrize("key", [KEY, ""])
