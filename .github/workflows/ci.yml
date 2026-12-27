@@ -792,6 +792,8 @@ jobs:
         run: python -m pytest scripts/test_live_output_gate.py -q
       - name: every token asks for exactly what it needs
         run: python -m pytest scripts/test_token_scope_gate.py -q
+      - name: no release without the runtime's crate
+        run: python -m pytest scripts/test_runtime_crate_gate.py -q
 
       - name: every Ed25519 check goes through the strict helper
         run: python scripts/check_strict_ed25519.py

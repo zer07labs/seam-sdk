@@ -29,6 +29,7 @@ TOKENS = {
     # Tells the hub that a shared file changed. POST /dispatches asks for contents write.
     ("golden-dispatch.yml", "notify-hub", "token"): ("seam", WRITE),
     ("release-on-runtime.yml", "release", "rt"): ("seam-runtime", READ),
+    ("release-on-runtime.yml", "release", "ad"): ("seam-adapters", READ),
     # Pushes the release commit and its tags.
     ("release-on-runtime.yml", "release", "app"): ("", WRITE),
     ("release-refire.yml", "refire", "rt"): ("seam-runtime", READ),

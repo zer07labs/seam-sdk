@@ -19,6 +19,8 @@ Run: `python -m pytest scripts/test_release_refire_gate.py -q`
 
 from __future__ import annotations
 
+import base64
+import http.server
 import importlib.util
 import json
 import os
@@ -26,6 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -271,9 +274,11 @@ def test_the_ledger_step_records_only_pre_write_refusals_and_writes_no_git() -> 
     cond = " ".join(step["if"].split())
     assert cond.startswith("failure() && (")
     assert set(re.findall(r"steps\.(\w+)\.outcome", cond)) == {
+        "crate",
         "green",
         "fresh",
         "specpin",
+        "quotes",
         "relci",
         "advance",
     }
@@ -285,11 +290,9 @@ def test_the_ledger_step_records_only_pre_write_refusals_and_writes_no_git() -> 
 
 def _expr(expr: str, ctx: dict) -> str:
     e = expr.strip()
-    if (
-        e.startswith("secrets.")
-        or e == "github.token"
-        or re.fullmatch(r"steps\.\w+\.outputs\.token", e)
-    ):
+    if e == "secrets.CLOUDSMITH_API_KEY":
+        return CRATE_KEY
+    if e.startswith("secrets.") or e == "github.token":
         return "dummy"
     if e == "github.event.client_payload.version || github.event.inputs.version":
         return ctx["version"]
@@ -367,6 +370,75 @@ exit 0
 DRY_RUN_VERSION = "999.0.0"
 
 
+WRITE_TOKEN, READ_TOKEN, CRATE_KEY = "tok-that-writes", "tok-that-reads", "key-of-the-index"
+
+
+class _Server(http.server.BaseHTTPRequestHandler):
+    """GitHub and Cloudsmith, as far as this job sees them.
+
+    git's own server program answers for the repository: everybody may read it, and only the write token
+    may push. The crate index answers nobody without its key.
+    """
+
+    def _answer(self, code: int, body: bytes = b"", headers: tuple = ()) -> None:
+        self.send_response(code)
+        for k, v in headers:
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        path, _, query = self.path.partition("?")
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if path.startswith("/crates/"):
+            if self.headers.get("X-Api-Key") != CRATE_KEY:
+                return self._answer(401)
+            if path != "/crates/se/am/seamd":
+                return self._answer(404)
+            rows = [{"name": "seamd", "vers": v, "yanked": False} for v in self.server.crates]
+            return self._answer(200, "\n".join(map(json.dumps, rows)).encode())
+        login = base64.b64encode(f"x-access-token:{WRITE_TOKEN}".encode()).decode()
+        pushes = "git-receive-pack" in self.path
+        if pushes and self.headers.get("Authorization", "").lower() != f"basic {login}".lower():
+            return self._answer(401, headers=(("WWW-Authenticate", 'Basic realm="git"'),))
+        env = {
+            "PATH": os.environ["PATH"],
+            "GIT_PROJECT_ROOT": str(self.server.root),
+            "GIT_HTTP_EXPORT_ALL": "1",
+            "REQUEST_METHOD": self.command,
+            "PATH_INFO": path,
+            "QUERY_STRING": query,
+            "CONTENT_TYPE": self.headers.get("Content-Type", ""),
+            "CONTENT_LENGTH": str(len(body)),
+            "HTTP_CONTENT_ENCODING": self.headers.get("Content-Encoding", ""),
+            "GIT_PROTOCOL": self.headers.get("Git-Protocol", ""),
+            "REMOTE_ADDR": "127.0.0.1",
+        }
+        if pushes:
+            env["REMOTE_USER"] = "seam-deps-bot"
+        exec_path = subprocess.check_output(["git", "--exec-path"], text=True).strip()
+        out = subprocess.run([f"{exec_path}/git-http-backend"], env=env, input=body, capture_output=True).stdout
+        head, _, rest = out.partition(b"\r\n\r\n")
+        headers = [tuple(ln.split(": ", 1)) for ln in head.decode().split("\r\n") if ": " in ln]
+        code = next((int(v.split()[0]) for k, v in headers if k == "Status"), 200)
+        self._answer(code, rest, tuple(h for h in headers if h[0] != "Status"))
+
+    do_POST = do_GET
+
+    def log_message(self, *args: object) -> None: ...
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _server():
+    """One server for the file; each dry run points it at its own repository."""
+    global SERVER
+    SERVER = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Server)
+    threading.Thread(target=SERVER.serve_forever, daemon=True).start()
+    yield
+    SERVER.shutdown()
+
+
 def _dry_run(
     tmp: Path,
     contract_exit: int,
@@ -378,6 +450,10 @@ def _dry_run(
     event: str = "repository_dispatch",
     main_version: str | None = None,
     sdk_tags: tuple[str, ...] = (),
+    crates: tuple[str, ...] | None = None,
+    stop_before_tags: bool = False,
+    again: dict | None = None,
+    same_run: bool = False,
 ) -> dict:
     """Execute release-on-runtime's job, step by step with GitHub's `if:` semantics.
 
@@ -385,50 +461,73 @@ def _dry_run(
     `move_main_before` names a step before which another commit lands on origin's main.
     `main_version` is what main is at (default: the real one), `sdk_tags` what this repository has.
     `runtime_tags` are the tags seam-runtime has; by default it has released `version`.
+    `crates` are the versions of seamd in Cloudsmith; by default `version` is there.
+    `stop_before_tags`: the server takes the push to main and then refuses the tags.
+    `again` is the result of an earlier dry run in `tmp`: this one meets the repository it left. With
+    `same_run` it is a re-run, which GitHub starts with the commit of the first attempt.
     """
-    origin, wc, bin_dir, log = tmp / "origin.git", tmp / "wc", tmp / "bin", tmp / "log"
-    for d in (bin_dir, log):
-        d.mkdir()
+    origin = tmp / "zer07labs" / "seam-sdk.git"
+    seed, home, bin_dir, log = tmp / "seed", tmp / "home", tmp / "bin", tmp / "log"
+    wc = tmp / ("wc2" if again else "wc")
 
-    def git(*a: str, cwd: Path = wc) -> str:
+    def git(*a: str, cwd: Path = seed) -> str:
         return subprocess.run(
             ["git", *a], cwd=cwd, check=True, capture_output=True, text=True
         ).stdout
 
-    subprocess.run(
-        ["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True
-    )
-    wc.mkdir()
-    git("init", "-q", "-b", "main")
-    for rel in (
-        "contract/wire-framing.json",
-        "scripts/release_pending.py",
-        "scripts/set_version.sh",
-        "scripts/check_release_is_new.sh",
-        "scripts/retitle_changelog.sh",
-        "scripts/shift_changelog_citations.py",
-        "COMPATIBILITY.md",
-        "ts/package.json",
-        "python/pyproject.toml",
-        "CHANGELOG.md",
-    ):
-        (wc / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(REPO / rel, wc / rel)
-    (wc / "scripts/check-contract.sh").write_text(
-        f"#!/bin/bash\necho stubbed gate\nexit {contract_exit}\n"
-    )
-    (wc / "scripts/check-contract.sh").chmod(0o755)
-    (wc / "scripts/check_vendored_spec.py").write_text("print('stubbed spec pin')\n")
-    shutil.copy2(REPO / "scripts/wait_ci_ok.sh", wc / "scripts/wait_ci_ok.sh")
-    if main_version:
-        subprocess.run([wc / "scripts/set_version.sh", main_version, wc], check=True, capture_output=True)
-    git("add", "-A")
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
-    git("remote", "add", "origin", str(origin))
-    git("push", "-q", "origin", "main")
-    for tag in sdk_tags:  # only on origin: the workflow's checkout has no tags
-        git("push", "-q", "origin", f"HEAD:refs/tags/{tag}")
-    base = git("rev-parse", "HEAD").strip()
+    if not again:
+        for d in (bin_dir, log, home, seed):
+            d.mkdir()
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+        git("init", "-q", "-b", "main")
+        for rel in (
+            "contract/wire-framing.json",
+            "scripts/release_pending.py",
+            "scripts/set_version.sh",
+            "scripts/check_release_is_new.sh",
+            "scripts/check_runtime_crate.py",
+            "scripts/git_push.sh",
+            "scripts/retitle_changelog.sh",
+            "scripts/shift_changelog_citations.py",
+            "scripts/wait_ci_ok.sh",
+            "COMPATIBILITY.md",
+            "ts/package.json",
+            "python/pyproject.toml",
+            "CHANGELOG.md",
+        ):
+            (seed / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO / rel, seed / rel)
+        (seed / "scripts/check-contract.sh").write_text(
+            f"#!/bin/bash\necho stubbed gate\nexit {contract_exit}\n"
+        )
+        (seed / "scripts/check-contract.sh").chmod(0o755)
+        (seed / "scripts/check_vendored_spec.py").write_text("print('stubbed spec pin')\n")
+        (seed / "scripts/check_sibling_quotes.py").write_text("print('stubbed quotes')\n")
+        if main_version:
+            subprocess.run([seed / "scripts/set_version.sh", main_version, seed], check=True, capture_output=True)
+        git("add", "-A")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
+        git("remote", "add", "origin", str(origin))
+        git("push", "-q", "origin", "main")
+        for tag in sdk_tags:  # only on origin: the workflow's checkout has no tags
+            git("push", "-q", "origin", f"HEAD:refs/tags/{tag}")
+    base = git("rev-parse", "main", cwd=origin).strip()
+    hook = origin / "hooks" / "pre-receive"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\n! grep -q refs/tags/\n" if stop_before_tags else "#!/bin/sh\nexit 0\n")
+    hook.chmod(0o755)
+    SERVER.root = tmp
+    SERVER.crates = (version.lstrip("v"),) if crates is None else crates
+    url = f"http://127.0.0.1:{SERVER.server_port}"
+
+    def checkout(asked: dict) -> None:
+        """What actions/checkout does: the ref asked for or the run's commit, and its token kept unless told not to."""
+        subprocess.run(["git", "clone", "-q", f"{url}/zer07labs/seam-sdk.git", str(wc)], check=True)
+        if "ref" not in asked and same_run:
+            git("reset", "-q", "--hard", again["base"], cwd=wc)
+        if asked.get("persist-credentials", True):
+            login = base64.b64encode(f"x-access-token:{_sub(str(asked.get('token', '')), ctx)}".encode()).decode()
+            git("config", f"http.{url}/.extraheader", f"AUTHORIZATION: basic {login}", cwd=wc)
 
     (bin_dir / "gh").write_text(_GH)
     # The `buf` stub must DRAIN stdin, as the real `buf registry login --token-stdin` does. The fresh
@@ -454,11 +553,18 @@ def _dry_run(
         "outputs": {},
     }
     ran: list[str] = []
+    output: list[str] = []
     errors: dict[str, str] = {}
     for i, step in enumerate(_steps()):
         if "run" not in step:  # `uses:` steps: checkout, setup actions, token mints
             if _cond(step.get("if"), ctx):
                 ran.append(f"uses:{step.get('id', step['uses'])}")
+                asked = step.get("with", {})
+                if "checkout@" in step["uses"]:
+                    checkout(asked)
+                if "app-token@" in step["uses"]:
+                    may = asked.get("permission-contents", "write")
+                    ctx["outputs"][step["id"]] = {"token": WRITE_TOKEN if may == "write" else READ_TOKEN}
             continue
         if step.get("name") == move_main_before:
             other = tmp / "other"
@@ -472,15 +578,18 @@ def _dry_run(
                 subprocess.run(["git", *a], cwd=other, check=True, capture_output=True)
         if not _cond(step.get("if"), ctx):
             continue
-        out = tmp / f"out{i}"
+        out = home / f"out-{wc.name}-{i}"
         out.touch()
         env = {
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "HOME": str(tmp),
+            "HOME": str(home),
             "LOG": str(log),
             "GITHUB_OUTPUT": str(out),
             "GITHUB_REPOSITORY": "zer07labs/seam-sdk",
-            "GITHUB_SERVER_URL": "https://example.invalid",
+            "GITHUB_SERVER_URL": url,
+            "CRATE_INDEX": f"{url}/crates",
+            "ATTEMPTS": "2",
+            "INTERVAL": "0",
             "GITHUB_RUN_ID": "1",
             "GIT_AUTHOR_NAME": "t",
             "GIT_AUTHOR_EMAIL": "t@t",
@@ -504,13 +613,14 @@ def _dry_run(
                 "-c",
                 _sub(step["run"], ctx),
             ],
-            cwd=wc,
+            cwd=wc if wc.exists() else tmp,
             env=env,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
         )
         ran.append(step.get("name", step.get("id", "?")))
+        output.append(r.stdout + r.stderr)
         if step.get("id"):
             ctx["outcomes"][step["id"]] = "success" if r.returncode == 0 else "failure"
             ctx["outputs"][step["id"]] = dict(
@@ -522,6 +632,7 @@ def _dry_run(
     return {
         "ran": ran,
         "errors": errors,
+        "output": "".join(output),
         "failed": ctx["failed"],
         "base": base,
         "origin_head": git("rev-parse", "refs/heads/main", cwd=origin).strip(),
@@ -583,6 +694,88 @@ def test_a_green_fresh_gate_really_tags(tmp_path: Path) -> None:
     assert "Record the refused version for release-refire" not in r["ran"]
     assert "Close this version's pending issue, if any" in r["ran"]
     assert "issue create" not in r["gh"]
+
+
+@pytest.mark.parametrize("same_run", [True, False], ids=["re-run", "new request"])
+def test_a_stop_between_main_and_the_tags_can_be_finished(same_run: bool, tmp_path: Path) -> None:
+    """main has the release commit and the tags are missing. Asking again tags that same commit."""
+    first = _dry_run(tmp_path, contract_exit=0, stop_before_tags=True)
+    assert first["failed"] and first["origin_tags"] == []
+    assert first["origin_head"] != first["base"], _why(first)
+    r = _dry_run(tmp_path, contract_exit=0, again=first, same_run=same_run)
+    assert not r["failed"], _why(r)
+    assert r["origin_head"] == first["origin_head"], "a second release commit"
+    assert sorted(r["origin_tags"]) == [f"go/v{DRY_RUN_VERSION}", f"v{DRY_RUN_VERSION}"]
+    assert r["tagged"] == first["origin_head"]
+
+
+PUSHES = (*WRITES[2:], "Delete the release branch")
+
+
+def test_only_the_steps_that_push_get_the_token_that_writes() -> None:
+    got = {s.get("name") for s in _steps() if "steps.app.outputs" in str(s)}
+    assert got == set(PUSHES)
+    for step in _steps():
+        assert ("git_push.sh" in step.get("run", "")) is (step.get("name") in PUSHES), step.get("name")
+        assert not re.search(r"\bgit push\b", step.get("run", "")), step.get("name")
+
+
+def test_no_tool_runs_between_the_token_and_the_first_push() -> None:
+    assert _at("stage") == _at("app") + 1
+
+
+def test_every_action_in_the_release_job_is_pinned_to_a_commit() -> None:
+    for step in _steps():
+        if "uses" in step:
+            assert re.search(r"@[0-9a-f]{40}$", step["uses"]), step["uses"]
+
+
+def test_no_file_and_no_output_holds_a_token(tmp_path: Path) -> None:
+    r = _dry_run(tmp_path, contract_exit=0)
+    assert not r["failed"], _why(r)
+    for token in (WRITE_TOKEN, READ_TOKEN):
+        login = base64.b64encode(f"x-access-token:{token}".encode())
+        assert token not in r["output"]
+        for root in ("wc", "home", "log"):
+            for path in (tmp_path / root).rglob("*"):
+                data = path.read_bytes() if path.is_file() else b""
+                assert token.encode() not in data and login not in data, path
+
+
+def test_the_push_uses_no_hook_and_no_git_from_the_checkout(tmp_path: Path) -> None:
+    """And it refuses to start without a token."""
+    origin, wc, bad = tmp_path / "zer07labs/seam-sdk.git", tmp_path / "wc", tmp_path / "bad"
+    subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
+    subprocess.run(["git", "init", "-q", str(wc)], check=True)
+    bad.mkdir()
+    for f in (wc / ".git/hooks/pre-push", bad / "git"):
+        f.parent.mkdir(exist_ok=True)
+        f.write_text(f"#!/bin/sh\nenv > {tmp_path}/seen\n")
+        f.chmod(0o755)
+    who = ["-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", *who, "commit", "-q", "--allow-empty", "-m", "x"], cwd=wc, check=True)
+    SERVER.root = tmp_path
+    env = {
+        "PATH": f"{bad}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "GITHUB_REPOSITORY": "zer07labs/seam-sdk",
+        "GITHUB_SERVER_URL": f"http://127.0.0.1:{SERVER.server_port}",
+    }
+
+    def push(**more: str) -> int:
+        script = REPO / "scripts/git_push.sh"
+        return subprocess.run([script, "HEAD:refs/heads/x"], cwd=wc, env=env | more, capture_output=True).returncode
+
+    assert push() != 0 and push(PUSH_TOKEN="wrong") != 0 and push(PUSH_TOKEN=READ_TOKEN) != 0
+    assert push(PUSH_TOKEN=WRITE_TOKEN) == 0
+    assert not (tmp_path / "seen").exists()
+
+
+def test_a_version_without_its_crate_is_refused_and_recorded(tmp_path: Path) -> None:
+    r = _dry_run(tmp_path, contract_exit=0, crates=(DRY_RUN_VERSION + "1", "0.1.0"))
+    _assert_nothing_happened(r, reads=True)
+    assert "Cloudsmith has no seamd" in _why(r)
+    assert "runtime crate: failure" in r["issue_body"], _why(r)
 
 
 def test_the_recorded_issue_is_what_refire_will_fire(tmp_path: Path) -> None:

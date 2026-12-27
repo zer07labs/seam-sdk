@@ -1,12 +1,8 @@
 name: release (follow the runtime version)
 
-# "One version everywhere": the seam-runtime release is the version AUTHORITY. When it cuts a release,
-# its publish workflow fires a repository_dispatch here with the new version; this bumps ts/package.json +
-# python/pyproject.toml to match, commits to main, and tags v{version} — which triggers publish.yml (the
-# Cloudsmith npm + wheel upload). So the SDK is always the SAME version as the runtime.
-#
-# (This is where Seam deliberately diverges from MACP, whose repos version independently. Here the SDK
-# FOLLOWS the runtime, which is what "one version everywhere" requires across two repos.)
+# "One version everywhere": the seam-runtime release is the version AUTHORITY. Its publish workflow fires
+# a repository_dispatch here with the new version; this stamps ts/package.json + python/pyproject.toml,
+# commits to main, and tags v{version}, which triggers publish.yml (the Cloudsmith npm + wheel upload).
 #
 # Uses the seam-deps-bot App token so the commit + tag it pushes actually trigger downstream CI + publish
 # (GITHUB_TOKEN can't). Requires org secrets SEAM_BOT_APP_ID + SEAM_BOT_PRIVATE_KEY.
@@ -14,13 +10,8 @@ on:
   repository_dispatch:
     types: [seam-release]
   # Manual fallback: run it yourself with an explicit version if the dispatch is ever missed.
-  #
-  # `wire_framing_version` is here because the framing gate below reads it out of the repository
-  # dispatch payload, which does not exist on this path. Without it, flipping `runtime_emits_version`
-  # to true (2026-09-03) would make EVERY manual run refuse with "a field that stopped being emitted
-  # is a REGRESSION" — killing the recovery path at precisely the moment it is needed, since a manual
-  # run is what you reach for after the automatic dispatch already failed. The operator supplies the
-  # same value the runtime would have sent.
+  # The framing gate reads `wire_framing_version` from the dispatch payload, which a manual run has not,
+  # so the operator supplies the value the runtime would have sent.
   workflow_dispatch:
     inputs:
       version:
@@ -31,12 +22,11 @@ on:
         required: false
 
 permissions:
-  contents: read # commits and tags are pushed with the App token, minted after the version checks
+  contents: read # commits and tags are pushed with the App token, minted right before the first push
   # The "main must be green" step reads the checked-out commit's check runs. Read-only.
   checks: read
-  # A refusal at the two pre-write gates records the asked-for version in ONE `release-pending`
-  # issue (scripts/release_pending.py), and a release that tags closes it. Nothing else here
-  # touches issues.
+  # A refusal before a tag records the asked-for version in ONE `release-pending` issue
+  # (scripts/release_pending.py), and a release that tags closes it.
   issues: write
 
 jobs:
@@ -93,30 +83,30 @@ jobs:
           echo "::error::seam-runtime has no release tag for $VER. Nothing was written; release the runtime first."
           exit 1
 
-      - name: Mint the seam-deps-bot App token
-        id: app
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
-        with:
-          app-id: ${{ secrets.SEAM_BOT_APP_ID }}
-          private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
-          permission-contents: write
-
+      # `ref: main`, because a re-run of this run would otherwise get the commit it started from: after a
+      # stop between main and the tags it has to see the release commit. The checkout keeps no token.
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
         with:
-          token: ${{ steps.app.outputs.token }}
+          ref: main
+          persist-credentials: false
 
-      # The runtime has this version. Now: main is not past it, and this repository has not tagged it. A
-      # repeated or late request stops here, before anything is written.
+      # Main is not past it and it has no tag here. A repeated or late request stops before any write.
       - name: The version must be new here
         env:
           VER: ${{ steps.v.outputs.version }}
         run: ./scripts/check_release_is_new.sh "$VER"
 
+      # The tag alone does not say that the runtime's publish run arrived.
+      - name: The runtime's crate must be in Cloudsmith
+        id: crate
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
+          VER: ${{ steps.v.outputs.version }}
+        run: python3 scripts/check_runtime_crate.py "$VER"
+
       # ── The framing handshake: PREVENTS a 0.7.17 rather than detecting it ───────────────
-      # The SDK has no independent version, so a runtime wire change triggers an SDK release whether or
-      # not the SDK has adapted (that is how 0.7.17 shipped broken). This gate stops the tag. It runs
-      # AFTER checkout, because it reads contract/wire-framing.json, and BEFORE anything is stamped, so
-      # a refusal leaves nothing behind. scripts/test_release_gate.py asserts that order.
+      # A runtime wire change triggers an SDK release whether or not the SDK has adapted. This gate stops
+      # the tag: AFTER checkout (it reads contract/wire-framing.json) and BEFORE anything is stamped.
       - name: The runtime's wire framing must be one this SDK implements
         env:
           DISPATCHED: ${{ github.event.client_payload.wire_framing_version || github.event.inputs.wire_framing_version }}
@@ -131,8 +121,7 @@ jobs:
           LATCHED="$(python3 -c "import json;print(str(json.load(open('contract/wire-framing.json'))['runtime_emits_version']).lower())")"
 
           if [ -z "$DISPATCHED" ]; then
-            # On a MANUAL run an absent value means the operator did not fill the input, not that the
-            # runtime stopped emitting it, so that message comes before the latch checks.
+            # On a MANUAL run an absent value means an input left empty, not a runtime regression.
             if [ "$LATCHED" = "true" ] && [ "$EVENT" = "workflow_dispatch" ]; then
               echo "::error::This is a MANUAL release run and no wire_framing_version input was given."
               echo "::error::The framing gate reads that value from the repository-dispatch payload,"
@@ -155,9 +144,8 @@ jobs:
             exit 0
           fi
 
-          # The dispatch carried the field, which proves the runtime emits it, so a latch still reading
-          # false is stale. Only the dispatch can show that. On a manual run an operator typed the
-          # value, which proves nothing, so that case falls through to the comparison below.
+          # A dispatch that carries the field proves that the runtime emits it, so a latch still reading
+          # false is stale. A value typed by an operator proves nothing and goes on to the comparison.
           if [ "$LATCHED" != "true" ] && [ "$EVENT" = "repository_dispatch" ]; then
             echo "::error::The release dispatch carried wire_framing_version=$DISPATCHED, but"
             echo "::error::contract/wire-framing.json still has runtime_emits_version=false."
@@ -185,11 +173,8 @@ jobs:
           fi
           echo "framing agrees — safe to tag."
 
-      # publish.yml's ci-green refuses a red main too, but only after the tag exists, and a tag cannot be
-      # re-cut (0.39.2, 0.39.3 and 0.40.0 to 0.42.0 were lost that way). Refusing HERE leaves nothing
-      # behind, so the runtime can re-fire the same version once main is green.
-      # Same resolution as publish.yml's ci-green: every ci-ok run must be success, pending waits,
-      # an API failure is not a verdict, and a timeout is a refusal.
+      # publish.yml's ci-green refuses a red main too, but only after the tag exists. Every ci-ok run must
+      # be success, pending waits, an API failure is not a verdict, and a timeout is a refusal.
       - name: main must be green before anything is tagged
         id: green
         env:
@@ -238,20 +223,15 @@ jobs:
           exit 1
 
       # ── The fresh contract gate: main's green is not enough on a proto train ──────────────────
-      # The runtime's `buf push --label main` runs at the runtime MERGE, and its seam-release dispatch
-      # fires later, at the release TAG. Between the two, main's `ci-ok` above is a green computed
-      # against the OLD contract. 0.88.0 and 0.90.0 both passed that gate, were stamped and tagged,
-      # and were then refused by publish.yml after the release commit's own CI. Those tags are lost.
-      # So regenerate from the BSR AS IT IS NOW and run the same two contract checks CI runs, before
-      # anything is written. The script is called directly, not via `make check-contract`, because
-      # make replaces a failed recipe's exit code with 2 (see CLAUDE.md), and the code is the verdict.
-      # A refusal here leaves no commit and no tag. `Record the refused version` below files it, and
-      # release-refire.yml re-dispatches the same version once main's CI is green again.
-      # scripts/test_release_refire_gate.py executes this job against a red gate and asserts that.
-      - uses: actions/setup-python@v5
+      # The runtime publishes its contract at its MERGE and asks for this release at its TAG. In between,
+      # main's `ci-ok` is a green against the OLD contract (0.88.0 and 0.90.0 were lost that way). So
+      # generate from the BSR AS IT IS NOW and run CI's two contract checks before anything is written.
+      # The script directly, not `make check-contract`: make replaces the exit code (see CLAUDE.md).
+      # Every tool from here to the token that writes is pinned to a commit.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
-      - uses: bufbuild/buf-setup-action@v1
+      - uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
         with:
           github_token: ${{ github.token }}
       - name: the contract gate, fresh against the BSR as it is now
@@ -264,13 +244,28 @@ jobs:
           make generate
           STREAM=1 EVENTS=1 ./scripts/check-contract.sh
 
-      # The vendored runtime specs must be current too: 0.90.0's release commit was ALSO red on
-      # spec-pin. It reads the private runtime through the API, with the read token minted above.
+      # The vendored runtime specs must be current too. Read through the API, with the token from above.
       - name: the vendored specs, fresh against the runtime as it is now
         id: specpin
         env:
           GH_TOKEN: ${{ steps.rt.outputs.token }}
         run: python3 scripts/check_vendored_spec.py --from gh
+
+      # And what COMPATIBILITY.md quotes from seam-adapters, which only main's CI checks.
+      - name: Mint a seam-adapters read token
+        id: ad
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.SEAM_BOT_APP_ID }}
+          private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
+          owner: zer07labs
+          repositories: seam-adapters
+          permission-contents: read
+      - name: the quotes from seam-adapters, fresh
+        id: quotes
+        env:
+          GH_TOKEN: ${{ steps.ad.outputs.token }}
+        run: python3 scripts/check_sibling_quotes.py
 
       # A script, so scripts/test_set_version.sh can test the stamp on every PR.
       - name: Bump both packages to the runtime version
@@ -278,21 +273,27 @@ jobs:
           VER: ${{ steps.v.outputs.version }}
         run: ./scripts/set_version.sh "$VER"
 
-      # CHANGELOG.md's intro promises this retitle. scripts/test_retitle_changelog.sh runs on every PR.
       - name: Retitle CHANGELOG.md's Unreleased heading to this version
         env:
           VER: ${{ steps.v.outputs.version }}
         run: ./scripts/retitle_changelog.sh "$VER" "$(date -u +%Y-%m-%d)"
 
       # ── #375: no gate may fail after a tag exists ───────────────────────────────────────────
-      # 0.88.0, 0.90.0 and 0.91.0 were each tagged and then refused by a gate that first saw the
-      # RELEASE COMMIT's own CI: publish.yml's ci-green. By then `v$VER` and `go/v$VER` were public and
-      # could never be re-cut. So the release commit now goes to a branch first, its own full `ci-ok`
-      # must be green, and only then does main fast-forward to it and the tags get created.
-      # Any red or timeout leaves main untouched, no tag, and a release-pending issue.
+      # The release commit goes to a branch, its own `ci-ok` must be green, then main fast-forwards to it
+      # and the tags follow. Any red or timeout leaves main untouched. The one token that can write is
+      # made here, after every tool has run, and goes only to the steps that push (scripts/git_push.sh).
+      - name: Mint the token that pushes
+        id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.SEAM_BOT_APP_ID }}
+          private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Commit the release to its branch (no tag yet)
         id: stage
         env:
+          PUSH_TOKEN: ${{ steps.app.outputs.token }}
           VER: ${{ steps.v.outputs.version }}
         run: |
           set -euo pipefail
@@ -300,14 +301,13 @@ jobs:
           git config user.email "seam-deps-bot[bot]@users.noreply.github.com"
           BASE="$(git rev-parse HEAD)"
           if git diff --quiet; then
-            # The tree already carries $VER (a re-run after the release commit reached main): main's
-            # own green, checked above, is this commit's green. Nothing to stage.
+            # A re-run after the release commit reached main: main's green above is this commit's green.
             echo "already at $VER — tagging only"
             echo "staged=false" >> "$GITHUB_OUTPUT"
           else
             git commit -am "chore(release): v$VER — follow the runtime version"
             # --force: a branch left by an earlier refused attempt holds an unpublished commit only.
-            git push --force origin "HEAD:refs/heads/release/v$VER"
+            ./scripts/git_push.sh --force "HEAD:refs/heads/release/v$VER"
             echo "staged=true" >> "$GITHUB_OUTPUT"
           fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
@@ -325,6 +325,7 @@ jobs:
       - name: Advance main and tag (triggers publish.yml)
         id: advance
         env:
+          PUSH_TOKEN: ${{ steps.app.outputs.token }}
           VER: ${{ steps.v.outputs.version }}
           SHA: ${{ steps.stage.outputs.sha }}
           BASE: ${{ steps.stage.outputs.base }}
@@ -340,12 +341,11 @@ jobs:
               echo "::error::Refusing to tag: the CI'd commit is no longer a fast-forward of main."
               exit 1
             fi
-            git push origin "$SHA:refs/heads/main"
+            ./scripts/git_push.sh "$SHA:refs/heads/main"
           fi
           git tag -a "v$VER" -m "seam-sdk v$VER (follows seam-runtime)" "$SHA"
-          # The Go module lives in go/ (module path github.com/zer07labs/seam-sdk/go), and Go resolves a
-          # nested module's versions ONLY from `go/vX.Y.Z` tags — the root `v$VER` tag is invisible to
-          # `go get`. Tag the SAME commit both ways so every release is fetchable in every language.
+          # The Go module lives in go/, and Go resolves its versions ONLY from `go/vX.Y.Z` tags, so the
+          # SAME commit is tagged both ways.
           git tag -a "go/v$VER" -m "seam-sdk Go module v$VER (follows seam-runtime)" "$SHA"
           # --atomic: without it git updates the two refs one at a time, so a network failure, a
           # hook rejection or a race between them leaves `v$VER` pushed and `go/v$VER` absent —
@@ -353,37 +353,41 @@ jobs:
           # (#109). Nothing downstream notices: the drift check compares the registry against
           # main's declared version, deliberately one comparison and not a tag survey, so a
           # missing Go module tag is invisible from there by design.
-          git push --atomic origin "v$VER" "go/v$VER"
+          ./scripts/git_push.sh --atomic "v$VER" "go/v$VER"
 
       # The release branch only ever holds a commit that is either now on main or never will be.
       - name: Delete the release branch
         if: always() && steps.stage.outputs.staged == 'true'
         env:
+          PUSH_TOKEN: ${{ steps.app.outputs.token }}
           VER: ${{ steps.v.outputs.version }}
-        run: git push origin --delete "refs/heads/release/v$VER" || true
+        run: ./scripts/git_push.sh --delete "refs/heads/release/v$VER" || true
 
       # ── The pending-release ledger (scripts/release_pending.py) ───────────────────────────────
-      # Only a refusal BEFORE A TAG EXISTS is recorded: main not green, the fresh contract or spec gate
+      # Only a refusal BEFORE A TAG EXISTS is recorded: the crate not there, main not green, a fresh gate
       # red, the release commit's own ci-ok red, or main moved before the tag. Those are the refusals a
       # merged fix resolves, so release-refire.yml may retry them. A framing mismatch is not recorded:
       # it needs a human. This step does no git operation; it only files or comments on one issue.
       - name: Record the refused version for release-refire
         if: >-
-          failure() && (steps.green.outcome == 'failure' || steps.fresh.outcome == 'failure' ||
-          steps.specpin.outcome == 'failure' || steps.relci.outcome == 'failure' ||
+          failure() && (steps.crate.outcome == 'failure' || steps.green.outcome == 'failure' ||
+          steps.fresh.outcome == 'failure' || steps.specpin.outcome == 'failure' ||
+          steps.quotes.outcome == 'failure' || steps.relci.outcome == 'failure' ||
           steps.advance.outcome == 'failure')
         env:
           GH_TOKEN: ${{ github.token }}
           VER: ${{ steps.v.outputs.version }}
           WF: ${{ github.event.client_payload.wire_framing_version || github.event.inputs.wire_framing_version }}
+          CRATE: ${{ steps.crate.outcome }}
           GREEN: ${{ steps.green.outcome }}
           FRESH: ${{ steps.fresh.outcome }}
           SPECPIN: ${{ steps.specpin.outcome }}
+          QUOTES: ${{ steps.quotes.outcome }}
           RELCI: ${{ steps.relci.outcome }}
           ADVANCE: ${{ steps.advance.outcome }}
         run: |
           set -euo pipefail
-          REASON="main must be green: $GREEN; fresh contract gate: $FRESH; vendored specs: $SPECPIN; release commit ci-ok: ${RELCI:-skipped}; advance main and tag: ${ADVANCE:-skipped}"
+          REASON="runtime crate: $CRATE; main must be green: ${GREEN:-skipped}; fresh contract gate: ${FRESH:-skipped}; vendored specs: ${SPECPIN:-skipped}; quotes: ${QUOTES:-skipped}; release commit ci-ok: ${RELCI:-skipped}; advance main and tag: ${ADVANCE:-skipped}"
           OUT="$(mktemp)"
           python3 scripts/release_pending.py body --version "$VER" --wire-framing-version "$WF" \
             --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
