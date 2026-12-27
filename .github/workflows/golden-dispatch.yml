@@ -47,7 +47,7 @@ jobs:
         id: key
         env:
           HAVE: ${{ secrets.SEAM_BOT_APP_ID != '' && secrets.SEAM_BOT_PRIVATE_KEY != '' }}
-          ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+          ON_MAIN: ${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) }}
         run: ./scripts/key_or_skip.sh
 
       # The watched path set is DERIVED FROM THE VENDORED MANIFEST, never hand-listed. A hand-maintained

@@ -133,5 +133,6 @@ def test_the_jobs_that_need_the_key_ask_the_script(workflow: str, job: str) -> N
     assert after and {s.get("if") for s in after} == {asked}
     assert step["env"] == {
         "HAVE": "${{ secrets.SEAM_BOT_APP_ID != '' && secrets.SEAM_BOT_PRIVATE_KEY != '' }}",
-        "ON_MAIN": "${{ github.ref == 'refs/heads/main' }}",
+        "ON_MAIN": "${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main'"
+        " || startsWith(github.ref, 'refs/heads/release/')) }}",
     }
