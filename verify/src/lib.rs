@@ -5,8 +5,8 @@
 //! argument, and `.github/workflows/ci.yml`, where `cargo tree -e normal` turns that argument into a
 //! gate rather than a comment. It is written from the published specs, takes bytes and a public key,
 //! and answers yes or no. That includes the spec clause (b′) entry preimages, domain table and
-//! classification map, which the spec has carried since seam-runtime#1699 (`DECISIONS.md` D-044 retired
-//! the D-043 carve-out that transcribed them); they are also checked against vectors the runtime's own
+//! classification map, which the spec has carried since seam-runtime#1699 (before
+//! that they were transcribed from the runtime); they are also checked against vectors the runtime's own
 //! code produced.
 //!
 //! # Why there is a library and not only a binary

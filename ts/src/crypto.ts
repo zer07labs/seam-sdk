@@ -1015,8 +1015,8 @@ export function toolInputDigest(canonical: Uint8Array): string {
 
 // ── The per-request credential (`seam-request-call-v1`, #508) ──────────────────────────────────────
 // A DIFFERENT domain tag from `seam-authorize-call-v4` (below), deliberately, so a captured Authorize
-// callSig is never spendable as a request credential and vice versa. See `plans/archive/request-credential.md`
-// for the full contract; pinned by `conformance/request_sig_payload_vector.json`, generated from the
+// callSig is never spendable as a request credential and vice versa. The payload
+// is pinned by `conformance/request_sig_payload_vector.json`, generated from the
 // runtime's Rust reference.
 export const REQUEST_SIG_CONTEXT = "seam-request-call-v1";
 

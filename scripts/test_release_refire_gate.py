@@ -392,8 +392,6 @@ def _dry_run(
         "scripts/retitle_changelog.sh",
         "scripts/shift_changelog_citations.py",
         "COMPATIBILITY.md",
-        "DECISIONS.md",
-        "PROGRESS.md",
         "ts/package.json",
         "python/pyproject.toml",
         "CHANGELOG.md",

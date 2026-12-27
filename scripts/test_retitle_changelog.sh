@@ -177,21 +177,19 @@ rm -rf "$dir"
 # publishes (0.43.0).
 dir="$(fixture)"
 printf 'top `CHANGELOG.md:1-3`, heading `CHANGELOG.md:5`, entry `CHANGELOG.md:9`, older `CHANGELOG.md:11-15`, straddle `CHANGELOG.md:3-9`\n' >"$dir/COMPATIBILITY.md"
-printf 'see CHANGELOG.md:13\n' >"$dir/DECISIONS.md"
 printf 'untouched CHANGELOG.md:13\n' >"$dir/README.md"
 "$STAMP" 9.9.9 2026-10-01 "$dir" >/dev/null 2>&1
 if grep -qF 'top `CHANGELOG.md:1-3`, heading `CHANGELOG.md:5`, entry `CHANGELOG.md:11`, older `CHANGELOG.md:13-17`, straddle `CHANGELOG.md:3-11`' "$dir/COMPATIBILITY.md" &&
-    grep -qxF 'see CHANGELOG.md:15' "$dir/DECISIONS.md" &&
     grep -qxF 'untouched CHANGELOG.md:13' "$dir/README.md" &&
     [ "$(sed -n 11p "$dir/CHANGELOG.md")" = "- something new" ]; then
     ok "shifts the gated docs' CHANGELOG.md citations below the insertion, and only those"
 else
-    bad "citations not shifted as expected: $(cat "$dir/COMPATIBILITY.md" "$dir/DECISIONS.md")"
+    bad "citations not shifted as expected: $(cat "$dir/COMPATIBILITY.md")"
 fi
 rm -rf "$dir"
 
 # ── The repo itself is untouched ──────────────────────────────────────────────────────────────────
-if git -C "$ROOT" diff --quiet -- CHANGELOG.md COMPATIBILITY.md DECISIONS.md PROGRESS.md; then
+if git -C "$ROOT" diff --quiet -- CHANGELOG.md COMPATIBILITY.md; then
     ok "left the real repo CHANGELOG.md alone"
 else
     bad "MODIFIED THE REPO — the tests must run against copies only"

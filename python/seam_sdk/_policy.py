@@ -97,7 +97,7 @@ anyone has written for this field has been wrong — including the two in the pr
 including a draft of the issue that measured them, which proposed "populated on any step that reports
 a seal" and is self-contradictory because the expiry seal does report a seal. The enumeration and the
 matrix behind it are measured in **zer07labs/seam-runtime#526**, which is the citation this module
-carries: ``PROGRESS.md``'s clean-room constraint forbids reading that repository's Rust sources, and
+carries: that repository is private, and
 the issue publishes the matrix in its own body.
 
 This list describes the runtime as measured at the time of writing. It is not enforced by anything

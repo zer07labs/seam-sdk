@@ -21,7 +21,7 @@
 //! so it is the fixture that walks real batch links through `bundle`. It is the only one that can be
 //! re-exported: the other four carry a Commitment, and the runtime now mints `seam-commitment-digest:v6`
 //! TCTs, which this verifier's bundle reader does not read yet (v5 only: `src/bundle.rs` `parse_commitment`,
-//! `commitment::commitment_digest`, `commitment::verify_tct_sealed_at`; DECISIONS.md A-FW2-3). Each
+//! `commitment::commitment_digest`, `commitment::verify_tct_sealed_at`). Each
 //! fails a fresh export at step 4 and passes steps 1-3, so they stay the mechanical v2 edits above until
 //! that reader lands.
 //!
