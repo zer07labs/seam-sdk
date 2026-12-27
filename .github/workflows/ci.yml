@@ -105,7 +105,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
       # One version, compared with its hash.
@@ -183,7 +183,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
           # No package cache in a job that has a key.
@@ -342,7 +342,7 @@ jobs:
       # the server is not. The smoke step below fails first when the binary itself cannot serve, and
       # scripts/run_live_tests.py says which tests failed and how to run them yourself.
       # scripts/test_live_output_gate.py runs both against a server that says something.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
       # seam-runtime #1156: a runtime with no governing root refuses to boot, and SEAM_DEV_INSECURE
@@ -389,7 +389,7 @@ jobs:
                'failure, not theirs. Its output is not shown here. To see it, start seam-server from'\
                "seam-runtime's main with this step's variables, on your machine."
           exit 1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
           # No package cache in a job that has a key.
@@ -461,7 +461,7 @@ jobs:
           HAVE: ${{ secrets.SEAM_BOT_APP_ID != '' && secrets.SEAM_BOT_PRIVATE_KEY != '' }}
           ON_MAIN: ${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) }}
         run: ./scripts/key_or_skip.sh
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         if: steps.key.outputs.have == 'true'
         with:
           python-version: "3.11"
@@ -669,7 +669,7 @@ jobs:
           HAVE: ${{ secrets.SEAM_BOT_APP_ID != '' && secrets.SEAM_BOT_PRIVATE_KEY != '' }}
           ON_MAIN: ${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) }}
         run: ./scripts/key_or_skip.sh
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         if: steps.key.outputs.have == 'true'
         with:
           python-version: "3.11"

@@ -153,9 +153,9 @@ jobs:
     steps:
       # fetch-depth: 0 — the ancestry assertion below needs real history. A shallow clone has no
       # merge base to test against and would fail every tag spuriously.
-      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
+          { fetch-depth: 0, persist-credentials: false }
       - name: assert vTAG == ts/package.json == python version
         run: |
           TAG="${GITHUB_REF_NAME#v}"
@@ -629,7 +629,7 @@ jobs:
       run:
         working-directory: verify
     steps:
-      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
