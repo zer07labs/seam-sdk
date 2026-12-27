@@ -291,10 +291,7 @@ def _expr(expr: str, ctx: dict) -> str:
         or re.fullmatch(r"steps\.\w+\.outputs\.token", e)
     ):
         return "dummy"
-    if e in (
-        "steps.v.outputs.version",
-        "github.event.client_payload.version || github.event.inputs.version",
-    ):
+    if e == "github.event.client_payload.version || github.event.inputs.version":
         return ctx["version"]
     if (
         e
@@ -343,7 +340,9 @@ echo "$*" >> "$LOG/gh.log"
 if [[ "$*" == *"/seam-runtime/git/matching-refs/tags/"* ]]; then
   # As strict as the real endpoint: it matches by PREFIX, answers [] for no match, and a failed call
   # exits non-zero with an error on stderr.
-  [ "${RUNTIME_API:-up}" = up ] || { echo "gh: HTTP 503" >&2; exit 1; }
+  [ -n "${GH_TOKEN:-}" ] || { echo "gh: no token" >&2; exit 4; }
+  asked="$(grep -c matching-refs "$LOG/gh.log")"
+  [ "$asked" -gt "${RUNTIME_API_FAILS:-0}" ] || { echo "gh: HTTP 503" >&2; exit 1; }
   [ "$1 $2" = "api --paginate" ] && [ "$4" = --jq ] || { echo "unexpected call: $*" >&2; exit 1; }
   for t in $RUNTIME_TAGS; do [[ "$t" == "${3##*/tags/}"* ]] && echo "{\"ref\":\"refs/tags/$t\"}"; done |
     jq -s . | jq -r "$5"
@@ -375,7 +374,7 @@ def _dry_run(
     release_ci: str = "success",
     move_main_before: str | None = None,
     runtime_tags: tuple[str, ...] | None = None,
-    runtime_api: str = "up",
+    runtime_api_fails: int = 0,
     event: str = "repository_dispatch",
 ) -> dict:
     """Execute release-on-runtime's job, step by step with GitHub's `if:` semantics.
@@ -482,7 +481,7 @@ def _dry_run(
             "BASE_SHA": base,
             "RELEASE_CI": release_ci,
             "RUNTIME_TAGS": " ".join(runtime_tags),
-            "RUNTIME_API": runtime_api,
+            "RUNTIME_API_FAILS": str(runtime_api_fails),
             "CI_WAIT_ATTEMPTS": "3",
             "CI_WAIT_INTERVAL": "0",
         }
@@ -731,7 +730,7 @@ def test_a_version_the_runtime_did_not_release_is_refused(
 
 @pytest.mark.parametrize("event", EVENTS)
 def test_no_answer_from_the_runtime_is_a_refusal(event: str, tmp_path: Path) -> None:
-    r = _dry_run(tmp_path, contract_exit=0, runtime_api="down", event=event)
+    r = _dry_run(tmp_path, contract_exit=0, runtime_api_fails=99, event=event)
     _assert_nothing_happened(r, reads=True)
     assert "No answer, no release" in _why(r)
     assert r["gh"].count("matching-refs") == 3, "a short outage deserves a second try"
@@ -744,6 +743,21 @@ def test_a_released_version_is_tagged(prefix: str, event: str, tmp_path: Path) -
     r = _dry_run(tmp_path, contract_exit=0, runtime_tags=tags, event=event)
     assert not r["failed"], _why(r)
     assert f"v{DRY_RUN_VERSION}" in r["origin_tags"]
+
+
+def test_a_short_outage_does_not_lose_the_release(tmp_path: Path) -> None:
+    r = _dry_run(tmp_path, contract_exit=0, runtime_api_fails=2)
+    assert not r["failed"], _why(r)
+    assert f"v{DRY_RUN_VERSION}" in r["origin_tags"]
+
+
+def test_a_leading_v_is_tolerated(tmp_path: Path) -> None:
+    tags = (RELEASE_TAG,)
+    r = _dry_run(
+        tmp_path, contract_exit=0, version=f"v{DRY_RUN_VERSION}", runtime_tags=tags
+    )
+    assert not r["failed"], _why(r)
+    assert sorted(r["origin_tags"]) == [f"go/v{DRY_RUN_VERSION}", f"v{DRY_RUN_VERSION}"]
 
 
 def test_the_question_is_asked_with_a_token_that_can_only_read_the_runtime() -> None:
@@ -766,7 +780,7 @@ def test_the_question_is_asked_with_a_token_that_can_only_read_the_runtime() -> 
 def test_no_workflow_puts_an_expression_into_a_script() -> None:
     """An expression is pasted into the script's text before bash reads it. A value belongs in `env:`."""
     found = []
-    for wf in sorted((REPO / ".github/workflows").glob("*.yml")):
+    for wf in sorted((REPO / ".github/workflows").glob("*.y*ml")):
         for job, spec in yaml.safe_load(wf.read_text())["jobs"].items():
             for step in spec.get("steps", []):
                 if "${{" in (step.get("run") or ""):

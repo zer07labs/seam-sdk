@@ -621,7 +621,7 @@ jobs:
           export DEPS_INDEX="https://pypi.org/simple/"
 
           python -m venv /tmp/registrycheck
-          # The script reads pip's `--report`, which needs pip >= 22.2. Upgrading rather than assuming
+          # The script reads pip's `--report`, which needs pip >= 22.3. Upgrading rather than assuming
           # the runner's bundled version.
           /tmp/registrycheck/bin/pip install --quiet --upgrade pip
 

@@ -5,9 +5,9 @@
 `DEPS_INDEX`. pip treats several indexes as one pool and picks the best version from any of them, so
 the two are never given to the same pip call:
 
-  1. resolve `seam-sdk==VERSION` against SEAM_INDEX alone (no dependencies), retrying while the
-     registry is still indexing. The resolver's own report must name that index's host and a hash;
-  2. download that one wheel, again from SEAM_INDEX alone, and compare the hash;
+  1. resolve `seam-sdk==VERSION` against SEAM_INDEX alone (no dependencies) and download that one
+     wheel, again from SEAM_INDEX alone, retrying while the registry is still indexing;
+  2. the resolver's own report must name that index's host, and a hash the downloaded file has;
   3. install the wheel FILE with DEPS_INDEX alone. A file given by path is the only candidate pip
      considers for its name, so a dependency that asks for another seam-sdk is a conflict, not a
      replacement. The report of what was installed is read back to prove it.
@@ -42,7 +42,7 @@ def refuse(message: str) -> None:
 def pip(python: str, index: str, *args: str) -> bool:
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PIP_")}
     # The index goes through the environment, so its credential is not in the process list.
-    env.update(PIP_CONFIG_FILE=os.devnull, PIP_INDEX_URL=index)
+    env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_CACHE_DIR="1", PIP_INDEX_URL=index)
     return subprocess.run([python, "-m", "pip", *args], env=env).returncode == 0
 
 
@@ -54,6 +54,11 @@ def entries(report: Path) -> list[dict]:
         for i in items
         if re.sub(r"[-_.]+", "-", i["metadata"]["name"]).lower() == NAME
     ]
+
+
+def origin(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}"
 
 
 def main(python: str, version: str) -> None:
@@ -72,8 +77,12 @@ def main(python: str, version: str) -> None:
             "--report",
             str(report),
         )
+        wheels = Path(tmp) / "wheels"
+        download = ("download", "--dest", str(wheels))
         for attempt in range(1, attempts + 1):
-            if pip(python, seam_index, *resolve, *one, wanted):
+            if pip(python, seam_index, *resolve, *one, wanted) and pip(
+                python, seam_index, *download, *one, wanted
+            ):
                 break
             if attempt == attempts:
                 refuse(
@@ -81,29 +90,22 @@ def main(python: str, version: str) -> None:
                     "upload reported success, so check the registry before announcing the release."
                 )
             print(
-                f"attempt {attempt}: {wanted} not resolvable yet; waiting {interval:g}s",
+                f"attempt {attempt}: {wanted} not available yet; waiting {interval:g}s",
                 flush=True,
             )
             time.sleep(interval)
 
         found = entries(report)
-        if len(found) != 1 or found[0]["metadata"]["version"] != version:
+        if len(found) != 1:
             refuse(f"the resolver did not answer with exactly one {wanted}")
         info = found[0]["download_info"]
-        # Exact host, not a suffix, and without the credential part. An index page may link elsewhere.
-        host = urlsplit(info["url"]).netloc.rpartition("@")[2]
-        index_host = urlsplit(seam_index).netloc.rpartition("@")[2]
-        if host != index_host:
-            refuse(
-                f"{wanted} would be downloaded from {host!r}, not from {index_host!r}"
-            )
+        # Exact, not a suffix, and without the credential part. An index page may link elsewhere.
+        source, registry = origin(info["url"]), origin(seam_index)
+        if source != registry:
+            refuse(f"{wanted} would be downloaded from {source}, not from {registry}")
         hashes = info.get("archive_info", {}).get("hashes")
         if not hashes:
             refuse(f"the resolver reported no hash for {wanted}")
-
-        wheels = Path(tmp) / "wheels"
-        if not pip(python, seam_index, "download", "--dest", str(wheels), *one, wanted):
-            refuse(f"{wanted} resolved, but could not be downloaded")
         [wheel] = wheels.iterdir()
         data = wheel.read_bytes()
         if any(hashlib.new(alg, data).hexdigest() != h for alg, h in hashes.items()):
@@ -125,7 +127,7 @@ def main(python: str, version: str) -> None:
             or installed[0]["download_info"]["url"] != wheel.as_uri()
         ):
             refuse(f"something other than {wheel.name} was installed as {NAME}")
-        print(f"{wanted} installed from {host}, {hashes}")
+        print(f"{wanted} installed from {source}, {hashes}")
 
 
 if __name__ == "__main__":

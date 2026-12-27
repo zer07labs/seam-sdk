@@ -22,10 +22,12 @@ Run: `python -m pytest scripts/test_publish_gate.py -q`
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import functools
 import hashlib
 import http.server
+import json
 import os
 import shutil
 import subprocess
@@ -663,17 +665,31 @@ def _wheel(root: Path, name: str, version: str, origin: str, *requires: str) -> 
         f.write(f'<a href="{wheel.name}#sha256={sha}">{wheel.name}</a><br>\n')
 
 
-class _Quiet(http.server.SimpleHTTPRequestHandler):
+class _Index(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self) -> None:
+        server = self.server
+        server.asked.append(self.path)  # type: ignore[attr-defined]
+        if server.token and self.headers.get("Authorization") != server.token:  # type: ignore[attr-defined]
+            self.send_error(401)
+        elif len(server.asked) <= server.absent:  # type: ignore[attr-defined]
+            self.send_error(404)
+        else:
+            super().do_GET()
+
     def log_message(self, *args: object) -> None:
-        self.server.asked.append(self.path)  # type: ignore[attr-defined]
+        pass
 
 
 @contextlib.contextmanager
-def _serve(root: Path):
+def _serve(root: Path, token: str = "", absent: int = 0):
     root.mkdir(exist_ok=True)
-    handler = functools.partial(_Quiet, directory=str(root))
+    handler = functools.partial(_Index, directory=str(root))
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         server.asked = []  # type: ignore[attr-defined]
+        server.absent = absent  # type: ignore[attr-defined]
+        server.token = (  # type: ignore[attr-defined]
+            token and "Basic " + base64.b64encode(f"token:{token}".encode()).decode()
+        )
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             yield server
@@ -682,7 +698,7 @@ def _serve(root: Path):
 
 
 def _smoke(
-    tmp: Path, **extra_env: str
+    tmp: Path, version: str = SDK_VERSION, absent: int = 0, **extra_env: str
 ) -> tuple[subprocess.CompletedProcess, list, str]:
     """Run the step up to the conformance vectors. Returns it, what the public index was asked for,
     and where the installed seam-sdk came from."""
@@ -692,7 +708,10 @@ def _smoke(
     (bin_dir / "sleep").write_text("#!/bin/bash\nexit 0\n")
     (bin_dir / "sleep").chmod(0o755)
     (bin_dir / "python").symlink_to(sys.executable)
-    with _serve(tmp / "registry") as registry, _serve(tmp / "public") as public:
+    with (
+        _serve(tmp / "registry", "not-a-real-key", absent) as registry,
+        _serve(tmp / "public") as public,
+    ):
         for old, new in (
             ("https://token:", "http://token:"),
             ("dl.cloudsmith.io/basic/zer07labs/internal/python", "REGISTRY"),
@@ -712,7 +731,7 @@ def _smoke(
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "HOME": str(tmp),
             "CLOUDSMITH_API_KEY": "not-a-real-key",
-            "GITHUB_REF_NAME": f"v{SDK_VERSION}",
+            "GITHUB_REF_NAME": f"v{version}",
             "GITHUB_WORKSPACE": str(REPO),
             # For the step's own `pip install --upgrade pip`, so the test needs no network.
             "PIP_INDEX_URL": f"http://127.0.0.1:{public.server_port}/simple/",
@@ -800,6 +819,7 @@ def test_pip_settings_on_the_runner_cannot_add_an_index(indexes: Path) -> None:
         indexes, PIP_EXTRA_INDEX_URL="http://127.0.0.1:{public}/simple/"
     )
     assert r.returncode != 0 and origin == ""
+    assert "never became installable" in _said(r), "the added index was consulted"
 
 
 def test_a_registry_page_that_links_elsewhere_is_a_refusal(indexes: Path) -> None:
@@ -830,3 +850,76 @@ def test_the_smoke_does_not_depend_on_how_the_registry_states_a_hash(
     )
     r, _, origin = _smoke(indexes)
     assert r.returncode == 0 and origin == "registry", _said(r)
+
+
+def test_a_pip_conf_on_the_runner_cannot_add_an_index(indexes: Path) -> None:
+    shutil.rmtree(indexes / "registry")
+    _wheel(indexes / "public", "seam-sdk", SDK_VERSION, "public")
+    # A folder of wheels needs no port, so it can be written before the servers run.
+    links = indexes / "public/simple/seam-sdk"
+    for conf in (".config/pip/pip.conf", ".pip/pip.conf"):
+        (indexes / conf).parent.mkdir(parents=True)
+        (indexes / conf).write_text(f"[global]\nfind-links = {links}\n")
+    r, _, origin = _smoke(indexes)
+    assert r.returncode != 0 and origin == "", _said(r)
+    assert "never became installable" in _said(r), "the added index was consulted"
+
+
+def test_a_dependency_that_accepts_a_newer_seam_sdk_does_not_bring_it(
+    indexes: Path,
+) -> None:
+    shutil.rmtree(indexes / "public")
+    _wheel(indexes / "public", "some-dep", "1.0", "public", "seam-sdk>=1.0")
+    _wheel(indexes / "public", "seam-sdk", "9.9.9", "public")
+    r, asked, origin = _smoke(indexes)
+    assert r.returncode == 0 and origin == "registry", _said(r)
+    assert not [p for p in asked if "seam-sdk" in p]
+
+
+def test_a_file_that_is_not_the_one_the_registry_named_is_a_refusal(
+    indexes: Path,
+) -> None:
+    """pip checks sha256 fragments itself; this is the script's own check, so pip's download is replaced."""
+    script = (REPO / "scripts/install_published_wheel.py").read_text()
+    ns: dict = {"__name__": "under_test"}
+    exec(compile(script, "install_published_wheel.py", "exec"), ns)
+    calls = []
+
+    def pip(_python: str, _index: str, *args: str) -> bool:
+        calls.append(args[0])
+        if args[0] == "download":
+            dest = Path(args[args.index("--dest") + 1])
+            dest.mkdir()
+            (dest / "seam_sdk-1.2.3-py3-none-any.whl").write_bytes(b"another file")
+        else:
+            info = {
+                "url": "https://r.example/w.whl",
+                "archive_info": {"hashes": {"sha256": "0" * 64}},
+            }
+            item = {"metadata": {"name": "seam-sdk"}, "download_info": info}
+            Path(args[args.index("--report") + 1]).write_text(
+                json.dumps({"install": [item]})
+            )
+        return True
+
+    ns["pip"] = pip
+    with (
+        pytest.MonkeyPatch.context() as m,
+        pytest.raises(SystemExit, match="is not the file"),
+    ):
+        m.setenv("SEAM_INDEX", "https://token:x@r.example/simple/")
+        m.setenv("DEPS_INDEX", "https://d.example/simple/")
+        ns["main"]("python", SDK_VERSION)
+    assert calls == ["install", "download"], "nothing may be installed after a mismatch"
+
+
+def test_a_wheel_that_appears_a_little_later_is_installed(indexes: Path) -> None:
+    r, _, origin = _smoke(indexes, absent=1)
+    assert r.returncode == 0 and origin == "registry", _said(r)
+    assert "attempt 1:" in r.stdout
+
+
+def test_a_pre_release_is_found_under_pythons_spelling(indexes: Path) -> None:
+    _wheel(indexes / "registry", "seam-sdk", "1.3.0rc1", "registry-rc")
+    r, _, origin = _smoke(indexes, version="1.3.0-rc.1")
+    assert r.returncode == 0 and origin == "registry-rc", _said(r)
