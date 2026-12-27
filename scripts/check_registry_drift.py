@@ -129,14 +129,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 #: Below this, a publish is plausibly still running and there is nothing to say. The declared
-#: ceilings in publish.yml sum to about 40 minutes: `ci-green` polls 40 x 30 s
-#: (`publish.yml:82-83`), then the npm and python build+publish jobs, then `registry-smoke` retries
-#: 10 x 30 s per ecosystem in one job (`:625,633` and `:721,724`). 90 is a bit over 2x, which
+#: ceilings in publish.yml sum to about 40 minutes: `ci-green` polls 40 x 30 s,
+#: then the npm and python build+publish jobs, then `registry-smoke` retries
+#: 10 x 30 s per ecosystem in one job. 90 is a bit over 2x, which
 #: absorbs queue time, cold caches and a `setup-*` miss.
 #:
 #: The SAME window bounds `partner`, and that is a claim about publish.yml rather than a convenience:
 #: `promote-partner` runs in the same workflow run, `needs:` `registry-smoke`, and carries its own
-#: `timeout-minutes: 20` (`publish.yml:768-773`). Declared ceilings including it: about 60
+#: `timeout-minutes: 20`. Declared ceilings including it: about 60
 #: minutes, still under 90. A second clock for partner would be a second thing to keep honest.
 #:
 #: The newest-version question (#253) reuses these minutes on a DIFFERENT clock: internal's

@@ -528,7 +528,7 @@ jobs:
   # for internal and partner consumers, not what makes the verifier independently obtainable.
   #
   # `workflow_dispatch` only: a verifier release is not something a runtime version bump should drag
-  # out, and the version here is deliberately independent of the SDK's (see DECISIONS.md).
+  # out, and the version here is deliberately independent of the SDK's.
   publish-verify:
     name: seam-verify → Cloudsmith
     if: github.event_name == 'workflow_dispatch'
@@ -616,79 +616,38 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$TOKEN"
+          unset CLOUDSMITH_API_KEY CARGO_REGISTRIES_ZER07LABS_TOKEN   # nothing installed below needs them
           VER="${GITHUB_REF_NAME#v}"
-          INDEX="https://token:${TOKEN}@dl.cloudsmith.io/basic/zer07labs/internal/python/simple/"
+          SEAM_INDEX="https://token:${TOKEN}@dl.cloudsmith.io/basic/zer07labs/internal/python/simple/"
+          DEPS_INDEX="https://pypi.org/simple/"
 
           python -m venv /tmp/registrycheck
-          # `--dry-run --report` (the provenance check below) needs pip >= 22.2. Upgrading rather
-          # than assuming the runner's bundled version, so the check cannot silently degrade into
-          # "the flag was unrecognised" on an older image.
+          # The script reads pip's `--report`, which needs a recent pip. Upgrading rather than assuming the
+          # runner's bundled version.
           /tmp/registrycheck/bin/pip install --quiet --upgrade pip
-          # Cloudsmith indexes asynchronously, so a just-uploaded version is briefly absent. Bounded
-          # retry with a HARD ceiling — a timeout FAILS the job. "Probably fine, it'll appear" is the
-          # reasoning this whole workstream exists to remove.
-          ok=0
-          for attempt in $(seq 1 10); do
-            if /tmp/registrycheck/bin/pip install --quiet \
-                 --index-url "https://pypi.org/simple/" \
-                 --extra-index-url "$INDEX" \
-                 "seam-sdk==$VER"; then
-              ok=1; break
-            fi
-            echo "attempt $attempt: seam-sdk==$VER not resolvable yet; waiting 30s"
-            sleep 30
-          done
-          if [ "$ok" != 1 ]; then
-            echo "::error::seam-sdk==$VER never became installable from dl.cloudsmith.io within 5 minutes."
-            echo "::error::The upload reported success, so the artifact exists but the PUBLICATION is not"
-            echo "::error::usable. Do not treat this as flaky — check Cloudsmith before announcing the release."
-            exit 1
-          fi
 
-          # Prove the artifact actually CAME FROM Cloudsmith — from the resolved download URL, not
-          # from pip's chatter.
+          # seam-sdk is asked for in SEAM_INDEX and nowhere else; only its dependencies come from
+          # DEPS_INDEX. The two are never given to one pip call, because pip treats several indexes as
+          # one pool and takes the best version from any of them.
           #
-          # The obvious version of this check is vacuous and was caught in review: grepping
-          # `pip download -v` output for `dl.cloudsmith.io` matches pip's own
-          # "Looking in indexes: ..." preamble, which it prints regardless of where the file was
-          # actually fetched. With pypi.org as --index-url, a `seam-sdk` of the same version
-          # published to PUBLIC PyPI — the dependency-confusion shape — would install from pypi.org
-          # and still satisfy that grep. A provenance check that passes on the wrong artifact is
-          # worse than none.
+          # What the script guarantees, and scripts/test_publish_gate.py runs with a real pip:
           #
-          # `--report` gives the resolver's own answer: download_info.url is where the file came from.
-          # `--ignore-installed` is REQUIRED, not defensive: the retry loop above really installed
-          # seam-sdk into this venv, and `--dry-run --report` reports only what WOULD be installed —
-          # an already-satisfied requirement yields `"install": []`. Without this the check fails on
-          # every legitimate release, which is worse than the vacuous grep it replaced: a gate that
-          # always fails gets read as flakiness and then weakened.
-          /tmp/registrycheck/bin/pip install --dry-run --no-deps --quiet --ignore-installed \
-            --report /tmp/resolve.json \
-            --index-url "https://pypi.org/simple/" \
-            --extra-index-url "$INDEX" "seam-sdk==$VER"
-          python3 - <<'RESOLVE'
-          import json, sys, urllib.parse
-          report = json.load(open("/tmp/resolve.json"))
-          for item in report.get("install", []):
-              name = item["metadata"]["name"]
-              url = item.get("download_info", {}).get("url", "")
-              host = urllib.parse.urlparse(url).netloc.split("@")[-1]
-              if name.replace("_", "-").lower() != "seam-sdk":
-                  continue
-              print(f"seam-sdk resolved from: {host}")
-              # Exact host, not a suffix: `endswith("cloudsmith.io")` would also accept
-              # `notcloudsmith.io`. A provenance check whose own comment claims rigor should not
-              # have a hole that cheap.
-              if host != "dl.cloudsmith.io":
-                  print(f"::error::seam-sdk was resolved from {host!r}, not dl.cloudsmith.io.")
-                  print("::error::A same-named package on a public index would satisfy a weaker check;")
-                  print("::error::this one reads the resolver's own download_info.url. Refusing.")
-                  sys.exit(1)
-              break
-          else:
-              print("::error::seam-sdk does not appear in the resolve report at all")
-              sys.exit(1)
-          RESOLVE
+          #   * The wheel's download URL, from the resolver's own report rather than pip's log text, is
+          #     on the registry's exact host. The log names every configured index whatever was used, so
+          #     searching it proves nothing.
+          #   * The file that is installed has the hash the registry named.
+          #   * It is installed by path, which makes it the only candidate for its name. A dependency
+          #     that asks for another seam-sdk fails the job instead of replacing the wheel under test.
+          #   * pip's own settings on the runner are ignored, since they could add an index.
+          #
+          # Cloudsmith indexes asynchronously, so a just-uploaded version is briefly absent. The script
+          # waits for it, 10 attempts 30 seconds apart, and then FAILS the job. The upload reported
+          # success at that point, so the artifact exists but the PUBLICATION is not usable: do not
+          # treat it as flaky, check Cloudsmith before announcing the release.
+          #
+          # The conformance vectors below then run against exactly that wheel.
+          SEAM_INDEX="$SEAM_INDEX" DEPS_INDEX="$DEPS_INDEX" ATTEMPTS=10 INTERVAL=30 \
+            python3 "$GITHUB_WORKSPACE/scripts/install_published_wheel.py" /tmp/registrycheck/bin/python "$VER"
 
           cd /tmp && /tmp/registrycheck/bin/python - "$GITHUB_WORKSPACE/conformance/vectors.json" <<'PY'
           import json, sys
@@ -716,6 +675,7 @@ jobs:
           TOKEN="$CLOUDSMITH_API_KEY"
           [ -z "$TOKEN" ] && TOKEN="${CARGO_REGISTRIES_ZER07LABS_TOKEN#Bearer }"
           echo "::add-mask::$TOKEN"
+          unset CLOUDSMITH_API_KEY CARGO_REGISTRIES_ZER07LABS_TOKEN   # nothing installed below needs them
           VER="${GITHUB_REF_NAME#v}"
 
           mkdir -p /tmp/npmsmoke && cd /tmp/npmsmoke && npm init -y >/dev/null

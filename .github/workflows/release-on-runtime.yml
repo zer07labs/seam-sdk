@@ -24,14 +24,14 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release (e.g. 0.4.1), must match the runtime's"
+        description: "Version to release (e.g. 0.4.1); the runtime must have released it"
         required: true
       wire_framing_version:
         description: "The runtime release's wire framing version (see contract/wire-framing.json 'supported')"
         required: false
 
 permissions:
-  contents: write
+  contents: read # commits and tags are pushed with the App token, minted after the version checks
   # The "main must be green" step reads the checked-out commit's check runs. Read-only.
   checks: read
   # A refusal at the two pre-write gates records the asked-for version in ONE `release-pending`
@@ -43,13 +43,55 @@ jobs:
   release:
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
+      # Only a version the runtime really released may start a release. Both checks run before any token
+      # that can write exists, on automatic and manual runs alike. No answer means no release.
       - name: Resolve the target version
         id: v
+        env:
+          ASKED: ${{ github.event.client_payload.version || github.event.inputs.version }}
         run: |
-          VER="${{ github.event.client_payload.version || github.event.inputs.version }}"
-          VER="${VER#v}"   # tolerate a leading v
-          [ -n "$VER" ] || { echo "::error::no version in the dispatch payload / input"; exit 1; }
+          set -euo pipefail
+          LC_ALL=C
+          VER="${ASKED#v}"   # tolerate a leading v
+          N='(0|[1-9][0-9]*)'
+          if ! [[ "$VER" =~ ^$N\.$N\.$N$ ]]; then
+            echo "::error::the dispatch payload / input holds no release version (X.Y.Z). Nothing was written."
+            exit 1
+          fi
           echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      # Can only read, and only seam-runtime. The spec pin further down uses it too.
+      - name: Mint a seam-runtime read token
+        id: rt
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.SEAM_BOT_APP_ID }}
+          private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
+          owner: zer07labs
+          repositories: seam-runtime
+          permission-contents: read
+
+      - name: The runtime must have released this version
+        id: released
+        env:
+          GH_TOKEN: ${{ steps.rt.outputs.token }}
+          VER: ${{ steps.v.outputs.version }}
+        run: |
+          set -euo pipefail
+          for TAG in "seamd-v$VER" "v$VER"; do   # release-plz's tag, or a manual one
+            for attempt in 1 2 3; do
+              # This endpoint matches by PREFIX (0.24.1 finds 0.24.10), hence the whole-line grep.
+              REFS="$(gh api --paginate "repos/zer07labs/seam-runtime/git/matching-refs/tags/$TAG" --jq '.[].ref')" && break
+              if [ "$attempt" = 3 ]; then
+                echo "::error::could not ask seam-runtime whether $TAG exists. No answer, no release; run it again."
+                exit 1
+              fi
+              sleep 10
+            done
+            if grep -qxF "refs/tags/$TAG" <<< "$REFS"; then echo "seam-runtime has $TAG"; exit 0; fi
+          done
+          echo "::error::seam-runtime has no release tag for $VER. Nothing was written; release the runtime first."
+          exit 1
 
       - name: Mint the seam-deps-bot App token
         id: app
@@ -62,27 +104,13 @@ jobs:
         with:
           token: ${{ steps.app.outputs.token }}
 
-      # ── W5.5: the framing handshake — the one gate that PREVENTS a 0.7.17 rather than
-      #    detecting it ────────────────────────────────────────────────────────────────────────────
-      # The SDK has no independent version by design, so a runtime wire change automatically
-      # triggers an SDK release WHETHER OR NOT THE SDK HAS ADAPTED. That is the structural cause of
-      # 0.7.17, which published eleven minutes after the runtime change that broke it. Every other
-      # W5 gate makes that failure louder, after publication. This one stops the tag.
-      #
-      # Runs immediately after checkout and BEFORE anything is stamped, committed, or tagged, so a
-      # refusal leaves no commit, no tag, and nothing published.
-      #
-      # It must stay AFTER actions/checkout: it reads contract/wire-framing.json out of the repo.
-      # It originally sat before the token mint — which is also before checkout — so it never once
-      # ran its comparison; it just crashed on a missing file and failed every release closed.
-      # scripts/test_release_gate.py asserts this ordering so the next reorder cannot
-      # silently reintroduce it.
-      # NOTE on the `||` below: GitHub expressions make it truthiness-based, not null-coalescing, so a
-      # dispatched framing version of 0 (or "" or false) would fall through to the manual input —
-      # null on a repository_dispatch — and the gate would read the field as ABSENT rather than 0.
-      # Inert today: framings are 1-based (see contract/wire-framing.json's `history`), so 0 is not a
-      # value the runtime can send. Recorded because the day framing 0 becomes meaningful, this reads
-      # as a missing field and takes the REGRESSION branch instead of comparing.
+      # ── W5.5: the framing handshake — PREVENTS a 0.7.17 rather than detecting it ───────────────
+      # The SDK has no independent version, so a runtime wire change triggers an SDK release whether or
+      # not the SDK has adapted (that is how 0.7.17 shipped broken). This gate stops the tag. It runs
+      # AFTER checkout, because it reads contract/wire-framing.json, and BEFORE anything is stamped, so
+      # a refusal leaves nothing behind. scripts/test_release_gate.py asserts that order.
+      # The `||` below is truthiness, not null-coalescing: a dispatched framing of 0 would read as
+      # absent. Inert, because framings are 1-based.
       - name: The runtime's wire framing must be one this SDK implements
         env:
           DISPATCHED: ${{ github.event.client_payload.wire_framing_version || github.event.inputs.wire_framing_version }}
@@ -120,25 +148,13 @@ jobs:
             exit 0
           fi
 
-          # The dispatch carried the field. That is PROOF the runtime emits it, so a latch still
-          # reading false is provably stale — and a stale latch is not cosmetic: while it is false,
-          # the absent-field branch above downgrades to a warning and tags anyway, so the one gate
-          # that prevents a 0.7.17 is not protecting the release. Detected here from live data,
-          # at the only moment the truth is available, with nothing to keep up to date by hand.
+          # The dispatch carried the field, which proves the runtime emits it, so a latch still reading
+          # false is stale; while it is false, the absent-field branch above only warns and tags anyway.
+          # Checked here because only the dispatch knows: two fields of wire-framing.json go stale
+          # together, so comparing them with each other would prove nothing.
           #
-          # This is deliberately NOT a test comparing two fields of wire-framing.json against each
-          # other. That was the first design and it is circular: when the runtime adopted the
-          # handshake on 2026-08-26 the latch and its recorded tracking-issue state went stale
-          # TOGETHER, so such a test would have stayed green through the exact week-long staleness
-          # it was named after. Only the dispatch knows.
-          #
-          # SCOPED TO repository_dispatch ON PURPOSE. The whole claim is "the payload is proof the
-          # RUNTIME emits the field" — true only when the runtime sent it. On a manual run the value
-          # came from a form field an operator typed, which proves nothing about the runtime, so
-          # firing here would tell them to flip the latch on no evidence; every automatic dispatch
-          # for the rest of a legitimate staged-adoption window would then hit the REGRESSION branch
-          # above. During staged adoption a manual release with an operator-asserted framing version
-          # simply falls through to the comparison below, which is what it should do.
+          # Only for repository_dispatch: on a manual run an operator typed the value, which proves
+          # nothing about the runtime, so that case falls through to the comparison below.
           if [ "$LATCHED" != "true" ] && [ "$EVENT" = "repository_dispatch" ]; then
             echo "::error::The release dispatch carried wire_framing_version=$DISPATCHED, but"
             echo "::error::contract/wire-framing.json still has runtime_emits_version=false."
@@ -166,10 +182,6 @@ jobs:
           fi
           echo "framing agrees — safe to tag."
 
-      # The stamp lives in scripts/set_version.sh so it is testable without cutting a release —
-      # scripts/test_set_version.sh runs on every PR. It was inline here, matching pyproject's
-      # `version` key by LINE NUMBER, which would have half-stamped (ts yes, python no) the first
-      # time anyone added a few comment lines above it.
       # A dispatch that arrives while main is red used to tag anyway: this job stamped, pushed the
       # release commit, and cut v$VER + go/v$VER, and only publish.yml's ci-green refused. That left a
       # tag that never published and could not be re-cut (the repo is public; the Go proxy may have
@@ -229,9 +241,7 @@ jobs:
       # The runtime's `buf push --label main` runs at the runtime MERGE, and its seam-release dispatch
       # fires later, at the release TAG. Between the two, main's `ci-ok` above is a green computed
       # against the OLD contract. 0.88.0 and 0.90.0 both passed that gate, were stamped and tagged,
-      # and were then refused by publish.yml once the release commit's own CI regenerated from the
-      # moved BSR. They are public tags that can never be re-cut.
-      #
+      # and were then refused by publish.yml after the release commit's own CI. Those tags are lost.
       # So regenerate from the BSR AS IT IS NOW and run the same two contract checks CI runs, before
       # anything is written. The script is called directly, not via `make check-contract`, because
       # make replaces a failed recipe's exit code with 2 (see CLAUDE.md), and the code is the verdict.
@@ -255,34 +265,24 @@ jobs:
           STREAM=1 EVENTS=1 ./scripts/check-contract.sh
 
       # The vendored runtime specs must be current too: 0.90.0's release commit was ALSO red on
-      # spec-pin. It reads the private runtime through the API, so it needs a runtime-scoped token.
-      - name: Mint a seam-runtime read token for the spec pin
-        id: rt
-        uses: actions/create-github-app-token@v2
-        with:
-          app-id: ${{ secrets.SEAM_BOT_APP_ID }}
-          private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
-          owner: zer07labs
-          repositories: seam-runtime
+      # spec-pin. It reads the private runtime through the API, with the read token minted above.
       - name: the vendored specs, fresh against the runtime as it is now
         id: specpin
         env:
           GH_TOKEN: ${{ steps.rt.outputs.token }}
         run: python3 scripts/check_vendored_spec.py --from gh
 
+      # A script, so scripts/test_set_version.sh can test the stamp on every PR.
       - name: Bump both packages to the runtime version
-        run: ./scripts/set_version.sh "${{ steps.v.outputs.version }}"
+        env:
+          VER: ${{ steps.v.outputs.version }}
+        run: ./scripts/set_version.sh "$VER"
 
-      # CHANGELOG.md's own intro paragraph has always promised this retitle ("accumulate under
-      # Unreleased and are retitled to the runtime version that carries them once it ships") but
-      # nothing ever performed it — every entry since 0.7.26 piled up under one undifferentiated
-      # "## Unreleased" heading, and a version-range review had to fall back to `git diff` between
-      # tags because the file itself could not say which entry shipped in which release.
-      # scripts/test_retitle_changelog.sh runs on every PR; same testable-script reasoning as the
-      # version stamp above, for the same reason: a CHANGELOG half-retitled by a release job is not
-      # something this repo can simply re-cut.
+      # CHANGELOG.md's intro promises this retitle. scripts/test_retitle_changelog.sh runs on every PR.
       - name: Retitle CHANGELOG.md's Unreleased heading to this version
-        run: ./scripts/retitle_changelog.sh "${{ steps.v.outputs.version }}" "$(date -u +%Y-%m-%d)"
+        env:
+          VER: ${{ steps.v.outputs.version }}
+        run: ./scripts/retitle_changelog.sh "$VER" "$(date -u +%Y-%m-%d)"
 
       # ── #375: no gate may fail after a tag exists ───────────────────────────────────────────
       # 0.88.0, 0.90.0 and 0.91.0 were each tagged and then refused by a gate that first saw the

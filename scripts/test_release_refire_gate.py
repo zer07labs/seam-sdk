@@ -291,10 +291,7 @@ def _expr(expr: str, ctx: dict) -> str:
         or re.fullmatch(r"steps\.\w+\.outputs\.token", e)
     ):
         return "dummy"
-    if e in (
-        "steps.v.outputs.version",
-        "github.event.client_payload.version || github.event.inputs.version",
-    ):
+    if e == "github.event.client_payload.version || github.event.inputs.version":
         return ctx["version"]
     if (
         e
@@ -304,7 +301,7 @@ def _expr(expr: str, ctx: dict) -> str:
     if e == "github.repository":
         return "zer07labs/seam-sdk"
     if e == "github.event_name":
-        return "repository_dispatch"
+        return ctx["event"]
     if m := re.fullmatch(r"steps\.(\w+)\.outcome", e):
         return ctx["outcomes"].get(m.group(1), "")
     if m := re.fullmatch(r"steps\.(\w+)\.outputs\.(\w+)", e):
@@ -340,6 +337,17 @@ def _cond(cond: str | None, ctx: dict) -> bool:
 
 _GH = r"""#!/bin/bash
 echo "$*" >> "$LOG/gh.log"
+if [[ "$*" == *"/seam-runtime/git/matching-refs/tags/"* ]]; then
+  # As strict as the real endpoint: it matches by PREFIX, answers [] for no match, and a failed call
+  # exits non-zero with an error on stderr.
+  [ -n "${GH_TOKEN:-}" ] || { echo "gh: no token" >&2; exit 4; }
+  asked="$(grep -c matching-refs "$LOG/gh.log")"
+  [ "$asked" -gt "${RUNTIME_API_FAILS:-0}" ] || { echo "gh: HTTP 503" >&2; exit 1; }
+  [ "$1 $2" = "api --paginate" ] && [ "$4" = --jq ] || { echo "unexpected call: $*" >&2; exit 1; }
+  for t in $RUNTIME_TAGS; do [[ "$t" == "${3##*/tags/}"* ]] && echo "{\"ref\":\"refs/tags/$t\"}"; done |
+    jq -s . | jq -r "$5"
+  exit 0
+fi
 case "$1 $2" in
   "api --paginate")
     # main's own ci-ok is green; any other commit (the release commit) answers $RELEASE_CI.
@@ -365,11 +373,15 @@ def _dry_run(
     version: str = DRY_RUN_VERSION,
     release_ci: str = "success",
     move_main_before: str | None = None,
+    runtime_tags: tuple[str, ...] | None = None,
+    runtime_api_fails: int = 0,
+    event: str = "repository_dispatch",
 ) -> dict:
     """Execute release-on-runtime's job, step by step with GitHub's `if:` semantics.
 
     `release_ci` is the ci-ok verdict the release commit gets on its branch; main's own is green.
     `move_main_before` names a step before which another commit lands on origin's main.
+    `runtime_tags` are the tags seam-runtime has; by default it has released `version`.
     """
     origin, wc, bin_dir, log = tmp / "origin.git", tmp / "wc", tmp / "bin", tmp / "log"
     for d in (bin_dir, log):
@@ -420,14 +432,25 @@ def _dry_run(
         '#!/bin/bash\n[[ " $* " == *" --token-stdin "* ]] && cat >/dev/null\nexit 0\n'
     )
     (bin_dir / "make").write_text("#!/bin/bash\nexit 0\n")
+    (bin_dir / "sleep").write_text("#!/bin/bash\nexit 0\n")
     for f in bin_dir.iterdir():
         f.chmod(0o755)
 
-    ctx = {"version": version, "failed": False, "outcomes": {}, "outputs": {}}
+    if runtime_tags is None:
+        runtime_tags = (f"seamd-v{version}",)
+    ctx = {
+        "version": version,
+        "event": event,
+        "failed": False,
+        "outcomes": {},
+        "outputs": {},
+    }
     ran: list[str] = []
     errors: dict[str, str] = {}
     for i, step in enumerate(_steps()):
         if "run" not in step:  # `uses:` steps: checkout, setup actions, token mints
+            if _cond(step.get("if"), ctx):
+                ran.append(f"uses:{step.get('id', step['uses'])}")
             continue
         if step.get("name") == move_main_before:
             other = tmp / "other"
@@ -457,6 +480,8 @@ def _dry_run(
             "GIT_COMMITTER_EMAIL": "t@t",
             "BASE_SHA": base,
             "RELEASE_CI": release_ci,
+            "RUNTIME_TAGS": " ".join(runtime_tags),
+            "RUNTIME_API_FAILS": str(runtime_api_fails),
             "CI_WAIT_ATTEMPTS": "3",
             "CI_WAIT_INTERVAL": "0",
         }
@@ -630,3 +655,134 @@ def test_the_release_commit_ci_runs_on_the_release_branch() -> None:
 
 def test_refire_still_ignores_release_branch_ci() -> None:
     assert _refire()[True]["workflow_run"]["branches"] == ["main"]
+
+
+# ── only a version the runtime released starts a release ──────────────────────────────────────
+
+EVENTS = ("repository_dispatch", "workflow_dispatch")
+RELEASE_TAG = "seamd-v" + DRY_RUN_VERSION
+
+
+def _assert_nothing_happened(r: dict, reads: bool) -> None:
+    """Refused, no commit, no tag, and the job never got as far as the token that can write."""
+    assert r["failed"], _why(r)
+    assert r["origin_head"] == r["base"] and r["origin_tags"] == []
+    assert r["origin_branches"] == ["main"]
+    assert "uses:app" not in r["ran"], (
+        "the write token was minted for a refused version"
+    )
+    assert ("uses:rt" in r["ran"]) is reads, r["ran"]
+    assert not any(n in r["ran"] for n in WRITES)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "$(touch MARK)",
+        "`touch MARK`",
+        '1.2.3"; touch MARK; "',
+        "1.2.3'; touch MARK; '",
+        "1.2.3\ntouch MARK",
+        "1.2.3\nversion=9.9.9",
+        "1.2.3\n",
+        "\n1.2.3",
+        "1.2.3 ",
+        "1.2.3;touch MARK",
+        "1.2.3-$(touch${IFS}MARK)",
+        "a[$(touch MARK)].2.3",
+        "--help",
+        "../1.2.3",
+        "vv1.2.3",
+        "1.2",
+        "1.2.3.4",
+        "01.2.3",
+        "1.2.3-rc.1",
+        "1.2.\u0663",
+        "",
+    ],
+)
+def test_a_text_that_is_not_a_version_runs_nothing(text: str, tmp_path: Path) -> None:
+    mark = tmp_path / "ran-it"
+    version = text.replace("MARK", str(mark))
+    r = _dry_run(tmp_path, contract_exit=0, version=version)
+    assert not mark.exists(), "the version text was run as a command"
+    _assert_nothing_happened(r, reads=False)
+
+
+@pytest.mark.parametrize("event", EVENTS)
+@pytest.mark.parametrize(
+    "tags",
+    [
+        (),
+        (RELEASE_TAG + "1",),  # the endpoint finds it by prefix; it is another version
+        (RELEASE_TAG + "-rc.1",),
+        ("seam-verify-v" + DRY_RUN_VERSION,),
+        ("seamd-v0.1.0",),
+    ],
+)
+def test_a_version_the_runtime_did_not_release_is_refused(
+    tags: tuple[str, ...], event: str, tmp_path: Path
+) -> None:
+    r = _dry_run(tmp_path, contract_exit=0, runtime_tags=tags, event=event)
+    _assert_nothing_happened(r, reads=True)
+    assert "has no release tag" in _why(r)
+
+
+@pytest.mark.parametrize("event", EVENTS)
+def test_no_answer_from_the_runtime_is_a_refusal(event: str, tmp_path: Path) -> None:
+    r = _dry_run(tmp_path, contract_exit=0, runtime_api_fails=99, event=event)
+    _assert_nothing_happened(r, reads=True)
+    assert "No answer, no release" in _why(r)
+    assert r["gh"].count("matching-refs") == 3, "a short outage deserves a second try"
+
+
+@pytest.mark.parametrize("event", EVENTS)
+@pytest.mark.parametrize("prefix", ["seamd-v", "v"])
+def test_a_released_version_is_tagged(prefix: str, event: str, tmp_path: Path) -> None:
+    tags = (prefix + DRY_RUN_VERSION, prefix + DRY_RUN_VERSION + "1")
+    r = _dry_run(tmp_path, contract_exit=0, runtime_tags=tags, event=event)
+    assert not r["failed"], _why(r)
+    assert f"v{DRY_RUN_VERSION}" in r["origin_tags"]
+
+
+def test_a_short_outage_does_not_lose_the_release(tmp_path: Path) -> None:
+    r = _dry_run(tmp_path, contract_exit=0, runtime_api_fails=2)
+    assert not r["failed"], _why(r)
+    assert f"v{DRY_RUN_VERSION}" in r["origin_tags"]
+
+
+def test_a_leading_v_is_tolerated(tmp_path: Path) -> None:
+    tags = (RELEASE_TAG,)
+    r = _dry_run(
+        tmp_path, contract_exit=0, version=f"v{DRY_RUN_VERSION}", runtime_tags=tags
+    )
+    assert not r["failed"], _why(r)
+    assert sorted(r["origin_tags"]) == [f"go/v{DRY_RUN_VERSION}", f"v{DRY_RUN_VERSION}"]
+
+
+def test_the_question_is_asked_with_a_token_that_can_only_read_the_runtime() -> None:
+    steps = _steps()
+    mint = steps[_at("rt")]["with"]
+    assert mint["repositories"] == "seam-runtime"
+    assert {k: v for k, v in mint.items() if k.startswith("permission-")} == {
+        "permission-contents": "read"
+    }
+    assert _at("v") < _at("rt") < _at("released") < _at("app")
+    asked = steps[_at("v")]["env"][
+        "ASKED"
+    ]  # the payload and the manual input take the same path
+    assert "client_payload.version" in asked and "inputs.version" in asked
+    assert "steps.rt.outputs.token" in steps[_at("released")]["env"]["GH_TOKEN"]
+    for i in (_at("v"), _at("rt"), _at("released")):
+        assert "if" not in steps[i] and "continue-on-error" not in steps[i]
+
+
+def test_no_workflow_puts_an_expression_into_a_script() -> None:
+    """An expression is pasted into the script's text before bash reads it. A value belongs in `env:`."""
+    found = []
+    for wf in sorted((REPO / ".github/workflows").glob("*.y*ml")):
+        for job, spec in yaml.safe_load(wf.read_text())["jobs"].items():
+            for step in spec.get("steps", []):
+                if "${{" in (step.get("run") or ""):
+                    found.append(f"{wf.name}: {job}: {step.get('name')}")
+    assert found == []
