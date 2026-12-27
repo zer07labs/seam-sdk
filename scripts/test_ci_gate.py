@@ -37,11 +37,6 @@ SCRIPTS = Path(__file__).resolve().parent
 LANE = "workflow-guards"
 GATE = "ci-ok"
 
-#: Jobs allowed to SKIP on a pull request. `integration` cannot generate the stubs without BUF_TOKEN,
-#: which a fork PR does not have. It had ALWAYS skipped until 2026-08-25, because it gated on a secret
-#: that was never configured anywhere: that is why a skip on main is a failure.
-ALLOWED_ADVISORY = {"integration"}
-
 
 def _workflow() -> dict:
     return yaml.safe_load(CI.read_text())
@@ -49,6 +44,12 @@ def _workflow() -> dict:
 
 def _gate() -> dict:
     return _workflow()["jobs"][GATE]
+
+
+#: Jobs allowed to SKIP on a pull request. `integration` cannot generate the stubs without BUF_TOKEN,
+#: which a fork PR does not have. It had ALWAYS skipped until 2026-08-25, because it gated on a secret
+#: that was never configured anywhere: that is why a skip on main is a failure.
+ALLOWED_ADVISORY = {"integration"}
 
 
 def _gate_step() -> dict:

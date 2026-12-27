@@ -23,6 +23,9 @@ from pathlib import Path
 #: A line in one of our test files, as pytest and node write it. Nothing else is taken from a message.
 WHERE = re.compile(r"\btests/(\w[\w.]*\.(?:py|ts)):(\d{1,6})\b")
 
+#: The options that write the report. On a developer's machine the output belongs on the screen.
+REPORT = re.compile(r"--(junitxml|test-reporter|test-reporter-destination)=")
+
 
 def plain(name: str) -> str:
     """A test's name on one line, so that it cannot be read as a workflow command."""
@@ -71,8 +74,8 @@ def main(argv: list[str]) -> int:
     elif not failed:
         print(f"::error::{suite} ended with exit code {code}; no test failed and {passed} passed.")
     print("The suite's own output is not shown, because it holds the server's. To see it, build seam-server")
-    print("from seam-runtime's main, set SEAM_GRPC_BIN to it, and run in this directory:")
-    print(f"  {shlex.join(a.replace('JUNIT_XML', 'report.xml') for a in command)}")
+    print(f"from seam-runtime's main, set SEAM_GRPC_BIN to it, and run in {Path.cwd().name}/:")
+    print(f"  {shlex.join(a for a in command if not REPORT.match(a))}")
     return 1
 
 

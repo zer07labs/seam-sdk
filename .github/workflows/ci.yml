@@ -748,7 +748,7 @@ jobs:
       - name: a refused release actually reports itself
         run: python -m pytest scripts/test_release_notice_gate.py -q
       # The spec-pin CHECKER, exercised here against throwaway git repos — no token, no network.
-      # spec-pin itself skips without the seam-deps-bot App secrets, so on a fork PR this lane is the only
+      # spec-pin itself passes without checking when a fork PR has no key, so there this lane is the only
       # thing keeping the checker's own logic honest.
       - name: the vendored-spec checker fails on every kind of drift
         run: python -m pytest scripts/test_vendored_spec_gate.py -q

@@ -9,8 +9,7 @@ a workstation that happened to have the siblings cloned.
 These run the real script against a **stubbed `gh`**, for the reason `test_release_notice_gate.py`
 gives: a gate whose logic is only read and never run is how a real bug survives review. The stub also
 means this file needs no credential, so it runs in `workflow-guards` and a fork PR still proves the
-logic even though it cannot run the job itself. That property is why `sibling-quotes` is tolerable in
-`ALLOWED_ADVISORY` at all.
+logic even though the job itself passes there without checking (scripts/key_or_skip.sh); on main it fails.
 
 The properties worth pinning are the ones that make this check useless when they rot:
 

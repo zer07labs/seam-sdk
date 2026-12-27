@@ -40,13 +40,15 @@ def _jobs(path: Path) -> dict:
 
 
 def _mints() -> dict:
-    return {
-        (path.name, job, step.get("id")): step
-        for path in WORKFLOWS
-        for job, spec in _jobs(path).items()
-        for step in spec.get("steps", [])
-        if step.get("uses", "").startswith(MINT)
-    }
+    mints = {}
+    for path in WORKFLOWS:
+        for job, spec in _jobs(path).items():
+            for step in spec.get("steps", []):
+                if step.get("uses", "").startswith(MINT):
+                    where = (path.name, job, step.get("id"))
+                    assert where not in mints, f"two tokens with one id: {where}"
+                    mints[where] = step
+    return mints
 
 
 def test_every_token_asks_for_exactly_what_its_job_needs() -> None:
@@ -54,7 +56,8 @@ def test_every_token_asks_for_exactly_what_its_job_needs() -> None:
     for where, step in _mints().items():
         asked = {k: v for k, v in step["with"].items() if k.startswith("permission-")}
         found[where] = (step["with"].get("repositories", ""), asked)
-        assert step["with"].get("owner", "zer07labs") == "zer07labs", where
+        # An owner without a repository list would reach every repository of the owner.
+        assert step["with"].get("owner") == ("zer07labs" if "repositories" in step["with"] else None), where
     assert found == TOKENS
 
 
@@ -65,6 +68,8 @@ def test_every_action_that_gets_the_key_is_pinned_to_a_commit() -> None:
 
 def test_the_key_goes_to_nothing_but_the_mint() -> None:
     for path in WORKFLOWS:
+        whole = yaml.safe_load(path.read_text())
+        assert "SEAM_BOT" not in str({k: v for k, v in whole.items() if k != "jobs"}), path.name
         for job, spec in _jobs(path).items():
             assert "SEAM_BOT" not in str({k: v for k, v in spec.items() if k != "steps"}), (path.name, job)
             for step in spec.get("steps", []):
@@ -90,6 +95,8 @@ def test_every_workflow_that_gets_a_token_says_what_its_own_token_may_do() -> No
         ("false", "true", 1, ""),
         ("false", "", 1, ""),  # an answer that never came is not a pull request
         ("", "true", 1, ""),
+        ("", "false", 1, ""),
+        ("yes", "false", 1, ""),
     ],
 )
 def test_a_missing_key_passes_off_main_and_fails_on_main(
@@ -117,6 +124,12 @@ def test_the_jobs_that_need_the_key_ask_the_script(workflow: str, job: str) -> N
     assert "if" not in spec, "a job that is skipped cannot fail on main"
     [step] = [s for s in spec["steps"] if s.get("run") == "./scripts/key_or_skip.sh"]
     assert step["id"] == "key" and "if" not in step and "continue-on-error" not in step
+    asked = "steps.key.outputs.have == 'true'"
+    if workflow == "golden-dispatch.yml":  # asks once, and its later steps follow the answer
+        assert [s["if"] for s in spec["steps"] if s.get("id") == "changed"] == [asked]
+        asked = "steps.changed.outputs.dispatch == 'true'"
+    after = [s for s in spec["steps"][spec["steps"].index(step) + 1 :] if s.get("id") != "changed"]
+    assert after and {s.get("if") for s in after} == {asked}
     assert step["env"] == {
         "HAVE": "${{ secrets.SEAM_BOT_APP_ID != '' && secrets.SEAM_BOT_PRIVATE_KEY != '' }}",
         "ON_MAIN": "${{ github.ref == 'refs/heads/main' }}",
