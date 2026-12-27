@@ -43,8 +43,8 @@ def uploaded(version: str, key: str) -> dict[str, list[str | None]]:
     request = urllib.request.Request(url, headers={"X-Api-Key": key})
     with urllib.request.build_opener(_NoRedirect).open(request, timeout=30) as answer:
         rows = json.loads(answer.read())
-    if len(rows) >= PAGE:
-        raise ValueError("more files than one page")
+    if not isinstance(rows, list) or len(rows) >= PAGE:
+        raise ValueError("not a list, or more than one page")
     there: dict[str, list[str | None]] = {}
     for row in rows:
         there.setdefault(row["filename"], []).append(row["checksum_sha256"])
@@ -89,8 +89,8 @@ def main(argv: list[str]) -> int:
             raise SystemExit(f"::error::Cloudsmith is still reading {f.name}. Run this job again in a few minutes.")
         else:
             raise SystemExit(
-                f"::error::Cloudsmith has another {f.name}. Nothing was uploaded. If you ran all jobs again, the "
-                "files were built anew: go back to the first attempt and re-run only its failed jobs."
+                f"::error::Cloudsmith has another {f.name}. Nothing was uploaded. \"Re-run all jobs\" builds the "
+                "files anew, only \"Re-run failed jobs\" keeps them. This version cannot be finished now: release a new one."
             )
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         out.write(f"files={' '.join(left)}\n")

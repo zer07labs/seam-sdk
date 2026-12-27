@@ -1304,6 +1304,9 @@ def test_no_job_with_the_publish_key_runs_what_a_build_brings_along() -> None:
         installs = [ln for ln in code.splitlines() if re.search(r"\b(install|download)\b", ln)]
         if job == "python":
             [line] = installs
+            steps = jobs[job]["steps"]
+            [at] = [n for n, s in enumerate(steps) if line in s.get("run", "")]
+            assert at < min(n for n, s in enumerate(steps) if "secrets." in str(s)), "no key exists yet when pip runs"
             assert "--require-hashes --only-binary :all: -r scripts/twine-requirements.txt" in line
         else:
             assert installs == []
@@ -1313,12 +1316,11 @@ def test_no_job_with_the_publish_key_runs_what_a_build_brings_along() -> None:
 
 
 def test_twine_and_all_it_needs_are_pinned_by_hash() -> None:
-    text = (REPO / "scripts/twine-requirements.txt").read_text()
-    entries = re.split(r"\n(?=[a-z])", _code(text))
-    entries = [e for e in entries if e.strip()]
+    text = _code((REPO / "scripts/twine-requirements.txt").read_text())
+    entries = re.split(r"\n(?=\S)", text.strip())
     assert any(e.startswith("twine==") for e in entries)
     for e in entries:
-        assert re.match(r"[a-z0-9-]+==[0-9][^ ]* \\\n +--hash=sha256:[0-9a-f]{64}", e), e
+        assert re.fullmatch(r"[a-z0-9-]+==[0-9][0-9a-z.]*( \\\n +--hash=sha256:[0-9a-f]{64})+", e), e
 
 
 def test_what_was_built_is_handed_over_by_exact_key_and_hash() -> None:
@@ -1333,7 +1335,7 @@ def test_what_was_built_is_handed_over_by_exact_key_and_hash() -> None:
         assert restore == {"path": save["path"], "key": key, "fail-on-cache-miss": True}
         assert jobs[upload]["needs"] == [build] and jobs[build]["needs"] == ["version-check", "ci-green"]
         for job in (build, upload):  # one cache store: GitHub's
-            assert jobs[job]["runs-on"] == "ubuntu-24.04"
+            assert jobs[job]["runs-on"] == "ubuntu-24.04" and "blacksmith" not in str(jobs[job]).lower()
 
 
 def test_every_job_that_has_a_secret_uses_pinned_actions_and_keeps_no_credential() -> None:
@@ -1457,18 +1459,27 @@ def test_the_npm_upload_sends_the_checked_tarball_under_the_right_tag(
 
 
 class _Packages(http.server.BaseHTTPRequestHandler):
-    """Cloudsmith's package list: `server.has` is [(filename, sha256)], `server.answers` codes to give first."""
+    """Cloudsmith's package list: `server.has` is [(filename, sha256)], `server.answers` what to say first: a code
+    or a body. A 302 leads to an address that must never be asked."""
 
     def do_GET(self) -> None:
         server: Any = self.server
         query = parse_qs(urlsplit(self.path).query)["query"][0]
         server.asked.append(query)
-        code = server.answers.pop(0) if server.answers else 200
+        code, said = 200, None
+        if self.path.startswith("/elsewhere"):
+            server.led_away.append(self.headers.get("X-Api-Key"))
+        elif server.answers:
+            code = server.answers.pop(0)
+            if not isinstance(code, int):
+                code, said = 200, code
         if self.headers.get("X-Api-Key") != "read-key":
             code = 401
         rows = [{"filename": name, "checksum_sha256": sha} for name, sha in server.has]
-        body = json.dumps(rows).encode() if code == 200 else b"{}"
+        body = json.dumps(rows if said is None else said).encode() if code == 200 else b"{}"
         self.send_response(code)
+        if code == 302:
+            self.send_header("Location", f"http://127.0.0.1:{server.server_port}/elsewhere?query=x")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -1484,7 +1495,7 @@ class _Python:
 
     def __init__(self, root: Path, server: Any) -> None:
         self.root, self.server, self.dist = root, server, root / "dist"
-        server.has, server.answers, server.asked = [], [], []
+        server.has, server.answers, server.asked, server.led_away = [], [], [], []
         (root / "python/dist").mkdir(parents=True)
         (root / "python/dist" / WHEEL).write_bytes(b"wheel")
         (root / "python/dist" / SDIST).write_bytes(b"sdist")
@@ -1514,6 +1525,9 @@ done
 
     def job(self, read_key: str = "read-key", key: str = KEY) -> bool:
         address = f"http://127.0.0.1:{self.server.server_port}/"
+        self._run(_step("python", "the files are the ones")["run"], self.root, SHA256=self.checked)
+        if self.last.returncode != 0:
+            return False
         left = _step("python", "leave out what")
         assert left["env"] == {"CLOUDSMITH_API_KEY": "${{ secrets.CLOUDSMITH_API_KEY }}"}
         script = left["run"].replace("python scripts/", f"{sys.executable} {REPO}/scripts/")
@@ -1562,6 +1576,29 @@ def test_a_file_that_was_not_checked_is_not_uploaded(case: str, python_job: _Pyt
     assert python_job.sent() == [] and "Nothing was uploaded" in _said(python_job.last)
 
 
+def test_files_of_another_release_are_not_taken_for_this_one(python_job: _Python) -> None:
+    """Both are in Cloudsmith already, so without the check this would pass and upload nothing."""
+    for f in list(python_job.dist.iterdir()):
+        f.rename(f.with_name(f.name.replace("1.2.3", "1.2.2")))
+    python_job.server.has = [
+        (f.name, hashlib.sha256(f.read_bytes()).hexdigest()) for f in python_job.dist.iterdir()
+    ]
+    assert not python_job.job() and python_job.server.asked == []
+    assert "not the files that python-build checked" in _said(python_job.last)
+
+
+@pytest.mark.parametrize("case", ["changed", "no key"])
+def test_the_step_with_the_key_checks_the_files_itself(case: str, python_job: _Python) -> None:
+    if case == "changed":
+        (python_job.dist / WHEEL).write_bytes(b"another")
+    files = f"{python_job.dist / WHEEL} {python_job.dist / SDIST}"
+    key = "" if case == "no key" else KEY
+    script = _step(*UPLOAD_WHEEL)["run"]
+    python_job._run(script, python_job.root, CLOUDSMITH_API_KEY=key, SHA256=python_job.checked, FILES=files)
+    assert python_job.last.returncode != 0 and python_job.sent() == []
+    assert "Nothing was uploaded" in _said(python_job.last)
+
+
 def test_an_upload_that_stopped_halfway_is_finished_by_the_second_run(python_job: _Python) -> None:
     stop = python_job.root / "stop-before-sdist"
     stop.touch()
@@ -1588,13 +1625,23 @@ def test_a_file_cloudsmith_is_still_reading_is_waited_for(python_job: _Python) -
 
 @pytest.mark.parametrize(
     ("answers", "read_key", "goes_on", "asks"),
-    [([503], "read-key", True, 2), ([503] * 3, "read-key", False, 3), ([302] * 3, "read-key", False, 3), ([], "wrong", False, 1), ([], "", False, 0)],
+    [
+        ([503], "read-key", True, 2),
+        ([503] * 3, "read-key", False, 3),
+        ([302] * 3, "read-key", False, 3),
+        ([{}] * 3, "read-key", False, 3),
+        ([""] * 3, "read-key", False, 3),
+        ([[{"filename": "x", "checksum_sha256": "y"}] * 100] * 3, "read-key", False, 3),
+        ([], "wrong", False, 1),
+        ([], "", False, 0),
+    ],
 )
 def test_no_answer_about_the_files_is_a_refusal(
-    answers: list[int], read_key: str, goes_on: bool, asks: int, python_job: _Python
+    answers: list, read_key: str, goes_on: bool, asks: int, python_job: _Python
 ) -> None:
     python_job.server.answers = answers
     assert python_job.job(read_key=read_key) == goes_on
+    assert python_job.server.led_away == [], "the key went to another address"
     assert len(python_job.server.asked) == asks and bool(python_job.sent()) == goes_on
     assert goes_on or "Nothing was uploaded" in _said(python_job.last)
 

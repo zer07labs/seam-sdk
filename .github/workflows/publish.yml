@@ -192,7 +192,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs: { sha256: "${{ steps.pack.outputs.sha256 }}", key: "npm-${{ github.run_id }}-${{ github.run_attempt }}" }
     steps:
-      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -305,7 +305,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs: { sha256: "${{ steps.build.outputs.sha256 }}", key: "python-${{ github.run_id }}-${{ github.run_attempt }}" }
     steps:
-      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -514,7 +514,7 @@ jobs:
         with: { path: /tmp/dist, key: "python-${{ github.run_id }}-${{ github.run_attempt }}", lookup-only: true, fail-on-cache-miss: true }
 
   # Only uploads. It installs twine, each file by its hash and nothing from source, before a step has a key.
-  # If an upload stopped between the wheel and the sdist, re-run this job: it sends what is still missing.
+  # If an upload stopped between the wheel and the sdist, use "Re-run failed jobs": it sends the rest.
   python:
     name: python wheel → Cloudsmith
     if: github.event_name == 'push'
@@ -527,6 +527,14 @@ jobs:
         with: { python-version: "3.11" }
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with: { path: /tmp/dist, key: "${{ needs.python-build.outputs.key }}", fail-on-cache-miss: true }
+      - name: the files are the ones that were checked
+        env:
+          SHA256: ${{ needs.python-build.outputs.sha256 }}
+        run: |
+          if [ "$(cd /tmp/dist && sha256sum ./* | sha256sum)" != "$SHA256  -" ]; then
+            echo "::error::these are not the files that python-build checked. Nothing was uploaded."
+            exit 1
+          fi
       - name: install twine by hash
         run: |
           python -m venv /tmp/twine
