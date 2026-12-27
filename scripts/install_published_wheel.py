@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
-"""Install the PUBLISHED seam-sdk wheel into a venv, the way publish.yml's registry smoke needs it.
+"""Fetch the PUBLISHED seam-sdk wheel, and install it, as two commands for publish.yml's registry smoke.
 
-`seam-sdk` is asked for in ONE index, `SEAM_INDEX`, and nowhere else. Its dependencies come from
-`DEPS_INDEX`. pip treats several indexes as one pool and picks the best version from any of them, so
-the two are never given to the same pip call:
+  fetch    asks SEAM_INDEX for `seam-sdk==VERSION` and nothing else (no dependencies), retrying while
+           the registry is still indexing. The resolver's own report must name that index's origin,
+           and a hash the downloaded file has. It installs nothing: the resolving call is a dry run. This is
+           the only command that needs a credential.
+  install  installs that wheel FILE, with its dependencies from DEPS_INDEX. A file given by path is the
+           only candidate pip considers for its name, so a dependency that asks for another seam-sdk is
+           a conflict, not a replacement. The report of what was installed is read back to prove it.
 
-  1. resolve `seam-sdk==VERSION` against SEAM_INDEX alone (no dependencies) and download that one
-     wheel, again from SEAM_INDEX alone, retrying while the registry is still indexing;
-  2. the resolver's own report must name that index's host, and a hash the downloaded file has;
-  3. install the wheel FILE with DEPS_INDEX alone. A file given by path is the only candidate pip
-     considers for its name, so a dependency that asks for another seam-sdk is a conflict, not a
-     replacement. The report of what was installed is read back to prove it.
+pip treats several indexes as one pool and picks the best version from any of them, so the two are
+never given to the same pip call. pip's own settings (PIP_* variables, pip.conf) are ignored: they
+could add an index. Only wheels are installed, so no package's build script runs.
 
-pip's own settings (PIP_* variables, pip.conf) are ignored: they could add an index. Only wheels are
-installed, so no package's build script runs.
-
-Usage: SEAM_INDEX=... DEPS_INDEX=... install_published_wheel.py <venv python> <version>
-The venv must be new. ATTEMPTS and INTERVAL (seconds) bound the wait. scripts/test_publish_gate.py runs this against two
-local indexes with a real pip. Exit 0 only when the wheel from SEAM_INDEX is what is installed.
+Usage: SEAM_INDEX=... install_published_wheel.py fetch <python> <new folder> <version>
+       DEPS_INDEX=... install_published_wheel.py install <python of a new venv> <that folder>
+ATTEMPTS and INTERVAL (seconds) bound the retries. scripts/test_publish_gate.py runs both against two
+local indexes with a real pip.
 """
 
 from __future__ import annotations
@@ -30,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -45,11 +45,12 @@ def refuse(message: str) -> None:
 
 
 def pip(python: str, index: str, *args: str) -> bool:
-    # A list of what pip may see, not of what it may not: no PIP_* setting of the runner, and no
-    # registry credential while packages from DEPS_INDEX are installed.
+    # A list of what pip may see, not of what it may not, so no setting of the runner reaches it.
     env = {k: v for k, v in os.environ.items() if k.upper() in PIP_MAY_SEE}
     # The index goes through the environment, so its credential is not in the process list.
-    env.update(PIP_CONFIG_FILE=os.devnull, PIP_INDEX_URL=index)
+    env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_CACHE_DIR="1", PIP_INDEX_URL=index)
+    # Otherwise pip also asks the index for itself.
+    env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
     return subprocess.run([python, "-m", "pip", *args], env=env).returncode == 0
 
 
@@ -77,7 +78,7 @@ def named_by_registry(report: Path, index: str) -> dict[str, str]:
     # Exact, not a suffix, and without the credential part. An index page may link elsewhere.
     if origin(info["url"]) != origin(index):
         refuse(
-            f"{NAME} would be downloaded from {origin(info['url'])}, not from {origin(index)}"
+            f"the registry's page points to {origin(info['url'])} for {NAME}, not to {origin(index)}"
         )
     hashes = info.get("archive_info", {}).get("hashes")
     if not hashes:
@@ -85,15 +86,28 @@ def named_by_registry(report: Path, index: str) -> dict[str, str]:
     return hashes
 
 
-def main(python: str, version: str) -> None:
-    seam_index, deps_index = os.environ["SEAM_INDEX"], os.environ["DEPS_INDEX"]
+def retry(what: str, once: Callable[[], bool]) -> None:
     attempts = int(os.environ.get("ATTEMPTS", "10"))
     interval = float(os.environ.get("INTERVAL", "30"))
-    wanted = f"{NAME}=={version}"
-    one = ("--quiet", "--no-deps", "--only-binary", ":all:", wanted)
+    for attempt in range(1, attempts + 1):
+        if once():
+            return
+        if attempt < attempts:
+            print(
+                f"attempt {attempt}: {what} failed; waiting {interval:g}s", flush=True
+            )
+            time.sleep(interval)
+    refuse(f"{what} failed {attempts} times")
+
+
+def fetch(python: str, folder: str, version: str) -> None:
+    index, wheels = os.environ["SEAM_INDEX"], Path(folder)
+    wheels.mkdir(parents=True)
+    one = ("--quiet", "--no-deps", "--only-binary", ":all:", f"{NAME}=={version}")
+    hashes: dict[str, str] = {}
 
     with tempfile.TemporaryDirectory() as tmp:
-        report, wheels = Path(tmp) / "report.json", Path(tmp) / "wheels"
+        report = Path(tmp) / "report.json"
         resolve = (
             "install",
             "--dry-run",
@@ -101,47 +115,53 @@ def main(python: str, version: str) -> None:
             "--report",
             str(report),
         )
-        for attempt in range(1, attempts + 1):
-            if pip(python, seam_index, *resolve, *one):
-                hashes = named_by_registry(report, seam_index)
-                if pip(python, seam_index, "download", "--dest", str(wheels), *one):
-                    break
-            if attempt == attempts:
-                refuse(
-                    f"{wanted} never became installable from the registry ({attempts} attempts). The "
-                    "upload reported success, so check the registry before announcing the release."
-                )
-            print(
-                f"attempt {attempt}: {wanted} not available yet; waiting {interval:g}s",
-                flush=True,
-            )
-            time.sleep(interval)
 
-        [wheel] = wheels.iterdir()
-        data = wheel.read_bytes()
-        if any(hashlib.new(alg, data).hexdigest() != h for alg, h in hashes.items()):
-            refuse(f"the downloaded {wheel.name} is not the file the registry named")
+        def once() -> bool:
+            if not pip(python, index, *resolve, *one):
+                return False
+            hashes.clear()
+            hashes.update(named_by_registry(report, index))
+            return pip(python, index, "download", "--dest", str(wheels), *one)
 
-        install = (
+        retry(f"downloading {NAME}=={version} from the registry", once)
+
+    [wheel] = wheels.iterdir()
+    data = wheel.read_bytes()
+    if any(hashlib.new(alg, data).hexdigest() != h for alg, h in hashes.items()):
+        refuse(f"the downloaded {wheel.name} is not the file the registry named")
+    print(f"{wheel.name} fetched from {origin(index)}, {hashes}")
+
+
+def install(python: str, folder: str) -> None:
+    index = os.environ["DEPS_INDEX"]
+    [wheel] = Path(folder).absolute().iterdir()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        report = Path(tmp) / "report.json"
+        args = (
             "install",
             "--quiet",
             "--only-binary",
             ":all:",
             "--report",
             str(report),
+            str(wheel),
         )
-        if not pip(python, deps_index, *install, str(wheel)):
-            refuse(f"{wheel.name} does not install with its dependencies")
+        retry(
+            f"installing {wheel.name} with its dependencies",
+            lambda: pip(python, index, *args),
+        )
         installed = entries(report)
-        if (
-            len(installed) != 1
-            or installed[0]["download_info"]["url"] != wheel.as_uri()
-        ):
-            refuse(f"something other than {wheel.name} was installed as {NAME}")
-        print(f"{wanted} installed from {origin(seam_index)}, {hashes}")
+    if len(installed) != 1 or installed[0]["download_info"]["url"] != wheel.as_uri():
+        refuse(f"something other than {wheel.name} was installed as {NAME}")
+    print(f"{wheel.name} installed")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    args = sys.argv[1:]
+    if args[:1] == ["fetch"] and len(args) == 4:
+        fetch(*args[1:])
+    elif args[:1] == ["install"] and len(args) == 3:
+        install(*args[1:])
+    else:
         sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2])

@@ -590,20 +590,42 @@ jobs:
   # The install host is DIFFERENT from the upload host — dl.cloudsmith.io vs
   # python.cloudsmith.io / npm.cloudsmith.io (README.md:158-161). Resolving through the download
   # host is the whole point: it is the path a consumer actually takes.
-  registry-smoke:
-    name: install from Cloudsmith and run the vectors
+  # Two jobs, because a runner keeps every secret its job names until the job ends.
+  #
+  #   registry-fetch   has the registry credential. It downloads our own two packages and installs
+  #                    nothing.
+  #   registry-smoke   names no secret and has no permission. It installs those two files with their
+  #                    public dependencies and runs the conformance vectors.
+  #
+  # Both run on GitHub's own runners, so that they use the same cache store: GitHub's.
+  # scripts/test_publish_gate.py runs both and holds them to all of that.
+  #
+  # Cloudsmith indexes asynchronously, so a just-uploaded version is briefly absent. Each fetch waits
+  # for it, 10 attempts 30 seconds apart, and then FAILS. The upload reported success at that point, so
+  # the artifact exists but the PUBLICATION is not usable: do not treat it as flaky, check Cloudsmith
+  # before announcing the release.
+  registry-fetch:
+    name: download the published packages from Cloudsmith
     if: github.event_name == 'push'
     needs: [npm, python]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
+    outputs:
+      wheel: ${{ steps.wheel.outputs.sha256 }}
+      npm: ${{ steps.npm.outputs.sha256 }}
+      # Handed over, not computed again: re-running only registry-smoke raises the attempt number.
+      key: published-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
-      - name: install the PUBLISHED wheel from dl.cloudsmith.io and run the conformance vectors
+      - name: fetch the PUBLISHED wheel from dl.cloudsmith.io
+        id: wheel
         env:
           CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
           CARGO_REGISTRIES_ZER07LABS_TOKEN: ${{ secrets.CARGO_REGISTRIES_ZER07LABS_TOKEN }}
@@ -612,42 +634,106 @@ jobs:
           TOKEN="$CLOUDSMITH_API_KEY"
           [ -z "$TOKEN" ] && TOKEN="${CARGO_REGISTRIES_ZER07LABS_TOKEN#Bearer }"
           if [ -z "$TOKEN" ]; then
-            echo "::error::No Cloudsmith credential — cannot install from the registry."
+            echo "::error::No Cloudsmith credential — cannot download from the registry."
             exit 1
           fi
           echo "::add-mask::$TOKEN"
-          unset CLOUDSMITH_API_KEY CARGO_REGISTRIES_ZER07LABS_TOKEN   # nothing installed below needs them
           VER="${GITHUB_REF_NAME#v}"
-          SEAM_INDEX="https://token:${TOKEN}@dl.cloudsmith.io/basic/zer07labs/internal/python/simple/"
-          DEPS_INDEX="https://pypi.org/simple/"
+          # What the script guarantees is in its docstring, and is tested with a real pip.
+          SEAM_INDEX="https://token:${TOKEN}@dl.cloudsmith.io/basic/zer07labs/internal/python/simple/" \
+            ATTEMPTS=10 INTERVAL=30 \
+            python3 "$GITHUB_WORKSPACE/scripts/install_published_wheel.py" fetch python /tmp/published/wheel "$VER"
+          SHA="$(sha256sum < /tmp/published/wheel/*.whl)"
+          echo "sha256=${SHA%% *}" >> "$GITHUB_OUTPUT"
+      - name: fetch the PUBLISHED npm package from Cloudsmith
+        id: npm
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
+          CARGO_REGISTRIES_ZER07LABS_TOKEN: ${{ secrets.CARGO_REGISTRIES_ZER07LABS_TOKEN }}
+        run: |
+          set -euo pipefail
+          TOKEN="$CLOUDSMITH_API_KEY"
+          [ -z "$TOKEN" ] && TOKEN="${CARGO_REGISTRIES_ZER07LABS_TOKEN#Bearer }"
+          if [ -z "$TOKEN" ]; then
+            echo "::error::No Cloudsmith credential — cannot download from the registry."
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+          VER="${GITHUB_REF_NAME#v}"
+          mkdir -p /tmp/published/npm
+          # npm's settings, cache and logs live in a folder that this step deletes. npm fills in the
+          # variable itself, so the credential is not in the settings file either.
+          NPM=/tmp/npmfetch
+          trap 'rm -rf "$NPM"' EXIT
+          mkdir "$NPM"
+          cat > "$NPM/npmrc" <<'NPMRC'
+          @zer07labs:registry=https://npm.cloudsmith.io/zer07labs/internal/
+          //npm.cloudsmith.io/zer07labs/internal/:_authToken=${SEAM_NPM_TOKEN}
+          NPMRC
+          export NPM_CONFIG_USERCONFIG="$NPM/npmrc" NPM_CONFIG_CACHE="$NPM/cache" NPM_CONFIG_UPDATE_NOTIFIER=false
+          cd "$NPM"
+          ok=0
+          for attempt in $(seq 1 10); do
+            if SEAM_NPM_TOKEN="$TOKEN" npm pack --silent --ignore-scripts --pack-destination /tmp/published/npm "@zer07labs/seam-sdk@$VER"; then ok=1; break; fi
+            echo "attempt $attempt: @zer07labs/seam-sdk@$VER not resolvable yet; waiting 30s"
+            sleep 30
+          done
+          if [ "$ok" != 1 ]; then
+            echo "::error::@zer07labs/seam-sdk@$VER never became downloadable from Cloudsmith within 5 minutes."
+            exit 1
+          fi
+          SHA="$(sha256sum < /tmp/published/npm/*.tgz)"
+          echo "sha256=${SHA%% *}" >> "$GITHUB_OUTPUT"
+      # A cache, not an artifact: this repository is public and its artifacts can be downloaded, while a
+      # cache made on a tag can only be restored by runs on that tag.
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /tmp/published
+          key: published-${{ github.run_id }}-${{ github.run_attempt }}
+      # A failed save is only a warning. Look the cache up, so that it fails here, in the job to re-run.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /tmp/published
+          key: published-${{ github.run_id }}-${{ github.run_attempt }}
+          lookup-only: true
+          fail-on-cache-miss: true
 
+  registry-smoke:
+    name: install from Cloudsmith and run the vectors
+    if: github.event_name == 'push'
+    needs: [registry-fetch]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "20"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /tmp/published
+          key: ${{ needs.registry-fetch.outputs.key }}
+          fail-on-cache-miss: true
+      - name: install the PUBLISHED wheel and run the conformance vectors
+        env:
+          SHA256: ${{ needs.registry-fetch.outputs.wheel }}
+        run: |
+          set -euo pipefail
+          if [ "$(sha256sum < /tmp/published/wheel/*.whl)" != "$SHA256  -" ]; then
+            echo "::error::the wheel is not the file registry-fetch downloaded."
+            exit 1
+          fi
           python -m venv /tmp/registrycheck
           # The script reads pip's `--report`, which needs a recent pip. Upgrading rather than assuming the
           # runner's bundled version.
           /tmp/registrycheck/bin/pip install --quiet --upgrade pip
-
-          # seam-sdk is asked for in SEAM_INDEX and nowhere else; only its dependencies come from
-          # DEPS_INDEX. The two are never given to one pip call, because pip treats several indexes as
-          # one pool and takes the best version from any of them.
-          #
-          # What the script guarantees, and scripts/test_publish_gate.py runs with a real pip:
-          #
-          #   * The wheel's download URL, from the resolver's own report rather than pip's log text, is
-          #     on the registry's exact host. The log names every configured index whatever was used, so
-          #     searching it proves nothing.
-          #   * The file that is installed has the hash the registry named.
-          #   * It is installed by path, which makes it the only candidate for its name. A dependency
-          #     that asks for another seam-sdk fails the job instead of replacing the wheel under test.
-          #   * pip's own settings on the runner are ignored, since they could add an index.
-          #
-          # Cloudsmith indexes asynchronously, so a just-uploaded version is briefly absent. The script
-          # waits for it, 10 attempts 30 seconds apart, and then FAILS the job. The upload reported
-          # success at that point, so the artifact exists but the PUBLICATION is not usable: do not
-          # treat it as flaky, check Cloudsmith before announcing the release.
-          #
-          # The conformance vectors below then run against exactly that wheel.
-          SEAM_INDEX="$SEAM_INDEX" DEPS_INDEX="$DEPS_INDEX" ATTEMPTS=10 INTERVAL=30 \
-            python3 "$GITHUB_WORKSPACE/scripts/install_published_wheel.py" /tmp/registrycheck/bin/python "$VER"
+          DEPS_INDEX="https://pypi.org/simple/" ATTEMPTS=3 INTERVAL=30 \
+            python3 "$GITHUB_WORKSPACE/scripts/install_published_wheel.py" install /tmp/registrycheck/bin/python /tmp/published/wheel
 
           cd /tmp && /tmp/registrycheck/bin/python - "$GITHUB_WORKSPACE/conformance/vectors.json" <<'PY'
           import json, sys
@@ -666,31 +752,24 @@ jobs:
           ) == admission["presentation"], "presentation disagrees with the vector"
           print(f"published seam-sdk {seam_sdk.__version__ if hasattr(seam_sdk, '__version__') else ''} reproduces the conformance vectors — OK")
           PY
-      - name: install the PUBLISHED npm package from Cloudsmith and run the vectors
+      - name: install the PUBLISHED npm package and run the vectors
         env:
-          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
-          CARGO_REGISTRIES_ZER07LABS_TOKEN: ${{ secrets.CARGO_REGISTRIES_ZER07LABS_TOKEN }}
+          SHA256: ${{ needs.registry-fetch.outputs.npm }}
         run: |
           set -euo pipefail
-          TOKEN="$CLOUDSMITH_API_KEY"
-          [ -z "$TOKEN" ] && TOKEN="${CARGO_REGISTRIES_ZER07LABS_TOKEN#Bearer }"
-          echo "::add-mask::$TOKEN"
-          unset CLOUDSMITH_API_KEY CARGO_REGISTRIES_ZER07LABS_TOKEN   # nothing installed below needs them
-          VER="${GITHUB_REF_NAME#v}"
-
+          if [ "$(sha256sum < /tmp/published/npm/*.tgz)" != "$SHA256  -" ]; then
+            echo "::error::the npm package is not the file registry-fetch downloaded."
+            exit 1
+          fi
           mkdir -p /tmp/npmsmoke && cd /tmp/npmsmoke && npm init -y >/dev/null
-          cat > .npmrc <<NPMRC
-          @zer07labs:registry=https://npm.cloudsmith.io/zer07labs/internal/
-          //npm.cloudsmith.io/zer07labs/internal/:_authToken=${TOKEN}
-          NPMRC
           ok=0
-          for attempt in $(seq 1 10); do
-            if npm install --silent "@zer07labs/seam-sdk@$VER"; then ok=1; break; fi
-            echo "attempt $attempt: @zer07labs/seam-sdk@$VER not resolvable yet; waiting 30s"
-            sleep 30
+          for attempt in 1 2 3; do
+            if npm install --loglevel=error --no-audit --no-fund --ignore-scripts /tmp/published/npm/*.tgz; then ok=1; break; fi
+            echo "attempt $attempt: the package does not install with its dependencies"
+            [ "$attempt" = 3 ] || sleep 30
           done
           if [ "$ok" != 1 ]; then
-            echo "::error::@zer07labs/seam-sdk@$VER never became installable from Cloudsmith within 5 minutes."
+            echo "::error::the npm package does not install with its dependencies."
             exit 1
           fi
 
@@ -788,7 +867,7 @@ jobs:
   release-outcome:
     name: report a release that did not publish
     if: always() && github.event_name == 'push'
-    needs: [ci-green, version-check, npm, python, registry-smoke]
+    needs: [ci-green, version-check, npm, python, registry-fetch, registry-smoke]
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 5
     permissions:
@@ -802,6 +881,7 @@ jobs:
           VERSION_CHECK: ${{ needs.version-check.result }}
           NPM: ${{ needs.npm.result }}
           PYTHON: ${{ needs.python.result }}
+          FETCH: ${{ needs.registry-fetch.result }}
           SMOKE: ${{ needs.registry-smoke.result }}
         run: |
           set -euo pipefail
@@ -827,6 +907,7 @@ jobs:
             printf '| version-check | %s |\n' "$VERSION_CHECK"
             printf '| npm | %s |\n' "$NPM"
             printf '| python | %s |\n' "$PYTHON"
+            printf '| registry-fetch | %s |\n' "$FETCH"
             printf '| registry-smoke | %s |\n' "$SMOKE"
             printf '\n%s/%s/actions/runs/%s\n' \
               "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"

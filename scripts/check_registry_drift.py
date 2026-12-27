@@ -130,7 +130,7 @@ from pathlib import Path
 
 #: Below this, a publish is plausibly still running and there is nothing to say. The declared
 #: ceilings in publish.yml sum to about 40 minutes: `ci-green` polls 40 x 30 s,
-#: then the npm and python build+publish jobs, then `registry-smoke` retries
+#: then the npm and python build+publish jobs, then `registry-fetch` retries
 #: 10 x 30 s per ecosystem in one job. 90 is a bit over 2x, which
 #: absorbs queue time, cold caches and a `setup-*` miss.
 #:
@@ -324,7 +324,7 @@ def stored_spellings(version: str) -> list[str]:
 
 #: The reported issue's title, and it must never collide with `release-outcome`'s.
 #:
-#: That job (`publish.yml:788`) files `Release <tag> did not publish`, matching by EXACT title
+#: That job (`release-outcome` in publish.yml) files `Release <tag> did not publish`, matching by EXACT title
 #: equality over open issues (`publish.yml:822-824`). Two exact matchers over two title shapes that
 #: share no prefix cannot find each other's issues in either direction — which is true by
 #: construction, and therefore gets a test rather than a paragraph. The two mechanisms report

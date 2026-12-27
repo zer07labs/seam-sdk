@@ -376,11 +376,14 @@ def _dry_run(
     runtime_tags: tuple[str, ...] | None = None,
     runtime_api_fails: int = 0,
     event: str = "repository_dispatch",
+    main_version: str | None = None,
+    sdk_tags: tuple[str, ...] = (),
 ) -> dict:
     """Execute release-on-runtime's job, step by step with GitHub's `if:` semantics.
 
     `release_ci` is the ci-ok verdict the release commit gets on its branch; main's own is green.
     `move_main_before` names a step before which another commit lands on origin's main.
+    `main_version` is what main is at (default: the real one), `sdk_tags` what this repository has.
     `runtime_tags` are the tags seam-runtime has; by default it has released `version`.
     """
     origin, wc, bin_dir, log = tmp / "origin.git", tmp / "wc", tmp / "bin", tmp / "log"
@@ -401,6 +404,7 @@ def _dry_run(
         "contract/wire-framing.json",
         "scripts/release_pending.py",
         "scripts/set_version.sh",
+        "scripts/check_release_is_new.sh",
         "scripts/retitle_changelog.sh",
         "scripts/shift_changelog_citations.py",
         "COMPATIBILITY.md",
@@ -416,10 +420,14 @@ def _dry_run(
     (wc / "scripts/check-contract.sh").chmod(0o755)
     (wc / "scripts/check_vendored_spec.py").write_text("print('stubbed spec pin')\n")
     shutil.copy2(REPO / "scripts/wait_ci_ok.sh", wc / "scripts/wait_ci_ok.sh")
+    if main_version:
+        subprocess.run([wc / "scripts/set_version.sh", main_version, wc], check=True, capture_output=True)
     git("add", "-A")
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
     git("remote", "add", "origin", str(origin))
     git("push", "-q", "origin", "main")
+    for tag in sdk_tags:  # only on origin: the workflow's checkout has no tags
+        git("push", "-q", "origin", f"HEAD:refs/tags/{tag}")
     base = git("rev-parse", "HEAD").strip()
 
     (bin_dir / "gh").write_text(_GH)
@@ -775,6 +783,96 @@ def test_the_question_is_asked_with_a_token_that_can_only_read_the_runtime() -> 
     assert "steps.rt.outputs.token" in steps[_at("released")]["env"]["GH_TOKEN"]
     for i in (_at("v"), _at("rt"), _at("released")):
         assert "if" not in steps[i] and "continue-on-error" not in steps[i]
+
+
+@pytest.mark.parametrize("event", EVENTS)
+@pytest.mark.parametrize(
+    ("version", "main_version", "sdk_tags", "why"),
+    [
+        ("1.9.0", "1.10.0", (), "would go backwards"),
+        ("1.10.0", "2.0.0", (), "would go backwards"),
+        ("1.10.0", "1.10.0", ("v1.10.0", "go/v1.10.0"), "already tagged"),
+        ("1.10.0", "1.9.0", ("v1.10.0",), "already tagged"),
+        ("1.10.0", "1.9.0", ("go/v1.10.0",), "already tagged"),
+    ],
+)
+def test_a_version_that_is_not_new_is_refused(
+    version: str, main_version: str, sdk_tags: tuple, why: str, event: str, tmp_path: Path
+) -> None:
+    r = _dry_run(
+        tmp_path, 0, version, event=event, main_version=main_version, sdk_tags=sdk_tags
+    )
+    assert r["failed"] and list(r["errors"]) == ["The version must be new here"], _why(r)
+    assert why in _why(r)
+    assert r["origin_head"] == r["base"] and sorted(r["origin_tags"]) == sorted(sdk_tags)
+    assert r["origin_branches"] == ["main"] and "issue create" not in r["gh"]
+
+
+@pytest.mark.parametrize(
+    ("main_version", "sdk_tags"),
+    [
+        ("1.9.0", ("v1.9.0", "go/v1.9.0")),
+        ("1.10.0", ()),  # a re-run after the release commit reached main
+        ("1.9.0", ("v1.10.0-rc.1", "v11.10.0", "v1.10.01")),
+    ],
+)
+def test_a_new_version_is_released(main_version: str, sdk_tags: tuple, tmp_path: Path) -> None:
+    r = _dry_run(tmp_path, 0, "1.10.0", main_version=main_version, sdk_tags=sdk_tags)
+    assert not r["failed"], _why(r)
+    assert {"v1.10.0", "go/v1.10.0"} <= set(r["origin_tags"])
+
+
+@pytest.mark.parametrize(
+    ("version", "git_fails", "ok"),
+    [("2.0.0", "", True), ("1.5.0", "", False), ("2.0.0", "ls-remote", False), ("2.0.0", "fetch", False)],
+)
+def test_the_new_version_check_asks_origin_and_needs_its_answers(
+    version: str, git_fails: str, ok: bool, tmp_path: Path
+) -> None:
+    """The checkout is behind: it is at 1.0.0, while origin's main is at 2.0.0."""
+    origin, wc, bin_dir = tmp_path / "origin", tmp_path / "wc", tmp_path / "bin"
+
+    def git(*a: str, cwd: Path) -> None:
+        user = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(["git", *user, *a], cwd=cwd, check=True, capture_output=True)
+
+    (origin / "ts").mkdir(parents=True)
+    git("init", "-b", "main", cwd=origin)
+    for v in ("1.0.0", "2.0.0"):
+        (origin / "ts/package.json").write_text(json.dumps({"version": v}))
+        git("add", "-A", cwd=origin)
+        git("commit", "-m", v, cwd=origin)
+        if not wc.exists():
+            git("clone", str(origin), str(wc), cwd=tmp_path)
+    bin_dir.mkdir()
+    real = shutil.which("git")
+    (bin_dir / "git").write_text(
+        f'#!/bin/bash\n[ "$1" = "{git_fails}" ] && exit 128\nexec {real} "$@"\n'
+    )
+    (bin_dir / "git").chmod(0o755)
+    r = subprocess.run(
+        [REPO / "scripts/check_release_is_new.sh", version],
+        cwd=wc,
+        env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+    )
+    assert (r.returncode == 0) == ok, r.stdout + r.stderr
+
+
+def test_the_version_is_known_to_be_new_before_anything_else_is_done_with_the_checkout() -> None:
+    new = _at(name="The version must be new here")
+    assert "/checkout@" in _steps()[new - 1]["uses"]
+    assert "if" not in _steps()[new] and "continue-on-error" not in _steps()[new]
+
+
+def test_the_app_tokens_can_only_do_what_the_job_needs() -> None:
+    write = _steps()[_at("app")]["with"]
+    assert {k: v for k, v in write.items() if k.startswith("permission-")} == {
+        "permission-contents": "write"
+    }
+    for step in (_steps()[_at("rt")], _steps()[_at("app")]):
+        assert re.search(r"@[0-9a-f]{40}$", step["uses"]), f"{step['uses']} is not pinned"
 
 
 def test_no_workflow_puts_an_expression_into_a_script() -> None:
