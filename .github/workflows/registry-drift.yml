@@ -105,6 +105,7 @@ jobs:
           # `TAG_FLOOR` catches the same thing as an exit 2; this is the belt to that braces.
           fetch-depth: 0
           fetch-tags: true
+          persist-credentials: false
 
       # Pins the interpreter instead of inheriting whatever the runner image happens to ship, as
       # every other workflow in this repo does. NOTHING IS INSTALLED AFTER IT: the check is

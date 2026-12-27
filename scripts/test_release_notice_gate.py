@@ -61,6 +61,7 @@ def _run(
     npm: str = "success",
     python: str = "success",
     registry_fetch: str = "success",
+    promote: str = "success",
     open_issues: list[dict] | None = None,
     repository: str = "zer07labs/seam-sdk",
 ) -> tuple[subprocess.CompletedProcess, list[list[str]]]:
@@ -98,6 +99,10 @@ def _run(
         if [ "$1" = "issue" ] && [ "$2" = "list" ]; then
           cat {listing}
         fi
+        while [ $# -gt 0 ]; do
+          if [ "$1" = "--body-file" ]; then cat "$2" > {tmp_path}/body; fi
+          shift
+        done
         exit 0
         """)
     )
@@ -115,6 +120,7 @@ def _run(
         "PYTHON": python,
         "FETCH": registry_fetch,
         "SMOKE": smoke,
+        "PROMOTE": promote,
         "GITHUB_REF_NAME": "v0.7.72",
         "GITHUB_SERVER_URL": "https://github.com",
         "GITHUB_REPOSITORY": repository,
@@ -189,6 +195,38 @@ def test_npm_and_python_succeeding_is_not_enough(tmp_path: Path) -> None:
     assert "issue create" in _verbs(argv), (
         "an uploaded-but-not-installable release reported nothing"
     )
+
+
+@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped", ""])
+def test_a_release_that_did_not_reach_partner_says_so(result: str, tmp_path: Path) -> None:
+    """Whatever stopped the job, an install that failed included. The release itself is fine, and the title says that."""
+    proc, argv = _run(tmp_path, promote=result)
+    assert proc.returncode == 0, proc.stderr
+    [create] = [a for a in argv if a[:2] == ["issue", "create"]]
+    said = " ".join(create)
+    assert "Release v0.7.72 is not on partner" in said and "did not publish" not in said
+    body = (tmp_path / "body").read_text()
+    assert f"| promote-partner | {result} |" in body and "actions/runs/12345" in body
+    assert "promote-partner-backfill.yml" in body and "previous version" not in body
+
+
+def test_a_second_run_that_misses_partner_comments_on_its_own_issue(tmp_path: Path) -> None:
+    issues = [{"number": 7, "title": "Release v0.7.72 did not publish"}, {"number": 8, "title": "Release v0.7.72 is not on partner"}]
+    _, argv = _run(tmp_path, promote="failure", open_issues=issues)
+    assert [a[:3] for a in argv if a[1] != "list"] == [["issue", "comment", "8"]]
+
+
+def test_a_failed_release_is_one_issue_not_two(tmp_path: Path) -> None:
+    _, argv = _run(tmp_path, smoke="failure", promote="skipped")
+    [create] = [a for a in argv if a[:2] == ["issue", "create"]]
+    assert "did not publish" in " ".join(create)
+
+
+def test_the_result_of_every_job_is_the_one_github_reports() -> None:
+    job = _job()
+    wired = {str(v) for k, v in job["steps"][0]["env"].items() if k != "GH_TOKEN"}
+    assert wired == {f"${{{{ needs.{name}.result }}}}" for name in job["needs"]}
+    assert set(job["needs"]) == {*REPORTED, "promote-partner"}
 
 
 # ── it does not spam ───────────────────────────────────────────────────────────────────────────

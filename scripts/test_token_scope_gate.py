@@ -173,8 +173,8 @@ def test_every_job_with_a_key_names_its_environment() -> None:
         for job, spec in whole["jobs"].items():
             if "environment" in spec:
                 named[(path.name, job)] = spec["environment"]
-            assert not re.search(r"secrets\s*\[|toJSON\(\s*secrets", str(spec)), f"{path.name} {job}: name the secret"
-            if set(re.findall(r"secrets\.(\w+)", str(spec))) - ORG_SECRETS:
+            assert not re.search(r"secrets\s*\[|toJSON\(\s*secrets", str(spec), re.I), f"{path.name} {job}: name the secret"
+            if set(re.findall(r"(?i:secrets)\.(\w+)", str(spec))) - ORG_SECRETS:
                 need.add((path.name, job))
     assert named == ENVIRONMENTS
     # The live job uses the key only while SEAM_RUNTIME_BUILD_REF is set. Whoever sets it gives the job one.

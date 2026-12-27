@@ -409,12 +409,9 @@ def test_the_publish_jobs_still_target_internal() -> None:
     assert "python.cloudsmith.io/zer07labs/internal/" in str(jobs["python"])
 
 
-def test_release_outcome_does_not_report_a_promotion_failure_as_a_failed_release() -> (
-    None
-):
-    """A promotion failure leaves internal published and correct; filing "did not publish" for it
-    would be false."""
-    assert "promote-partner" not in _publish_jobs()["release-outcome"]["needs"]
+def test_release_outcome_hears_of_a_promotion_that_failed() -> None:
+    """The release is on internal and correct, so the notice has its own title: test_release_notice_gate.py."""
+    assert "promote-partner" in _publish_jobs()["release-outcome"]["needs"]
 
 
 def test_the_cli_is_pinned_in_both_workflows() -> None:
