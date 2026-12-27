@@ -1254,3 +1254,172 @@ def test_a_pre_release_is_found_under_pythons_spelling(indexes: Path) -> None:
     _wheel(indexes / "registry", "seam-sdk", "1.3.0rc1", "registry-rc")
     r, _, origin = _smoke(indexes, version="1.3.0-rc.1")
     assert r.returncode == 0 and origin == "registry-rc", _said(r)
+
+
+# ── the key that uploads ──────────────────────────────────────────────────────────────────────
+
+PACK, UPLOAD_NPM = ("npm", "build and check the tarball"), ("npm", "upload the checked tarball")
+BUILD, UPLOAD_WHEEL = ("python", "build ("), ("python", "upload the checked wheel")
+UPLOADS = {
+    UPLOAD_NPM: "npm publish --ignore-scripts",
+    UPLOAD_WHEEL: "twine upload",
+    ("publish-verify", "publish to Cloudsmith"): "cargo publish --no-verify",
+}
+
+
+def _code(run: str) -> str:
+    return "\n".join(ln for ln in run.splitlines() if ln.strip()[:1] != "#")
+
+
+def test_only_the_steps_that_upload_get_the_key_and_they_build_nothing() -> None:
+    jobs = yaml.safe_load(PUBLISH.read_text())["jobs"]
+    got = {}
+    for job, spec in jobs.items():
+        rest = str({k: v for k, v in spec.items() if k != "steps"})
+        assert "secrets." not in rest, f"{job}: every step of the job would get it"
+        for step in spec["steps"]:
+            if "CLOUDSMITH_PUBLISH_API_KEY" in str(step.get("env", "")) + str(step.get("with", "")):
+                got[(job, step["name"])] = _code(step["run"])
+            assert "secrets." not in step.get("run", ""), step["name"]
+    assert set(got) == {(job, _step(job, name)["name"]) for job, name in UPLOADS}
+    for (job, name), command in UPLOADS.items():
+        code = got[(job, _step(job, name)["name"])]
+        assert command in code
+        for word in (" install ", "npm ci", "npm run", "npm pack", "-m build", "cargo build", "cargo test", "make "):
+            assert word not in code, f"{word.strip()} in {job}: {name}"
+        assert "GITHUB_ENV" not in code
+
+
+def test_every_job_that_has_a_secret_uses_pinned_actions_and_keeps_no_credential() -> None:
+    jobs = yaml.safe_load(PUBLISH.read_text())["jobs"]
+    held = {job: spec for job, spec in jobs.items() if "secrets." in str(spec)}
+    assert {"npm", "python", "publish-verify", "registry-fetch", "promote-partner"} == set(held)
+    for job, spec in held.items():
+        for step in spec["steps"]:
+            if "uses" in step:
+                assert re.search(r"@[0-9a-f]{40}$", step["uses"]), f"{job}: {step['uses']} is not pinned"
+            if "/checkout@" in step.get("uses", ""):
+                assert step["with"]["persist-credentials"] is False, job
+
+
+def test_the_verifier_is_built_from_its_package_before_the_step_with_the_key() -> None:
+    names = [s.get("run") for s in _steps("publish-verify")]
+    assert names[-2] == "cargo package --locked" and "cargo publish" in names[-1]
+
+
+def test_the_files_that_are_uploaded_are_the_ones_that_were_checked() -> None:
+    for (built, done), step in (((PACK, "pack"), UPLOAD_NPM), ((BUILD, "build"), UPLOAD_WHEEL)):
+        assert _step(*built)["id"] == done
+        assert _step(*step)["env"]["SHA256"] == f"${{{{ steps.{done}.outputs.sha256 }}}}"
+        assert _step(*built)["run"].rstrip().endswith('echo "sha256=${SHA%% *}" >> "$GITHUB_OUTPUT"')
+
+
+class _TakesNpm(http.server.BaseHTTPRequestHandler):
+    def do_PUT(self) -> None:
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        good = self.headers.get("Authorization") == f"Bearer {KEY}"
+        if good:
+            self.server.taken.append((self.path, body))  # type: ignore[attr-defined]
+        self._answer(201 if good else 401)
+
+    def do_GET(self) -> None:
+        self._answer(404)
+
+    def _answer(self, code: int) -> None:
+        self.send_response(code)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+    def log_message(self, *args: object) -> None: ...
+
+
+@pytest.mark.parametrize(
+    ("version", "case"),
+    [(SDK_VERSION, "right"), ("1.2.3-rc.1", "right"), (SDK_VERSION, "changed"), (SDK_VERSION, "no key")],
+)
+def test_the_npm_upload_sends_the_checked_tarball_under_the_right_tag(
+    version: str, case: str, tmp_path: Path
+) -> None:
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), _TakesNpm) as registry:
+        registry.taken = []  # type: ignore[attr-defined]
+        threading.Thread(target=registry.serve_forever, daemon=True).start()
+        address = f"127.0.0.1:{registry.server_port}"
+        src = tmp_path / "src"
+        src.mkdir()
+        hook = f"touch {tmp_path}/script-ran"
+        package = {
+            "name": "@zer07labs/seam-sdk",
+            "version": version,
+            "scripts": {name: hook for name in ("prepublishOnly", "publish", "postpublish")},
+            "publishConfig": {"registry": f"http://{address}/", "access": "restricted"},
+        }
+        (src / "package.json").write_text(json.dumps(package))
+        (tmp_path / "packed").mkdir()
+        pack = ["npm", "pack", "--silent", "--ignore-scripts", "--pack-destination", str(tmp_path / "packed")]
+        subprocess.run(pack, cwd=src, check=True, capture_output=True)
+        [tarball] = (tmp_path / "packed").iterdir()
+        checked = tarball.read_bytes()
+        if case == "changed":
+            tarball.write_bytes(checked + b"x")
+        script = _step(*UPLOAD_NPM)["run"]
+        for old, new in (
+            ("https://npm.cloudsmith.io/zer07labs/internal", f"http://{address}"),
+            ("npm.cloudsmith.io/zer07labs/internal", address),
+            ("/tmp/", f"{tmp_path}/"),
+        ):
+            assert old in script
+            script = script.replace(old, new)
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(tmp_path),
+            "GITHUB_REF_NAME": f"v{version}",
+            "SHA256": hashlib.sha256(checked).hexdigest(),
+            "CLOUDSMITH_API_KEY": "" if case == "no key" else KEY,
+        }
+        r = subprocess.run(["bash", "-c", script], env=env, cwd=tmp_path, capture_output=True, text=True)
+        registry.shutdown()
+    if case != "right":
+        assert r.returncode != 0 and registry.taken == [] and "Nothing was uploaded" in r.stdout  # type: ignore[attr-defined]
+        return
+    assert r.returncode == 0, _said(r)
+    [(path, body)] = registry.taken  # type: ignore[attr-defined]
+    assert path == "/@zer07labs%2fseam-sdk"
+    assert body["dist-tags"] == {"next" if "-" in version else "latest": version}
+    [sent] = body["_attachments"].values()
+    assert base64.b64decode(sent["data"]) == checked
+    assert not (tmp_path / "script-ran").exists() and not (tmp_path / "npmpublish").exists()
+    assert KEY not in _said(r) and _files_with_the_key(tmp_path) == []
+
+
+@pytest.mark.parametrize("case", ["right", "changed", "one more file", "no key"])
+def test_the_wheel_upload_sends_the_checked_files(case: str, tmp_path: Path) -> None:
+    dist, bin_dir = tmp_path / "dist", tmp_path / "bin"
+    dist.mkdir()
+    bin_dir.mkdir()
+    (dist / "a.whl").write_bytes(b"wheel")
+    (dist / "b.tar.gz").write_bytes(b"sdist")
+    twine = bin_dir / "twine"
+    twine.write_text(f'#!/bin/bash\necho "$TWINE_USERNAME $TWINE_PASSWORD $*" > {tmp_path}/twine-got\n')
+    twine.chmod(0o755)
+    build = _step(*BUILD)["run"]
+    hash_lines = "\n".join(ln for ln in build.splitlines() if ln.startswith(("SHA=", 'echo "sha256=')))
+    out = tmp_path / "out"
+    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "GITHUB_OUTPUT": str(out)}
+    subprocess.run(["bash", "-c", hash_lines], env=env, cwd=tmp_path, check=True)
+    if case == "changed":
+        (dist / "a.whl").write_bytes(b"another")
+    if case == "one more file":
+        (dist / "c.whl").write_bytes(b"unchecked")
+    env["SHA256"] = out.read_text().strip().removeprefix("sha256=")
+    env["CLOUDSMITH_API_KEY"] = "" if case == "no key" else KEY
+    script = _step(*UPLOAD_WHEEL)["run"]
+    r = subprocess.run(["bash", "-c", script], env=env, cwd=tmp_path, capture_output=True, text=True)
+    got = tmp_path / "twine-got"
+    if case != "right":
+        assert r.returncode != 0 and not got.exists() and "Nothing was uploaded" in r.stdout
+        return
+    assert r.returncode == 0, _said(r)
+    url = "https://python.cloudsmith.io/zer07labs/internal/"
+    upload = f"upload --non-interactive --repository-url {url} dist/a.whl dist/b.tar.gz"
+    assert got.read_text().split("\n")[0] == f"token {KEY} {upload}"
