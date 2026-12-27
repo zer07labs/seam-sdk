@@ -11,10 +11,9 @@ name: publish (internal — Cloudsmith zer07labs/internal)
 # Required repo/org secrets:
 #   BUF_TOKEN          — read access to buf.build/zer07labs/seam (to generate the transport stubs from the
 #                        BSR — the release source; a git checkout does NOT carry them, they're .gitignored).
-#   CLOUDSMITH_API_KEY — a Cloudsmith API key with push to zer07labs/internal (npm + python formats enabled
-#                        on the repo). The RAW key — no "Bearer "/"Token " prefix (npm and twine add their
-#                        own). Distinct from the Cargo CI's CARGO_REGISTRIES_ZER07LABS_TOKEN, which carries a
-#                        literal "Bearer " prefix; do not reuse that value verbatim here.
+#   CLOUDSMITH_PUBLISH_API_KEY — a Cloudsmith API key with push to zer07labs/internal, RAW, without a
+#                        "Bearer " prefix. Only the steps that upload get it.
+#   CLOUDSMITH_API_KEY — the one that reads zer07labs/internal, for the check of what was published.
 #
 # Endpoint hosts follow the established per-format Cloudsmith convention (cargo.cloudsmith.io/… → npm/python
 # equivalents). If a push 4xx's on the URL, confirm it against Cloudsmith → the repo → "Set Me Up".
@@ -39,9 +38,8 @@ jobs:
   # published anyway. That is not hypothetical here: 0.7.17 shipped ELEVEN MINUTES after the
   # runtime wire change that broke it, and 0.7.18/0.7.19 repeated it.
   #
-  # This cannot be a plain `needs:` on ci.yml's `ci-ok`. Workflows are separate runs: CI runs on
-  # the branch push/PR, publish runs on the tag push, and `needs:` only orders jobs WITHIN a run.
-  # So the CI conclusion for this exact commit has to be resolved through the API.
+  # `needs:` only orders jobs WITHIN a run, and CI is another run, so the CI conclusion for this exact
+  # commit has to be resolved through the API.
   #
   # FAILS CLOSED ON ABSENT, not only on failure. A tag pushed at a commit CI never ran on has no
   # `ci-ok` conclusion to read, and treating "not failed" as "fine" is exactly the reasoning that
@@ -194,12 +192,14 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
-      - uses: actions/setup-node@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
           registry-url: "https://npm.cloudsmith.io/zer07labs/internal/"
           scope: "@zer07labs"
-      - uses: bufbuild/buf-setup-action@v1
+      - uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
         with:
           github_token: ${{ github.token }}
       - name: buf login + generate the transport stubs from the BSR
@@ -215,23 +215,11 @@ jobs:
           # output costs. This job only ships TypeScript, but the two must not diverge: a reader
           # comparing them should not have to work out which one is deliberate.
           make generate
-      - name: build + publish
+      - name: build and check the tarball, without the key
+        id: pack
         working-directory: ts
-        env:
-          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
-          CARGO_REGISTRIES_ZER07LABS_TOKEN: Bearer ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
         run: |
-          # Prefer a dedicated CLOUDSMITH_API_KEY; else reuse the ORG-level Cargo token — the same Cloudsmith
-          # key, just stored with the cargo:token provider's literal "Bearer " prefix, which npm's _authToken
-          # must NOT carry (npm adds its own). Strip it.
-          TOKEN="$CLOUDSMITH_API_KEY"
-          [ -z "$TOKEN" ] && TOKEN="${CARGO_REGISTRIES_ZER07LABS_TOKEN#Bearer }"
-          if [ -z "$TOKEN" ]; then
-            echo "::error::No Cloudsmith credential. Set CLOUDSMITH_API_KEY, or ensure the org secret CARGO_REGISTRIES_ZER07LABS_TOKEN is in scope for this repo (with npm push to zer07labs/internal)."
-            exit 1
-          fi
-          echo "::add-mask::$TOKEN"
-          export NODE_AUTH_TOKEN="$TOKEN"   # setup-node wrote _authToken=${NODE_AUTH_TOKEN} into .npmrc
+          set -euo pipefail
           npm ci
           npm run build
 
@@ -244,11 +232,12 @@ jobs:
           # OUTSIDE the repo, for the same reason the Python gate uses a fresh venv: this directory
           # has src/ and node_modules/ on the resolution path, so an import here would succeed no
           # matter what the tarball contains. /tmp/packcheck resolves only what was packed.
-          TARBALL="$(npm pack --silent --pack-destination /tmp)"
-          echo "packed /tmp/$TARBALL"
+          mkdir /tmp/packed
+          TARBALL="$(npm pack --silent --pack-destination /tmp/packed)"
+          echo "packed $TARBALL"
           mkdir -p /tmp/packcheck && cd /tmp/packcheck
           npm init -y >/dev/null
-          npm install --silent "/tmp/$TARBALL"
+          npm install --silent "/tmp/packed/$TARBALL"
           VECTORS="$GITHUB_WORKSPACE/conformance/vectors.json" node --input-type=module - <<'JS'
           import { Agent, buildPresentation, collectiveOutcomeOf } from "@zer07labs/seam-sdk";
           import { readFileSync } from "node:fs";
@@ -276,13 +265,38 @@ jobs:
           );
           console.log("tarball installs, imports, and reproduces the conformance vectors — OK");
           JS
-          cd "$GITHUB_WORKSPACE/ts"
-
-          # A pre-release (0.87.0-rc.1, contract/bsr-label) goes out under dist-tag `next`, never
-          # `latest`: npm refuses an untagged pre-release, and a bare install must not resolve an rc.
-          case "$(node -p "require('./package.json').version")" in
-            *-*) npm publish --tag next ;;   # registry + access come from package.json publishConfig
-            *)   npm publish ;;
+          SHA="$(sha256sum < "/tmp/packed/$TARBALL")"
+          echo "sha256=${SHA%% *}" >> "$GITHUB_OUTPUT"
+      # The only step with the key. It uploads the file that was checked and builds nothing.
+      - name: upload the checked tarball
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+          SHA256: ${{ steps.pack.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDSMITH_API_KEY" ]; then
+            echo "::error::No Cloudsmith credential (CLOUDSMITH_PUBLISH_API_KEY). Nothing was uploaded."
+            exit 1
+          fi
+          if [ "$(sha256sum < /tmp/packed/*.tgz)" != "$SHA256  -" ]; then
+            echo "::error::the tarball is not the file that was checked. Nothing was uploaded."
+            exit 1
+          fi
+          # npm fills in the variable itself, so the key is in no file.
+          NPM=/tmp/npmpublish
+          trap 'rm -rf "$NPM"' EXIT
+          mkdir "$NPM"
+          cat > "$NPM/npmrc" <<'NPMRC'
+          @zer07labs:registry=https://npm.cloudsmith.io/zer07labs/internal/
+          //npm.cloudsmith.io/zer07labs/internal/:_authToken=${CLOUDSMITH_API_KEY}
+          NPMRC
+          export NPM_CONFIG_USERCONFIG="$NPM/npmrc" NPM_CONFIG_CACHE="$NPM/cache" NPM_CONFIG_UPDATE_NOTIFIER=false
+          cd "$NPM"
+          # A pre-release (0.87.0-rc.1, contract/bsr-label) goes out under dist-tag `next`, never `latest`:
+          # a bare install must not resolve an rc. version-check holds the tag to the package's version.
+          case "$GITHUB_REF_NAME" in
+            *-*) npm publish --ignore-scripts --tag next /tmp/packed/*.tgz ;;
+            *)   npm publish --ignore-scripts /tmp/packed/*.tgz ;;
           esac
 
   python:
@@ -292,10 +306,12 @@ jobs:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
-      - uses: actions/setup-python@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
-      - uses: bufbuild/buf-setup-action@v1
+      - uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
         with:
           github_token: ${{ github.token }}
       - name: buf login + generate the transport stubs from the BSR
@@ -328,35 +344,18 @@ jobs:
       # floor is lower than the gencode it bundles — and protobuf's runtime-version check rejects a
       # runtime OLDER than the gencode that produced a file.
       #
-      # That is not hypothetical: v0.7.43 shipped `protobuf>=7.35.1,<8` over 7.36.0 gencode. The
-      # `ci-green` job added in #51 closes the path THAT release took (a red CI at the tagged
-      # commit); it does not close this one, because CI was green and the skew happened afterwards.
-      # Today the floor and the gencode are EQUAL (`>=7.36.0` vs 7.36.0), so there is zero headroom:
-      # the very next plugin bump reproduces it.
+      # That is not hypothetical: v0.7.43 shipped `protobuf>=7.35.1,<8` over 7.36.0 gencode. `ci-green`
+      # does not close this, because CI was green and the skew happened afterwards.
       #
-      # These two assertions are pure file reads (`test_protobuf_floor.py` imports only pathlib/re/
-      # pytest), so they need no install beyond pytest and cannot be skipped here — `_gen` was just
-      # written by the step above, and the tests only self-skip when it is absent.
+      # The protobuf assertion is a pure file read. grpcio is mirrored for the same reason and needs
+      # `grpcio` installed. Its floor is derived from the CALLING CONVENTIONS the grpc plugin emitted, a
+      # `max()` over a hardcoded marker list, so the `-k` below also selects the recognizer test: an
+      # unrecognised convention is a refusal rather than a `max()` with nothing left to measure.
       #
-      # grpcio is mirrored for the same reason and needs `grpcio` installed, because
-      # `test_grpcio_floor.py` imports `grpc` at module scope. Its floor is derived from the CALLING
-      # CONVENTIONS the grpc plugin emitted (`_registered_method=`, `add_registered_method_handlers`),
-      # so a plugin roll can require a newer grpcio than the wheel declares — the same defect wearing
-      # a different dependency. That derivation is `max()` over a hardcoded two-entry `_MARKERS`
-      # list, which used to be selected here alone: a THIRD convention appearing alongside the first
-      # two would move the derivation not at all, so the floor would understate what the stubs
-      # actually need while this step stayed green. The recognizer test (`test_grpcio_floor.py:93`)
-      # exists for exactly that case — it fires when NONE of the known markers match — and the `-k`
-      # below now selects it alongside the derivation, so an unrecognised convention is a
-      # publish-time refusal rather than a `max()` with nothing left to measure.
-      #
-      # Recognising the convention is still only half the guard, the same way this file's protobuf
-      # checks were only half of the 0.7.43 fix on their own: the "build" step below installs the
-      # wheel with `grpcio==$GRPCIO_FLOOR` pinned alongside `protobuf==$FLOOR` and then constructs a
-      # client stub AND registers a servicer under that exact pin, because the client and server
-      # calling conventions split across grpcio 1.63 and 1.64 — a mismatch surfaces at stub
-      # construction or servicer registration, not at import, so nothing short of exercising both
-      # would have caught it.
+      # Recognising the convention is only half the guard: the "build" step below installs the wheel with
+      # both dependencies pinned at their floors, constructs a client stub AND registers a servicer,
+      # because the calling conventions split across grpcio 1.63 and 1.64 and a mismatch surfaces there,
+      # not at import.
       - name: re-derive the dependency floors from the JUST-generated stubs
         run: |
           # Explicit, NOT relying on the runner's default `bash -e {0}`. Without it the step's
@@ -377,24 +376,14 @@ jobs:
             -k "declared_floor_is_at_least or caps_the_major"
           python -m pytest python/tests/test_grpcio_floor.py -q \
             -k "covers_every_convention or guard_recognises"
-      - name: build (bundles the transport via package-data) + upload
+      - name: build (bundles the transport via package-data) and check, without the key
+        id: build
+        # This step has no key, because it installs and runs packages from the public index. Where the
+        # wheel goes, once it is checked, is said by the upload step below; COMPATIBILITY.md points here:
+        # TWINE_REPOSITORY_URL: "https://python.cloudsmith.io/zer07labs/internal/"
         working-directory: python
-        env:
-          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
-          CARGO_REGISTRIES_ZER07LABS_TOKEN: Bearer ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
-          # Cloudsmith twine auth: username `token`, password = the raw API key.
-          TWINE_USERNAME: token
-          TWINE_REPOSITORY_URL: "https://python.cloudsmith.io/zer07labs/internal/"
         run: |
-          # Dedicated key if set, else the org Cargo token with its "Bearer " prefix stripped (see the npm job).
-          TOKEN="$CLOUDSMITH_API_KEY"
-          [ -z "$TOKEN" ] && TOKEN="${CARGO_REGISTRIES_ZER07LABS_TOKEN#Bearer }"
-          if [ -z "$TOKEN" ]; then
-            echo "::error::No Cloudsmith credential. Set CLOUDSMITH_API_KEY, or ensure the org secret CARGO_REGISTRIES_ZER07LABS_TOKEN is in scope for this repo (with python push to zer07labs/internal)."
-            exit 1
-          fi
-          echo "::add-mask::$TOKEN"
-          export TWINE_PASSWORD="$TOKEN"
+          set -euo pipefail
           python -m pip install --quiet build twine
           python -m build
           # INSTALL THE WHEEL AND IMPORT IT. The previous guard listed the zip's contents and
@@ -432,7 +421,7 @@ jobs:
           # derived floor moves, which it does.
           cd "$GITHUB_WORKSPACE/python"
           FLOOR=$(grep -oE '"protobuf>=[0-9]+\.[0-9]+\.[0-9]+,<[0-9]+"' pyproject.toml \
-                  | head -1 | sed -E 's/.*>=([0-9.]+),.*/\1/')
+                  | head -1 | sed -E 's/.*>=([0-9.]+),.*/\1/' || true)
           if [ -z "$FLOOR" ]; then
             echo "::error::could not parse the declared protobuf floor from python/pyproject.toml — refusing to publish a wheel whose metadata cannot be checked."
             exit 1
@@ -441,7 +430,7 @@ jobs:
           # protobuf carries), so it needs its own pattern — same PARSING SHAPE as FLOOR above (grep
           # the declaration, sed out the number), not a second style of doing it.
           GRPCIO_FLOOR=$(grep -oE '"grpcio>=[0-9]+\.[0-9]+(\.[0-9]+)?"' pyproject.toml \
-                  | head -1 | sed -E 's/.*>=([0-9.]+)"/\1/')
+                  | head -1 | sed -E 's/.*>=([0-9.]+)"/\1/' || true)
           if [ -z "$GRPCIO_FLOOR" ]; then
             echo "::error::could not parse the declared grpcio floor from python/pyproject.toml — refusing to publish a wheel whose metadata cannot be checked."
             exit 1
@@ -514,7 +503,27 @@ jobs:
           )
           PY
           cd "$GITHUB_WORKSPACE/python"
-          twine upload dist/*
+          SHA="$(sha256sum dist/* | sha256sum)"
+          echo "sha256=${SHA%% *}" >> "$GITHUB_OUTPUT"
+      # The only step with the key. It uploads the files that were checked and builds nothing.
+      - name: upload the checked wheel and sdist
+        working-directory: python
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+          SHA256: ${{ steps.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDSMITH_API_KEY" ]; then
+            echo "::error::No Cloudsmith credential (CLOUDSMITH_PUBLISH_API_KEY). Nothing was uploaded."
+            exit 1
+          fi
+          if [ "$(sha256sum dist/* | sha256sum)" != "$SHA256  -" ]; then
+            echo "::error::the files in dist/ are not the ones that were checked. Nothing was uploaded."
+            exit 1
+          fi
+          # Cloudsmith's login for twine: username `token`, password = the raw API key.
+          TWINE_USERNAME=token TWINE_PASSWORD="$CLOUDSMITH_API_KEY" twine upload --non-interactive \
+            --repository-url https://python.cloudsmith.io/zer07labs/internal/ dist/*
 
   # ── The verifier crate → Cloudsmith (the org's private Cargo registry) ─────────────────────────
   # NOT crates.io. Binaries and packages for this org live on Cloudsmith, and `verify/Cargo.toml`
@@ -533,16 +542,16 @@ jobs:
     name: seam-verify → Cloudsmith
     if: github.event_name == 'workflow_dispatch'
     runs-on: blacksmith-4vcpu-ubuntu-2404
-    env:
-      # Job-level, because the dry-run needs it too (see the step comment below). Cloudsmith's
-      # cargo:token provider expects a literal "Bearer " prefix on the value.
-      CARGO_REGISTRIES_ZER07LABS_TOKEN: Bearer ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
     defaults:
       run:
         working-directory: verify
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
-      - uses: dtolnay/rust-toolchain@stable
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
 
       # THE INDEPENDENCE PROOF IS THE PRODUCT, so it gates the publish rather than merely running
       # beside it. Same assertion as ci.yml's `verify` job, repeated here on purpose: a publish that
@@ -561,21 +570,23 @@ jobs:
       - name: the shipped fixtures must still verify
         run: cargo test --locked
 
-      # BOTH the dry-run and the publish need the registry token. `publish = ["zer07labs"]` makes
-      # even the DRY RUN resolve the private sparse index, so a token-less dry-run dies with
-      # "no token found for `zer07labs`" — every dispatch would fail before reaching the publish.
-      - name: cargo publish --dry-run
-        run: cargo publish --dry-run --locked
+      # Packs the crate and builds it from the package, without the key.
+      - name: cargo package
+        run: cargo package --locked
 
+      # The only step with the key. The build above has checked the package, so this one builds nothing.
       - name: publish to Cloudsmith
+        env:
+          KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
         run: |
-          if [ -z "${CARGO_REGISTRIES_ZER07LABS_TOKEN:-}" ]; then
-            echo "::error::CARGO_REGISTRIES_ZER07LABS_TOKEN is not set — cannot publish to Cloudsmith."
+          set -euo pipefail
+          if [ -z "$KEY" ]; then
+            echo "::error::No Cloudsmith credential (CLOUDSMITH_PUBLISH_API_KEY). Nothing was uploaded."
             exit 1
           fi
-          # `publish = ["zer07labs"]` in Cargo.toml makes the registry implicit; naming it anyway so
-          # the log records where this went.
-          cargo publish --locked --registry zer07labs
+          # Cloudsmith's cargo:token provider expects a literal "Bearer " prefix. `publish = ["zer07labs"]`
+          # in Cargo.toml makes the registry implicit; naming it anyway so the log records where this went.
+          CARGO_REGISTRIES_ZER07LABS_TOKEN="Bearer $KEY" cargo publish --no-verify --locked --registry zer07labs
 
   # ── G2: install what was actually PUBLISHED, from the registry ─────────────────────────────────
   # Everything above proves the ARTIFACT. Nothing proved the PUBLICATION: no workflow in this repo
@@ -818,7 +829,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
-      - uses: actions/setup-python@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.11"
       - name: install cloudsmith-cli

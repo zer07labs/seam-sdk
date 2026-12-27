@@ -29,6 +29,7 @@ TOKENS = {
     # Tells the hub that a shared file changed. POST /dispatches asks for contents write.
     ("golden-dispatch.yml", "notify-hub", "token"): ("seam", WRITE),
     ("release-on-runtime.yml", "release", "rt"): ("seam-runtime", READ),
+    ("release-on-runtime.yml", "release", "ad"): ("seam-adapters", READ),
     # Pushes the release commit and its tags.
     ("release-on-runtime.yml", "release", "app"): ("", WRITE),
     ("release-refire.yml", "refire", "rt"): ("seam-runtime", READ),
@@ -57,7 +58,7 @@ def test_every_token_asks_for_exactly_what_its_job_needs() -> None:
         asked = {k: v for k, v in step["with"].items() if k.startswith("permission-")}
         found[where] = (step["with"].get("repositories", ""), asked)
         # An owner without a repository list would reach every repository of the owner.
-        assert step["with"].get("owner") == ("zer07labs" if "repositories" in step["with"] else None), where
+        assert step["with"].get("owner") == ("zer07labs" if step["with"].get("repositories") else None), where
     assert found == TOKENS
 
 
@@ -132,5 +133,6 @@ def test_the_jobs_that_need_the_key_ask_the_script(workflow: str, job: str) -> N
     assert after and {s.get("if") for s in after} == {asked}
     assert step["env"] == {
         "HAVE": "${{ secrets.SEAM_BOT_APP_ID != '' && secrets.SEAM_BOT_PRIVATE_KEY != '' }}",
-        "ON_MAIN": "${{ github.ref == 'refs/heads/main' }}",
+        "ON_MAIN": "${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main'"
+        " || startsWith(github.ref, 'refs/heads/release/')) }}",
     }

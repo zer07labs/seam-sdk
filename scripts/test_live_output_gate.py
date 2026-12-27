@@ -225,6 +225,42 @@ case "$1" in login) cat > /dev/null ;; create) echo cid ;;
     assert ("::error::" in r.stdout) != ok
 
 
+@pytest.mark.parametrize("ref", ["the commit", "0" * 40])
+def test_the_checkout_of_the_source_says_nothing_of_it(ref: str, tmp_path: Path) -> None:
+    """A checkout prints the commit's subject line. This one gets the pinned commit and prints nothing."""
+    origin, wc = tmp_path / "zer07labs/seam-runtime", tmp_path / "wc"
+    wc.mkdir()
+    subprocess.run(["git", "init", "-q", str(origin)], check=True)
+    (origin / "a.txt").write_text("x")
+    subprocess.run(["git", "add", "."], cwd=origin, check=True)
+    who = ["-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", *who, "commit", "-q", "-m", MARK], cwd=origin, check=True)
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=origin, text=True).strip()
+    step = _step("fetch seam-runtime at the pinned ref")
+    assert step["env"] == {"FETCH_TOKEN": "${{ steps.app.outputs.token }}"}
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "GITHUB_SERVER_URL": f"file://{tmp_path}",
+        "SEAM_RUNTIME_BUILD_REF": sha if ref == "the commit" else ref,
+        "FETCH_TOKEN": "tok-that-reads",
+    }
+    run = step["run"].replace("./scripts/", f"{REPO}/scripts/")
+    r = subprocess.run(["bash", "-c", run], env=env, cwd=wc, capture_output=True, text=True)
+    if ref == "the commit":
+        assert (r.returncode, r.stdout + r.stderr) == (0, "")
+        assert (wc / "_seam-runtime/a.txt").exists()
+    else:
+        assert r.returncode != 0 and r.stdout.startswith("::error::") and r.stderr == ""
+    for path in wc.rglob("*"):
+        assert not path.is_file() or b"tok-that-reads" not in path.read_bytes(), path
+
+
+def test_no_action_checks_out_another_repository() -> None:
+    for step in _steps():
+        assert "repository" not in step.get("with", {}), "actions/checkout prints the commit's subject line"
+
+
 @pytest.mark.parametrize("code", [0, 101])
 def test_a_build_from_source_shows_none_of_it(code: int, tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"

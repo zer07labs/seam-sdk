@@ -14,7 +14,7 @@ name: ci
 # skipped REQUIRED job as a failure, so a missing BUF_TOKEN turns the run red at the gate rather than
 # silently green. `integration` is the only job that may skip, and not on main. `spec-pin` and
 # `sibling-quotes` always run and decide themselves: without the key they pass on a pull request and
-# fail on main (scripts/key_or_skip.sh).
+# fail on main and on a release branch (scripts/key_or_skip.sh). A fork counts as neither.
 
 # Push runs on main only. A bare `push:` ran the whole suite a second time for every push to a PR
 # branch (the `pull_request` run already covers it) and once more per release tag (`v*` and `go/v*`
@@ -281,15 +281,12 @@ jobs:
           owner: zer07labs
           repositories: seam-runtime
           permission-contents: read
-      - name: check out seam-runtime at the pinned ref
+      # The same quiet fetch for every pinned ref; the script says how to use it.
+      - name: fetch seam-runtime at the pinned ref
         if: env.SEAM_RUNTIME_BUILD_REF != ''
-        uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
-        with:
-          repository: zer07labs/seam-runtime
-          ref: ${{ env.SEAM_RUNTIME_BUILD_REF }}
-          token: ${{ steps.app.outputs.token }}
-          path: _seam-runtime
-          persist-credentials: false
+        env:
+          FETCH_TOKEN: ${{ steps.app.outputs.token }}
+        run: ./scripts/git_fetch_quietly.sh zer07labs/seam-runtime "$SEAM_RUNTIME_BUILD_REF" _seam-runtime
       - name: build seam-server from source (the same recipe as seam-runtime's Dockerfile)
         if: env.SEAM_RUNTIME_BUILD_REF != ''
         working-directory: _seam-runtime
@@ -443,7 +440,7 @@ jobs:
   # in this repo COULD: the proof lives in another repository and has to be fetched.
   #
   # This is the only job that reaches out and fetches it. It reads a private repo, so without the key
-  # (a fork PR) it leaves the check out and passes; on main that is a failure. Drift
+  # (a fork PR) it leaves the check out and passes; on main or a release branch it fails. Drift
   # still blocks the merge. That is the point, and it was a deliberate call: a warning nobody acts
   # on is how all three stalenesses survived.
   #
@@ -462,7 +459,7 @@ jobs:
         id: key
         env:
           HAVE: ${{ secrets.SEAM_BOT_APP_ID != '' && secrets.SEAM_BOT_PRIVATE_KEY != '' }}
-          ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+          ON_MAIN: ${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) }}
         run: ./scripts/key_or_skip.sh
       - uses: actions/setup-python@v5
         if: steps.key.outputs.have == 'true'
@@ -669,7 +666,7 @@ jobs:
         id: key
         env:
           HAVE: ${{ secrets.SEAM_BOT_APP_ID != '' && secrets.SEAM_BOT_PRIVATE_KEY != '' }}
-          ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+          ON_MAIN: ${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) }}
         run: ./scripts/key_or_skip.sh
       - uses: actions/setup-python@v5
         if: steps.key.outputs.have == 'true'
@@ -785,14 +782,16 @@ jobs:
       - name: the sibling-quote checker fires, and cannot pass by checking nothing
         run: python -m pytest scripts/test_sibling_quotes_gate.py -q
 
-      # A plain Ed25519 verify accepts one fixed signature over any message from a small-order key; the
-      # runtime refuses that key. One helper per language makes the library call, and nothing else may.
       # The live job in this public log: what it may say, and which token may do what.
       - name: the live tests show nothing of the server's output
         run: python -m pytest scripts/test_live_output_gate.py -q
       - name: every token asks for exactly what it needs
         run: python -m pytest scripts/test_token_scope_gate.py -q
+      - name: no release without the runtime's crate
+        run: python -m pytest scripts/test_runtime_crate_gate.py -q
 
+      # A plain Ed25519 verify accepts one fixed signature over any message from a small-order key; the
+      # runtime refuses that key. One helper per language makes the library call, and nothing else may.
       - name: every Ed25519 check goes through the strict helper
         run: python scripts/check_strict_ed25519.py
       - name: the strict-Ed25519 check fires on a plain verify in every language
@@ -825,7 +824,7 @@ jobs:
   # and still shows green.
   #
   # So the gate splits the difference explicitly: REQUIRED jobs must succeed; ADVISORY jobs may skip on
-  # a pull request but must not fail. On main nothing may skip: main has every key, so a skip there is a
+  # a pull request but must not fail. On main or a release branch nothing may skip: main has every key, so a skip there is a
   # check that silently stopped. `integration` is the only advisory job, because a fork PR has no key to
   # generate the stubs with.
   ci-ok:
@@ -853,7 +852,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           # Comma-separated. scripts/test_ci_gate.py asserts this list stays minimal.
           ADVISORY: integration
-          ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+          ON_MAIN: ${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) }}
         run: |
           set -euo pipefail
           bad=$(printf '%s' "$NEEDS" | jq -r --arg adv "$ADVISORY" --arg main "$ON_MAIN" '

@@ -43,6 +43,7 @@ STAMP = "Bump both packages to the runtime version"
 RETITLE = "Retitle CHANGELOG.md's Unreleased heading to this version"
 TAG = "Advance main and tag (triggers publish.yml)"
 GREEN = "main must be green before anything is tagged"
+PUSH = "./scripts/git_push.sh"
 
 
 def _steps() -> list[dict]:
@@ -366,7 +367,7 @@ def _tag_push_line() -> list[str]:
     step = _index(lambda s: s.get("name") == TAG, f"the commit+tag step ({TAG!r})")
     body = _steps()[step]["run"]
     lines = [ln.strip() for ln in body.splitlines() if not ln.strip().startswith("#")]
-    pushes = [ln for ln in lines if ln.startswith("git push") and "v$VER" in ln]
+    pushes = [ln for ln in lines if ln.startswith(PUSH) and '"v$VER"' in ln]
     assert len(pushes) == 1, (
         f"expected exactly one tag push in the commit+tag step, found {len(pushes)}: {pushes}. "
         f"If the release grew a second one, this guard covers the wrong line."
@@ -387,10 +388,8 @@ def test_the_two_release_tags_are_pushed_atomically() -> None:
     does exactly that.
     """
     assert _tag_push_line() == [
-        "git",
-        "push",
+        PUSH,
         "--atomic",
-        "origin",
         "v$VER",
         "go/v$VER",
     ], _tag_push_line()
@@ -410,7 +409,7 @@ def test_both_tags_are_created_before_either_is_pushed() -> None:
     ]
     tag_idx = [i for i, ln in enumerate(lines) if ln.startswith("git tag")]
     push_idx = [
-        i for i, ln in enumerate(lines) if ln.startswith("git push") and "v$VER" in ln
+        i for i, ln in enumerate(lines) if ln.startswith(PUSH) and '"v$VER"' in ln
     ]
     assert len(tag_idx) == 2, f"expected both release tags to be created here: {lines}"
     assert max(tag_idx) < min(push_idx), (

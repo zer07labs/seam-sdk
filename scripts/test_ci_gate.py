@@ -240,8 +240,33 @@ def test_nothing_may_skip_on_main() -> None:
     assert _run(results, on_main="false").returncode == 0
     assert _run(results, on_main="true").returncode == 1
     assert _run({**results, "integration": "success"}, on_main="true").returncode == 0
-    on_main = _gate_step()["env"]["ON_MAIN"]
-    assert on_main == "${{ github.ref == 'refs/heads/main' }}", "a pull request must not count as main"
+    gate = _gate_step()["env"]["ON_MAIN"]
+    assert {gate} == {s["env"]["ON_MAIN"] for s in _all_steps() if "ON_MAIN" in s.get("env", {})}
+
+
+def _all_steps() -> list[dict]:
+    return [s for job in _workflow()["jobs"].values() for s in job["steps"]]
+
+
+@pytest.mark.parametrize(
+    ("ref", "repository", "counts"),
+    [
+        ("refs/heads/main", "zer07labs/seam-sdk", True),
+        # release-on-runtime.yml tags when this run is green. main's run comes after the tags.
+        ("refs/heads/release/v1.2.3", "zer07labs/seam-sdk", True),
+        ("refs/pull/7/merge", "zer07labs/seam-sdk", False),
+        ("refs/heads/gh-readonly-queue/main/pr-7-abc", "zer07labs/seam-sdk", False),
+        ("refs/heads/feature/refs/heads/release/x", "zer07labs/seam-sdk", False),
+        ("refs/heads/main", "someone/seam-sdk", False),
+        ("refs/heads/release/v1.2.3", "someone/seam-sdk", False),
+    ],
+)
+def test_what_counts_as_main(ref: str, repository: str, counts: bool) -> None:
+    text = _gate_step()["env"]["ON_MAIN"].removeprefix("${{").removesuffix("}}").strip()
+    text = text.replace("github.repository", "repository").replace("github.ref", "ref")
+    text = text.replace("&&", " and ").replace("||", " or ")
+    known = {"__builtins__": {}, "startsWith": str.startswith, "ref": ref, "repository": repository}
+    assert eval(text, known) is counts  # noqa: S307 -- our own workflow's expression
 
 
 if __name__ == "__main__":  # pragma: no cover
