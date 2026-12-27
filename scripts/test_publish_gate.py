@@ -22,10 +22,17 @@ Run: `python -m pytest scripts/test_publish_gate.py -q`
 
 from __future__ import annotations
 
+import contextlib
+import functools
+import hashlib
+import http.server
+import os
 import shutil
 import subprocess
 import sys
 import textwrap
+import threading
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -126,7 +133,9 @@ def test_api_failure_then_green_publishes(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("verdict", ["failure", "cancelled", "timed_out", "neutral"])
-def test_a_settled_non_success_refuses_immediately(verdict: str, tmp_path: Path) -> None:
+def test_a_settled_non_success_refuses_immediately(
+    verdict: str, tmp_path: Path
+) -> None:
     """Waiting cannot turn a red run green — refusing late would only delay the same answer."""
     p = _run([verdict], tmp_path)
     assert p.returncode == 1, p.stdout + p.stderr
@@ -322,12 +331,16 @@ def _run_floor_step(root: Path) -> subprocess.CompletedProcess:
     )
 
 
-def test_the_floors_are_re_derived_after_generation_and_before_the_wheel_is_built() -> None:
+def test_the_floors_are_re_derived_after_generation_and_before_the_wheel_is_built() -> (
+    None
+):
     """Order is the whole mechanism. Re-deriving before `make generate` would measure the
     gencode of a previous run, which is exactly the stale answer `ci.yml` already gives."""
     names = _step_names("python")
     gen = next(i for i, n in enumerate(names) if "generate the transport stubs" in n)
-    derive = next(i for i, n in enumerate(names) if "re-derive the dependency floors" in n)
+    derive = next(
+        i for i, n in enumerate(names) if "re-derive the dependency floors" in n
+    )
     build = next(i for i, n in enumerate(names) if n.startswith("build ("))
     assert gen < derive < build, (
         f"floor re-derivation must sit between generation and build; got "
@@ -349,7 +362,9 @@ def test_a_floor_that_trails_the_gencode_fails_the_publish_step(tmp_path: Path) 
     )
 
 
-def test_a_floor_that_matches_the_gencode_passes_the_publish_step(tmp_path: Path) -> None:
+def test_a_floor_that_matches_the_gencode_passes_the_publish_step(
+    tmp_path: Path,
+) -> None:
     """Guards the guard above: proves the red case is red for the floor, not because the
     harness cannot run the tests at all (a `-k` that matches nothing exits 5, not 0)."""
     root = _stub_repo(tmp_path, floor="7.36.0", gencode="7.36.0")
@@ -398,7 +413,9 @@ def test_an_unrecognised_grpc_convention_fails_the_publish_step(tmp_path: Path) 
     )
 
 
-def test_stubs_in_the_wrong_place_fail_rather_than_skip_the_guard(tmp_path: Path) -> None:
+def test_stubs_in_the_wrong_place_fail_rather_than_skip_the_guard(
+    tmp_path: Path,
+) -> None:
     """The guard's own blind spot, asserted shut.
 
     `test_protobuf_floor.py` calls `pytest.skip()` when `seam_pb2.py` is absent, and pytest exits
@@ -518,7 +535,10 @@ def test_the_floor_pinned_install_has_no_unconstrained_fallback() -> None:
         "the floor venv must exercise the grpc stub module — a calling-convention mismatch "
         "surfaces at stub construction or servicer registration, not at import"
     )
-    assert "add_SeamAdmissionServicer_to_server" in tail and "SeamAdmissionStub(channel)" in tail, (
+    assert (
+        "add_SeamAdmissionServicer_to_server" in tail
+        and "SeamAdmissionStub(channel)" in tail
+    ), (
         "the floor venv must both construct a client stub and register a server-side servicer — "
         "the client and server calling conventions split across different grpcio versions"
     )
@@ -605,6 +625,208 @@ def test_the_ancestry_check_has_the_history_it_needs() -> None:
     run = _step("version-check", "ancestor")["run"]
     commands = [ln for ln in run.splitlines() if not ln.lstrip().startswith("#")]
     assert not any("--depth=0" in ln for ln in commands), (
-        "git rejects `--depth=0` outright (\"depth 0 is not a positive number\"), which "
+        'git rejects `--depth=0` outright ("depth 0 is not a positive number"), which '
         "would fail every publish"
     )
+
+
+# ══════════════════════════════════════════════════════════════════════════════════════════
+# registry-smoke: seam-sdk comes from one index, and nothing can bring in another one
+# ══════════════════════════════════════════════════════════════════════════════════════════
+#
+# The step's real script, a real pip and two local indexes. Only the addresses and /tmp are replaced.
+
+SMOKE = "install the PUBLISHED wheel"
+SDK_VERSION = "1.2.3"
+
+
+def _wheel(root: Path, name: str, version: str, origin: str, *requires: str) -> None:
+    """A minimal real wheel, whose module says where it came from, listed in a simple index."""
+    module = name.replace("-", "_")
+    info = f"{module}-{version}.dist-info"
+    meta = f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
+    files = {
+        f"{module}/__init__.py": f"ORIGIN = {origin!r}\n",
+        f"{info}/METADATA": meta + "".join(f"Requires-Dist: {r}\n" for r in requires),
+        f"{info}/WHEEL": "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    record = f"{info}/RECORD"
+    files[record] = "".join(f"{f},,\n" for f in [*files, record])
+    page = root / "simple" / name
+    page.mkdir(parents=True, exist_ok=True)
+    wheel = page / f"{module}-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as z:
+        for f, text in files.items():
+            z.writestr(f, text)
+    sha = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    with (page / "index.html").open("a") as f:
+        f.write(f'<a href="{wheel.name}#sha256={sha}">{wheel.name}</a><br>\n')
+
+
+class _Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args: object) -> None:
+        self.server.asked.append(self.path)  # type: ignore[attr-defined]
+
+
+@contextlib.contextmanager
+def _serve(root: Path):
+    root.mkdir(exist_ok=True)
+    handler = functools.partial(_Quiet, directory=str(root))
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        server.asked = []  # type: ignore[attr-defined]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield server
+        finally:
+            server.shutdown()
+
+
+def _smoke(
+    tmp: Path, **extra_env: str
+) -> tuple[subprocess.CompletedProcess, list, str]:
+    """Run the step up to the conformance vectors. Returns it, what the public index was asked for,
+    and where the installed seam-sdk came from."""
+    script = _step("registry-smoke", SMOKE)["run"].split("cd /tmp && ")[0]
+    bin_dir = tmp / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "sleep").write_text("#!/bin/bash\nexit 0\n")
+    (bin_dir / "sleep").chmod(0o755)
+    (bin_dir / "python").symlink_to(sys.executable)
+    with _serve(tmp / "registry") as registry, _serve(tmp / "public") as public:
+        for old, new in (
+            ("https://token:", "http://token:"),
+            ("dl.cloudsmith.io/basic/zer07labs/internal/python", "REGISTRY"),
+            ("https://pypi.org", f"http://127.0.0.1:{public.server_port}"),
+            ("dl.cloudsmith.io", "REGISTRY"),
+            ("REGISTRY", f"127.0.0.1:{registry.server_port}"),
+            ("INTERVAL=30", "INTERVAL=0"),
+            ("ATTEMPTS=10", "ATTEMPTS=2"),
+            ("/tmp/", f"{tmp}/"),
+        ):
+            script = script.replace(old, new)
+        code = "\n".join(ln for ln in script.splitlines() if ln.strip()[:1] != "#")
+        assert "https://" not in code, (
+            "an address was not replaced; the test would use the network"
+        )
+        env = {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "HOME": str(tmp),
+            "CLOUDSMITH_API_KEY": "not-a-real-key",
+            "GITHUB_REF_NAME": f"v{SDK_VERSION}",
+            "GITHUB_WORKSPACE": str(REPO),
+            # For the step's own `pip install --upgrade pip`, so the test needs no network.
+            "PIP_INDEX_URL": f"http://127.0.0.1:{public.server_port}/simple/",
+            "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+        }
+        env.update(
+            {k: v.format(public=public.server_port) for k, v in extra_env.items()}
+        )
+        r = subprocess.run(
+            ["bash", "-c", script], env=env, cwd=tmp, capture_output=True, text=True
+        )
+        asked = list(public.asked)  # type: ignore[attr-defined]
+    origin = subprocess.run(
+        [
+            str(tmp / "registrycheck/bin/python"),
+            "-c",
+            "import seam_sdk as s; print(s.ORIGIN)",
+        ],
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    return r, asked, origin
+
+
+def _said(r: subprocess.CompletedProcess) -> str:
+    return r.stdout + r.stderr
+
+
+@pytest.fixture
+def indexes(tmp_path: Path) -> Path:
+    """The registry has seam-sdk; the public index has its dependency."""
+    _wheel(tmp_path / "registry", "seam-sdk", SDK_VERSION, "registry", "some-dep>=1")
+    _wheel(tmp_path / "public", "some-dep", "1.0", "public")
+    return tmp_path
+
+
+def test_the_smoke_installs_the_registry_wheel_and_its_dependencies(
+    indexes: Path,
+) -> None:
+    r, asked, origin = _smoke(indexes)
+    assert r.returncode == 0, _said(r)
+    assert origin == "registry"
+    assert any("some-dep" in p for p in asked), (
+        "dependencies come from the public index"
+    )
+
+
+@pytest.mark.parametrize("version", [SDK_VERSION, f"{SDK_VERSION}.post1", "9.9.9"])
+def test_the_public_index_is_never_asked_for_seam_sdk(
+    version: str, indexes: Path
+) -> None:
+    _wheel(indexes / "public", "seam-sdk", version, "public")
+    r, asked, origin = _smoke(indexes)
+    assert r.returncode == 0, _said(r)
+    assert origin == "registry"
+    assert not [p for p in asked if "seam-sdk" in p or "seam_sdk" in p]
+
+
+def test_a_version_only_the_public_index_has_is_a_refusal(indexes: Path) -> None:
+    shutil.rmtree(indexes / "registry")
+    _wheel(indexes / "public", "seam-sdk", SDK_VERSION, "public")
+    r, _, origin = _smoke(indexes)
+    assert r.returncode != 0 and origin == ""
+    assert "never became installable" in _said(r)
+
+
+@pytest.mark.parametrize(
+    "wants", ["seam-sdk==9.9.9", "seam_sdk>1.2.3", "Seam.SDK==9.9.9"]
+)
+def test_a_dependency_cannot_replace_seam_sdk(wants: str, indexes: Path) -> None:
+    _wheel(indexes / "public", "some-dep", "1.1", "public", wants)
+    _wheel(indexes / "public", "seam-sdk", "9.9.9", "public")
+    # Only the dependency version that asks for another seam-sdk may be chosen.
+    _wheel(indexes / "registry", "seam-sdk", SDK_VERSION, "registry", "some-dep==1.1")
+    page = indexes / "registry/simple/seam-sdk/index.html"
+    page.write_text(page.read_text().splitlines()[-1])
+    r, _, origin = _smoke(indexes)
+    assert r.returncode != 0 and origin == "", _said(r)
+
+
+def test_pip_settings_on_the_runner_cannot_add_an_index(indexes: Path) -> None:
+    shutil.rmtree(indexes / "registry")
+    _wheel(indexes / "public", "seam-sdk", SDK_VERSION, "public")
+    r, _, origin = _smoke(
+        indexes, PIP_EXTRA_INDEX_URL="http://127.0.0.1:{public}/simple/"
+    )
+    assert r.returncode != 0 and origin == ""
+
+
+def test_a_registry_page_that_links_elsewhere_is_a_refusal(indexes: Path) -> None:
+    _wheel(indexes / "public", "seam-sdk", SDK_VERSION, "public")
+    page = indexes / "registry/simple/seam-sdk/index.html"
+    with _serve(indexes / "public") as other:
+        elsewhere = f'href="http://127.0.0.1:{other.server_port}/simple/seam-sdk/'
+        page.write_text(
+            (indexes / "public/simple/seam-sdk/index.html")
+            .read_text()
+            .replace('href="', elsewhere)
+        )
+        r, _, origin = _smoke(indexes)
+    assert r.returncode != 0 and origin == ""
+    assert "would be downloaded from" in _said(r)
+
+
+@pytest.mark.parametrize("fragment", ["", "#md5="])
+def test_the_smoke_does_not_depend_on_how_the_registry_states_a_hash(
+    fragment: str, indexes: Path
+) -> None:
+    page = indexes / "registry/simple/seam-sdk"
+    [wheel] = page.glob("*.whl")
+    if fragment:
+        fragment += hashlib.md5(wheel.read_bytes()).hexdigest()
+    (page / "index.html").write_text(
+        f'<a href="{wheel.name}{fragment}">{wheel.name}</a>'
+    )
+    r, _, origin = _smoke(indexes)
+    assert r.returncode == 0 and origin == "registry", _said(r)
