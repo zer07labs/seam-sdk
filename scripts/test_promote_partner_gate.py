@@ -339,6 +339,16 @@ def test_a_half_promoted_version_is_completed_not_skipped(tmp_path: Path) -> Non
 
 
 # ── --since ──────────────────────────────────────────────────────────────────────────────────────
+def test_a_file_at_the_start_of_a_long_list_is_seen(tmp_path: Path) -> None:
+    """A second copy would be a duplicate: Cloudsmith takes it without an error."""
+    files = ["seam_sdk-0.14.3-py3-none-any.whl", "seam_sdk-0.14.3.tar.gz", *(f"other-{'x' * 200}-{n}" for n in range(1000))]
+    there = [_pkg("seam-sdk", "0.14.3", "python", f, f"slug{n}") for n, f in enumerate(files)]
+    there.append(_pkg("@zer07labs/seam-sdk", "0.14.3", "npm", "seam-sdk-0.14.3.tgz"))
+    p, _, copies = _run(tmp_path, "0.14.3", world=_world(partner=there))
+    assert p.returncode == 0, p.stdout[-400:] + p.stderr[-400:]
+    assert copies == []
+
+
 def _multiversion_world():
     rows = []
     for v in ("0.7.46", "0.7.47", "0.7.75", "0.10.0", "0.14.3"):

@@ -532,3 +532,56 @@ def test_a_framing_that_is_no_whole_number_is_refused_and_not_repeated(
     assert len(r.stdout.splitlines()) == 1 and r.stderr == ""
     if len(text) > 2:
         assert text not in r.stdout
+
+
+# ── a long list, with the answer at its start ─────────────────────────────────────────────────
+# `echo "$LIST" | grep -q x` under pipefail: grep leaves at the first match, echo dies writing the rest,
+# and the pipe reports a failure although the line is there. A list longer than a pipe holds shows it.
+
+WAITS = {
+    "publish.yml ci-green": lambda: yaml.safe_load((REPO / ".github/workflows/publish.yml").read_text())["jobs"][
+        "ci-green"
+    ]["steps"][0]["run"],
+    "release-on-runtime.yml": lambda: next(s for s in _steps() if s.get("name") == GREEN)["run"],
+    "wait_ci_ok.sh": lambda: (REPO / "scripts/wait_ci_ok.sh").read_text(),
+}
+
+
+@pytest.mark.parametrize("first", ["pending", "success"])
+@pytest.mark.parametrize("where", WAITS)
+def test_a_pending_run_is_seen_in_a_long_list(where: str, first: str, tmp_path: Path) -> None:
+    (tmp_path / "list").write_text(first + "\n" + "success\n" * 30000)
+    for name, body in (("gh", f"cat {tmp_path}/list"), ("sleep", "exit 0"), ("git", "echo " + "a" * 40)):
+        (tmp_path / name).write_text(f"#!/bin/bash\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    r = subprocess.run(
+        ["bash", "-c", WAITS[where](), "x", "a" * 40, "the commit"],
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GH_TOKEN": "t",
+            "REPO": "o/r",
+            "GITHUB_REPOSITORY": "o/r",
+            "SHA": "a" * 40,
+            "GITHUB_SHA": "a" * 40,
+            "ATTEMPTS": "2",
+            "INTERVAL": "0",
+            "CI_WAIT_ATTEMPTS": "2",
+            "CI_WAIT_INTERVAL": "0",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert (r.returncode == 0) == (first == "success"), r.stdout[-400:] + r.stderr[-400:]
+    assert ("Timed out" in r.stdout) == (first == "pending"), r.stdout[-400:]
+
+
+def test_no_script_pipes_into_a_grep_that_leaves_early() -> None:
+    files = [*(REPO / ".github/workflows").glob("*.y*ml"), *(REPO / "scripts").glob("*.sh"), REPO / "Makefile"]
+    assert len(files) > 15
+    early = re.compile(r"(?<!\|)\|&?\s*(?:\\\n\s*)?[ef]?grep\s+(?:-\S+\s+)*(?:-[a-zA-Z]*[qm]|--quiet|--silent|--max-count)")
+    assert early.search('echo "$X" | grep -qx a') and early.search("x | grep -i -q a") and early.search("x | \\\n  grep -q a")
+    assert not early.search('grep -q a <<< "$X"') and not early.search("a || grep -q x f")
+    for path in files:
+        lines = [line for line in path.read_text().splitlines() if not line.lstrip().startswith("#")]
+        found = early.search("\n".join(lines))
+        assert not found, f"{path.name}: {found.group()!r}: give grep the text with <<< instead"

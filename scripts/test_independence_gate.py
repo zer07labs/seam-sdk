@@ -111,6 +111,11 @@ def test_a_dependency_literally_named_seam_verify_is_not_exempted() -> None:
     )
 
 
+def test_a_seam_crate_at_the_start_of_a_long_tree_is_caught() -> None:
+    p = _run("seam-verify v0.7.70\n├── seam-guard v0.2.0\n" + "├── some-other-crate v1.0.0\n" * 10000)
+    assert p.returncode == 1 and "seam-verify links a Seam crate" in p.stdout, p.stdout[-300:] + p.stderr[-300:]
+
+
 def test_the_file_argument_form_also_works(tmp_path: Path) -> None:
     """The script promises two synthetic-input modes (stdin via `-`, or a file argument) — this
     proves the second one, not just the one every other test in this file uses."""

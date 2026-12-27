@@ -214,7 +214,7 @@ promote_version() {  # promote_version <version>
       # wheel, so "is this version in partner?" is the wrong question — it is
       # true as soon as either half has landed, and the other half would never
       # be copied.
-      if printf '%s\n' "$dst_files" | grep -qxF "$file"; then
+      if grep -qxF -- "$file" <<< "$dst_files"; then
         echo "  = ${name} ${ver} (${format}) ${file} — already in ${DEST_REPO}, not copying again"
         skipped=$((skipped + 1))
         continue

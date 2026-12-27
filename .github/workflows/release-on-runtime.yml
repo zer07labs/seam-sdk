@@ -205,7 +205,7 @@ jobs:
                 echo "::error::the runtime can re-fire this same version's seam-release dispatch."
                 exit 1
               fi
-              if ! echo "$CONCLUSIONS" | grep -qx 'pending'; then
+              if ! grep -qx 'pending' <<< "$CONCLUSIONS"; then
                 echo "main ($SHA) is green — safe to stamp and tag."
                 exit 0
               fi

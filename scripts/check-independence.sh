@@ -66,7 +66,7 @@ echo "$TREE"
 # `set -e` that is not an error here, it is acceptance criterion #2, so it is explicitly tolerated.
 NON_ROOT="$(echo "$TREE" | grep -vE '^seam-verify ' || true)"
 
-if echo "$NON_ROOT" | grep -qiE '\bseam-[a-z0-9_-]+\b|\bseamd\b'; then
+if grep -qiE '\bseam-[a-z0-9_-]+\b|\bseamd\b' <<< "$NON_ROOT"; then
   echo "::error::seam-verify links a Seam crate. The independence claim is now false — that is the whole product."
   echo "Offending line(s):"
   echo "$NON_ROOT" | grep -iE '\bseam-[a-z0-9_-]+\b|\bseamd\b'

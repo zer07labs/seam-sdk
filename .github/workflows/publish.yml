@@ -123,7 +123,7 @@ jobs:
                 exit 1
               fi
 
-              if ! echo "$CONCLUSIONS" | grep -qx 'pending'; then
+              if ! grep -qx 'pending' <<< "$CONCLUSIONS"; then
                 echo "ci-ok conclusions for $SHA:"
                 echo "$CONCLUSIONS" | sed 's/^/  - /'
                 echo "CI is green for $SHA ($(echo "$CONCLUSIONS" | wc -l | tr -d ' ') ci-ok run(s), all success)."

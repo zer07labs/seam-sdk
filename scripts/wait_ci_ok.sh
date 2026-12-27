@@ -26,7 +26,7 @@ for attempt in $(seq 1 "$ATTEMPTS"); do
       while IFS= read -r c; do echo "::error::  - $c"; done <<< "$BAD"
       exit 1
     fi
-    if ! echo "$CONCLUSIONS" | grep -qx 'pending'; then
+    if ! grep -qx 'pending' <<< "$CONCLUSIONS"; then
       echo "$WHAT ($SHA) is green."
       exit 0
     fi
