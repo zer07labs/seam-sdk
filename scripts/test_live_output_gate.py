@@ -227,7 +227,7 @@ case "$1" in login) cat > /dev/null ;; create) echo cid ;;
 
 @pytest.mark.parametrize("ref", ["the commit", "0" * 40])
 def test_the_checkout_of_the_source_says_nothing_of_it(ref: str, tmp_path: Path) -> None:
-    """A checkout prints the commit's subject line. This one gets the pinned commit and prints nothing."""
+    """The script gets exactly the pinned commit and prints nothing."""
     origin, wc = tmp_path / "zer07labs/seam-runtime", tmp_path / "wc"
     wc.mkdir()
     subprocess.run(["git", "init", "-q", str(origin)], check=True)
@@ -258,7 +258,7 @@ def test_the_checkout_of_the_source_says_nothing_of_it(ref: str, tmp_path: Path)
 
 def test_no_action_checks_out_another_repository() -> None:
     for step in _steps():
-        assert "repository" not in step.get("with", {}), "actions/checkout prints the commit's subject line"
+        assert "repository" not in step.get("with", {}), "another repository comes by scripts/git_fetch_quietly.sh"
 
 
 @pytest.mark.parametrize("code", [0, 101])
