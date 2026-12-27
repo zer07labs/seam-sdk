@@ -281,7 +281,7 @@ jobs:
           owner: zer07labs
           repositories: seam-runtime
           permission-contents: read
-      # Not a checkout action: it prints the commit's subject line.
+      # The same quiet fetch for every pinned ref; the script says how to use it.
       - name: fetch seam-runtime at the pinned ref
         if: env.SEAM_RUNTIME_BUILD_REF != ''
         env:
