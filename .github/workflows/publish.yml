@@ -616,13 +616,14 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$TOKEN"
+          unset CLOUDSMITH_API_KEY CARGO_REGISTRIES_ZER07LABS_TOKEN   # nothing installed below needs them
           VER="${GITHUB_REF_NAME#v}"
-          export SEAM_INDEX="https://token:${TOKEN}@dl.cloudsmith.io/basic/zer07labs/internal/python/simple/"
-          export DEPS_INDEX="https://pypi.org/simple/"
+          SEAM_INDEX="https://token:${TOKEN}@dl.cloudsmith.io/basic/zer07labs/internal/python/simple/"
+          DEPS_INDEX="https://pypi.org/simple/"
 
           python -m venv /tmp/registrycheck
-          # The script reads pip's `--report`, which needs pip >= 22.3. Upgrading rather than assuming
-          # the runner's bundled version.
+          # The script reads pip's `--report`, which needs a recent pip. Upgrading rather than assuming the
+          # runner's bundled version.
           /tmp/registrycheck/bin/pip install --quiet --upgrade pip
 
           # seam-sdk is asked for in SEAM_INDEX and nowhere else; only its dependencies come from
@@ -645,7 +646,7 @@ jobs:
           # treat it as flaky, check Cloudsmith before announcing the release.
           #
           # The conformance vectors below then run against exactly that wheel.
-          ATTEMPTS=10 INTERVAL=30 \
+          SEAM_INDEX="$SEAM_INDEX" DEPS_INDEX="$DEPS_INDEX" ATTEMPTS=10 INTERVAL=30 \
             python3 "$GITHUB_WORKSPACE/scripts/install_published_wheel.py" /tmp/registrycheck/bin/python "$VER"
 
           cd /tmp && /tmp/registrycheck/bin/python - "$GITHUB_WORKSPACE/conformance/vectors.json" <<'PY'
@@ -674,6 +675,7 @@ jobs:
           TOKEN="$CLOUDSMITH_API_KEY"
           [ -z "$TOKEN" ] && TOKEN="${CARGO_REGISTRIES_ZER07LABS_TOKEN#Bearer }"
           echo "::add-mask::$TOKEN"
+          unset CLOUDSMITH_API_KEY CARGO_REGISTRIES_ZER07LABS_TOKEN   # nothing installed below needs them
           VER="${GITHUB_REF_NAME#v}"
 
           mkdir -p /tmp/npmsmoke && cd /tmp/npmsmoke && npm init -y >/dev/null

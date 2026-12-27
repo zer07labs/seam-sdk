@@ -12,10 +12,11 @@ the two are never given to the same pip call:
      considers for its name, so a dependency that asks for another seam-sdk is a conflict, not a
      replacement. The report of what was installed is read back to prove it.
 
-pip's own settings (PIP_* variables, pip.conf) are ignored: they could add an index.
+pip's own settings (PIP_* variables, pip.conf) are ignored: they could add an index. Only wheels are
+installed, so no package's build script runs.
 
 Usage: SEAM_INDEX=... DEPS_INDEX=... install_published_wheel.py <venv python> <version>
-ATTEMPTS and INTERVAL (seconds) bound the wait. scripts/test_publish_gate.py runs this against two
+The venv must be new. ATTEMPTS and INTERVAL (seconds) bound the wait. scripts/test_publish_gate.py runs this against two
 local indexes with a real pip. Exit 0 only when the wheel from SEAM_INDEX is what is installed.
 """
 
@@ -33,6 +34,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 NAME = "seam-sdk"
+PIP_MAY_SEE = (
+    *("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL"),
+    *("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR"),
+)
 
 
 def refuse(message: str) -> None:
@@ -40,9 +45,11 @@ def refuse(message: str) -> None:
 
 
 def pip(python: str, index: str, *args: str) -> bool:
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PIP_")}
+    # A list of what pip may see, not of what it may not: no PIP_* setting of the runner, and no
+    # registry credential while packages from DEPS_INDEX are installed.
+    env = {k: v for k, v in os.environ.items() if k.upper() in PIP_MAY_SEE}
     # The index goes through the environment, so its credential is not in the process list.
-    env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_CACHE_DIR="1", PIP_INDEX_URL=index)
+    env.update(PIP_CONFIG_FILE=os.devnull, PIP_INDEX_URL=index)
     return subprocess.run([python, "-m", "pip", *args], env=env).returncode == 0
 
 
@@ -61,15 +68,32 @@ def origin(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}"
 
 
+def named_by_registry(report: Path, index: str) -> dict[str, str]:
+    """The hashes the resolver reported for the one seam-sdk it found, on the index's own origin."""
+    found = entries(report)
+    if len(found) != 1:
+        refuse(f"the resolver did not answer with exactly one {NAME}")
+    info = found[0]["download_info"]
+    # Exact, not a suffix, and without the credential part. An index page may link elsewhere.
+    if origin(info["url"]) != origin(index):
+        refuse(
+            f"{NAME} would be downloaded from {origin(info['url'])}, not from {origin(index)}"
+        )
+    hashes = info.get("archive_info", {}).get("hashes")
+    if not hashes:
+        refuse(f"the resolver reported no hash for {NAME}")
+    return hashes
+
+
 def main(python: str, version: str) -> None:
     seam_index, deps_index = os.environ["SEAM_INDEX"], os.environ["DEPS_INDEX"]
     attempts = int(os.environ.get("ATTEMPTS", "10"))
     interval = float(os.environ.get("INTERVAL", "30"))
     wanted = f"{NAME}=={version}"
-    one = ("--quiet", "--no-deps", "--only-binary", ":all:")
+    one = ("--quiet", "--no-deps", "--only-binary", ":all:", wanted)
 
     with tempfile.TemporaryDirectory() as tmp:
-        report = Path(tmp) / "report.json"
+        report, wheels = Path(tmp) / "report.json", Path(tmp) / "wheels"
         resolve = (
             "install",
             "--dry-run",
@@ -77,13 +101,11 @@ def main(python: str, version: str) -> None:
             "--report",
             str(report),
         )
-        wheels = Path(tmp) / "wheels"
-        download = ("download", "--dest", str(wheels))
         for attempt in range(1, attempts + 1):
-            if pip(python, seam_index, *resolve, *one, wanted) and pip(
-                python, seam_index, *download, *one, wanted
-            ):
-                break
+            if pip(python, seam_index, *resolve, *one):
+                hashes = named_by_registry(report, seam_index)
+                if pip(python, seam_index, "download", "--dest", str(wheels), *one):
+                    break
             if attempt == attempts:
                 refuse(
                     f"{wanted} never became installable from the registry ({attempts} attempts). The "
@@ -95,31 +117,20 @@ def main(python: str, version: str) -> None:
             )
             time.sleep(interval)
 
-        found = entries(report)
-        if len(found) != 1:
-            refuse(f"the resolver did not answer with exactly one {wanted}")
-        info = found[0]["download_info"]
-        # Exact, not a suffix, and without the credential part. An index page may link elsewhere.
-        source, registry = origin(info["url"]), origin(seam_index)
-        if source != registry:
-            refuse(f"{wanted} would be downloaded from {source}, not from {registry}")
-        hashes = info.get("archive_info", {}).get("hashes")
-        if not hashes:
-            refuse(f"the resolver reported no hash for {wanted}")
         [wheel] = wheels.iterdir()
         data = wheel.read_bytes()
         if any(hashlib.new(alg, data).hexdigest() != h for alg, h in hashes.items()):
             refuse(f"the downloaded {wheel.name} is not the file the registry named")
 
-        if not pip(
-            python,
-            deps_index,
+        install = (
             "install",
             "--quiet",
+            "--only-binary",
+            ":all:",
             "--report",
             str(report),
-            str(wheel),
-        ):
+        )
+        if not pip(python, deps_index, *install, str(wheel)):
             refuse(f"{wheel.name} does not install with its dependencies")
         installed = entries(report)
         if (
@@ -127,7 +138,7 @@ def main(python: str, version: str) -> None:
             or installed[0]["download_info"]["url"] != wheel.as_uri()
         ):
             refuse(f"something other than {wheel.name} was installed as {NAME}")
-        print(f"{wanted} installed from {source}, {hashes}")
+        print(f"{wanted} installed from {origin(seam_index)}, {hashes}")
 
 
 if __name__ == "__main__":

@@ -31,7 +31,7 @@ on:
         required: false
 
 permissions:
-  contents: write
+  contents: read # commits and tags are pushed with the App token, minted after the version checks
   # The "main must be green" step reads the checked-out commit's check runs. Read-only.
   checks: read
   # A refusal at the two pre-write gates records the asked-for version in ONE `release-pending`
