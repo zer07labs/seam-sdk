@@ -457,7 +457,7 @@ def _floor_parse_snippet() -> str:
 
 def _run_floor_parse(cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["bash", "-c", _floor_parse_snippet()],
+        ["bash", "-euo", "pipefail", "-c", _floor_parse_snippet()],
         cwd=cwd,
         env={"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"},
         capture_output=True,
@@ -1423,3 +1423,21 @@ def test_the_wheel_upload_sends_the_checked_files(case: str, tmp_path: Path) -> 
     url = "https://python.cloudsmith.io/zer07labs/internal/"
     upload = f"upload --non-interactive --repository-url {url} dist/a.whl dist/b.tar.gz"
     assert got.read_text().split("\n")[0] == f"token {KEY} {upload}"
+
+
+@pytest.mark.parametrize("key", [KEY, ""])
+def test_the_verifier_upload_gives_cargo_the_key_and_builds_nothing(key: str, tmp_path: Path) -> None:
+    cargo = tmp_path / "cargo"
+    cargo.write_text(f'#!/bin/bash\necho "$CARGO_REGISTRIES_ZER07LABS_TOKEN $*" > {tmp_path}/cargo-got\n')
+    cargo.chmod(0o755)
+    step = _step("publish-verify", "publish to Cloudsmith")
+    assert step["env"] == {"KEY": "${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}"}
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "KEY": key}
+    r = subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, text=True)
+    got = tmp_path / "cargo-got"
+    if not key:
+        assert r.returncode != 0 and not got.exists() and "Nothing was uploaded" in r.stdout
+        return
+    assert r.returncode == 0 and KEY not in _said(r), _said(r)
+    # Cloudsmith answers 401 to a key without the literal "Bearer ".
+    assert got.read_text() == f"Bearer {KEY} publish --no-verify --locked --registry zer07labs\n"

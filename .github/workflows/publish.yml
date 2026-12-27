@@ -421,7 +421,7 @@ jobs:
           # derived floor moves, which it does.
           cd "$GITHUB_WORKSPACE/python"
           FLOOR=$(grep -oE '"protobuf>=[0-9]+\.[0-9]+\.[0-9]+,<[0-9]+"' pyproject.toml \
-                  | head -1 | sed -E 's/.*>=([0-9.]+),.*/\1/')
+                  | head -1 | sed -E 's/.*>=([0-9.]+),.*/\1/' || true)
           if [ -z "$FLOOR" ]; then
             echo "::error::could not parse the declared protobuf floor from python/pyproject.toml — refusing to publish a wheel whose metadata cannot be checked."
             exit 1
@@ -430,7 +430,7 @@ jobs:
           # protobuf carries), so it needs its own pattern — same PARSING SHAPE as FLOOR above (grep
           # the declaration, sed out the number), not a second style of doing it.
           GRPCIO_FLOOR=$(grep -oE '"grpcio>=[0-9]+\.[0-9]+(\.[0-9]+)?"' pyproject.toml \
-                  | head -1 | sed -E 's/.*>=([0-9.]+)"/\1/')
+                  | head -1 | sed -E 's/.*>=([0-9.]+)"/\1/' || true)
           if [ -z "$GRPCIO_FLOOR" ]; then
             echo "::error::could not parse the declared grpcio floor from python/pyproject.toml — refusing to publish a wheel whose metadata cannot be checked."
             exit 1

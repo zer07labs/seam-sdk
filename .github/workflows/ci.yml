@@ -785,8 +785,6 @@ jobs:
       - name: the sibling-quote checker fires, and cannot pass by checking nothing
         run: python -m pytest scripts/test_sibling_quotes_gate.py -q
 
-      # A plain Ed25519 verify accepts one fixed signature over any message from a small-order key; the
-      # runtime refuses that key. One helper per language makes the library call, and nothing else may.
       # The live job in this public log: what it may say, and which token may do what.
       - name: the live tests show nothing of the server's output
         run: python -m pytest scripts/test_live_output_gate.py -q
@@ -795,6 +793,8 @@ jobs:
       - name: no release without the runtime's crate
         run: python -m pytest scripts/test_runtime_crate_gate.py -q
 
+      # A plain Ed25519 verify accepts one fixed signature over any message from a small-order key; the
+      # runtime refuses that key. One helper per language makes the library call, and nothing else may.
       - name: every Ed25519 check goes through the strict helper
         run: python scripts/check_strict_ed25519.py
       - name: the strict-Ed25519 check fires on a plain verify in every language

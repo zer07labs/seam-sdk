@@ -58,7 +58,7 @@ def test_every_token_asks_for_exactly_what_its_job_needs() -> None:
         asked = {k: v for k, v in step["with"].items() if k.startswith("permission-")}
         found[where] = (step["with"].get("repositories", ""), asked)
         # An owner without a repository list would reach every repository of the owner.
-        assert step["with"].get("owner") == ("zer07labs" if "repositories" in step["with"] else None), where
+        assert step["with"].get("owner") == ("zer07labs" if step["with"].get("repositories") else None), where
     assert found == TOKENS
 
 
