@@ -95,6 +95,9 @@ def save(w): json.dump(w, open(WORLD, "w"))
 argv = sys.argv[1:]
 if argv[0] == "list" and argv[1] == "packages":
     repo = argv[2].split("/", 1)[1]
+    if os.environ.get("STUB_FAIL") == repo: sys.exit(1)
+    if os.environ.get("STUB_ANSWER_FOR") == repo:
+        print(os.environ["STUB_ANSWER"], end=""); sys.exit(0)
     q = argv[argv.index("-q") + 1]
     name = re.search(r"name:\^(.*?)\$", q).group(1)
     fmt = re.search(r"format:(\S+)", q).group(1)
@@ -352,9 +355,65 @@ def test_a_file_at_the_start_of_a_long_list_is_seen(tmp_path: Path) -> None:
     assert copies == []
 
 
+@pytest.mark.parametrize("args", [["0.14.3"], ["--since", "0.7.47"]])
+@pytest.mark.parametrize("repo", ["internal", "partner"])
+def test_a_failed_lookup_copies_nothing(repo: str, args: list, tmp_path: Path, monkeypatch) -> None:
+    """A lookup that failed says nothing about what is there."""
+    monkeypatch.setenv("STUB_FAIL", repo)
+    p, _, copies = _run(tmp_path, *args)
+    assert p.returncode == 1 and copies == [], p.stdout + p.stderr
+    assert f"zer07labs/{repo}" in p.stderr and "could not" in p.stderr, p.stderr
+
+
+ROW = '{"slug": "s1", "filename": "one.whl", "version": "0.14.3"}'
+
+
+@pytest.mark.parametrize("args", [["0.14.3"], ["--since", "0.7.47"]])
+@pytest.mark.parametrize("repo", ["internal", "partner"])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "",
+        "{}",
+        "null",
+        '{"detail": "not now"}',
+        '{"data": null}',
+        '{"data": {}}',
+        f'{{"data": [{ROW}, {{"slug": "s2", "version": null}}]}}',
+        f'{{"data": [{ROW}, {{"slug": "s2", "filename": null, "version": null}}]}}',
+        f'{{"data": [{ROW}, {{"slug": "s2", "filename": "", "version": ""}}]}}',
+        f'{{"data": [{ROW}, {{"slug": "s2", "filename": "a\\nb", "version": "1\\n2"}}]}}',
+        f'{{"data": [{ROW}, {{"slug": "s2", "filena',
+    ],
+)
+def test_a_list_that_cannot_be_read_whole_copies_nothing(
+    answer: str, repo: str, args: list, tmp_path: Path, monkeypatch
+) -> None:
+    """Used in part, it would leave files out, or copy a file that is there a second time."""
+    monkeypatch.setenv("STUB_ANSWER_FOR", repo)
+    monkeypatch.setenv("STUB_ANSWER", answer)
+    p, _, copies = _run(tmp_path, *args)
+    assert p.returncode == 1 and copies == [], p.stdout + p.stderr
+    assert "cannot read the list" in p.stderr and f"zer07labs/{repo}" in p.stderr, p.stderr
+
+
+def test_a_source_row_without_a_slug_copies_nothing(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("STUB_ANSWER_FOR", "internal")
+    monkeypatch.setenv("STUB_ANSWER", f'[{ROW}, {{"slug": "", "filename": "two.whl"}}]')
+    p, _, copies = _run(tmp_path, "0.14.3")
+    assert p.returncode == 1 and copies == [] and "cannot read the list" in p.stderr, p.stdout + p.stderr
+
+
+def test_a_plain_list_is_read_as_well(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("STUB_ANSWER_FOR", "partner")
+    monkeypatch.setenv("STUB_ANSWER", "[]")
+    p, _, copies = _run(tmp_path, "0.14.3")
+    assert p.returncode == 0 and len(copies) == 3, p.stdout + p.stderr
+
+
 def test_a_file_without_a_name_is_refused(tmp_path: Path) -> None:
     p, _, copies = _run(tmp_path, "0.14.3", world=_world(internal=[_pkg("@zer07labs/seam-sdk", "0.14.3", "npm", "", "s1")]))
-    assert p.returncode != 0 and copies == [] and "without a name" in p.stderr + p.stdout
+    assert p.returncode != 0 and copies == [] and "cannot read the list" in p.stderr
 
 
 def _multiversion_world():
