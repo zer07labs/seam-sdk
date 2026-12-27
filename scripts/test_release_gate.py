@@ -31,6 +31,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parents[1]
@@ -516,3 +517,19 @@ def test_main_must_be_green_before_anything_is_written() -> None:
     )
     perms = yaml.safe_load(RELEASE.read_text())["permissions"]
     assert perms.get("checks") == "read", "reading check runs needs checks: read"
+
+
+@pytest.mark.parametrize("event", ["repository_dispatch", "workflow_dispatch"])
+@pytest.mark.parametrize("latched", [True, False])
+@pytest.mark.parametrize(
+    "text",
+    ["0", "02", "-2", "2.0", "v2", " 2", "2 ", "\u0662", "two", "2\n::notice::printed", "$(id)"],
+)
+def test_a_framing_that_is_no_whole_number_is_refused_and_not_repeated(
+    text: str, latched: bool, event: str
+) -> None:
+    r = _run_gate(dispatched=text, latched=latched, event=event)
+    assert r.returncode == 1 and "is not a whole number" in r.stdout
+    assert len(r.stdout.splitlines()) == 1 and r.stderr == ""
+    if len(text) > 2:
+        assert text not in r.stdout

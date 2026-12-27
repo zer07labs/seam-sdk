@@ -37,6 +37,7 @@ import tempfile
 import textwrap
 import threading
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -640,10 +641,10 @@ def test_the_ancestry_check_has_the_history_it_needs() -> None:
 #
 # The step's real script, a real pip and two local indexes. Only the addresses and /tmp are replaced.
 
-SMOKE = "install the PUBLISHED wheel"
-FETCH_WHEEL = "fetch the PUBLISHED wheel"
-FETCH_NPM = "fetch the PUBLISHED npm"
-SMOKE_NPM = "install the PUBLISHED npm"
+SMOKE = ("registry-smoke", "install the PUBLISHED wheel")
+FETCH_WHEEL = ("registry-fetch", "fetch the PUBLISHED wheel")
+FETCH_NPM = ("registry-fetch", "fetch the PUBLISHED npm")
+SMOKE_NPM = ("registry-smoke", "install the PUBLISHED npm")
 KEY = "not-a-real-key"
 SDK_VERSION = "1.2.3"
 
@@ -704,22 +705,35 @@ def _serve(root: Path, token: str = "", absent: int = 0):
 
 
 def _run_steps(
-    needles: list[str],
+    steps: list[tuple[str, str]],
     tmp: Path,
     version: str,
     swaps: list[tuple[str, str]],
+    between: Callable[[str], None] | None = None,
     **extra: str,
 ) -> subprocess.CompletedProcess:
-    """Run the job's steps one after the other up to the vectors, each with only the secrets that the
-    step itself declares, until one fails. Returns the last one, with everything that was said."""
+    """Run (job, step) one after the other up to the vectors, until one fails, each with only the
+    environment that the step declares. Returns the last one, with everything that was said."""
     bin_dir = tmp / "bin"
     bin_dir.mkdir()
     (bin_dir / "sleep").write_text("#!/bin/bash\nexit 0\n")
     (bin_dir / "sleep").chmod(0o755)
     (bin_dir / "python").symlink_to(sys.executable)
     out = ""
-    for needle in needles:
-        step = _step("registry-smoke", needle)
+    outputs: dict[str, str] = {}
+    for job, needle in steps:
+        step = _step(job, needle)
+        declared = {}
+        for k, v in step.get("env", {}).items():
+            if "secrets." in v:
+                declared[k] = KEY
+            else:  # `needs.<job>.outputs.<name>`, which that job takes from its step of the same name
+                [name] = re.findall(
+                    r"^\$\{\{ needs\.registry-fetch\.outputs\.(\w+) \}\}$", v
+                )
+                declared[k] = outputs[name]
+        said = tmp / "github-output"
+        said.write_text("")
         script = re.split(r"cd /tmp && /tmp/registrycheck|VECTORS=", step["run"])[0]
         for old, new in [*swaps, ("/tmp/", f"{tmp}/")]:
             script = script.replace(old, new)
@@ -733,7 +747,8 @@ def _run_steps(
             "GITHUB_REF_NAME": f"v{version}",
             "GITHUB_WORKSPACE": str(REPO),
             "PIP_DISABLE_PIP_VERSION_CHECK": "1",
-            **{k: KEY for k, v in step.get("env", {}).items() if "secrets." in v},
+            "GITHUB_OUTPUT": str(said),
+            **declared,
             **extra,
         }
         r = subprocess.run(
@@ -742,12 +757,24 @@ def _run_steps(
         out += r.stdout + r.stderr
         if r.returncode:
             break
+        if "id" in step:
+            [line] = said.read_text().splitlines()
+            assert re.fullmatch(r"sha256=[0-9a-f]{64}", line), (
+                "only a hash may be handed on"
+            )
+            outputs[step["id"]] = line.removeprefix("sha256=")
+        if between:
+            between(needle)
     r.stdout, r.stderr = out, ""
     return r
 
 
 def _smoke(
-    tmp: Path, version: str = SDK_VERSION, absent: int = 0, **extra_env: str
+    tmp: Path,
+    version: str = SDK_VERSION,
+    absent: int = 0,
+    between: Callable[[str], None] | None = None,
+    **extra_env: str,
 ) -> tuple[subprocess.CompletedProcess, list, str]:
     """The Python half. Returns the result, what the public index was asked for, and where the
     installed seam-sdk came from."""
@@ -769,18 +796,14 @@ def _smoke(
         extra = {k: v.format(public=public.server_port) for k, v in extra_env.items()}
         # For the venv step's own `pip install --upgrade pip`, so the test needs no network.
         extra["PIP_INDEX_URL"] = f"http://127.0.0.1:{public.server_port}/simple/"
-        r = _run_steps(
-            ["prepare a venv", FETCH_WHEEL, SMOKE], tmp, version, swaps, **extra
-        )
+        r = _run_steps([FETCH_WHEEL, SMOKE], tmp, version, swaps, between, **extra)
         asked = list(public.asked)  # type: ignore[attr-defined]
+    python = tmp / "registrycheck/bin/python"
+    if not python.exists():  # refused before the second job made its venv
+        return r, asked, ""
+    show = "import seam_sdk as s; print(s.ORIGIN)"
     origin = subprocess.run(
-        [
-            str(tmp / "registrycheck/bin/python"),
-            "-c",
-            "import seam_sdk as s; print(s.ORIGIN)",
-        ],
-        capture_output=True,
-        text=True,
+        [str(python), "-c", show], capture_output=True, text=True
     ).stdout.strip()
     return r, asked, origin
 
@@ -990,19 +1013,65 @@ def test_a_dependency_install_that_fails_at_first_is_tried_again() -> None:
     assert said == "ok" and calls == ["resolve", "download", "install", "install"]
 
 
-def test_steps_with_a_secret_come_first_and_only_fetch() -> None:
-    """Whatever a step starts can outlive it, so no later step may have a secret either."""
-    job = yaml.safe_load(PUBLISH.read_text())["jobs"]["registry-smoke"]
-    assert "secrets." not in str({k: v for k, v in job.items() if k != "steps"})
-    secret = ["secrets." in str(s) for s in job["steps"]]
-    names = [str(s.get("name", s.get("uses"))) for s in job["steps"]]
-    assert [n for n, has in zip(names, secret) if has] == [
-        n for n in names if n.startswith("fetch the PUBLISHED")
+def _registry_jobs() -> tuple[dict, dict]:
+    jobs = yaml.safe_load(PUBLISH.read_text())["jobs"]
+    return jobs["registry-fetch"], jobs["registry-smoke"]
+
+
+def test_the_job_that_runs_public_packages_names_no_secret_and_has_no_permission() -> (
+    None
+):
+    """A runner keeps every secret its job names until the job ends, so the split is between jobs."""
+    _, smoke = _registry_jobs()
+    assert smoke["permissions"] == {}
+    text = str(smoke).lower()
+    assert "secrets" not in text and "token" not in text
+    assert smoke["needs"] == ["registry-fetch"]
+
+
+def test_the_job_with_the_credential_installs_nothing() -> None:
+    fetch, _ = _registry_jobs()
+    script = "\n".join(s.get("run", "") for s in fetch["steps"])
+    for word in (" install ", " -m venv", "npm ci", "npx", "GITHUB_ENV", "GITHUB_PATH"):
+        assert word not in script, f"{word.strip()} in the job that has the credential"
+    assert "npm pack --silent --ignore-scripts" in script
+
+
+def test_both_jobs_use_pinned_actions_and_store_no_credential() -> None:
+    for job in _registry_jobs():
+        used = [s for s in job["steps"] if "uses" in s]
+        for s in used:
+            assert re.search(r"@[0-9a-f]{40}$", s["uses"]), f"{s['uses']} is not pinned"
+        [checkout] = [s for s in used if "/checkout@" in s["uses"]]
+        assert checkout["with"]["persist-credentials"] is False
+
+
+def test_the_packages_are_handed_over_by_exact_key_and_never_as_an_artifact() -> None:
+    fetch, smoke = _registry_jobs()
+    [save] = [s["with"] for s in fetch["steps"] if "/cache/save@" in s.get("uses", "")]
+    [restore] = [
+        s["with"] for s in smoke["steps"] if "/cache/restore@" in s.get("uses", "")
     ]
-    last = max(i for i, has in enumerate(secret) if has)
-    assert all(n.startswith("install the PUBLISHED") for n in names[last + 1 :])
-    first = secret.index(True)
-    assert not [n for n in names[:first] if n.startswith("install")]
+    assert "github.run_id" in save["key"] and "github.run_attempt" in save["key"]
+    assert fetch["outputs"]["key"] == save["key"]
+    assert restore["key"] == "${{ needs.registry-fetch.outputs.key }}"
+    assert restore["path"] == save["path"]
+    assert restore["fail-on-cache-miss"] is True and "restore-keys" not in restore
+    for name, output in (("wheel", FETCH_WHEEL), ("npm", FETCH_NPM)):
+        assert fetch["outputs"][name] == f"${{{{ steps.{name}.outputs.sha256 }}}}"
+        assert _step(*output)["id"] == name
+    assert "upload-artifact" not in PUBLISH.read_text()
+
+
+def test_a_wheel_changed_between_the_jobs_is_not_installed(indexes: Path) -> None:
+    def change(after: str) -> None:
+        if after == FETCH_WHEEL[1]:
+            [wheel] = (indexes / "published/wheel").iterdir()
+            wheel.write_bytes(wheel.read_bytes() + b"x")
+
+    r, asked, origin = _smoke(indexes, between=change)
+    assert r.returncode != 0 and origin == "" and asked == []
+    assert "not the file registry-fetch downloaded" in _said(r)
 
 
 def _files_with_the_key(tmp: Path) -> list[str]:
@@ -1036,9 +1105,9 @@ def _npm_registry(root: Path, tarball: Path) -> None:
     (root / "@zer07labs/seam-sdk").write_text(json.dumps(doc))
 
 
-@pytest.mark.parametrize("key", [KEY, "another-key"])
+@pytest.mark.parametrize("case", ["right", "wrong key", "changed between the jobs"])
 def test_the_npm_package_is_fetched_with_the_key_and_installed_without(
-    key: str, tmp_path: Path
+    case: str, tmp_path: Path
 ) -> None:
     src = tmp_path / "src"
     src.mkdir()
@@ -1056,8 +1125,17 @@ def test_the_npm_package_is_fetched_with_the_key_and_installed_without(
     )
     [tarball] = tmp_path.glob("*.tgz")
     _npm_registry(tmp_path / "registry", tarball)
+
+    def between(after: str) -> None:
+        assert not (tmp_path / "npmfetch").exists(), (
+            "npm's settings and cache must be gone"
+        )
+        if after == FETCH_NPM[1] and case.startswith("changed"):
+            [fetched] = (tmp_path / "published/npm").iterdir()
+            fetched.write_bytes(fetched.read_bytes() + b"x")
+
     with _serve(tmp_path / "registry") as registry:
-        registry.token = f"Bearer {key}"  # type: ignore[attr-defined]
+        registry.token = "Bearer " + ("another-key" if case == "wrong key" else KEY)  # type: ignore[attr-defined]
         address = f"127.0.0.1:{registry.server_port}"
         doc = tmp_path / "registry/@zer07labs/seam-sdk"
         doc.write_text(doc.read_text().replace("REGISTRY", address))
@@ -1067,14 +1145,21 @@ def test_the_npm_package_is_fetched_with_the_key_and_installed_without(
             ("seq 1 10", "seq 1 2"),
         ]
         extra = {"npm_config_fetch_retries": "0", "npm_config_audit": "false"}
-        r = _run_steps([FETCH_NPM, SMOKE_NPM], tmp_path, SDK_VERSION, swaps, **extra)
+        r = _run_steps(
+            [FETCH_NPM, SMOKE_NPM], tmp_path, SDK_VERSION, swaps, between, **extra
+        )
     installed = tmp_path / "npmsmoke/node_modules/@zer07labs/seam-sdk/package.json"
-    if key == KEY:
+    if case == "right":
         assert r.returncode == 0 and installed.exists(), _said(r)
         assert not (tmp_path / "script-ran").exists()
     else:
-        assert r.returncode != 0 and not installed.exists()
-        assert "never became downloadable" in _said(r)
+        why = (
+            "never became downloadable"
+            if case == "wrong key"
+            else "not the file registry-fetch"
+        )
+        assert r.returncode != 0 and not installed.exists() and why in _said(r)
+    assert not (tmp_path / "npmfetch").exists()
     assert _files_with_the_key(tmp_path) == []
 
 

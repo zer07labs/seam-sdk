@@ -63,7 +63,7 @@ jobs:
       # Can only read, and only seam-runtime. The spec pin further down uses it too.
       - name: Mint a seam-runtime read token
         id: rt
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.SEAM_BOT_APP_ID }}
           private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
@@ -95,37 +95,44 @@ jobs:
 
       - name: Mint the seam-deps-bot App token
         id: app
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.SEAM_BOT_APP_ID }}
           private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
+          permission-contents: write
 
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
         with:
           token: ${{ steps.app.outputs.token }}
+
+      # The runtime has this version. Now: main is not past it, and this repository has not tagged it. A
+      # repeated or late request stops here, before anything is written.
+      - name: The version must be new here
+        env:
+          VER: ${{ steps.v.outputs.version }}
+        run: ./scripts/check_release_is_new.sh "$VER"
 
       # ── The framing handshake: PREVENTS a 0.7.17 rather than detecting it ───────────────
       # The SDK has no independent version, so a runtime wire change triggers an SDK release whether or
       # not the SDK has adapted (that is how 0.7.17 shipped broken). This gate stops the tag. It runs
       # AFTER checkout, because it reads contract/wire-framing.json, and BEFORE anything is stamped, so
       # a refusal leaves nothing behind. scripts/test_release_gate.py asserts that order.
-      # The `||` below is truthiness, not null-coalescing: a dispatched framing of 0 would read as
-      # absent. Inert, because framings are 1-based.
       - name: The runtime's wire framing must be one this SDK implements
         env:
           DISPATCHED: ${{ github.event.client_payload.wire_framing_version || github.event.inputs.wire_framing_version }}
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
+          if [ -n "$DISPATCHED" ] && ! [[ "$DISPATCHED" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::wire_framing_version is not a whole number from 1 up. Refusing to tag."
+            exit 1
+          fi
           SUPPORTED="$(python3 -c "import json;print(json.load(open('contract/wire-framing.json'))['supported'])")"
           LATCHED="$(python3 -c "import json;print(str(json.load(open('contract/wire-framing.json'))['runtime_emits_version']).lower())")"
 
           if [ -z "$DISPATCHED" ]; then
-            # A MANUAL run has no client_payload, so an absent framing version here means "the operator
-            # did not fill the input" — not "the runtime stopped emitting the field". Those need
-            # different messages: the regression text below would send someone to investigate the
-            # runtime when the fix is one form field. Ordered before the latch checks so the
-            # actionable message wins; the staged-adoption warning still applies to both paths.
+            # On a MANUAL run an absent value means the operator did not fill the input, not that the
+            # runtime stopped emitting it, so that message comes before the latch checks.
             if [ "$LATCHED" = "true" ] && [ "$EVENT" = "workflow_dispatch" ]; then
               echo "::error::This is a MANUAL release run and no wire_framing_version input was given."
               echo "::error::The framing gate reads that value from the repository-dispatch payload,"
@@ -149,12 +156,8 @@ jobs:
           fi
 
           # The dispatch carried the field, which proves the runtime emits it, so a latch still reading
-          # false is stale; while it is false, the absent-field branch above only warns and tags anyway.
-          # Checked here because only the dispatch knows: two fields of wire-framing.json go stale
-          # together, so comparing them with each other would prove nothing.
-          #
-          # Only for repository_dispatch: on a manual run an operator typed the value, which proves
-          # nothing about the runtime, so that case falls through to the comparison below.
+          # false is stale. Only the dispatch can show that. On a manual run an operator typed the
+          # value, which proves nothing, so that case falls through to the comparison below.
           if [ "$LATCHED" != "true" ] && [ "$EVENT" = "repository_dispatch" ]; then
             echo "::error::The release dispatch carried wire_framing_version=$DISPATCHED, but"
             echo "::error::contract/wire-framing.json still has runtime_emits_version=false."
@@ -182,12 +185,9 @@ jobs:
           fi
           echo "framing agrees — safe to tag."
 
-      # A dispatch that arrives while main is red used to tag anyway: this job stamped, pushed the
-      # release commit, and cut v$VER + go/v$VER, and only publish.yml's ci-green refused. That left a
-      # tag that never published and could not be re-cut (the repo is public; the Go proxy may have
-      # cached it), so a re-fired dispatch failed at `git tag`. 0.39.2, 0.39.3, 0.40.0, 0.41.0 and
-      # 0.42.0 were lost that way. Refusing HERE, before anything is written, makes a refused dispatch
-      # leave nothing behind, so the runtime can re-fire the same version once main is green.
+      # publish.yml's ci-green refuses a red main too, but only after the tag exists, and a tag cannot be
+      # re-cut (0.39.2, 0.39.3 and 0.40.0 to 0.42.0 were lost that way). Refusing HERE leaves nothing
+      # behind, so the runtime can re-fire the same version once main is green.
       # Same resolution as publish.yml's ci-green: every ci-ok run must be success, pending waits,
       # an API failure is not a verdict, and a timeout is a refusal.
       - name: main must be green before anything is tagged

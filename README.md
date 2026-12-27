@@ -230,8 +230,11 @@ its partner issue, nor the reverse.
 
 # Python: pip. NOTE the pip index host (dl.cloudsmith.io/basic/…/python/simple/) is DIFFERENT from the
 # twine upload host (python.cloudsmith.io/…/) — Cloudsmith serves install and upload from separate hosts.
-pip install seam-sdk --extra-index-url \
+# Fetch seam-sdk from this index ONLY, then install the file; its dependencies come from PyPI. Never give
+# pip both indexes at once: it treats them as one pool.
+pip download seam-sdk --no-deps --only-binary :all: --dest seam-wheel --index-url \
   https://token:${CLOUDSMITH_API_KEY}@dl.cloudsmith.io/basic/zer07labs/internal/python/simple/
+pip install seam-wheel/seam_sdk-*.whl
 ```
 
 > Endpoint hosts follow the per-format Cloudsmith convention (`cargo.cloudsmith.io/…` → `npm.`/`python.`).
@@ -364,8 +367,11 @@ which is the step that reliably costs an afternoon:
 //npm.cloudsmith.io/zer07labs/partner/:_authToken=${SEAM_PARTNER_TOKEN}
 
 # Python: pip — host is dl.cloudsmith.io, token as the basic-auth password
-pip install seam-sdk --extra-index-url \
+# Fetch seam-sdk from this index ONLY, then install the file; its dependencies come from PyPI. Never give
+# pip both indexes at once: it treats them as one pool.
+pip download seam-sdk --no-deps --only-binary :all: --dest seam-wheel --index-url \
   https://token:${SEAM_PARTNER_TOKEN}@dl.cloudsmith.io/basic/zer07labs/partner/python/simple/
+pip install seam-wheel/seam_sdk-*.whl
 ```
 
 The entitlement token also works in pip's path form —

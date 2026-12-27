@@ -3,7 +3,8 @@
 
   fetch    asks SEAM_INDEX for `seam-sdk==VERSION` and nothing else (no dependencies), retrying while
            the registry is still indexing. The resolver's own report must name that index's origin,
-           and a hash the downloaded file has. This is the only command that needs a credential.
+           and a hash the downloaded file has. It installs nothing: the resolving call is a dry run. This is
+           the only command that needs a credential.
   install  installs that wheel FILE, with its dependencies from DEPS_INDEX. A file given by path is the
            only candidate pip considers for its name, so a dependency that asks for another seam-sdk is
            a conflict, not a replacement. The report of what was installed is read back to prove it.
@@ -47,7 +48,7 @@ def pip(python: str, index: str, *args: str) -> bool:
     # A list of what pip may see, not of what it may not, so no setting of the runner reaches it.
     env = {k: v for k, v in os.environ.items() if k.upper() in PIP_MAY_SEE}
     # The index goes through the environment, so its credential is not in the process list.
-    env.update(PIP_CONFIG_FILE=os.devnull, PIP_INDEX_URL=index)
+    env.update(PIP_CONFIG_FILE=os.devnull, PIP_NO_CACHE_DIR="1", PIP_INDEX_URL=index)
     return subprocess.run([python, "-m", "pip", *args], env=env).returncode == 0
 
 
@@ -99,7 +100,7 @@ def retry(what: str, once: Callable[[], bool]) -> None:
 
 def fetch(python: str, folder: str, version: str) -> None:
     index, wheels = os.environ["SEAM_INDEX"], Path(folder)
-    wheels.mkdir()
+    wheels.mkdir(parents=True)
     one = ("--quiet", "--no-deps", "--only-binary", ":all:", f"{NAME}=={version}")
     hashes: dict[str, str] = {}
 
