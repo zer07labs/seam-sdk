@@ -1070,6 +1070,13 @@ def test_both_jobs_use_pinned_actions_and_store_no_credential() -> None:
         assert checkout["with"]["persist-credentials"] is False
 
 
+def test_both_jobs_run_on_githubs_own_runners() -> None:
+    """The files go from one job to the other through a cache, so both must use the same cache store."""
+    for job in _registry_jobs():
+        assert re.fullmatch(r"ubuntu-\d\d\.\d\d", str(job["runs-on"])), job["runs-on"]
+        assert "blacksmith" not in str(job).lower()
+
+
 def test_the_packages_are_handed_over_by_exact_key_and_never_as_an_artifact() -> None:
     fetch, smoke = _registry_jobs()
     uses = [s.get("uses", "") for s in fetch["steps"]]

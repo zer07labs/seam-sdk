@@ -5,7 +5,7 @@ What was considered and not adopted is at the end.
 
 ## How it is billed
 
-- Every job runs on Blacksmith (since #279; first Blacksmith job 2026-10-20 UTC). Blacksmith bills per job, per started minute:
+- Every job except `publish.yml`'s `registry-fetch` and `registry-smoke` (GitHub-hosted) runs on Blacksmith (since #279; first Blacksmith job 2026-10-20 UTC). Blacksmith bills per job, per started minute:
   $0.004/min on `blacksmith-2vcpu-ubuntu-2404`, $0.008/min on `blacksmith-4vcpu-ubuntu-2404`.
 - Before #279, jobs ran on GitHub-hosted `ubuntu-latest`. The repo is public, so those standard-runner
   minutes are free; every billed dollar is Blacksmith.

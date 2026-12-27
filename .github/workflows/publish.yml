@@ -597,7 +597,8 @@ jobs:
   #   registry-smoke   names no secret and has no permission. It installs those two files with their
   #                    public dependencies and runs the conformance vectors.
   #
-  # scripts/test_publish_gate.py runs both and holds them to that.
+  # Both run on GitHub's own runners, so that they use the same cache store: GitHub's.
+  # scripts/test_publish_gate.py runs both and holds them to all of that.
   #
   # Cloudsmith indexes asynchronously, so a just-uploaded version is briefly absent. Each fetch waits
   # for it, 10 attempts 30 seconds apart, and then FAILS. The upload reported success at that point, so
@@ -607,14 +608,14 @@ jobs:
     name: download the published packages from Cloudsmith
     if: github.event_name == 'push'
     needs: [npm, python]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     outputs:
       wheel: ${{ steps.wheel.outputs.sha256 }}
       npm: ${{ steps.npm.outputs.sha256 }}
       # Handed over, not computed again: re-running only registry-smoke raises the attempt number.
       key: published-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
@@ -701,10 +702,10 @@ jobs:
     name: install from Cloudsmith and run the vectors
     if: github.event_name == 'push'
     needs: [registry-fetch]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     permissions: {}
     steps:
-      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
