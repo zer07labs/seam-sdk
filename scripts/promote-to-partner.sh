@@ -138,37 +138,29 @@ _query() {  # _query <repo> <name> <format> <version> -> JSON rows on stdout
 }
 
 # Every version of one allowlisted package, unfiltered. Only used by --since.
-_all_versions() {  # _all_versions <name> <format> -> versions on stdout
+_query_all() {  # _query_all <name> <format> -> JSON rows on stdout
   "${CS[@]}" list packages "${OWNER}/${SOURCE_REPO}" \
     -q "name:^$1\$ format:$2" \
-    -k "${CLOUDSMITH_PARTNER_API_KEY}" -F json -l 500 2>/dev/null \
-  | python3 -c '
-import json,sys
-d=json.load(sys.stdin); rows=d.get("data",d) if isinstance(d,dict) else d
-for v in {r["version"] for r in rows}: print(v)'
+    -k "${CLOUDSMITH_PARTNER_API_KEY}" -F json -l 500 2>/dev/null
 }
 
-# LOOP, do not `print("\n".join(...))`. On an empty result that join prints one
-# EMPTY LINE, and the caller reads that as a row. It is not a cosmetic
-# difference: it defeated the "allowlisted name matched nothing" refusal below,
-# which saw one blank row, took the blank filename as already-present, and
-# skipped the package silently — the precise outcome the allowlist exists to
-# make impossible. Printing per row emits nothing for nothing.
-_filenames() { python3 -c '
-import json,sys
-d=json.load(sys.stdin); rows=d.get("data",d) if isinstance(d,dict) else d
-for r in rows: print(r["filename"])'; }
-
-# No f-string here on purpose: an f-string expression cannot contain a
-# backslash before Python 3.12, and `f"{r[\"slug\"]}"` is a SyntaxError on the
-# 3.11 the publish jobs pin. The failure mode that caused is worth remembering —
-# the helper died, the row list came back empty, and the script refused with
-# "allowlisted package has NO version 0.14.3", which is a real and reassuring
-# message for a completely fictitious reason.
-_slugs_and_files() { python3 -c '
-import json,sys
-d=json.load(sys.stdin); rows=d.get("data",d) if isinstance(d,dict) else d
-for r in rows: print(r["slug"] + "\t" + r["filename"])'; }
+# One line per row, the named fields split by tabs; an empty list prints nothing. The answer is read
+# WHOLE before the first line is printed: an answer that holds no list, or a row without one of the
+# fields, is an error and never a shorter list. Callers take the output with `$(...) || die`, because
+# `< <(...)` drops the exit code.
+_rows() {  # _rows <field>... : JSON on stdin -> lines on stdout
+  python3 -c '
+import json, sys
+fields = sys.argv[1:]
+d = json.load(sys.stdin)
+rows = d["data"] if isinstance(d, dict) else d
+if not isinstance(rows, list): sys.exit("the answer holds no list")
+lines = [[r[f] for f in fields] for r in rows]
+for line in lines:
+    for v in line:
+        if not isinstance(v, str) or not v or v.split() != [v]: sys.exit("a row without a usable value")
+for line in lines: print("\t".join(line))' "$@"
+}
 
 promoted=0; skipped=0
 
@@ -185,7 +177,7 @@ _format_version() {  # _format_version <format> <version> -> the version as that
 }
 
 promote_version() {  # promote_version <version>
-  local semver="$1" ver="$1" entry name format src dst_files row slug file
+  local semver="$1" ver="$1" entry name format src listed dst dst_files row slug file
   echo "promoting ${OWNER}/${SOURCE_REPO} → ${OWNER}/${DEST_REPO} at version ${ver}"
 
   for entry in "${PARTNER_ALLOWLIST[@]}"; do
@@ -197,16 +189,22 @@ promote_version() {  # promote_version <version>
     src="$(_query "$SOURCE_REPO" "$name" "$format" "$ver")" \
       || die "could not query ${OWNER}/${SOURCE_REPO} for ${name} ${ver} (${format})."
 
-    mapfile -t rows < <(printf '%s' "$src" | _slugs_and_files)
+    listed="$(printf '%s' "$src" | _rows slug filename)" \
+      || die "cannot read the list of ${name} ${ver} (${format}) in ${OWNER}/${SOURCE_REPO}."
     # A NAME ON THE LIST THAT MATCHED NOTHING IS A REFUSAL, not a skip. If
     # `seam-sdk` is expected at this version and `internal` does not have it, the
     # release did not land the way the caller believes it did, and promoting the
     # rest of the list while staying green would hide that.
-    [ "${#rows[@]}" -gt 0 ] \
+    [ -n "$listed" ] \
       || die "allowlisted package '${name}' (${format}) has NO version ${ver} in ${OWNER}/${SOURCE_REPO}. Refusing to report a partial promotion as success."
+    mapfile -t rows <<< "$listed"
 
-    # The destination, read ONCE per package rather than once per file.
-    dst_files="$(_query "$DEST_REPO" "$name" "$format" "$ver" | _filenames || true)"
+    # The destination, read ONCE per package rather than once per file. A lookup that fails is a
+    # refusal, never "nothing there": `copy` would make a second copy of every file.
+    dst="$(_query "$DEST_REPO" "$name" "$format" "$ver")" \
+      || die "could not query ${OWNER}/${DEST_REPO} for ${name} ${ver} (${format})."
+    dst_files="$(printf '%s' "$dst" | _rows filename)" \
+      || die "cannot read the list of ${name} ${ver} (${format}) in ${OWNER}/${DEST_REPO}."
 
     for row in "${rows[@]}"; do
       slug="${row%%$'\t'*}"; file="${row##*$'\t'}"
@@ -214,7 +212,8 @@ promote_version() {  # promote_version <version>
       # wheel, so "is this version in partner?" is the wrong question — it is
       # true as soon as either half has landed, and the other half would never
       # be copied.
-      if printf '%s\n' "$dst_files" | grep -qxF "$file"; then
+      # Compared by the shell, not by grep, whose own error would read as "not there".
+      if [[ $'\n'"$dst_files"$'\n' == *$'\n'"$file"$'\n'* ]]; then
         echo "  = ${name} ${ver} (${format}) ${file} — already in ${DEST_REPO}, not copying again"
         skipped=$((skipped + 1))
         continue
@@ -234,9 +233,13 @@ if [ -n "$SINCE" ]; then
   # list — the repo has gaps (0.7.54, 0.7.55 and others were never published),
   # and a generated range would refuse on versions that do not exist.
   first="${PARTNER_ALLOWLIST[0]}"
-  mapfile -t candidates < <(_all_versions "${first%%|*}" "${first##*|}" | sort -V)
-  [ "${#candidates[@]}" -gt 0 ] \
+  all="$(_query_all "${first%%|*}" "${first##*|}")" \
+    || die "could not query ${OWNER}/${SOURCE_REPO} for the versions of ${first%%|*}."
+  versions="$(printf '%s' "$all" | _rows version | sort -uV)" \
+    || die "cannot read the list of versions of ${first%%|*} in ${OWNER}/${SOURCE_REPO}."
+  [ -n "$versions" ] \
     || die "found no versions of '${first%%|*}' in ${OWNER}/${SOURCE_REPO} — refusing to call that a complete backfill."
+  mapfile -t candidates <<< "$versions"
 
   # `sort -V` orders versions the way a human reads them; a lexical sort puts
   # 0.14.3 before 0.7.47, which would silently drop most of the backfill.

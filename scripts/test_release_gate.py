@@ -508,9 +508,7 @@ def test_main_must_be_green_before_anything_is_written() -> None:
     assert green < stamp, f"the green check is step {green}, the stamp is step {stamp}"
     script = _steps()[green]["run"]
     assert 'select(.name == "ci-ok")' in script
-    assert "grep -vx 'success' | grep -vx 'pending'" in script, (
-        "a settled non-success must refuse"
-    )
+    # What it does with each result: test_only_a_list_of_nothing_but_success_is_green.
     assert script.rstrip().endswith("exit 1"), (
         "running out of attempts must be a refusal"
     )
@@ -532,3 +530,140 @@ def test_a_framing_that_is_no_whole_number_is_refused_and_not_repeated(
     assert len(r.stdout.splitlines()) == 1 and r.stderr == ""
     if len(text) > 2:
         assert text not in r.stdout
+
+
+# ── a long list, with the answer at its start ─────────────────────────────────────────────────
+# `echo "$LIST" | grep -q x` under pipefail: grep leaves at the first match, echo dies writing the rest,
+# and the pipe reports a failure although the line is there. A list longer than a pipe holds shows it.
+
+WAITS = {
+    "publish.yml ci-green": lambda: yaml.safe_load((REPO / ".github/workflows/publish.yml").read_text())["jobs"][
+        "ci-green"
+    ]["steps"][0]["run"],
+    "release-on-runtime.yml": lambda: next(s for s in _steps() if s.get("name") == GREEN)["run"],
+    "wait_ci_ok.sh": lambda: (REPO / "scripts/wait_ci_ok.sh").read_text(),
+}
+
+
+LONG = "success\n" * 30000
+
+
+@pytest.mark.parametrize(
+    ("listing", "end"),
+    [
+        (LONG, "green"),
+        ("pending\n" + LONG, "Timed out"),
+        ("failure\n" + LONG, "is not success"),
+        (LONG + "cancelled\npending\n", "is not success"),
+        ("success\n\nsuccess\n", "is not success"),  # a run without a result
+        ("success\npending\n", "Timed out"),
+        ("\n\n", "Timed out"),
+        ("", "Timed out"),
+    ],
+)
+@pytest.mark.parametrize("where", WAITS)
+def test_only_a_list_of_nothing_but_success_is_green(where: str, listing: str, end: str, tmp_path: Path) -> None:
+    """`grep` is broken here: the answer may not come from it, because its own error reads as "not found"."""
+    (tmp_path / "list").write_text(listing)
+    for name, body in (
+        ("gh", f"cat '{tmp_path}/list'"),
+        ("sleep", "exit 0"),
+        ("git", "echo " + "a" * 40),
+        ("grep", "exit 2"),
+    ):
+        (tmp_path / name).write_text(f"#!/bin/bash\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    r = subprocess.run(
+        ["bash", "-c", WAITS[where](), "x", "a" * 40, "the commit"],
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GH_TOKEN": "t",
+            "REPO": "o/r",
+            "GITHUB_REPOSITORY": "o/r",
+            "SHA": "a" * 40,
+            "GITHUB_SHA": "a" * 40,
+            "CI_WAIT_ATTEMPTS": "2",
+            "CI_WAIT_INTERVAL": "0",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert (r.returncode == 0) == (end == "green"), r.stdout[-400:] + r.stderr[-400:]
+    assert end in r.stdout, r.stdout[-400:]
+
+
+@pytest.mark.parametrize(
+    ("results", "end"),
+    [
+        (["success"], "green"),
+        (["success", "success"], "green"),
+        (["success", None], "Timed out"),
+        (["success", ""], "is not success"),  # the shell drops empty lines at the end of a list
+        (["", "success"], "is not success"),
+        ([""], "is not success"),
+        ([], "Timed out"),
+    ],
+)
+@pytest.mark.parametrize("where", WAITS)
+def test_the_answer_of_the_api_is_read_whole(where: str, results: list, end: str, tmp_path: Path) -> None:
+    """The script's own jq filter runs on an answer of the API, so what it prints is tested too."""
+    runs = [{"name": "ci-ok", "conclusion": c} for c in results] + [{"name": "other", "conclusion": "failure"}]
+    (tmp_path / "answer").write_text(json.dumps({"check_runs": runs}))
+    gh = f"""while [ "$1" != --jq ]; do shift; done; exec jq -r "$2" '{tmp_path}/answer'"""
+    for name, body in (("gh", gh), ("sleep", "exit 0"), ("git", "echo " + "a" * 40)):
+        (tmp_path / name).write_text(f"#!/bin/bash\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    r = subprocess.run(
+        ["bash", "-c", WAITS[where](), "x", "a" * 40, "the commit"],
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GH_TOKEN": "t",
+            "REPO": "o/r",
+            "GITHUB_REPOSITORY": "o/r",
+            "SHA": "a" * 40,
+            "CI_WAIT_ATTEMPTS": "2",
+            "CI_WAIT_INTERVAL": "0",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert (r.returncode == 0) == (end == "green"), r.stdout[-400:] + r.stderr[-400:]
+    assert end in r.stdout, r.stdout[-400:]
+
+
+@pytest.mark.parametrize("where", WAITS)
+def test_a_list_the_shell_cannot_read_is_not_green(where: str, tmp_path: Path) -> None:
+    """The loop that reads the list never runs: nothing was seen, so nothing is green."""
+    script = WAITS[where]()
+    assert script.count('done <<< "$CONCLUSIONS"') == 1
+    for name, body in (("gh", "echo success"), ("sleep", "exit 0"), ("git", "echo " + "a" * 40)):
+        (tmp_path / name).write_text(f"#!/bin/bash\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    r = subprocess.run(
+        ["bash", "-c", script.replace('done <<< "$CONCLUSIONS"', "done < /dev/null"), "x", "a" * 40, "the commit"],
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GH_TOKEN": "t",
+            "REPO": "o/r",
+            "GITHUB_REPOSITORY": "o/r",
+            "SHA": "a" * 40,
+            "CI_WAIT_ATTEMPTS": "2",
+            "CI_WAIT_INTERVAL": "0",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 1 and "Timed out" in r.stdout, r.stdout[-400:] + r.stderr[-400:]
+
+
+def test_no_script_pipes_into_a_grep_that_leaves_early() -> None:
+    files = [*(REPO / ".github/workflows").glob("*.y*ml"), *(REPO / "scripts").glob("*.sh"), REPO / "Makefile"]
+    assert len(files) > 15
+    early = re.compile(r"(?<!\|)\|&?\s*(?:\\\n\s*)?(?:\w+=\S*\s+)*[ef]?grep\s[^|;\n]*?(?<=\s)(?:-[a-zA-Z]*[qmlL]\w*|--quiet|--silent|--max-count|--files-with)")
+    assert early.search('echo "$X" | grep -qx a') and early.search("x | grep -i -q a") and early.search("x | \\\n  grep -q a")
+    assert early.search("x | grep -e a -q") and early.search("x | LC_ALL=C grep -q a") and early.search("x | grep -m1 a")
+    assert not early.search("x | grep -vx a || true") and not early.search('grep -q a <<< "$X"') and not early.search("a || grep -q x f")
+    for path in files:
+        lines = [line for line in path.read_text().splitlines() if not line.lstrip().startswith("#")]
+        found = early.search("\n".join(lines))
+        assert not found, f"{path.name}: {found.group()!r}: compare the lines in the shell instead"

@@ -13,20 +13,24 @@ INTERVAL="${CI_WAIT_INTERVAL:-30}"
 STATE="not registered yet"
 for attempt in $(seq 1 "$ATTEMPTS"); do
   if ! CONCLUSIONS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs" \
-      --jq '.check_runs[] | select(.name == "ci-ok") | (.conclusion // "pending")')"; then
+      --jq '.check_runs[] | select(.name == "ci-ok") | (.conclusion // "pending") | if . == "" then "no result" else . end')"; then
     CONCLUSIONS=""
     STATE="the check-runs API call failed"
   elif [ -z "$CONCLUSIONS" ]; then
     STATE="not registered yet"
   fi
   if [ -n "$CONCLUSIONS" ]; then
-    BAD="$(echo "$CONCLUSIONS" | grep -vx 'success' | grep -vx 'pending' || true)"
+    # Read by the shell, not by grep, whose own error would read as "not there". Green needs a success that was seen.
+    GREEN="" PENDING="" BAD=""
+    while IFS= read -r c; do
+      case "$c" in success) GREEN=1 ;; pending) PENDING=1 ;; *) BAD="$BAD${c:-no result}"$'\n' ;; esac
+    done <<< "$CONCLUSIONS"
     if [ -n "$BAD" ]; then
       echo "::error::$WHAT ($SHA) is not green — at least one ci-ok run is not success:"
-      while IFS= read -r c; do echo "::error::  - $c"; done <<< "$BAD"
+      printf '%s' "$BAD" | sed 's/^/::error::  - /'
       exit 1
     fi
-    if ! echo "$CONCLUSIONS" | grep -qx 'pending'; then
+    if [ -n "$GREEN" ] && [ -z "$PENDING" ]; then
       echo "$WHAT ($SHA) is green."
       exit 0
     fi

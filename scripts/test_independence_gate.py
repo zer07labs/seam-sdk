@@ -22,6 +22,7 @@ Run: `python -m pytest scripts/test_independence_gate.py -q`
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -109,6 +110,37 @@ def test_a_dependency_literally_named_seam_verify_is_not_exempted() -> None:
         f"an indented seam-verify dependency line was wrongly treated as the root: "
         f"{p.stdout}{p.stderr}"
     )
+
+
+def test_a_seam_crate_at_the_start_of_a_long_tree_is_caught() -> None:
+    p = _run("seam-verify v0.7.70\n├── seam-guard v0.2.0\n" + "├── some-other-crate v1.0.0\n" * 10000)
+    assert p.returncode == 1 and "seam-verify links a Seam crate" in p.stdout, p.stdout[-300:] + p.stderr[-300:]
+
+
+@pytest.mark.parametrize("tree", ["", "\n", "├── serde v1.0.0\n", "SEAM-VERIFY v1\n", "error: no such command\n"])
+def test_a_tree_without_the_root_is_not_clean(tree: str) -> None:
+    """Nothing was read, so nothing was shown to be clean."""
+    p = _run(tree)
+    assert p.returncode == 1 and "OK" not in p.stdout, p.stdout + p.stderr
+
+
+def test_the_answer_does_not_depend_on_grep(tmp_path: Path) -> None:
+    (tmp_path / "grep").write_text("#!/bin/bash\nexit 2\n")
+    (tmp_path / "grep").chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    for line, code in (("├── seam-guard v0.2.0", 1), ("├── serde v1.0.0", 0)):
+        r = subprocess.run(["bash", str(SCRIPT), "-"], input=f"seam-verify v0.7.70\n{line}\n", capture_output=True, text=True, env=env)
+        assert r.returncode == code, r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("name", ["steam-engine", "seamless", "seamdrive", "myseam-kit", "seam", "seam_x"])
+def test_a_name_that_only_looks_alike_passes(name: str) -> None:
+    assert _run(f"seam-verify v0.7.70\n├── {name} v1.0.0\n").returncode == 0
+
+
+@pytest.mark.parametrize("name", ["SEAM-Guard", "x/seam-guard", "seam--x", "SeamD"])
+def test_other_spellings_are_caught(name: str) -> None:
+    assert _run(f"seam-verify v0.7.70\n├── {name} v1.0.0\n").returncode == 1
 
 
 def test_the_file_argument_form_also_works(tmp_path: Path) -> None:
