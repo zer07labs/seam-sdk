@@ -136,3 +136,41 @@ def test_the_jobs_that_need_the_key_ask_the_script(workflow: str, job: str) -> N
         "ON_MAIN": "${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main'"
         " || startsWith(github.ref, 'refs/heads/release/')) }}",
     }
+
+
+# ── the keys that live in an environment ──────────────────────────────────────────────────────
+
+ON_MAIN = (
+    "${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main'"
+    " || startsWith(github.ref, 'refs/heads/release/')) && 'bot-read' || '' }}"
+)
+#: Which environment gives a job its keys. Each allows only the refs that job runs on. The keys that only
+#: read (CLOUDSMITH_API_KEY, BUF_TOKEN) are in none.
+ENVIRONMENTS = {
+    ("publish.yml", "npm"): "cloudsmith",
+    ("publish.yml", "python"): "cloudsmith",
+    ("publish.yml", "publish-verify"): "cloudsmith",
+    ("yank.yml", "yank"): "cloudsmith",
+    ("publish.yml", "promote-partner"): "cloudsmith-partner",
+    ("promote-partner-backfill.yml", "backfill"): "cloudsmith-partner",
+    ("registry-drift.yml", "drift"): "cloudsmith-partner",
+    ("release-on-runtime.yml", "release"): "bot-release",
+    ("release-refire.yml", "refire"): "bot-read",
+    ("golden-dispatch.yml", "notify-hub"): "bot-notify",
+    # main and a release branch. A pull request, the merge queue and a fork name none.
+    ("ci.yml", "spec-pin"): ON_MAIN,
+    ("ci.yml", "sibling-quotes"): ON_MAIN,
+}
+
+
+def test_every_job_with_a_key_names_its_environment() -> None:
+    named, need = {}, set()
+    for path in WORKFLOWS:
+        for job, spec in _jobs(path).items():
+            if "environment" in spec:
+                named[(path.name, job)] = spec["environment"]
+            if re.search(r"secrets\.(SEAM_BOT|CLOUDSMITH_PUBLISH|CLOUDSMITH_PARTNER)_", str(spec)):
+                need.add((path.name, job))
+    assert named == ENVIRONMENTS
+    # The live job uses the key only while SEAM_RUNTIME_BUILD_REF is set.
+    assert need - set(named) == {("ci.yml", "integration")}

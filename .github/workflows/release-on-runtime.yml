@@ -31,6 +31,7 @@ permissions:
 
 jobs:
   release:
+    environment: bot-release
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       # Only a version the runtime really released may start a release. Both checks run before any token

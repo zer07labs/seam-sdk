@@ -40,6 +40,7 @@ permissions:
 jobs:
   backfill:
     name: promote published versions → partner
+    environment: cloudsmith-partner
     runs-on: blacksmith-4vcpu-ubuntu-2404
     # Generous on purpose: a copy waits for Cloudsmith to synchronise the package, which runs tens
     # of seconds per artifact, and a `since` backfill is dozens of artifacts. If it does time out,

@@ -282,6 +282,7 @@ jobs:
   # Only uploads: what npm ci brings never runs in a job that has the key.
   npm:
     name: npm → Cloudsmith
+    environment: cloudsmith
     if: github.event_name == 'push'
     needs: [npm-build]
     runs-on: ubuntu-24.04
@@ -517,6 +518,7 @@ jobs:
   # If an upload stopped between the wheel and the sdist, use "Re-run failed jobs": it sends the rest.
   python:
     name: python wheel → Cloudsmith
+    environment: cloudsmith
     if: github.event_name == 'push'
     needs: [python-build]
     runs-on: ubuntu-24.04
@@ -624,6 +626,7 @@ jobs:
   # and compares the result with the package that verify-build checked.
   publish-verify:
     name: seam-verify → Cloudsmith
+    environment: cloudsmith
     if: github.event_name == 'workflow_dispatch'
     needs: [verify-build]
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -895,6 +898,7 @@ jobs:
   # "Release vX.Y.Z did not publish" for a release that published fine.
   promote-partner:
     name: partner-facing packages → Cloudsmith partner
+    environment: cloudsmith-partner
     if: github.event_name == 'push'
     needs: [npm, python, registry-smoke]
     runs-on: blacksmith-4vcpu-ubuntu-2404

@@ -449,6 +449,7 @@ jobs:
   # If the diff changes normative behaviour, the verifier and its tests need the same change too.
   spec-pin:
     name: spec pin (the vendored spec is verbatim and current)
+    environment: ${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) && 'bot-read' || '' }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
@@ -656,6 +657,7 @@ jobs:
 
   sibling-quotes:
     name: sibling quotes (claims about seam-adapters)
+    environment: ${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) && 'bot-read' || '' }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
