@@ -8,7 +8,7 @@ name: publish (internal — Cloudsmith zer07labs/internal)
 # A published version is IMMUTABLE per registry — a re-cut needs a version bump. Confirm the tag matches the
 # in-tree versions (the version-check job below enforces it, so a stale tag fails loud instead of no-op'ing).
 #
-# Required repo/org secrets:
+# Required secrets (CLOUDSMITH_PUBLISH_API_KEY is in the environment `cloudsmith`, the others are the org's):
 #   BUF_TOKEN          — read access to buf.build/zer07labs/seam (to generate the transport stubs from the
 #                        BSR — the release source; a git checkout does NOT carry them, they're .gitignored).
 #   CLOUDSMITH_PUBLISH_API_KEY — a Cloudsmith API key with push to zer07labs/internal, RAW, without a
@@ -282,6 +282,7 @@ jobs:
   # Only uploads the file that npm-build took over from its container.
   npm:
     name: npm → Cloudsmith
+    environment: cloudsmith
     if: github.event_name == 'push'
     needs: [npm-build, python-build, upload-ready]
     runs-on: ubuntu-24.04
@@ -521,6 +522,7 @@ jobs:
   # If an upload stopped between the wheel and the sdist, use "Re-run failed jobs": it sends the rest.
   python:
     name: python wheel → Cloudsmith
+    environment: cloudsmith
     if: github.event_name == 'push'
     needs: [npm-build, python-build, upload-ready]
     runs-on: ubuntu-24.04
@@ -664,6 +666,7 @@ jobs:
   # and compares the result with the package that verify-build checked.
   publish-verify:
     name: seam-verify → Cloudsmith
+    environment: cloudsmith
     if: github.event_name == 'workflow_dispatch'
     needs: [verify-build]
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -931,6 +934,7 @@ jobs:
   # "Release vX.Y.Z did not publish" for a release that published fine.
   promote-partner:
     name: partner-facing packages → Cloudsmith partner
+    environment: cloudsmith-partner
     if: github.event_name == 'push'
     needs: [npm, python, registry-smoke]
     runs-on: blacksmith-4vcpu-ubuntu-2404

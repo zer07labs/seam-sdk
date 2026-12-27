@@ -36,6 +36,7 @@ concurrency:
 
 jobs:
   notify-hub:
+    environment: bot-notify
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

@@ -16,7 +16,7 @@ name: promote to partner (backfill)
 # condition to dodge that would be editing a release gate to make room for a chore. A separate
 # workflow has neither problem.
 #
-# Requires the org secret CLOUDSMITH_PARTNER_API_KEY — the `ci-partner-promote` service account, write
+# Requires CLOUDSMITH_PARTNER_API_KEY (environment `cloudsmith-partner`) — the `ci-partner-promote` service account, write
 # on `partner`, read on `internal`. Same credential as the release-time job; see
 # scripts/promote-to-partner.sh. To run the same backfill by hand, read the value out of Doppler
 # (`doppler secrets get CLOUDSMITH_PARTNER_API_KEY --project shared-ci --config prd --plain`) — the
@@ -40,6 +40,7 @@ permissions:
 jobs:
   backfill:
     name: promote published versions → partner
+    environment: cloudsmith-partner
     runs-on: blacksmith-4vcpu-ubuntu-2404
     # Generous on purpose: a copy waits for Cloudsmith to synchronise the package, which runs tens
     # of seconds per artifact, and a `since` backfill is dozens of artifacts. If it does time out,
