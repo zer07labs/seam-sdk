@@ -38,20 +38,17 @@ jobs:
   notify-hub:
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      # `secrets` is not available in `if:`, so gate on a step output — same idiom as the hub workflow.
-      - name: Gate on the org bot App
-        id: gate
+      # On main a missing key is a failure, never a quiet pass: the hub would not be told.
+      - name: is the key here?
+        id: key
         env:
-          APP_ID: ${{ secrets.SEAM_BOT_APP_ID }}
-        run: |
-          if [ -n "$APP_ID" ]; then
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=golden-dispatch::org bot App secrets unavailable (fork?) — not notifying the hub."
-          fi
+          HAVE: ${{ secrets.SEAM_BOT_APP_ID != '' && secrets.SEAM_BOT_PRIVATE_KEY != '' }}
+          ON_MAIN: ${{ github.ref == 'refs/heads/main' }}
+        run: ./scripts/key_or_skip.sh
 
       # The watched path set is DERIVED FROM THE VENDORED MANIFEST, never hand-listed. A hand-maintained
       # `on.paths` filter would silently stop covering a golden added under a new directory — and the
@@ -59,7 +56,7 @@ jobs:
       # it means the filter cannot fall behind the manifest it is filtering for.
       - name: Did this push touch a golden-tracked path?
         id: changed
-        if: steps.gate.outputs.ok == 'true'
+        if: steps.key.outputs.have == 'true'
         env:
           BEFORE: ${{ github.event.before }}
         run: |
@@ -107,11 +104,13 @@ jobs:
       - name: Mint a dispatch token from the org bot App
         id: token
         if: steps.changed.outputs.dispatch == 'true'
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.SEAM_BOT_APP_ID }}
           private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
+          owner: zer07labs
           repositories: seam
+          permission-contents: write # what POST /dispatches asks for
 
       - name: Ask the hub to re-run the cross-repo gate
         if: steps.changed.outputs.dispatch == 'true'

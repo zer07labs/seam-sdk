@@ -45,17 +45,19 @@ jobs:
         with:
           ref: main
           fetch-depth: 1
+          persist-credentials: false
 
       # Runtime release tags, read only to decide whether a newer runtime release supersedes a
-      # pending one. Scoped to seam-runtime, read-only by what the App grants.
+      # pending one. It can read seam-runtime and nothing else.
       - name: Mint a seam-runtime read token
         id: rt
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
         with:
           app-id: ${{ secrets.SEAM_BOT_APP_ID }}
           private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
           owner: zer07labs
           repositories: seam-runtime
+          permission-contents: read
 
       - name: Re-fire the recorded version, or refuse and say why
         env:
