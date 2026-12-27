@@ -104,7 +104,7 @@ jobs:
         with:
           token: ${{ steps.app.outputs.token }}
 
-      # ── W5.5: the framing handshake — PREVENTS a 0.7.17 rather than detecting it ───────────────
+      # ── The framing handshake: PREVENTS a 0.7.17 rather than detecting it ───────────────
       # The SDK has no independent version, so a runtime wire change triggers an SDK release whether or
       # not the SDK has adapted (that is how 0.7.17 shipped broken). This gate stops the tag. It runs
       # AFTER checkout, because it reads contract/wire-framing.json, and BEFORE anything is stamped, so

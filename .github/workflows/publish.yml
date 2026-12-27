@@ -603,7 +603,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: install the PUBLISHED wheel from dl.cloudsmith.io and run the conformance vectors
+      # Two halves, in this order. The FETCH steps have the registry credential and only download our own
+      # two packages. The INSTALL steps after them have no secret, and are the only ones that run
+      # packages from the public registries. scripts/test_publish_gate.py holds the job to that.
+      #
+      # Cloudsmith indexes asynchronously, so a just-uploaded version is briefly absent. Each fetch
+      # waits for it, 10 attempts 30 seconds apart, and then FAILS the job. The upload reported success
+      # at that point, so the artifact exists but the PUBLICATION is not usable: do not treat it as
+      # flaky, check Cloudsmith before announcing the release.
+      - name: prepare a venv
+        run: |
+          set -euo pipefail
+          python -m venv /tmp/registrycheck
+          # The script reads pip's `--report`, which needs a recent pip. Upgrading rather than assuming the
+          # runner's bundled version.
+          /tmp/registrycheck/bin/pip install --quiet --upgrade pip
+      - name: fetch the PUBLISHED wheel from dl.cloudsmith.io
         env:
           CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
           CARGO_REGISTRIES_ZER07LABS_TOKEN: ${{ secrets.CARGO_REGISTRIES_ZER07LABS_TOKEN }}
@@ -612,42 +627,50 @@ jobs:
           TOKEN="$CLOUDSMITH_API_KEY"
           [ -z "$TOKEN" ] && TOKEN="${CARGO_REGISTRIES_ZER07LABS_TOKEN#Bearer }"
           if [ -z "$TOKEN" ]; then
-            echo "::error::No Cloudsmith credential — cannot install from the registry."
+            echo "::error::No Cloudsmith credential — cannot download from the registry."
             exit 1
           fi
           echo "::add-mask::$TOKEN"
-          unset CLOUDSMITH_API_KEY CARGO_REGISTRIES_ZER07LABS_TOKEN   # nothing installed below needs them
           VER="${GITHUB_REF_NAME#v}"
-          SEAM_INDEX="https://token:${TOKEN}@dl.cloudsmith.io/basic/zer07labs/internal/python/simple/"
-          DEPS_INDEX="https://pypi.org/simple/"
-
-          python -m venv /tmp/registrycheck
-          # The script reads pip's `--report`, which needs a recent pip. Upgrading rather than assuming the
-          # runner's bundled version.
-          /tmp/registrycheck/bin/pip install --quiet --upgrade pip
-
-          # seam-sdk is asked for in SEAM_INDEX and nowhere else; only its dependencies come from
-          # DEPS_INDEX. The two are never given to one pip call, because pip treats several indexes as
-          # one pool and takes the best version from any of them.
-          #
-          # What the script guarantees, and scripts/test_publish_gate.py runs with a real pip:
-          #
-          #   * The wheel's download URL, from the resolver's own report rather than pip's log text, is
-          #     on the registry's exact host. The log names every configured index whatever was used, so
-          #     searching it proves nothing.
-          #   * The file that is installed has the hash the registry named.
-          #   * It is installed by path, which makes it the only candidate for its name. A dependency
-          #     that asks for another seam-sdk fails the job instead of replacing the wheel under test.
-          #   * pip's own settings on the runner are ignored, since they could add an index.
-          #
-          # Cloudsmith indexes asynchronously, so a just-uploaded version is briefly absent. The script
-          # waits for it, 10 attempts 30 seconds apart, and then FAILS the job. The upload reported
-          # success at that point, so the artifact exists but the PUBLICATION is not usable: do not
-          # treat it as flaky, check Cloudsmith before announcing the release.
-          #
-          # The conformance vectors below then run against exactly that wheel.
-          SEAM_INDEX="$SEAM_INDEX" DEPS_INDEX="$DEPS_INDEX" ATTEMPTS=10 INTERVAL=30 \
-            python3 "$GITHUB_WORKSPACE/scripts/install_published_wheel.py" /tmp/registrycheck/bin/python "$VER"
+          # What the script guarantees is in its docstring, and is tested with a real pip.
+          SEAM_INDEX="https://token:${TOKEN}@dl.cloudsmith.io/basic/zer07labs/internal/python/simple/" \
+            ATTEMPTS=10 INTERVAL=30 \
+            python3 "$GITHUB_WORKSPACE/scripts/install_published_wheel.py" fetch /tmp/registrycheck/bin/python /tmp/wheel "$VER"
+      - name: fetch the PUBLISHED npm package from Cloudsmith
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
+          CARGO_REGISTRIES_ZER07LABS_TOKEN: ${{ secrets.CARGO_REGISTRIES_ZER07LABS_TOKEN }}
+        run: |
+          set -euo pipefail
+          TOKEN="$CLOUDSMITH_API_KEY"
+          [ -z "$TOKEN" ] && TOKEN="${CARGO_REGISTRIES_ZER07LABS_TOKEN#Bearer }"
+          if [ -z "$TOKEN" ]; then
+            echo "::error::No Cloudsmith credential — cannot download from the registry."
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+          VER="${GITHUB_REF_NAME#v}"
+          mkdir -p /tmp/npmfetch /tmp/npmpackage && cd /tmp/npmfetch
+          # npm fills in the variable itself, so the credential is not written to a file.
+          cat > .npmrc <<'NPMRC'
+          @zer07labs:registry=https://npm.cloudsmith.io/zer07labs/internal/
+          //npm.cloudsmith.io/zer07labs/internal/:_authToken=${SEAM_NPM_TOKEN}
+          NPMRC
+          ok=0
+          for attempt in $(seq 1 10); do
+            if SEAM_NPM_TOKEN="$TOKEN" npm pack --silent --ignore-scripts --pack-destination /tmp/npmpackage "@zer07labs/seam-sdk@$VER"; then ok=1; break; fi
+            echo "attempt $attempt: @zer07labs/seam-sdk@$VER not resolvable yet; waiting 30s"
+            sleep 30
+          done
+          if [ "$ok" != 1 ]; then
+            echo "::error::@zer07labs/seam-sdk@$VER never became downloadable from Cloudsmith within 5 minutes."
+            exit 1
+          fi
+      - name: install the PUBLISHED wheel and run the conformance vectors
+        run: |
+          set -euo pipefail
+          DEPS_INDEX="https://pypi.org/simple/" ATTEMPTS=3 INTERVAL=30 \
+            python3 "$GITHUB_WORKSPACE/scripts/install_published_wheel.py" install /tmp/registrycheck/bin/python /tmp/wheel
 
           cd /tmp && /tmp/registrycheck/bin/python - "$GITHUB_WORKSPACE/conformance/vectors.json" <<'PY'
           import json, sys
@@ -666,33 +689,11 @@ jobs:
           ) == admission["presentation"], "presentation disagrees with the vector"
           print(f"published seam-sdk {seam_sdk.__version__ if hasattr(seam_sdk, '__version__') else ''} reproduces the conformance vectors — OK")
           PY
-      - name: install the PUBLISHED npm package from Cloudsmith and run the vectors
-        env:
-          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
-          CARGO_REGISTRIES_ZER07LABS_TOKEN: ${{ secrets.CARGO_REGISTRIES_ZER07LABS_TOKEN }}
+      - name: install the PUBLISHED npm package and run the vectors
         run: |
           set -euo pipefail
-          TOKEN="$CLOUDSMITH_API_KEY"
-          [ -z "$TOKEN" ] && TOKEN="${CARGO_REGISTRIES_ZER07LABS_TOKEN#Bearer }"
-          echo "::add-mask::$TOKEN"
-          unset CLOUDSMITH_API_KEY CARGO_REGISTRIES_ZER07LABS_TOKEN   # nothing installed below needs them
-          VER="${GITHUB_REF_NAME#v}"
-
           mkdir -p /tmp/npmsmoke && cd /tmp/npmsmoke && npm init -y >/dev/null
-          cat > .npmrc <<NPMRC
-          @zer07labs:registry=https://npm.cloudsmith.io/zer07labs/internal/
-          //npm.cloudsmith.io/zer07labs/internal/:_authToken=${TOKEN}
-          NPMRC
-          ok=0
-          for attempt in $(seq 1 10); do
-            if npm install --silent "@zer07labs/seam-sdk@$VER"; then ok=1; break; fi
-            echo "attempt $attempt: @zer07labs/seam-sdk@$VER not resolvable yet; waiting 30s"
-            sleep 30
-          done
-          if [ "$ok" != 1 ]; then
-            echo "::error::@zer07labs/seam-sdk@$VER never became installable from Cloudsmith within 5 minutes."
-            exit 1
-          fi
+          npm install --silent --ignore-scripts /tmp/npmpackage/*.tgz
 
           VECTORS="$GITHUB_WORKSPACE/conformance/vectors.json" node --input-type=module - <<'JS'
           import { Agent, buildPresentation } from "@zer07labs/seam-sdk";

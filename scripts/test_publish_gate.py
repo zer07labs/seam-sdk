@@ -33,6 +33,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 import threading
 import zipfile
@@ -640,6 +641,10 @@ def test_the_ancestry_check_has_the_history_it_needs() -> None:
 # The step's real script, a real pip and two local indexes. Only the addresses and /tmp are replaced.
 
 SMOKE = "install the PUBLISHED wheel"
+FETCH_WHEEL = "fetch the PUBLISHED wheel"
+FETCH_NPM = "fetch the PUBLISHED npm"
+SMOKE_NPM = "install the PUBLISHED npm"
+KEY = "not-a-real-key"
 SDK_VERSION = "1.2.3"
 
 
@@ -698,36 +703,25 @@ def _serve(root: Path, token: str = "", absent: int = 0):
             server.shutdown()
 
 
-def _smoke(
+def _run_steps(
+    needles: list[str],
     tmp: Path,
-    version: str = SDK_VERSION,
-    absent: int = 0,
-    then: str = "",
-    **extra_env: str,
-) -> tuple[subprocess.CompletedProcess, list, str]:
-    """Run the step up to the conformance vectors. Returns it, what the public index was asked for,
-    and where the installed seam-sdk came from."""
-    script = _step("registry-smoke", SMOKE)["run"].split("cd /tmp && ")[0]
-    script += f"\n{then}\n"
+    version: str,
+    swaps: list[tuple[str, str]],
+    **extra: str,
+) -> subprocess.CompletedProcess:
+    """Run the job's steps one after the other up to the vectors, each with only the secrets that the
+    step itself declares, until one fails. Returns the last one, with everything that was said."""
     bin_dir = tmp / "bin"
     bin_dir.mkdir()
     (bin_dir / "sleep").write_text("#!/bin/bash\nexit 0\n")
     (bin_dir / "sleep").chmod(0o755)
     (bin_dir / "python").symlink_to(sys.executable)
-    with (
-        _serve(tmp / "registry", "not-a-real-key", absent) as registry,
-        _serve(tmp / "public") as public,
-    ):
-        for old, new in (
-            ("https://token:", "http://token:"),
-            ("dl.cloudsmith.io/basic/zer07labs/internal/python", "REGISTRY"),
-            ("https://pypi.org", f"http://127.0.0.1:{public.server_port}"),
-            ("dl.cloudsmith.io", "REGISTRY"),
-            ("REGISTRY", f"127.0.0.1:{registry.server_port}"),
-            ("INTERVAL=30", "INTERVAL=0"),
-            ("ATTEMPTS=10", "ATTEMPTS=2"),
-            ("/tmp/", f"{tmp}/"),
-        ):
+    out = ""
+    for needle in needles:
+        step = _step("registry-smoke", needle)
+        script = re.split(r"cd /tmp && /tmp/registrycheck|VECTORS=", step["run"])[0]
+        for old, new in [*swaps, ("/tmp/", f"{tmp}/")]:
             script = script.replace(old, new)
         code = "\n".join(ln for ln in script.splitlines() if ln.strip()[:1] != "#")
         assert "https://" not in code, (
@@ -736,18 +730,47 @@ def _smoke(
         env = {
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "HOME": str(tmp),
-            "CLOUDSMITH_API_KEY": "not-a-real-key",
             "GITHUB_REF_NAME": f"v{version}",
             "GITHUB_WORKSPACE": str(REPO),
-            # For the step's own `pip install --upgrade pip`, so the test needs no network.
-            "PIP_INDEX_URL": f"http://127.0.0.1:{public.server_port}/simple/",
             "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+            **{k: KEY for k, v in step.get("env", {}).items() if "secrets." in v},
+            **extra,
         }
-        env.update(
-            {k: v.format(public=public.server_port) for k, v in extra_env.items()}
-        )
         r = subprocess.run(
             ["bash", "-c", script], env=env, cwd=tmp, capture_output=True, text=True
+        )
+        out += r.stdout + r.stderr
+        if r.returncode:
+            break
+    r.stdout, r.stderr = out, ""
+    return r
+
+
+def _smoke(
+    tmp: Path, version: str = SDK_VERSION, absent: int = 0, **extra_env: str
+) -> tuple[subprocess.CompletedProcess, list, str]:
+    """The Python half. Returns the result, what the public index was asked for, and where the
+    installed seam-sdk came from."""
+    with (
+        _serve(tmp / "registry", KEY, absent) as registry,
+        _serve(tmp / "public") as public,
+    ):
+        swaps = [
+            ("https://token:", "http://token:"),
+            (
+                "dl.cloudsmith.io/basic/zer07labs/internal/python",
+                f"127.0.0.1:{registry.server_port}",
+            ),
+            ("https://pypi.org", f"http://127.0.0.1:{public.server_port}"),
+            ("INTERVAL=30", "INTERVAL=0"),
+            ("ATTEMPTS=10", "ATTEMPTS=2"),
+            ("ATTEMPTS=3", "ATTEMPTS=2"),
+        ]
+        extra = {k: v.format(public=public.server_port) for k, v in extra_env.items()}
+        # For the venv step's own `pip install --upgrade pip`, so the test needs no network.
+        extra["PIP_INDEX_URL"] = f"http://127.0.0.1:{public.server_port}/simple/"
+        r = _run_steps(
+            ["prepare a venv", FETCH_WHEEL, SMOKE], tmp, version, swaps, **extra
         )
         asked = list(public.asked)  # type: ignore[attr-defined]
     origin = subprocess.run(
@@ -801,7 +824,7 @@ def test_a_version_only_the_public_index_has_is_a_refusal(indexes: Path) -> None
     _wheel(indexes / "public", "seam-sdk", SDK_VERSION, "public")
     r, _, origin = _smoke(indexes)
     assert r.returncode != 0 and origin == ""
-    assert "never became installable" in _said(r)
+    assert "from the registry failed 2 times" in _said(r)
 
 
 @pytest.mark.parametrize(
@@ -825,7 +848,9 @@ def test_pip_settings_on_the_runner_cannot_add_an_index(indexes: Path) -> None:
         indexes, PIP_EXTRA_INDEX_URL="http://127.0.0.1:{public}/simple/"
     )
     assert r.returncode != 0 and origin == ""
-    assert "never became installable" in _said(r), "the added index was consulted"
+    assert "from the registry failed 2 times" in _said(r), (
+        "the added index was consulted"
+    )
 
 
 def test_a_registry_page_that_links_elsewhere_is_a_refusal(indexes: Path) -> None:
@@ -840,7 +865,7 @@ def test_a_registry_page_that_links_elsewhere_is_a_refusal(indexes: Path) -> Non
         )
         r, _, origin = _smoke(indexes)
     assert r.returncode != 0 and origin == ""
-    assert "would be downloaded from" in _said(r)
+    assert "page points to" in _said(r)
 
 
 @pytest.mark.parametrize("fragment", ["", "#md5="])
@@ -868,7 +893,9 @@ def test_a_pip_conf_on_the_runner_cannot_add_an_index(indexes: Path) -> None:
         (indexes / conf).write_text(f"[global]\nfind-links = {links}\n")
     r, _, origin = _smoke(indexes)
     assert r.returncode != 0 and origin == "", _said(r)
-    assert "never became installable" in _said(r), "the added index was consulted"
+    assert "from the registry failed 2 times" in _said(r), (
+        "the added index was consulted"
+    )
 
 
 def test_a_dependency_that_accepts_a_newer_seam_sdk_does_not_bring_it(
@@ -886,12 +913,13 @@ def _with_fake_pip(
     url: str = "https://r.example/w.whl", **behaviour
 ) -> tuple[list, str]:
     """The script's own checks, for cases a real pip never produces. Returns the pip commands it ran
-    and its last words. `downloads` are the answers of `pip download`, in order; `file` is the wheel's
+    and its last words. `downloads` and `installs` are the answers of those two, in order; `file` is the wheel's
     content; `final` is what the last report says was installed (None: the downloaded wheel)."""
     script = REPO / "scripts/install_published_wheel.py"
     ns: dict = {"__name__": "under_test"}
     exec(compile(script.read_text(), str(script), "exec"), ns)
     downloads = list(behaviour.get("downloads", [True]))
+    installs = list(behaviour.get("installs", [True]))
     calls: list[str] = []
 
     def pip(_python: str, _index: str, *args: str) -> bool:
@@ -900,13 +928,14 @@ def _with_fake_pip(
             if not downloads.pop(0):
                 return False
             dest = Path(args[args.index("--dest") + 1])
-            dest.mkdir()
             (dest / "seam_sdk-1.2.3-py3-none-any.whl").write_bytes(
                 behaviour.get("file", b"wheel")
             )
             return True
         dry = "--dry-run" in args
         calls.append("resolve" if dry else "install")
+        if not dry and not installs.pop(0):
+            return False
         final = behaviour.get("final") or Path(args[-1]).absolute().as_uri()
         hashes = {"sha256": hashlib.sha256(b"wheel").hexdigest()}
         info = {"url": url if dry else final, "archive_info": {"hashes": hashes}}
@@ -917,12 +946,13 @@ def _with_fake_pip(
         return True
 
     ns["pip"] = pip
-    with pytest.MonkeyPatch.context() as m:
+    with pytest.MonkeyPatch.context() as m, tempfile.TemporaryDirectory() as tmp:
         m.setenv("SEAM_INDEX", "https://token:x@r.example/simple/")
         m.setenv("DEPS_INDEX", "https://d.example/simple/")
         m.setenv("INTERVAL", "0")
         try:
-            ns["main"]("python", SDK_VERSION)
+            ns["fetch"]("python", f"{tmp}/wheel", SDK_VERSION)
+            ns["install"]("python", f"{tmp}/wheel")
         except SystemExit as e:
             return calls, str(e)
     return calls, "ok"
@@ -940,9 +970,9 @@ def test_a_file_that_is_not_the_one_the_registry_named_is_a_refusal() -> None:
 @pytest.mark.parametrize(
     "url", ["http://r.example/w.whl", "https://not-r.example/w.whl"]
 )
-def test_another_origin_is_refused_before_the_download(url: str) -> None:
+def test_another_origin_is_never_a_download_to_install(url: str) -> None:
     calls, said = _with_fake_pip(url=url)
-    assert "would be downloaded from" in said and calls == ["resolve"]
+    assert "page points to" in said and calls == ["resolve"]
 
 
 def test_a_download_that_fails_at_first_is_tried_again() -> None:
@@ -955,39 +985,97 @@ def test_what_was_installed_is_read_back() -> None:
     assert "something other than" in said
 
 
-def test_no_package_runs_with_the_registry_credential(indexes: Path) -> None:
-    """pip's environment while the public packages are installed, and the step's own afterwards."""
-    real = subprocess.run
+def test_a_dependency_install_that_fails_at_first_is_tried_again() -> None:
+    calls, said = _with_fake_pip(installs=[False, True])
+    assert said == "ok" and calls == ["resolve", "download", "install", "install"]
 
-    script = REPO / "scripts/install_published_wheel.py"
-    ns: dict = {"__name__": "under_test"}
-    exec(compile(script.read_text(), str(script), "exec"), ns)
-    seen: list[dict] = []
 
-    class Spy:
-        @staticmethod
-        def run(_cmd: list, env: dict) -> subprocess.CompletedProcess:
-            seen.append(env)
-            return real(["true"])
+def test_steps_with_a_secret_come_first_and_only_fetch() -> None:
+    """Whatever a step starts can outlive it, so no later step may have a secret either."""
+    job = yaml.safe_load(PUBLISH.read_text())["jobs"]["registry-smoke"]
+    assert "secrets." not in str({k: v for k, v in job.items() if k != "steps"})
+    secret = ["secrets." in str(s) for s in job["steps"]]
+    names = [str(s.get("name", s.get("uses"))) for s in job["steps"]]
+    assert [n for n, has in zip(names, secret) if has] == [
+        n for n in names if n.startswith("fetch the PUBLISHED")
+    ]
+    last = max(i for i, has in enumerate(secret) if has)
+    assert all(n.startswith("install the PUBLISHED") for n in names[last + 1 :])
+    first = secret.index(True)
+    assert not [n for n in names[:first] if n.startswith("install")]
 
-    ns["subprocess"] = Spy
-    with pytest.MonkeyPatch.context() as m:
-        for k in (
-            "CLOUDSMITH_API_KEY",
-            "CARGO_REGISTRIES_ZER07LABS_TOKEN",
-            "SEAM_INDEX",
-            "TOKEN",
-        ):
-            m.setenv(k, "the-credential")
-        ns["pip"]("python", "https://d.example/simple/", "install", "x")
-    assert "the-credential" not in " ".join(seen[0].values())
 
-    r, _, _ = _smoke(indexes, then="env")
-    assert r.returncode == 0, _said(r)
-    after = r.stdout.split("GITHUB_WORKSPACE=")
-    assert len(after) == 2, "the step's environment was not printed"
-    dump = [ln for ln in r.stdout.splitlines() if re.match(r"\w+=", ln)]
-    assert not [ln for ln in dump if "not-a-real-key" in ln]
+def _files_with_the_key(tmp: Path) -> list[str]:
+    files = [p for p in tmp.rglob("*") if p.is_file() and not p.is_symlink()]
+    return [str(p) for p in files if KEY.encode() in p.read_bytes()]
+
+
+def test_the_wheel_steps_leave_no_credential_on_disk(indexes: Path) -> None:
+    r, _, origin = _smoke(indexes)
+    assert r.returncode == 0 and origin == "registry", _said(r)
+    assert _files_with_the_key(indexes) == []
+
+
+def _npm_registry(root: Path, tarball: Path) -> None:
+    """A registry that has the one package: its document and its tarball."""
+    data = tarball.read_bytes()
+    dist = {
+        "tarball": "http://REGISTRY/pkg.tgz",
+        "integrity": "sha512-"
+        + base64.b64encode(hashlib.sha512(data).digest()).decode(),
+    }
+    name = "@zer07labs/seam-sdk"
+    doc = {
+        "name": name,
+        "dist-tags": {"latest": SDK_VERSION},
+        "versions": {SDK_VERSION: {"name": name, "version": SDK_VERSION, "dist": dist}},
+    }
+    root.mkdir()
+    (root / "pkg.tgz").write_bytes(data)
+    (root / "@zer07labs").mkdir()
+    (root / "@zer07labs/seam-sdk").write_text(json.dumps(doc))
+
+
+@pytest.mark.parametrize("key", [KEY, "another-key"])
+def test_the_npm_package_is_fetched_with_the_key_and_installed_without(
+    key: str, tmp_path: Path
+) -> None:
+    src = tmp_path / "src"
+    src.mkdir()
+    hook = f"touch {tmp_path}/script-ran"
+    package = {
+        "name": "@zer07labs/seam-sdk",
+        "version": SDK_VERSION,
+        "scripts": {"postinstall": hook},
+    }
+    (src / "package.json").write_text(json.dumps(package))
+    subprocess.run(
+        ["npm", "pack", "--silent", "--pack-destination", str(tmp_path)],
+        cwd=src,
+        check=True,
+    )
+    [tarball] = tmp_path.glob("*.tgz")
+    _npm_registry(tmp_path / "registry", tarball)
+    with _serve(tmp_path / "registry") as registry:
+        registry.token = f"Bearer {key}"  # type: ignore[attr-defined]
+        address = f"127.0.0.1:{registry.server_port}"
+        doc = tmp_path / "registry/@zer07labs/seam-sdk"
+        doc.write_text(doc.read_text().replace("REGISTRY", address))
+        swaps = [
+            ("https://npm.cloudsmith.io/zer07labs/internal", f"http://{address}"),
+            ("npm.cloudsmith.io/zer07labs/internal", address),
+            ("seq 1 10", "seq 1 2"),
+        ]
+        extra = {"npm_config_fetch_retries": "0", "npm_config_audit": "false"}
+        r = _run_steps([FETCH_NPM, SMOKE_NPM], tmp_path, SDK_VERSION, swaps, **extra)
+    installed = tmp_path / "npmsmoke/node_modules/@zer07labs/seam-sdk/package.json"
+    if key == KEY:
+        assert r.returncode == 0 and installed.exists(), _said(r)
+        assert not (tmp_path / "script-ran").exists()
+    else:
+        assert r.returncode != 0 and not installed.exists()
+        assert "never became downloadable" in _said(r)
+    assert _files_with_the_key(tmp_path) == []
 
 
 def test_a_dependency_that_would_have_to_be_built_is_not_installed(
