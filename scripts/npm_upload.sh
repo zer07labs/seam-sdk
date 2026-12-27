@@ -7,7 +7,7 @@ if [ -z "$CLOUDSMITH_API_KEY" ]; then
   echo "::error::No Cloudsmith credential (CLOUDSMITH_PUBLISH_API_KEY). Nothing was uploaded."
   exit 1
 fi
-if [ "$(sha256sum < "$1"/*.tgz)" != "$SHA256  -" ]; then
+if [ "$(cd "$1" && sha256sum ./* | sha256sum)" != "$SHA256  -" ]; then
   echo "::error::the tarball is not the file that was checked. Nothing was uploaded."
   exit 1
 fi

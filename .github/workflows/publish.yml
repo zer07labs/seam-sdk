@@ -195,11 +195,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "20"
-          registry-url: "https://npm.cloudsmith.io/zer07labs/internal/"
-          scope: "@zer07labs"
+      # npm ci, the build and the check run in a container (scripts/in_container.sh). Where the tarball goes is
+      # said in scripts/npm_upload.sh; COMPATIBILITY.md points here:
+      # registry-url: "https://npm.cloudsmith.io/zer07labs/internal/"
       - uses: bufbuild/buf-setup-action@a47c93e0b1648d5651a065437926377d060baa99 # v1
         with:
           github_token: ${{ github.token }}
@@ -212,13 +210,13 @@ jobs:
             exit 1
           fi
           printf '%s' "$BUF_TOKEN" | buf registry login buf.build --token-stdin
-          # `make generate`, never raw `buf generate` — see the python job below for what raw
-          # output costs. This job only ships TypeScript, but the two must not diverge: a reader
+          # `make generate`, never raw `buf generate` — see python-build below for what raw
+          # output costs. This job only builds TypeScript, but the two must not diverge: a reader
           # comparing them should not have to work out which one is deliberate.
           make generate
       - name: build and check the tarball, without the key
-        id: pack
         working-directory: ts
+        shell: bash ../scripts/in_container.sh node {0}
         run: |
           set -euo pipefail
           npm ci
@@ -266,8 +264,10 @@ jobs:
           );
           console.log("tarball installs, imports, and reproduces the conformance vectors — OK");
           JS
-          SHA="$(sha256sum < "/tmp/packed/$TARBALL")"
-          echo "sha256=${SHA%% *}" >> "$GITHUB_OUTPUT"
+          cp "/tmp/packed/$TARBALL" /out/
+      - name: take the tarball over
+        id: pack
+        run: ./scripts/take_built.sh /tmp/packed "zer07labs-seam-sdk-${GITHUB_REF_NAME#v}.tgz"
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: /tmp/packed
@@ -279,11 +279,11 @@ jobs:
           lookup-only: true
           fail-on-cache-miss: true
 
-  # Only uploads: what npm ci brings never runs in a job that has the key.
+  # Only uploads the file that npm-build took over from its container.
   npm:
     name: npm → Cloudsmith
     if: github.event_name == 'push'
-    needs: [npm-build]
+    needs: [npm-build, python-build, upload-ready]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -357,6 +357,7 @@ jobs:
       # because the calling conventions split across grpcio 1.63 and 1.64 and a mismatch surfaces there,
       # not at import.
       - name: re-derive the dependency floors from the JUST-generated stubs
+        shell: bash scripts/in_container.sh python {0}
         run: |
           # Explicit, NOT relying on the runner's default `bash -e {0}`. Without it the step's
           # status is its LAST command's, so a red protobuf-floor test followed by a green
@@ -377,7 +378,7 @@ jobs:
           python -m pytest python/tests/test_grpcio_floor.py -q \
             -k "covers_every_convention or guard_recognises"
       - name: build (bundles the transport via package-data) and check, without the key
-        id: build
+        shell: bash ../scripts/in_container.sh python {0}
         # This step has no key, because it installs and runs packages from the public index. Where the
         # wheel goes, once it is checked, is said by the upload step below; COMPATIBILITY.md points here:
         # TWINE_REPOSITORY_URL: "https://python.cloudsmith.io/zer07labs/internal/"
@@ -502,10 +503,13 @@ jobs:
               f"floor — {installed_grpcio} — OK"
           )
           PY
-          cd "$GITHUB_WORKSPACE/python"
-          mv dist /tmp/dist && cd /tmp/dist
-          SHA="$(sha256sum ./* | sha256sum)"
-          echo "sha256=${SHA%% *}" >> "$GITHUB_OUTPUT"
+          cp "$GITHUB_WORKSPACE"/python/dist/* /out/
+      - name: take the wheel and the sdist over
+        id: build
+        run: |
+          # Python writes the pre-release 0.87.0-rc.1 as 0.87.0rc1.
+          VER="$(sed 's/-rc\./rc/' <<< "${GITHUB_REF_NAME#v}")"
+          ./scripts/take_built.sh /tmp/dist "seam_sdk-$VER-py3-none-any.whl" "seam_sdk-$VER.tar.gz"
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: /tmp/dist
@@ -513,12 +517,12 @@ jobs:
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with: { path: /tmp/dist, key: "python-${{ github.run_id }}-${{ github.run_attempt }}", lookup-only: true, fail-on-cache-miss: true }
 
-  # Only uploads. It installs twine, each file by its hash and nothing from source, before a step has a key.
+  # Only uploads the files that python-build took over from its container. twine is installed by hash.
   # If an upload stopped between the wheel and the sdist, use "Re-run failed jobs": it sends the rest.
   python:
     name: python wheel → Cloudsmith
     if: github.event_name == 'push'
-    needs: [python-build]
+    needs: [npm-build, python-build, upload-ready]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -543,6 +547,7 @@ jobs:
         id: left
         env:
           CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
+          CARGO_REGISTRIES_ZER07LABS_TOKEN: ${{ secrets.CARGO_REGISTRIES_ZER07LABS_TOKEN }}
         run: python scripts/files_to_upload.py /tmp/dist
       - name: upload the checked wheel and sdist
         if: steps.left.outputs.files != ''
@@ -564,6 +569,42 @@ jobs:
           # shellcheck disable=SC2086 # one or two paths without spaces
           TWINE_USERNAME=token TWINE_PASSWORD="$CLOUDSMITH_API_KEY" /tmp/twine/bin/twine upload --non-interactive \
             --repository-url https://python.cloudsmith.io/zer07labs/internal/ $FILES
+
+  # Everything about the two uploads that needs no key. Both wait for it and for both builds, so what fails
+  # here fails before the first file of a version is in the registry.
+  upload-ready:
+    name: both packages are ready to upload
+    if: github.event_name == 'push'
+    needs: [npm-build, python-build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: "20" }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with: { python-version: "3.11" }
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: { path: /tmp/packed, key: "${{ needs.npm-build.outputs.key }}", fail-on-cache-miss: true }
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with: { path: /tmp/dist, key: "${{ needs.python-build.outputs.key }}", fail-on-cache-miss: true }
+      - name: both are the files that were checked
+        env:
+          NPM: ${{ needs.npm-build.outputs.sha256 }}
+          PYTHON: ${{ needs.python-build.outputs.sha256 }}
+        run: |
+          for PAIR in "/tmp/packed $NPM" "/tmp/dist $PYTHON"; do
+            read -r DIR SHA <<< "$PAIR"
+            if [ "$(cd "$DIR" && sha256sum ./* | sha256sum)" != "$SHA  -" ]; then
+              echo "::error::the files in $DIR are not the ones that were checked. Nothing was uploaded."
+              exit 1
+            fi
+          done
+      - name: twine installs and accepts both files
+        run: |
+          python -m venv /tmp/twine
+          /tmp/twine/bin/pip install --quiet --require-hashes --only-binary :all: -r scripts/twine-requirements.txt
+          /tmp/twine/bin/twine check /tmp/dist/*
 
   # ── The verifier crate → Cloudsmith (the org's private Cargo registry) ─────────────────────────
   # NOT crates.io. Binaries and packages for this org live on Cloudsmith, and `verify/Cargo.toml`
@@ -592,7 +633,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          toolchain: stable
+          toolchain: 1.100.0
 
       # THE INDEPENDENCE PROOF IS THE PRODUCT, so it gates the publish rather than merely running
       # beside it. Same assertion as ci.yml's `verify` job, repeated here on purpose: a publish that
@@ -636,7 +677,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          toolchain: stable
+          toolchain: 1.100.0
       - name: pack it again and compare
         env:
           SHA256: ${{ needs.verify-build.outputs.sha256 }}
@@ -952,7 +993,7 @@ jobs:
   release-outcome:
     name: report a release that did not publish
     if: always() && github.event_name == 'push'
-    needs: [ci-green, version-check, npm-build, python-build, npm, python, registry-fetch, registry-smoke]
+    needs: [ci-green, version-check, npm-build, python-build, upload-ready, npm, python, registry-fetch, registry-smoke]
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 5
     permissions:
@@ -966,6 +1007,7 @@ jobs:
           VERSION_CHECK: ${{ needs.version-check.result }}
           NPM_BUILD: ${{ needs.npm-build.result }}
           PYTHON_BUILD: ${{ needs.python-build.result }}
+          READY: ${{ needs.upload-ready.result }}
           NPM: ${{ needs.npm.result }}
           PYTHON: ${{ needs.python.result }}
           FETCH: ${{ needs.registry-fetch.result }}
@@ -994,6 +1036,7 @@ jobs:
             printf '| version-check | %s |\n' "$VERSION_CHECK"
             printf '| npm-build | %s |\n' "$NPM_BUILD"
             printf '| python-build | %s |\n' "$PYTHON_BUILD"
+            printf '| upload-ready | %s |\n' "$READY"
             printf '| npm | %s |\n' "$NPM"
             printf '| python | %s |\n' "$PYTHON"
             printf '| registry-fetch | %s |\n' "$FETCH"

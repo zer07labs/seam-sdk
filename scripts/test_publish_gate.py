@@ -1300,7 +1300,7 @@ def test_no_job_with_the_publish_key_runs_what_a_build_brings_along() -> None:
     assert held == {"npm", "python", "publish-verify"}
     for job in held:
         code = "\n".join(_code(s.get("run", "")) for s in jobs[job]["steps"])
-        code += _code(NPM_UPLOAD.read_text()) if job == "npm" else ""
+        code += "\n" + _code(NPM_UPLOAD.read_text()) if job == "npm" else ""
         installs = [ln for ln in code.splitlines() if re.search(r"\b(install|download)\b", ln)]
         if job == "python":
             [line] = installs
@@ -1323,6 +1323,125 @@ def test_twine_and_all_it_needs_are_pinned_by_hash() -> None:
         assert re.fullmatch(r"[a-z0-9-]+==[0-9][0-9a-z.]*( \\\n +--hash=sha256:[0-9a-f]{64})+", e), e
 
 
+def test_what_needs_no_key_is_done_before_either_upload(tmp_path: Path) -> None:
+    ready = yaml.safe_load(PUBLISH.read_text())["jobs"]["upload-ready"]
+    assert "secrets." not in str(ready) and ready["needs"] == ["npm-build", "python-build"]
+    install = _step("python", "install twine by hash")["run"].strip()
+    assert _step("upload-ready", "twine installs")["run"].strip().startswith(install)
+    for name, content in (("packed", b"npm"), ("dist", b"wheel")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "file").write_bytes(content)
+    check = _step("upload-ready", "both are the files")
+    assert check["env"] == {
+        "NPM": "${{ needs.npm-build.outputs.sha256 }}",
+        "PYTHON": "${{ needs.python-build.outputs.sha256 }}",
+    }
+    right = {"NPM": _set_hash(tmp_path / "packed"), "PYTHON": _set_hash(tmp_path / "dist")}
+    for wrong in ("", "NPM", "PYTHON"):
+        env = {"PATH": os.environ["PATH"], **right, **({wrong: "0" * 64} if wrong else {})}
+        script = check["run"].replace("/tmp/", f"{tmp_path}/")
+        r = subprocess.run(["bash", "-ec", script], env=env, capture_output=True, text=True)
+        assert (r.returncode != 0) == bool(wrong), _said(r)
+
+
+def _set_hash(folder: Path) -> str:
+    run = subprocess.run("sha256sum ./* | sha256sum", shell=True, cwd=folder, capture_output=True, text=True, check=True)
+    return run.stdout.split()[0]
+
+
+def test_every_step_that_installs_packages_to_build_runs_in_the_container() -> None:
+    """On the runner itself a build job runs our own scripts and the pinned actions, and nothing else."""
+    for job, image, count in (("npm-build", "node", 1), ("python-build", "python", 2)):
+        inside = [s for s in _steps(job) if "in_container.sh" in s.get("shell", "")]
+        assert len(inside) == count
+        for s in inside:
+            up = "../" if "working-directory" in s else ""
+            assert s["shell"] == f"bash {up}scripts/in_container.sh {image} {{0}}"
+            assert "env" not in s
+        for s in _steps(job):
+            if "run" in s and s not in inside:
+                assert "shell" not in s
+                for word in ("npm ", "node ", "pip ", "python ", "/out"):
+                    assert word not in _code(s["run"]), f"{word.strip()} on the runner in {job}: {s['name']}"
+
+
+def test_what_the_container_is_given(tmp_path: Path) -> None:
+    repo, bin_dir, temp = tmp_path / "repo", tmp_path / "bin", tmp_path / "temp"
+    for d in (repo / "scripts", repo / "ts", bin_dir, temp):
+        d.mkdir(parents=True)
+    shutil.copy(REPO / "scripts/in_container.sh", repo / "scripts")
+    (repo / "ts/source.ts").write_text("x")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x")
+    (repo / "ts/generated.ts").write_text("not in git, but part of the sources")
+    (bin_dir / "docker").write_text(f"#!/bin/bash\nprintf '%s\\n' \"$@\" > {tmp_path}/got\nexit 7\n")
+    (bin_dir / "docker").chmod(0o755)
+    env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "RUNNER_TEMP": str(temp), "HOME": str(tmp_path)}
+    env |= {"BUF_TOKEN": KEY, "ACTIONS_RUNTIME_TOKEN": KEY}
+    command = ["bash", "../scripts/in_container.sh", "node", "/runner/step"]
+    r = subprocess.run(command, env=env, cwd=repo / "ts", capture_output=True, text=True)
+    assert r.returncode == 7, "the step's own exit code: " + _said(r)
+    got = (tmp_path / "got").read_text().splitlines()
+    assert KEY not in "\n".join(got) and "docker.sock" not in "\n".join(got) and "--privileged" not in got
+    [copy] = temp.glob("copy.*")
+    pairs = list(zip(got, got[1:], strict=False))
+    epoch = _git(repo, "log", "-1", "--format=%ct").strip()
+    assert [b for a, b in pairs if a == "-v"] == [f"{copy}:/work", f"{temp}/out:/out", "/runner/step:/step.sh:ro"]
+    assert [b for a, b in pairs[:-2] if a == "-e"] == [
+        "HOME=/tmp", "CI=true", "GITHUB_WORKSPACE=/work", f"SOURCE_DATE_EPOCH={epoch}",
+    ]
+    assert ("--cap-drop", "ALL") in pairs and ("--security-opt", "no-new-privileges") in pairs
+    assert ("-w", "/work/ts") in pairs and ("--user", f"{os.getuid()}:{os.getgid()}") in pairs
+    assert got[-3:] == ["bash", "-e", "/step.sh"]
+    assert re.fullmatch(r"node:20-slim@sha256:[0-9a-f]{64}", got[-4])
+    assert (copy / "ts/generated.ts").exists() and not (copy / ".git").exists()
+
+
+@pytest.mark.parametrize("case", ["right", "missing", "one more", "hidden", "a link", "a folder", "too large"])
+def test_only_the_expected_files_are_taken_from_the_container(case: str, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "a.whl").write_bytes(b"wheel")
+    if case != "missing":
+        (out / "b.tar.gz").write_bytes(b"sdist" if case != "too large" else b"x" * 5_000_001)
+    if case in ("one more", "hidden"):
+        (out / (".npmrc" if case == "hidden" else "c")).write_bytes(b"x")
+    if case in ("a link", "a folder"):
+        (out / "b.tar.gz").unlink()
+        (out / "b.tar.gz").symlink_to("/etc/hosts") if case == "a link" else (out / "b.tar.gz").mkdir()
+    output = tmp_path / "output"
+    env = {"PATH": os.environ["PATH"], "RUNNER_TEMP": str(tmp_path), "GITHUB_OUTPUT": str(output)}
+    command = [str(REPO / "scripts/take_built.sh"), str(tmp_path / "taken"), "a.whl", "b.tar.gz"]
+    r = subprocess.run(command, env=env, capture_output=True, text=True)
+    if case != "right":
+        assert r.returncode != 0 and not output.exists() and "Nothing was handed over" in r.stdout
+        return
+    assert r.returncode == 0, _said(r)
+    assert {f.name: f.read_bytes() for f in (tmp_path / "taken").iterdir()} == {"a.whl": b"wheel", "b.tar.gz": b"sdist"}
+    assert output.read_text() == f"sha256={_set_hash(tmp_path / 'taken')}\n"
+
+
+@pytest.mark.parametrize(("tag", "python"), [("1.2.3", "1.2.3"), ("1.3.0-rc.1", "1.3.0rc1")])
+def test_the_files_are_taken_by_the_tags_version(tag: str, python: str, tmp_path: Path) -> None:
+    (tmp_path / "scripts").mkdir()
+    take = tmp_path / "scripts/take_built.sh"
+    take.write_text(f'#!/bin/bash\necho "$*" >> {tmp_path}/took\n')
+    take.chmod(0o755)
+    env = {"PATH": os.environ["PATH"], "GITHUB_REF_NAME": f"v{tag}"}
+    for job, step in (("npm-build", "take the tarball"), ("python-build", "take the wheel")):
+        subprocess.run(["bash", "-ec", _step(job, step)["run"]], env=env, cwd=tmp_path, check=True)
+    assert (tmp_path / "took").read_text().splitlines() == [
+        f"/tmp/packed zer07labs-seam-sdk-{tag}.tgz",
+        f"/tmp/dist seam_sdk-{python}-py3-none-any.whl seam_sdk-{python}.tar.gz",
+    ]
+
+
+def test_the_verifier_jobs_use_one_fixed_toolchain() -> None:
+    used = [s["with"]["toolchain"] for j in ("verify-build", "publish-verify") for s in _steps(j) if "rust-toolchain@" in s.get("uses", "")]
+    assert len(used) == 2 and used[0] == used[1] and re.fullmatch(r"1\.\d+\.\d+", used[0])
+
+
 def test_what_was_built_is_handed_over_by_exact_key_and_hash() -> None:
     jobs = yaml.safe_load(PUBLISH.read_text())["jobs"]
     for build, upload in (("npm-build", "npm"), ("python-build", "python")):
@@ -1333,8 +1452,11 @@ def test_what_was_built_is_handed_over_by_exact_key_and_hash() -> None:
         [restore] = [s["with"] for s in jobs[upload]["steps"] if "/cache/restore@" in s.get("uses", "")]
         key = f"${{{{ needs.{build}.outputs.key }}}}"
         assert restore == {"path": save["path"], "key": key, "fail-on-cache-miss": True}
-        assert jobs[upload]["needs"] == [build] and jobs[build]["needs"] == ["version-check", "ci-green"]
-        for job in (build, upload):  # one cache store: GitHub's
+        assert jobs[upload]["needs"] == ["npm-build", "python-build", "upload-ready"]
+        assert jobs[build]["needs"] == ["version-check", "ci-green"]
+        ready = [s["with"] for s in jobs["upload-ready"]["steps"] if "/cache/restore@" in s.get("uses", "")]
+        assert restore in ready
+        for job in (build, "upload-ready", upload):  # one cache store: GitHub's
             assert jobs[job]["runs-on"] == "ubuntu-24.04" and "blacksmith" not in str(jobs[job]).lower()
 
 
@@ -1354,11 +1476,14 @@ def test_the_files_that_are_uploaded_are_the_ones_that_were_checked() -> None:
     jobs = yaml.safe_load(PUBLISH.read_text())["jobs"]
     package = ("verify-build", "cargo package")
     again = ("publish-verify", "pack it again")
-    for built, done, step in ((PACK, "pack", UPLOAD_NPM), (BUILD, "build", UPLOAD_WHEEL), (package, "package", again)):
+    npm, wheel = ("npm-build", "take the tarball"), ("python-build", "take the wheel")
+    for built, done, step in ((npm, "pack", UPLOAD_NPM), (wheel, "build", UPLOAD_WHEEL), (package, "package", again)):
         assert _step(*built)["id"] == done
         assert jobs[built[0]]["outputs"]["sha256"] == f"${{{{ steps.{done}.outputs.sha256 }}}}"
         assert _step(*step)["env"]["SHA256"] == f"${{{{ needs.{built[0]}.outputs.sha256 }}}}"
-        assert _step(*built)["run"].rstrip().endswith('echo "sha256=${SHA%% *}" >> "$GITHUB_OUTPUT"')
+        ends = 'echo "sha256=${SHA%% *}" >> "$GITHUB_OUTPUT"' if done == "package" else ""
+        assert _step(*built)["run"].rstrip().endswith(ends)
+        assert ends or "./scripts/take_built.sh /tmp/" in _step(*built)["run"]
     assert "cargo package --locked\n" in _step(*package)["run"]
     assert jobs["publish-verify"]["needs"] == ["verify-build"]
 
@@ -1423,7 +1548,7 @@ def test_the_npm_upload_sends_the_checked_tarball_under_the_right_tag(
         pack = ["npm", "pack", "--silent", "--ignore-scripts", "--pack-destination", str(tmp_path / "packed")]
         subprocess.run(pack, cwd=src, check=True, capture_output=True)
         [tarball] = (tmp_path / "packed").iterdir()
-        checked = tarball.read_bytes()
+        checked, sha = tarball.read_bytes(), _set_hash(tmp_path / "packed")
         if case == "changed":
             tarball.write_bytes(checked + b"x")
         assert _step(*UPLOAD_NPM)["run"] == "./scripts/npm_upload.sh /tmp/packed"
@@ -1439,7 +1564,7 @@ def test_the_npm_upload_sends_the_checked_tarball_under_the_right_tag(
             "PATH": os.environ["PATH"],
             "HOME": str(tmp_path),
             "GITHUB_REF_NAME": f"v{version}",
-            "SHA256": hashlib.sha256(checked).hexdigest(),
+            "SHA256": sha,
             "CLOUDSMITH_API_KEY": "" if case == "no key" else KEY,
         }
         run = ["bash", "-c", script, "npm_upload.sh", str(tmp_path / "packed")]
@@ -1511,9 +1636,8 @@ done
 """
         )
         twine.chmod(0o755)
-        lines = _step(*BUILD)["run"].splitlines()
-        [start] = [n for n, ln in enumerate(lines) if ln.startswith("mv dist ")]
-        self.checked = self._run("\n".join(lines[start:]), root / "python")["sha256"]
+        shutil.move(root / "python/dist", self.dist)
+        self.checked = _set_hash(self.dist)
 
     def _run(self, script: str, cwd: Path, **env: str) -> dict[str, str]:
         out = self.root / "output"
@@ -1523,15 +1647,22 @@ done
         self.last = subprocess.run(["bash", "-ec", script], env=env, cwd=cwd, capture_output=True, text=True)
         return dict(ln.split("=", 1) for ln in out.read_text().splitlines())
 
-    def job(self, read_key: str = "read-key", key: str = KEY) -> bool:
+    def job(self, read_key: str = "read-key", key: str = KEY, fallback: str = "") -> bool:
         address = f"http://127.0.0.1:{self.server.server_port}/"
-        self._run(_step("python", "the files are the ones")["run"], self.root, SHA256=self.checked)
+        check = _step("python", "the files are the ones")
+        assert check["env"] == {"SHA256": "${{ needs.python-build.outputs.sha256 }}"}
+        names = _step_names("python")
+        order = [_step("python", n)["name"] for n in ("the files are the ones", "leave out what", "upload the checked")]
+        assert [n for n in names if n in order] == order
+        self._run(check["run"], self.root, SHA256=self.checked)
         if self.last.returncode != 0:
             return False
         left = _step("python", "leave out what")
-        assert left["env"] == {"CLOUDSMITH_API_KEY": "${{ secrets.CLOUDSMITH_API_KEY }}"}
+        both = ("CLOUDSMITH_API_KEY", "CARGO_REGISTRIES_ZER07LABS_TOKEN")
+        assert left["id"] == "left" and left["env"] == {k: f"${{{{ secrets.{k} }}}}" for k in both}
         script = left["run"].replace("python scripts/", f"{sys.executable} {REPO}/scripts/")
-        got = self._run(script, self.root, CLOUDSMITH_API_KEY=read_key, PACKAGES_API=address, INTERVAL="0")
+        keys = {"CLOUDSMITH_API_KEY": read_key, "CARGO_REGISTRIES_ZER07LABS_TOKEN": fallback}
+        got = self._run(script, self.root, PACKAGES_API=address, INTERVAL="0", **keys)
         if self.last.returncode != 0:
             return False
         upload = _step(*UPLOAD_WHEEL)
@@ -1574,6 +1705,11 @@ def test_a_file_that_was_not_checked_is_not_uploaded(case: str, python_job: _Pyt
         (python_job.dist / "seam_sdk-1.2.3-py2-none-any.whl").write_bytes(b"unchecked")
     assert not python_job.job(key="" if case == "no key" else KEY)
     assert python_job.sent() == [] and "Nothing was uploaded" in _said(python_job.last)
+
+
+def test_the_other_read_key_is_used_when_the_first_is_missing(python_job: _Python) -> None:
+    assert python_job.job(read_key="", fallback="Bearer read-key"), _said(python_job.last)
+    assert len(python_job.sent()) == 2
 
 
 def test_files_of_another_release_are_not_taken_for_this_one(python_job: _Python) -> None:
