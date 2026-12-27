@@ -2394,11 +2394,12 @@ def test_the_checkout_asks_for_tags_explicitly() -> None:
     # `repository: someone/else` answers about a different repository entirely. Both are one
     # `with:` key and both left every other assertion green. The plan's "scheduled runs execute on
     # the default branch — which is exactly what the source says" is the claim being enforced here.
-    assert set(with_) <= {"fetch-depth", "fetch-tags"}, (
-        f"the checkout takes {sorted(set(with_) - {'fetch-depth', 'fetch-tags'})}. `ref:` and "
+    assert set(with_) == {"fetch-depth", "fetch-tags", "persist-credentials"}, (
+        f"the checkout takes {sorted(set(with_))}. `ref:` and "
         f"`repository:` change which source the verdict is about; the check is a statement about "
         f"this repository's default branch and nothing else."
     )
+    assert with_["persist-credentials"] is False
     assert with_.get("fetch-depth") == 0, (
         f"the checkout does not set `fetch-depth: 0` (got {with_.get('fetch-depth')!r}). "
         f"`version_landed_at` uses `git log -S` over the whole history and a shallow clone "
@@ -4033,8 +4034,8 @@ def test_a_closed_release_notice_is_not_linked(tmp_path: Path) -> None:
     assert "#7" not in gh_flag(log, "issue create", "--body")
 
 
-def _release_outcome_title_template() -> str:
-    """The `TITLE=` literal from `publish.yml`'s `release-outcome` job, read out of the workflow.
+def _release_outcome_title_templates() -> tuple[str, str]:
+    """The two `TITLE=` literals (did not publish, not on partner) from `publish.yml`'s `release-outcome` job, read out of the workflow.
 
     Extracted rather than restated. The whole point of the test below is that these two titles can
     never collide, and a hand-copied second version of the other side's template would keep
@@ -4044,11 +4045,11 @@ def _release_outcome_title_template() -> str:
     job = yaml.safe_load(publish.read_text(encoding="utf-8"))["jobs"]["release-outcome"]
     body = "\n".join(str(step.get("run") or "") for step in job["steps"])
     found = re.findall(r'TITLE="([^"]*)"', body)
-    assert len(found) == 1, (
-        f"expected exactly one TITLE= assignment in release-outcome, found {found}. The "
+    assert len(found) == 2, (
+        f"expected exactly two TITLE= assignments in release-outcome, found {found}. The "
         f"non-collision proof below is only as good as its knowledge of what the other side files."
     )
-    return found[0]
+    return found[0], found[1]
 
 
 def _release_outcome_tag_expr() -> str:
@@ -4084,7 +4085,8 @@ def test_the_two_reporters_can_never_file_the_same_issue() -> None:
     enough — but that is a property of the current implementation, and a future editor relaxing
     either matcher to `contains` should be caught by this test rather than by an outage.
     """
-    other = _release_outcome_title_template()
+    other, not_on_partner = _release_outcome_title_templates()
+    assert "is not on partner" in not_on_partner
     assert other, "release-outcome's TITLE= extracted empty"
     assert "did not publish" in other, (
         f"the extracted template {other!r} does not look like the release notice title — the "
@@ -4118,6 +4120,10 @@ def test_the_two_reporters_can_never_file_the_same_issue() -> None:
         assert mine != rendered_other
         assert mine not in rendered_other
         assert rendered_other not in mine
+        # The second notice of that job, against every title this script files or looks for.
+        second = not_on_partner.replace("${TAG}", f"v{version}")
+        for title in (mine, PARTNER_DRIFT_TITLE.format(version=version), rendered_other):
+            assert second not in title and title not in second
 
     # Criterion 10 asks that BOTH sides match exactly. This script's half is pinned by
     # `test_an_issue_that_merely_quotes_the_title_is_not_the_report`; publish.yml's half is this.

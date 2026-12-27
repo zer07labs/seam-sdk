@@ -8,7 +8,7 @@ a workstation that happened to have the siblings cloned.
 
 These run the real script against a **stubbed `gh`**, for the reason `test_release_notice_gate.py`
 gives: a gate whose logic is only read and never run is how a real bug survives review. The stub also
-means this file needs no credential, so it runs in `workflow-guards` and a fork PR still proves the
+means this file needs no credential, so it runs in `workflow-guards` and a PR still proves the
 logic even though the job itself passes there without checking (scripts/key_or_skip.sh); on main it fails.
 
 The properties worth pinning are the ones that make this check useless when they rot:
@@ -302,7 +302,7 @@ def test_the_job_actually_runs_the_checker() -> None:
 
 
 def test_the_job_decides_itself_what_a_missing_key_means() -> None:
-    """A fork PR cannot mint the token and must pass; main must not (scripts/key_or_skip.sh)."""
+    """A PR cannot mint the token and must pass; main must not (scripts/key_or_skip.sh)."""
     assert "if" not in _job(), "a job that is skipped cannot fail on main"
     steps = _job()["steps"]
     at = next(i for i, s in enumerate(steps) if s.get("run") == "./scripts/key_or_skip.sh")

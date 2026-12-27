@@ -144,6 +144,55 @@ def test_the_jobs_that_need_the_key_ask_the_script(workflow: str, job: str) -> N
     }
 
 
+# ── the keys that live in an environment ──────────────────────────────────────────────────────
+
+ON_MAIN = (
+    "${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main'"
+    " || startsWith(github.ref, 'refs/heads/release/')) && 'bot-read' || '' }}"
+)
+#: These stay with the organisation, so a job that uses nothing else names no environment.
+ORG_SECRETS = {"GITHUB_TOKEN", "BUF_TOKEN", "CLOUDSMITH_API_KEY"}
+#: Which environment gives a job its keys. Each allows only the refs that job runs on.
+ENVIRONMENTS = {
+    ("publish.yml", "npm"): "cloudsmith",
+    ("publish.yml", "python"): "cloudsmith",
+    ("publish.yml", "publish-verify"): "cloudsmith",
+    ("yank.yml", "yank"): "cloudsmith",
+    ("publish.yml", "promote-partner"): "cloudsmith-partner",
+    ("promote-partner-backfill.yml", "backfill"): "cloudsmith-partner",
+    ("registry-drift.yml", "drift"): "cloudsmith-partner",
+    ("release-on-runtime.yml", "release"): "bot-release",
+    ("release-refire.yml", "refire"): "bot-read",
+    ("golden-dispatch.yml", "notify-hub"): "bot-notify",
+    # main and a release branch. A pull request, the merge queue and a fork name none.
+    ("ci.yml", "spec-pin"): ON_MAIN,
+    ("ci.yml", "sibling-quotes"): ON_MAIN,
+}
+
+
+def test_every_job_with_a_key_names_its_environment() -> None:
+    named, need = {}, set()
+    for path in WORKFLOWS:
+        whole = yaml.safe_load(path.read_text())
+        shared = str({k: v for k, v in whole.items() if k != "jobs"})
+        assert "secrets" not in shared, f"{path.name}: a secret for the whole workflow reaches every job"
+        for job, spec in whole["jobs"].items():
+            if "environment" in spec:
+                named[(path.name, job)] = spec["environment"]
+            assert not re.search(r"secrets\s*\[|toJSON\(\s*secrets", str(spec), re.I), f"{path.name} {job}: name the secret"
+            if set(re.findall(r"(?i:secrets)\.(\w+)", str(spec))) - ORG_SECRETS:
+                need.add((path.name, job))
+    assert named == ENVIRONMENTS
+    # The live job uses the key only while SEAM_RUNTIME_BUILD_REF is set. Whoever sets it gives the job one.
+    assert need - set(named) == {("ci.yml", "integration")}
+    ci = _jobs(REPO / ".github/workflows/ci.yml")
+    assert ci["integration"]["env"]["SEAM_RUNTIME_BUILD_REF"] == ""
+    # The same condition as the step that fails on main without a key; test_ci_gate.py tries it on every kind of ref.
+    for job in ("spec-pin", "sibling-quotes"):
+        [on_main] = [s["env"]["ON_MAIN"] for s in ci[job]["steps"] if "ON_MAIN" in s.get("env", {})]
+        assert ci[job]["environment"] == on_main.replace(" }}", " && 'bot-read' || '' }}")
+
+
 # ── what a job with a key takes from elsewhere ────────────────────────────────────────────────
 
 CHECKOUT = "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"

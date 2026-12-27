@@ -8,7 +8,7 @@ name: publish (internal — Cloudsmith zer07labs/internal)
 # A published version is IMMUTABLE per registry — a re-cut needs a version bump. Confirm the tag matches the
 # in-tree versions (the version-check job below enforces it, so a stale tag fails loud instead of no-op'ing).
 #
-# Required repo/org secrets:
+# Required secrets (CLOUDSMITH_PUBLISH_API_KEY is in the environment `cloudsmith`, the others are the org's):
 #   BUF_TOKEN          — read access to buf.build/zer07labs/seam (to generate the transport stubs from the
 #                        BSR — the release source; a git checkout does NOT carry them, they're .gitignored).
 #   CLOUDSMITH_PUBLISH_API_KEY — a Cloudsmith API key with push to zer07labs/internal, RAW, without a
@@ -282,6 +282,7 @@ jobs:
   # Only uploads the file that npm-build took over from its container.
   npm:
     name: npm → Cloudsmith
+    environment: cloudsmith
     if: github.event_name == 'push'
     needs: [npm-build, python-build, upload-ready]
     runs-on: ubuntu-24.04
@@ -521,6 +522,7 @@ jobs:
   # If an upload stopped between the wheel and the sdist, use "Re-run failed jobs": it sends the rest.
   python:
     name: python wheel → Cloudsmith
+    environment: cloudsmith
     if: github.event_name == 'push'
     needs: [npm-build, python-build, upload-ready]
     runs-on: ubuntu-24.04
@@ -664,6 +666,7 @@ jobs:
   # and compares the result with the package that verify-build checked.
   publish-verify:
     name: seam-verify → Cloudsmith
+    environment: cloudsmith
     if: github.event_name == 'workflow_dispatch'
     needs: [verify-build]
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -926,11 +929,12 @@ jobs:
   # weaker). Promoting on npm+python alone would forward a version that uploaded and never became
   # installable, which is a failure this repo has already had.
   #
-  # It deliberately does NOT feed `release-outcome`. A promotion failure does not mean the release
-  # failed — `internal` is published and correct — and adding it to that job's `needs` would file
-  # "Release vX.Y.Z did not publish" for a release that published fine.
+  # A promotion failure does not mean the release failed: `internal` is published and correct. So
+  # `release-outcome` files it under a title of its own, "Release vX.Y.Z is not on partner", never as
+  # "did not publish".
   promote-partner:
     name: partner-facing packages → Cloudsmith partner
+    environment: cloudsmith-partner
     if: github.event_name == 'push'
     needs: [npm, python, registry-smoke]
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -987,9 +991,9 @@ jobs:
   # deliberately NOT solved here (zer07labs/seam-sdk#100) and cannot be — but it IS covered now by
   # .github/workflows/registry-drift.yml, which compares the registry to the source on a schedule.
   release-outcome:
-    name: report a release that did not publish
+    name: report a release that did not publish or did not reach partner
     if: always() && github.event_name == 'push'
-    needs: [ci-green, version-check, npm-build, python-build, upload-ready, npm, python, registry-fetch, registry-smoke]
+    needs: [ci-green, version-check, npm-build, python-build, upload-ready, npm, python, registry-fetch, registry-smoke, promote-partner]
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 5
     permissions:
@@ -1008,6 +1012,7 @@ jobs:
           PYTHON: ${{ needs.python.result }}
           FETCH: ${{ needs.registry-fetch.result }}
           SMOKE: ${{ needs.registry-smoke.result }}
+          PROMOTE: ${{ needs.promote-partner.result }}
         run: |
           set -euo pipefail
 
@@ -1019,32 +1024,46 @@ jobs:
           # Reading anything weaker — "npm and python both succeeded" — cannot tell a finished
           # release from one that uploaded and never became installable, which is a failure this
           # repo has already seen and which registry-smoke was added to catch.
-          if [ "$SMOKE" = "success" ]; then
-            echo "$TAG published and verified — nothing to report"
+          if [ "$SMOKE" = "success" ] && [ "$PROMOTE" = "success" ]; then
+            echo "$TAG published, verified and on partner — nothing to report"
             exit 0
           fi
 
           BODY="$(mktemp)"
-          {
-            printf '`%s` was tagged, but the release did not complete.\n\n' "$TAG"
-            printf '| job | result |\n|---|---|\n'
-            printf '| ci-green | %s |\n' "$CI_GREEN"
-            printf '| version-check | %s |\n' "$VERSION_CHECK"
-            printf '| npm-build | %s |\n' "$NPM_BUILD"
-            printf '| python-build | %s |\n' "$PYTHON_BUILD"
-            printf '| upload-ready | %s |\n' "$READY"
-            printf '| npm | %s |\n' "$NPM"
-            printf '| python | %s |\n' "$PYTHON"
-            printf '| registry-fetch | %s |\n' "$FETCH"
-            printf '| registry-smoke | %s |\n' "$SMOKE"
-            printf '\n%s/%s/actions/runs/%s\n' \
-              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
-            printf '\nThe registry still serves the previous version, so nothing downstream breaks.\n'
-            printf 'What breaks is the assumption that a tag means a release: the tag, the in-tree\n'
-            printf 'version and the registry now disagree, and they stay that way until someone acts.\n'
-            printf '\nA refusal here is usually CORRECT — the gates above caught something. Decide\n'
-            printf 'whether to fix forward and re-tag, or to leave the version permanently unpublished.\n'
-          } > "$BODY"
+          if [ "$SMOKE" = "success" ]; then
+            # The release is on internal and correct. Only the copy to partner is missing.
+            TITLE="Release ${TAG} is not on partner"
+            {
+              printf '`%s` is published and verified, but the copy to partner did not finish.\n\n' "$TAG"
+              printf '| job | result |\n|---|---|\n'
+              printf '| promote-partner | %s |\n' "$PROMOTE"
+              printf '\n%s/%s/actions/runs/%s\n' \
+                "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+              printf '\nRe-run the failed job, or start promote-partner-backfill.yml with this version.\n'
+              printf 'Both check what is there first, so nothing is copied twice.\n'
+            } > "$BODY"
+          else
+            {
+              printf '`%s` was tagged, but the release did not complete.\n\n' "$TAG"
+              printf '| job | result |\n|---|---|\n'
+              printf '| ci-green | %s |\n' "$CI_GREEN"
+              printf '| version-check | %s |\n' "$VERSION_CHECK"
+              printf '| npm-build | %s |\n' "$NPM_BUILD"
+              printf '| python-build | %s |\n' "$PYTHON_BUILD"
+              printf '| upload-ready | %s |\n' "$READY"
+              printf '| npm | %s |\n' "$NPM"
+              printf '| python | %s |\n' "$PYTHON"
+              printf '| registry-fetch | %s |\n' "$FETCH"
+              printf '| registry-smoke | %s |\n' "$SMOKE"
+              printf '\n%s/%s/actions/runs/%s\n' \
+                "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+              printf '\nThe registry still serves the previous version, so nothing downstream breaks.\n'
+              printf 'What breaks is the assumption that a tag means a release: the tag, the in-tree\n'
+              printf 'version and the registry now disagree, and they stay that way until someone acts.\n'
+              printf '\nA refusal here is usually CORRECT — the gates above caught something. Decide\n'
+              printf 'whether to fix forward and re-tag, or to leave the version permanently unpublished.\n'
+            } > "$BODY"
+          fi
 
           # Every `gh` call names the repo explicitly. This job deliberately has no
           # `actions/checkout` — it reads job results, not the tree — and `gh` resolves its target

@@ -1,10 +1,10 @@
 name: ci
 
 # The SDKs are generated from the *private* `seam.api.v1` contract on the BSR, so building/testing the
-# transport-coupled client needs read access to it. Configure these repo secrets to enable CI:
+# transport-coupled client needs read access to it. Configure these secrets to enable CI:
 #   * BUF_TOKEN          — a BSR token with read access to buf.build/zer07labs/seam (enables python + ts).
-#   * SEAM_BOT_APP_ID / SEAM_BOT_PRIVATE_KEY — the org's seam-deps-bot App, already installed on
-#                          seam-runtime. `spec-pin` and `integration` each mint a short-lived token
+#   * SEAM_BOT_APP_ID / SEAM_BOT_PRIVATE_KEY — in the environment `bot-read`: the org's seam-deps-bot
+#                          App. `spec-pin` and `sibling-quotes` each mint a short-lived token
 #                          from it, scoped to that one repo, instead of needing a PAT.
 # `RUNTIME_REPO_TOKEN` is gone. It was never configured — not on this repo, not on the org — so the
 # `integration` job it gated skipped on every run this repo has ever had. It is not replaced with an
@@ -264,7 +264,8 @@ jobs:
       # seamd:main — for a lockstep runtime change that must be green on SDK main BEFORE the runtime
       # merges (images.yml pushes only on main, so an unmerged branch has no image). First used for the
       # 0.44.0 train (seam-runtime#1269); pair it with a BUF_MODULE pin in the Makefile, and raise
-      # timeout-minutes to 45 while it is set (a cold release build of seamd takes most of 20).
+      # timeout-minutes to 45 while it is set (a cold release build of seamd takes most of 20). The job then
+      # needs an environment that has the bot's key.
       SEAM_RUNTIME_BUILD_REF: ""  # cleared: R5 (seam-runtime#2166 → 363d45fb, call_sig v4 only) is on main and seamd:main is built from it
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -438,8 +439,8 @@ jobs:
   # in this repo COULD: the proof lives in another repository and has to be fetched.
   #
   # This is the only job that reaches out and fetches it. It reads a private repo, so without the key
-  # (a fork PR) it leaves the check out and passes; on main or a release branch it fails. Drift
-  # still blocks the merge. That is the point, and it was a deliberate call: a warning nobody acts
+  # it leaves the check out and passes; on main or a release branch it fails, and drift there stops
+  # the release. That is the point, and it was a deliberate call: a warning nobody acts
   # on is how all three stalenesses survived.
   #
   # WHEN THIS GOES RED: re-copy the spec whole-file (never cherry-pick — verbatim is the property
@@ -447,6 +448,7 @@ jobs:
   # If the diff changes normative behaviour, the verifier and its tests need the same change too.
   spec-pin:
     name: spec pin (the vendored spec is verbatim and current)
+    environment: ${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) && 'bot-read' || '' }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
@@ -654,6 +656,7 @@ jobs:
 
   sibling-quotes:
     name: sibling quotes (claims about seam-adapters)
+    environment: ${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) && 'bot-read' || '' }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     steps:
@@ -743,7 +746,7 @@ jobs:
       - name: a refused release actually reports itself
         run: python -m pytest scripts/test_release_notice_gate.py -q
       # The spec-pin CHECKER, exercised here against throwaway git repos — no token, no network.
-      # spec-pin itself passes without checking when a fork PR has no key, so there this lane is the only
+      # spec-pin itself passes without checking when a PR has no key, so there this lane is the only
       # thing keeping the checker's own logic honest.
       - name: the vendored-spec checker fails on every kind of drift
         run: python -m pytest scripts/test_vendored_spec_gate.py -q
@@ -773,9 +776,9 @@ jobs:
       # a return value. No network and no `uv` needed on any asserted path.
       - name: a crashed co-install probe exits as infrastructure, never as a verdict
         run: python -m pytest scripts/test_framework_coinstall_gate.py -q
-      # The `sibling-quotes` job needs an App token a fork PR cannot mint, so there it passes without
+      # The `sibling-quotes` job needs an App token a PR cannot mint, so there it passes without
       # checking. These prove its CHECKER against a stubbed `gh` with no credential at all, which
-      # is what makes that exemption tolerable: a fork PR still proves the logic even though it
+      # is what makes that exemption tolerable: a PR still proves the logic even though it
       # cannot run the job. Same property `spec-pin` has, for the same reason.
       - name: the sibling-quote checker fires, and cannot pass by checking nothing
         run: python -m pytest scripts/test_sibling_quotes_gate.py -q

@@ -5,7 +5,7 @@ name: release (follow the runtime version)
 # commits to main, and tags v{version}, which triggers publish.yml (the Cloudsmith npm + wheel upload).
 #
 # Uses the seam-deps-bot App token so the commit + tag it pushes actually trigger downstream CI + publish
-# (GITHUB_TOKEN can't). Requires org secrets SEAM_BOT_APP_ID + SEAM_BOT_PRIVATE_KEY.
+# (GITHUB_TOKEN can't). Requires SEAM_BOT_APP_ID + SEAM_BOT_PRIVATE_KEY (environment `bot-release`).
 on:
   repository_dispatch:
     types: [seam-release]
@@ -31,6 +31,7 @@ permissions:
 
 jobs:
   release:
+    environment: bot-release
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       # Only a version the runtime really released may start a release. Both checks run before any token

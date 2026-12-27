@@ -187,11 +187,10 @@ runtime's `wire_framing_version`, because the framing gate normally reads that f
 payload, which a manual run has no equivalent of.
 Immutable per version — a re-cut needs a bump. The `version-lockstep` CI guard keeps py == ts.
 
-*Credentials.* `BUF_TOKEN` (read the contract from the BSR — already set) plus a Cloudsmith push token. The
-workflow **reuses the org-level `CARGO_REGISTRIES_ZER07LABS_TOKEN`** (the same Cloudsmith key the Rust crates
-publish with) — it just strips that value's literal `Bearer ` prefix, which npm/twine must not carry. So if
-that org secret is in scope for this repo, **there is no new secret to set**. (A dedicated `CLOUDSMITH_API_KEY`
-is honored first if you ever prefer a separate key.) **No per-format setup is needed** either — Cloudsmith
+*Credentials.* `BUF_TOKEN` (read the contract from the BSR — already set) plus two Cloudsmith keys. The upload
+jobs push with `CLOUDSMITH_PUBLISH_API_KEY`, a secret of this repo's GitHub environment **`cloudsmith`**.
+`publish.yml` reads what is already published with the org secret `CLOUDSMITH_API_KEY`. Both are raw values,
+with no `Bearer ` prefix. **No per-format setup is needed** — Cloudsmith
 repos are format-agnostic; the same repo that holds the Cargo crates accepts an npm package or a wheel on
 first push (verified: `npm.cloudsmith.io/zer07labs/internal/` already answers, like the Cargo endpoint).
 
@@ -296,9 +295,9 @@ error to tolerate.
 > *out* of `internal`, where every internal consumer resolves it, with no undo. Both workflows pin
 > `cloudsmith-cli==1.11.1` so that stays true.
 
-*Credentials.* A **separate** org-level secret `CLOUDSMITH_PARTNER_API_KEY` (visibility: all repos),
-backed by the Cloudsmith service account **`ci-partner-promote`** — `partner` Write, `internal` Read,
-nothing else. The same value is mirrored to **Doppler `shared-ci/prd`**, which is where you read it back
+*Credentials.* A **separate** key, `CLOUDSMITH_PARTNER_API_KEY`, a secret of this repo's GitHub environment
+**`cloudsmith-partner`**, backed by the Cloudsmith service account **`ci-partner-promote`** — `partner` Write,
+`internal` Read, nothing else. The same value is mirrored to **Doppler `shared-ci/prd`**, which is where you read it back
 from: a GitHub secret is write-only, and the backfill above is meant to be runnable by hand, so a value
 that exists *only* in GitHub cannot be used locally. `CLOUDSMITH_API_KEY` is stored the same way, for the
 same reason.
@@ -307,8 +306,8 @@ same reason.
 > (`****xxxx`) after creation — the real value is shown once, at creation or at
 > `POST /orgs/zer07labs/services/ci-partner-promote/refresh/`, and that endpoint **rotates the key as a
 > side effect of being called**. So a rotation is: call `refresh`, capture the response body, write it to
-> the GitHub org secret *and* to Doppler. Skip either and promotion starts failing with a 401 that reads
-> like a permissions problem. Deliberately **not** the publishing key: that one can push to `internal`, and promotion has
+> the GitHub environment `cloudsmith-partner` *and* to Doppler. Skip either and promotion starts failing with a
+> 401 that reads like a permissions problem. Deliberately **not** the publishing key: that one can push to `internal`, and promotion has
 no business being able to. Raw value, **no `Bearer ` prefix** (that prefix belongs to the Cargo token; the
 script refuses a prefixed key rather than letting it surface as a confusing 401).
 
