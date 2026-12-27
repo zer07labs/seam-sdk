@@ -1326,6 +1326,7 @@ def test_the_tool_and_all_it_needs_are_pinned_by_hash(tool: str) -> None:
 
 @pytest.mark.parametrize("same", [True, False])
 def test_buf_is_installed_only_if_it_is_the_expected_file(same: bool, tmp_path: Path) -> None:
+    assert os.access(REPO / "scripts/install_buf.sh", os.X_OK)
     script = (REPO / "scripts/install_buf.sh").read_text()
     [sha] = re.findall(r"^SHA256=([0-9a-f]{64})$", script, re.M)
     script = script.replace(sha, hashlib.sha256(b"buf").hexdigest())
@@ -1341,6 +1342,8 @@ def test_buf_is_installed_only_if_it_is_the_expected_file(same: bool, tmp_path: 
     assert re.fullmatch(url, (tmp_path / "asked").read_text())
     assert (r.returncode == 0) == same and (tmp_path / "path").exists() == same
     assert [f.name for f in (tmp_path / "buf").iterdir()] == (["buf"] if same else [])
+    if same:
+        assert os.access(tmp_path / "buf/buf", os.X_OK) and (tmp_path / "path").read_text() == f"{tmp_path}/buf\n"
 
 
 def test_every_workflow_installs_buf_that_way() -> None:

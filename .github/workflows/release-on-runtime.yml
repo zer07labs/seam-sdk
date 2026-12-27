@@ -85,7 +85,7 @@ jobs:
 
       # `ref: main`, because a re-run of this run would otherwise get the commit it started from: after a
       # stop between main and the tags it has to see the release commit. The checkout keeps no token.
-      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: main
           persist-credentials: false

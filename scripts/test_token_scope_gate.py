@@ -136,3 +136,47 @@ def test_the_jobs_that_need_the_key_ask_the_script(workflow: str, job: str) -> N
         "ON_MAIN": "${{ github.repository == 'zer07labs/seam-sdk' && (github.ref == 'refs/heads/main'"
         " || startsWith(github.ref, 'refs/heads/release/')) }}",
     }
+
+
+# ── what a job with a key takes from elsewhere ────────────────────────────────────────────────
+
+CHECKOUT = "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
+#: The caches of a release: one run's own key, and the hash of what comes out is checked before use.
+RELEASE_CACHES = {"npm-build", "npm", "python-build", "python", "registry-fetch"}
+
+
+def _jobs_with_a_key() -> list[tuple[str, str, dict]]:
+    found = []
+    for path in WORKFLOWS:
+        whole = yaml.safe_load(path.read_text())
+        shared = str({k: v for k, v in whole.items() if k != "jobs"})
+        for job, spec in whole["jobs"].items():
+            keys = set(re.findall(r"secrets\.(\w+)", shared + str(spec))) - {"GITHUB_TOKEN"}
+            may = spec.get("permissions", whole.get("permissions", "write-all"))
+            if keys or "write" in str(may) or spec.get("secrets"):
+                found.append((path.name, job, spec))
+    return found
+
+
+def test_a_job_with_a_key_checks_out_with_the_pinned_action_and_shares_no_cache() -> None:
+    jobs = _jobs_with_a_key()
+    assert {("ci.yml", "python"), ("publish.yml", "promote-partner"), ("publish.yml", "release-outcome")} <= {
+        (name, job) for name, job, _ in jobs
+    }
+    for name, job, spec in jobs:
+        where = f"{name}: {job}"
+        assert "uses" not in spec, f"{where}: a called workflow is not read by this test"
+        for step in spec.get("steps", []):
+            uses, given = step.get("uses", ""), step.get("with") or {}
+            assert not uses.startswith("useblacksmith/"), f"{where}: {uses}"
+            if "checkout" in uses:
+                assert uses == CHECKOUT, f"{where}: {uses}"
+            if "cache" in uses:
+                assert name == "publish.yml" and job in RELEASE_CACHES, f"{where}: {uses}"
+                assert re.match(r"actions/cache/(save|restore)@[0-9a-f]{40}$", uses), f"{where}: {uses}"
+                own = r"[a-z]+-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}"
+                handed = r"\$\{\{ needs\.[a-z-]+\.outputs\.key \}\}"
+                assert re.fullmatch(f"{own}|{handed}", given["key"]) and "restore-keys" not in given, where
+            else:
+                assert not [k for k in given if "cache" in k], f"{where}: {uses} has a cache"
+            assert not re.match(r"(gradle/|Swatinem/|astral-sh/setup-uv|actions/setup-go)", uses), f"{where}: {uses}"

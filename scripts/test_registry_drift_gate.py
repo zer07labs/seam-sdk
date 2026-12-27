@@ -2827,7 +2827,9 @@ def test_the_secrets_are_actually_wired_into_the_step() -> None:
     # Job-level and step-level are equivalent here; requiring the step's own `env:` would redden
     # on a purely cosmetic move.
     env = {**(_job().get("env") or {}), **(_drift_step().get("env") or {})}
-    for name in ("CLOUDSMITH_PARTNER_API_KEY", "CLOUDSMITH_API_KEY"):
+    keys = ("CLOUDSMITH_PARTNER_API_KEY", "CLOUDSMITH_API_KEY")
+    assert {k for k, v in env.items() if "secrets." in str(v)} == set(keys)
+    for name in keys:
         assert name in env, (
             f"the step does not receive {name}. The shell below resolves it correctly and finds "
             f"nothing there, which is a permanent exit 2 with the secret sitting in scope."
@@ -2893,7 +2895,8 @@ def test_the_actions_the_job_depends_on_are_pinned_where_their_inputs_exist() ->
     failed". `TAG_FLOOR` still catches it as exit 2, so the braces hold; this is the belt.
     """
     uses = {str(step.get("uses", "")).split("@")[0]: str(step.get("uses", "")) for step in _job()["steps"]}
-    assert uses.get("actions/checkout") == "actions/checkout@v4", (
+    v4_4_0 = "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
+    assert uses.get("actions/checkout") == v4_4_0, (
         f"checkout is pinned to {uses.get('actions/checkout')!r}. `fetch-tags:` is a v4.1.0+ input "
         f"and older versions ignore it without complaining."
     )

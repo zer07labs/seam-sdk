@@ -422,8 +422,12 @@ def test_the_cli_is_pinned_in_both_workflows() -> None:
     reshuffled them would turn a mirror into a migration."""
     install = "--require-hashes --only-binary :all: -r scripts/cloudsmith-cli-requirements.txt"
     for wf, job in ((PUBLISH, "promote-partner"), (BACKFILL, "backfill")):
-        runs = [s.get("run", "") for s in yaml.safe_load(wf.read_text())["jobs"][job]["steps"]]
+        spec = yaml.safe_load(wf.read_text())["jobs"][job]
+        runs = [s.get("run", "") for s in spec["steps"]]
         assert [r.strip() for r in runs if "pip install" in r] == [f"python -m pip install --quiet {install}"], wf.name
+        [at] = [n for n, r in enumerate(runs) if "pip install" in r]
+        assert at < min(n for n, s in enumerate(spec["steps"]) if "secrets." in str(s)), "no key exists yet when pip runs"
+        assert "secrets." not in str({k: v for k, v in spec.items() if k != "steps"}), wf.name
     assert "\ncloudsmith-cli==1.11.1 \\\n" in (REPO / "scripts/cloudsmith-cli-requirements.txt").read_text()
 
 
