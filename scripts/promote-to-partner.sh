@@ -214,7 +214,9 @@ promote_version() {  # promote_version <version>
       # wheel, so "is this version in partner?" is the wrong question — it is
       # true as soon as either half has landed, and the other half would never
       # be copied.
-      if grep -qxF -- "$file" <<< "$dst_files"; then
+      # Compared by the shell, not by grep, whose own error would read as "not there".
+      [ -n "$file" ] || die "${OWNER}/${SOURCE_REPO} lists a file of ${name} ${ver} without a name."
+      if [[ $'\n'"$dst_files"$'\n' == *$'\n'"$file"$'\n'* ]]; then
         echo "  = ${name} ${ver} (${format}) ${file} — already in ${DEST_REPO}, not copying again"
         skipped=$((skipped + 1))
         continue

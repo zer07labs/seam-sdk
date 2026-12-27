@@ -72,11 +72,8 @@ jobs:
         run: |
           set -euo pipefail
 
-          # 40 x 30s = 20 minutes. Sized well above observed CI on this repo (main runs settle in
-          # ~1-2 min; the v0.7.47 release commit took 47s from publish start to ci-ok appearing),
-          # with headroom for a cold-cache or CodeQL-heavy run. The loop exits the moment CI is
-          # green, so a generous ceiling costs nothing on the common path — it only bounds the
-          # pathological one.
+          # 40 x 30s = 20 minutes, well above what CI takes here (~1-2 min). The loop exits the moment
+          # CI is green, so a generous ceiling costs nothing.
           ATTEMPTS=40
           INTERVAL=30
 
@@ -110,20 +107,23 @@ jobs:
             fi
 
             if [ -n "$CONCLUSIONS" ]; then
-              # Settled and not success — final. Refuse now rather than waiting out the ceiling on a
-              # verdict that is already in.
-              BAD="$(echo "$CONCLUSIONS" | grep -vx 'success' | grep -vx 'pending' || true)"
+              # Settled and not success is final: refuse now. Read by the shell, not by grep, whose own
+              # error would read as "not there". Green needs a success that was seen.
+              GREEN="" PENDING="" BAD=""
+              while IFS= read -r c; do
+                case "$c" in success) GREEN=1 ;; pending) PENDING=1 ;; *) BAD="$BAD${c:-no result}"$'\n' ;; esac
+              done <<< "$CONCLUSIONS"
               if [ -n "$BAD" ]; then
                 echo "ci-ok conclusions for $SHA:"
                 echo "$CONCLUSIONS" | sed 's/^/  - /'
                 echo "::error::At least one 'ci-ok' check run for $SHA is not success:"
-                echo "$BAD" | sed 's/^/::error::  - /'
+                printf '%s' "$BAD" | sed 's/^/::error::  - /'
                 echo "::error::Refusing to publish. One green run does not cancel a red one — a commit can"
                 echo "::error::carry a ci-ok per check suite (push and pull_request), and ALL must pass."
                 exit 1
               fi
 
-              if ! grep -qx 'pending' <<< "$CONCLUSIONS"; then
+              if [ -n "$GREEN" ] && [ -z "$PENDING" ]; then
                 echo "ci-ok conclusions for $SHA:"
                 echo "$CONCLUSIONS" | sed 's/^/  - /'
                 echo "CI is green for $SHA ($(echo "$CONCLUSIONS" | wc -l | tr -d ' ') ci-ok run(s), all success)."

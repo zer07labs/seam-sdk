@@ -622,7 +622,7 @@ jobs:
             /^\[/               { in_pkg = 0 }
             in_pkg && /^rust-version[[:space:]]*=/ { print; exit }
           ' verify/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/' || true)"
-          if ! grep -qE '^[0-9]+\.[0-9]+(\.[0-9]+)?$' <<< "$VERSION"; then
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
             echo "::error::could not read a version from verify/Cargo.toml's \`rust-version\` (got: '${VERSION}')."
             echo "::error::Refusing to continue — an empty value here would silently install \`stable\` and"
             echo "::error::this job would pass while checking nothing, which is worse than not running."

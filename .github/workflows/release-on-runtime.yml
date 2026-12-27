@@ -183,29 +183,29 @@ jobs:
         run: |
           set -euo pipefail
           SHA="$(git rev-parse HEAD)"
-          ATTEMPTS=40
-          INTERVAL=30
+          ATTEMPTS=40 INTERVAL=30
           STATE="not registered yet"
           for attempt in $(seq 1 "$ATTEMPTS"); do
-            if ! CONCLUSIONS="$(gh api --paginate \
-              "repos/$REPO/commits/$SHA/check-runs" \
+            if ! CONCLUSIONS="$(gh api --paginate "repos/$REPO/commits/$SHA/check-runs" \
               --jq '.check_runs[] | select(.name == "ci-ok") | (.conclusion // "pending")')"; then
-              CONCLUSIONS=""
-              STATE="the check-runs API call failed"
+              CONCLUSIONS="" STATE="the check-runs API call failed"
             elif [ -z "$CONCLUSIONS" ]; then
               STATE="not registered yet"
             fi
 
             if [ -n "$CONCLUSIONS" ]; then
-              BAD="$(echo "$CONCLUSIONS" | grep -vx 'success' | grep -vx 'pending' || true)"
+              GREEN="" PENDING="" BAD=""
+              while IFS= read -r c; do
+                case "$c" in success) GREEN=1 ;; pending) PENDING=1 ;; *) BAD="$BAD${c:-no result}"$'\n' ;; esac
+              done <<< "$CONCLUSIONS"
               if [ -n "$BAD" ]; then
                 echo "::error::main ($SHA) is not green — at least one ci-ok run is not success:"
-                while IFS= read -r c; do echo "::error::  - $c"; done <<< "$BAD"
+                printf '%s' "$BAD" | sed 's/^/::error::  - /'
                 echo "::error::Refusing to tag. Nothing was committed or tagged, so once main is green"
                 echo "::error::the runtime can re-fire this same version's seam-release dispatch."
                 exit 1
               fi
-              if ! grep -qx 'pending' <<< "$CONCLUSIONS"; then
+              if [ -n "$GREEN" ] && [ -z "$PENDING" ]; then
                 echo "main ($SHA) is green — safe to stamp and tag."
                 exit 0
               fi

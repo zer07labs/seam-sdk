@@ -62,14 +62,25 @@ echo "$TREE"
 # "name+space" prefix and stays subject to the check below. Indentation/box-drawing prefixes
 # (`├── `, `│   `, `└── `) on every OTHER line mean no dependency line can ever start at column 0
 # with `seam-verify `, so this exclusion cannot be defeated by formatting.
-# `grep -v` exits 1 when EVERY line is filtered out (the all-root, zero-dependency case) — under
-# `set -e` that is not an error here, it is acceptance criterion #2, so it is explicitly tolerated.
-NON_ROOT="$(echo "$TREE" | grep -vE '^seam-verify ' || true)"
+# Read by the shell, line by line, not by grep: an error of grep would read as "nothing found". And a
+# tree in which the root was not seen was not read, so it is not clean either.
+ROOT="" OFFENDERS=""
+SEAM='(^|[^[:alnum:]_])(seam-+[[:alnum:]_]|seamd([^[:alnum:]_]|$))'
+shopt -s nocasematch
+while IFS= read -r line; do
+  if [[ "$line" == "seam-verify "* ]]; then ROOT=1
+  elif [[ "$line" =~ $SEAM ]]; then OFFENDERS="$OFFENDERS$line"$'\n'; fi
+done <<< "$TREE"
+shopt -u nocasematch
 
-if grep -qiE '\bseam-[a-z0-9_-]+\b|\bseamd\b' <<< "$NON_ROOT"; then
+if [ -z "$ROOT" ]; then
+  echo "::error::the dependency tree does not name seam-verify itself, so it was not read. Refusing to call it clean."
+  exit 1
+fi
+if [ -n "$OFFENDERS" ]; then
   echo "::error::seam-verify links a Seam crate. The independence claim is now false — that is the whole product."
   echo "Offending line(s):"
-  echo "$NON_ROOT" | grep -iE '\bseam-[a-z0-9_-]+\b|\bseamd\b'
+  printf '%s' "$OFFENDERS"
   echo
   echo "If this is a genuine third-party crate that merely happens to be named seam-*, do NOT widen this pattern."
   echo "Investigate it instead: confirm its source registry with 'cargo metadata' (path/git dependencies from"

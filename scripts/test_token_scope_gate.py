@@ -90,7 +90,7 @@ def test_every_workflow_that_gets_a_token_says_what_its_own_token_may_do() -> No
 def test_every_push_tells_the_hub_itself() -> None:
     """Each run looks only at its own push. A group, even one that cancels nothing, drops a waiting run."""
     whole = yaml.safe_load((REPO / ".github/workflows/golden-dispatch.yml").read_text())
-    assert "concurrency" not in whole and "concurrency" not in whole["jobs"]["notify-hub"]
+    assert "concurrency" not in whole and not [j for j in whole["jobs"].values() if "concurrency" in j]
 
 
 @pytest.mark.parametrize(
