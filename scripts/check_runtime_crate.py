@@ -12,6 +12,7 @@ scripts/test_runtime_crate_gate.py runs it against an index that asks for the ke
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
@@ -41,7 +42,7 @@ def look(url: str, key: str, version: str) -> str:
         if e.code == 404:
             return "absent"
         return "refused" if e.code in (401, 403) else f"no answer (HTTP {e.code})"
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError) as e:
         return f"no answer ({type(e).__name__})"
     if not found:
         return "absent"
@@ -69,7 +70,8 @@ def main(argv: list[str]) -> int:
             print(f"attempt {attempt}/{attempts}: {CRATE} {version}: {said}; waiting {interval:g}s")
             time.sleep(interval)
     why = {
-        "absent": f"Cloudsmith has no {CRATE} {version}. The runtime's publish run has to finish first.",
+        "absent": f"Cloudsmith has no {CRATE} {version}. The runtime's publish run has to finish first, "
+        "or the key cannot read that registry.",
         "yanked": f"{CRATE} {version} was withdrawn in Cloudsmith.",
         "refused": "Cloudsmith did not accept the key (CLOUDSMITH_API_KEY).",
     }.get(said, f"could not ask Cloudsmith for {CRATE} {version}: {said}.")

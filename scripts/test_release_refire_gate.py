@@ -244,9 +244,13 @@ WRITES = (
 def test_the_fresh_gates_run_after_main_is_green_and_before_anything_is_written() -> (
     None
 ):
-    green, fresh, spec = _at("green"), _at("fresh"), _at("specpin")
+    framing = _at(name="The runtime's wire framing must be one this SDK implements")
+    crate, green, fresh = _at("crate"), _at("green"), _at("fresh")
+    spec, quotes = _at("specpin"), _at("quotes")
+    assert framing < crate < green, "a framing mismatch is refused before anything that is recorded"
     first_write = min(_at(name=n) for n in WRITES)
     assert green < fresh < first_write and green < spec < first_write
+    assert green < quotes < first_write
 
 
 def test_the_fresh_gate_calls_the_script_not_make() -> None:
@@ -292,7 +296,9 @@ def _expr(expr: str, ctx: dict) -> str:
     e = expr.strip()
     if e == "secrets.CLOUDSMITH_API_KEY":
         return CRATE_KEY
-    if e.startswith("secrets.") or e == "github.token":
+    if e == "github.token":
+        return JOB_TOKEN
+    if e.startswith("secrets."):
         return "dummy"
     if e == "github.event.client_payload.version || github.event.inputs.version":
         return ctx["version"]
@@ -370,7 +376,8 @@ exit 0
 DRY_RUN_VERSION = "999.0.0"
 
 
-WRITE_TOKEN, READ_TOKEN, CRATE_KEY = "tok-that-writes", "tok-that-reads", "key-of-the-index"
+WRITE_TOKEN, READ_TOKEN, JOB_TOKEN = "tok-that-writes", "tok-that-reads", "tok-of-the-job"
+CRATE_KEY = "key-of-the-index"
 
 
 class _Server(http.server.BaseHTTPRequestHandler):
@@ -450,6 +457,7 @@ def _dry_run(
     event: str = "repository_dispatch",
     main_version: str | None = None,
     sdk_tags: tuple[str, ...] = (),
+    quotes_exit: int = 0,
     crates: tuple[str, ...] | None = None,
     stop_before_tags: bool = False,
     again: dict | None = None,
@@ -502,7 +510,7 @@ def _dry_run(
         )
         (seed / "scripts/check-contract.sh").chmod(0o755)
         (seed / "scripts/check_vendored_spec.py").write_text("print('stubbed spec pin')\n")
-        (seed / "scripts/check_sibling_quotes.py").write_text("print('stubbed quotes')\n")
+        (seed / "scripts/check_sibling_quotes.py").write_text(f"raise SystemExit({quotes_exit})\n")
         if main_version:
             subprocess.run([seed / "scripts/set_version.sh", main_version, seed], check=True, capture_output=True)
         git("add", "-A")
@@ -526,7 +534,7 @@ def _dry_run(
         if "ref" not in asked and same_run:
             git("reset", "-q", "--hard", again["base"], cwd=wc)
         if asked.get("persist-credentials", True):
-            login = base64.b64encode(f"x-access-token:{_sub(str(asked.get('token', '')), ctx)}".encode()).decode()
+            login = base64.b64encode(f"x-access-token:{_sub(str(asked.get('token', '${{ github.token }}')), ctx)}".encode()).decode()
             git("config", f"http.{url}/.extraheader", f"AUTHORIZATION: basic {login}", cwd=wc)
 
     (bin_dir / "gh").write_text(_GH)
@@ -733,7 +741,7 @@ def test_every_action_in_the_release_job_is_pinned_to_a_commit() -> None:
 def test_no_file_and_no_output_holds_a_token(tmp_path: Path) -> None:
     r = _dry_run(tmp_path, contract_exit=0)
     assert not r["failed"], _why(r)
-    for token in (WRITE_TOKEN, READ_TOKEN):
+    for token in (WRITE_TOKEN, READ_TOKEN, JOB_TOKEN, CRATE_KEY):
         login = base64.b64encode(f"x-access-token:{token}".encode())
         assert token not in r["output"]
         for root in ("wc", "home", "log"):
@@ -769,6 +777,12 @@ def test_the_push_uses_no_hook_and_no_git_from_the_checkout(tmp_path: Path) -> N
     assert push() != 0 and push(PUSH_TOKEN="wrong") != 0 and push(PUSH_TOKEN=READ_TOKEN) != 0
     assert push(PUSH_TOKEN=WRITE_TOKEN) == 0
     assert not (tmp_path / "seen").exists()
+
+
+def test_a_red_quotes_check_is_refused_and_recorded(tmp_path: Path) -> None:
+    r = _dry_run(tmp_path, contract_exit=0, quotes_exit=1)
+    _assert_nothing_happened(r, reads=True)
+    assert "quotes: failure" in r["issue_body"], _why(r)
 
 
 def test_a_version_without_its_crate_is_refused_and_recorded(tmp_path: Path) -> None:

@@ -64,8 +64,8 @@ def body(version: str, wire_framing_version: str, run_url: str, reason: str) -> 
     return (
         f"<!-- release-pending version={version} wire_framing_version={wire_framing_version} -->\n"
         f"The runtime asked for seam-sdk **v{version}** (wire framing {wire_framing_version}), and "
-        f"release-on-runtime refused it before writing anything: {reason}.\n\n"
-        f"No commit and no tag were made, so the version is still free. When main's CI is next "
+        f"release-on-runtime refused it before a tag existed: {reason}.\n\n"
+        f"No tag was made, so the version is still free. When main's CI is next "
         f"green, `release-refire.yml` re-dispatches exactly this version and framing, unless a newer "
         f"runtime or SDK release has appeared since, in which case it refuses and says so here.\n\n"
         f"Refused run: {run_url}\n"

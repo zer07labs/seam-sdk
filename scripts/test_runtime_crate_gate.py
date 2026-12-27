@@ -19,6 +19,7 @@ import pytest
 
 SCRIPT = Path(__file__).with_name("check_runtime_crate.py")
 KEY = "key-of-the-index"
+CUT = '{"name": "sea'
 
 
 def _rows(**versions: bool) -> str:
@@ -41,7 +42,8 @@ def ask():
             self.send_response(code)
             if code == 302:
                 self.send_header("Location", "/elsewhere")
-            self.send_header("Content-Length", str(len(body)))
+            cut = 9 if body == CUT else 0  # the connection ends before the answer does
+            self.send_header("Content-Length", str(len(body) + cut))
             self.end_headers()
             self.wfile.write(body.encode())
 
@@ -85,6 +87,7 @@ def test_a_version_that_arrives_late_is_waited_for(ask) -> None:
         ((200, _rows(v1_2_3=True)), "withdrawn", 1),
         ((503, ""), "HTTP 503", 3),
         ((302, ""), "HTTP 302", 3),
+        ((200, CUT), "IncompleteRead", 3),
         ((200, "<html>1.2.3</html>"), "JSONDecodeError", 3),
         ((200, '{"name": "seamd", "vers": "1.2.3"}'), "KeyError", 3),
     ],

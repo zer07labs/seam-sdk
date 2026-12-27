@@ -96,14 +96,6 @@ jobs:
           VER: ${{ steps.v.outputs.version }}
         run: ./scripts/check_release_is_new.sh "$VER"
 
-      # The tag alone does not say that the runtime's publish run arrived.
-      - name: The runtime's crate must be in Cloudsmith
-        id: crate
-        env:
-          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
-          VER: ${{ steps.v.outputs.version }}
-        run: python3 scripts/check_runtime_crate.py "$VER"
-
       # ── The framing handshake: PREVENTS a 0.7.17 rather than detecting it ───────────────
       # A runtime wire change triggers an SDK release whether or not the SDK has adapted. This gate stops
       # the tag: AFTER checkout (it reads contract/wire-framing.json) and BEFORE anything is stamped.
@@ -172,6 +164,14 @@ jobs:
             exit 1
           fi
           echo "framing agrees — safe to tag."
+
+      # The tag alone does not say that the runtime's publish run arrived.
+      - name: The runtime's crate must be in Cloudsmith
+        id: crate
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_API_KEY }}
+          VER: ${{ steps.v.outputs.version }}
+        run: python3 scripts/check_runtime_crate.py "$VER"
 
       # publish.yml's ci-green refuses a red main too, but only after the tag exists. Every ci-ok run must
       # be success, pending waits, an API failure is not a verdict, and a timeout is a refusal.

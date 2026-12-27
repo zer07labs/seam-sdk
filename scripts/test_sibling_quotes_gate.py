@@ -280,12 +280,16 @@ def test_the_token_scope_matches_what_the_script_will_reach() -> None:
     out by `sibling_entries` and simply not checked, with no error, which is the exact silence this
     job exists to end.
     """
-    step = next(s for s in _job()["steps"] if "create-github-app-token" in str(s.get("uses", "")))
-    minted = tuple(r.strip() for r in step["with"]["repositories"].split(",") if r.strip())
-    assert sorted(minted) == sorted(_script_repos()), (
-        f"the job mints a token for {sorted(minted)} but the script will reach "
-        f"{sorted(_script_repos())}. Change both together."
-    )
+    release = REPO / ".github" / "workflows" / "release-on-runtime.yml"
+    steps = yaml.safe_load(release.read_text())["jobs"]["release"]["steps"]
+    in_release = next(s for s in steps if s.get("id") == "ad")
+    in_ci = next(s for s in _job()["steps"] if "create-github-app-token" in str(s.get("uses", "")))
+    for step in (in_ci, in_release):
+        minted = tuple(r.strip() for r in step["with"]["repositories"].split(",") if r.strip())
+        assert sorted(minted) == sorted(_script_repos()), (
+            f"the job mints a token for {sorted(minted)} but the script will reach "
+            f"{sorted(_script_repos())}. Change both together."
+        )
 
 
 def test_the_job_actually_runs_the_checker() -> None:
