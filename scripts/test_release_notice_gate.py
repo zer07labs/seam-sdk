@@ -38,7 +38,7 @@ JOB = "release-outcome"
 
 #: Every job whose result the notice reads. Kept here so a job added to `needs:` without being
 #: reported is a test failure rather than a silently missing row in the issue body.
-REPORTED = ["ci-green", "version-check", "npm", "python", "registry-fetch", "registry-smoke"]
+REPORTED = ["ci-green", "version-check", "npm-build", "python-build", "npm", "python", "registry-fetch", "registry-smoke"]
 
 
 def _job() -> dict:
@@ -55,6 +55,8 @@ def _run(
     smoke: str = "success",
     ci_green: str = "success",
     version_check: str = "success",
+    npm_build: str = "success",
+    python_build: str = "success",
     npm: str = "success",
     python: str = "success",
     registry_fetch: str = "success",
@@ -105,6 +107,8 @@ def _run(
         "GH_TOKEN": "stub",
         "CI_GREEN": ci_green,
         "VERSION_CHECK": version_check,
+        "NPM_BUILD": npm_build,
+        "PYTHON_BUILD": python_build,
         "NPM": npm,
         "PYTHON": python,
         "FETCH": registry_fetch,

@@ -404,7 +404,8 @@ def test_promotion_uses_its_own_credential_not_the_publishing_one() -> None:
 def test_the_publish_jobs_still_target_internal() -> None:
     """Promotion must not have repointed anything — internal consumers depend on it."""
     jobs = _publish_jobs()
-    assert "npm.cloudsmith.io/zer07labs/internal/" in str(jobs["npm"])
+    assert "./scripts/npm_upload.sh" in str(jobs["npm"])
+    assert "npm.cloudsmith.io/zer07labs/internal/" in (REPO / "scripts/npm_upload.sh").read_text()
     assert "python.cloudsmith.io/zer07labs/internal/" in str(jobs["python"])
 
 
