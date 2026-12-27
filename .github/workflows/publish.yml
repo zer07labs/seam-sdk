@@ -99,7 +99,7 @@ jobs:
             # if it never recovers, times out into a refusal with an accurate reason.
             if ! CONCLUSIONS="$(gh api --paginate \
               "repos/$REPO/commits/$SHA/check-runs" \
-              --jq '.check_runs[] | select(.name == "ci-ok") | (.conclusion // "pending")')"; then
+              --jq '.check_runs[] | select(.name == "ci-ok") | (.conclusion // "pending") | if . == "" then "no result" else . end')"; then
               CONCLUSIONS=""
               STATE="the check-runs API call failed"
             elif [ -z "$CONCLUSIONS" ]; then

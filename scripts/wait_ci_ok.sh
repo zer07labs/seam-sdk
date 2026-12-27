@@ -13,7 +13,7 @@ INTERVAL="${CI_WAIT_INTERVAL:-30}"
 STATE="not registered yet"
 for attempt in $(seq 1 "$ATTEMPTS"); do
   if ! CONCLUSIONS="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs" \
-      --jq '.check_runs[] | select(.name == "ci-ok") | (.conclusion // "pending")')"; then
+      --jq '.check_runs[] | select(.name == "ci-ok") | (.conclusion // "pending") | if . == "" then "no result" else . end')"; then
     CONCLUSIONS=""
     STATE="the check-runs API call failed"
   elif [ -z "$CONCLUSIONS" ]; then

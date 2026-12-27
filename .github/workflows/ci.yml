@@ -333,7 +333,7 @@ jobs:
           chmod +x "$GITHUB_WORKSPACE/seam-server"
           # A missing library or a too old GLIBC is said here, before the suites blame themselves. `ldd`
           # asks the dynamic loader; only a problem is shown.
-          if ! libs="$(ldd "$GITHUB_WORKSPACE/seam-server" 2>&1)" || grep -q 'not found' <<< "$libs"; then
+          if ! libs="$(ldd "$GITHUB_WORKSPACE/seam-server" 2>&1)" || [[ "$libs" == *'not found'* ]]; then
             echo "::error::seam-server cannot start on this runner: a library or its version is missing."
             exit 1
           fi

@@ -66,12 +66,12 @@ echo "$TREE"
 # tree in which the root was not seen was not read, so it is not clean either.
 ROOT="" OFFENDERS=""
 SEAM='(^|[^[:alnum:]_])(seam-+[[:alnum:]_]|seamd([^[:alnum:]_]|$))'
-shopt -s nocasematch
 while IFS= read -r line; do
-  if [[ "$line" == "seam-verify "* ]]; then ROOT=1
-  elif [[ "$line" =~ $SEAM ]]; then OFFENDERS="$OFFENDERS$line"$'\n'; fi
+  if [[ "$line" == "seam-verify "* ]]; then ROOT=1; continue; fi
+  shopt -s nocasematch
+  if [[ "$line" =~ $SEAM ]]; then OFFENDERS="$OFFENDERS$line"$'\n'; fi
+  shopt -u nocasematch
 done <<< "$TREE"
-shopt -u nocasematch
 
 if [ -z "$ROOT" ]; then
   echo "::error::the dependency tree does not name seam-verify itself, so it was not read. Refusing to call it clean."

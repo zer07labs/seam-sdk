@@ -117,7 +117,7 @@ def test_a_seam_crate_at_the_start_of_a_long_tree_is_caught() -> None:
     assert p.returncode == 1 and "seam-verify links a Seam crate" in p.stdout, p.stdout[-300:] + p.stderr[-300:]
 
 
-@pytest.mark.parametrize("tree", ["", "\n", "├── serde v1.0.0\n", "error: no such command\n"])
+@pytest.mark.parametrize("tree", ["", "\n", "├── serde v1.0.0\n", "SEAM-VERIFY v1\n", "error: no such command\n"])
 def test_a_tree_without_the_root_is_not_clean(tree: str) -> None:
     """Nothing was read, so nothing was shown to be clean."""
     p = _run(tree)

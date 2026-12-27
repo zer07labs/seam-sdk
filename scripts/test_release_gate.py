@@ -592,6 +592,45 @@ def test_only_a_list_of_nothing_but_success_is_green(where: str, listing: str, e
     assert end in r.stdout, r.stdout[-400:]
 
 
+@pytest.mark.parametrize(
+    ("results", "end"),
+    [
+        (["success"], "green"),
+        (["success", "success"], "green"),
+        (["success", None], "Timed out"),
+        (["success", ""], "is not success"),  # the shell drops empty lines at the end of a list
+        (["", "success"], "is not success"),
+        ([""], "is not success"),
+        ([], "Timed out"),
+    ],
+)
+@pytest.mark.parametrize("where", WAITS)
+def test_the_answer_of_the_api_is_read_whole(where: str, results: list, end: str, tmp_path: Path) -> None:
+    """The script's own jq filter runs on an answer of the API, so what it prints is tested too."""
+    runs = [{"name": "ci-ok", "conclusion": c} for c in results] + [{"name": "other", "conclusion": "failure"}]
+    (tmp_path / "answer").write_text(json.dumps({"check_runs": runs}))
+    gh = f"""while [ "$1" != --jq ]; do shift; done; exec jq -r "$2" '{tmp_path}/answer'"""
+    for name, body in (("gh", gh), ("sleep", "exit 0"), ("git", "echo " + "a" * 40)):
+        (tmp_path / name).write_text(f"#!/bin/bash\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    r = subprocess.run(
+        ["bash", "-c", WAITS[where](), "x", "a" * 40, "the commit"],
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GH_TOKEN": "t",
+            "REPO": "o/r",
+            "GITHUB_REPOSITORY": "o/r",
+            "SHA": "a" * 40,
+            "CI_WAIT_ATTEMPTS": "2",
+            "CI_WAIT_INTERVAL": "0",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert (r.returncode == 0) == (end == "green"), r.stdout[-400:] + r.stderr[-400:]
+    assert end in r.stdout, r.stdout[-400:]
+
+
 @pytest.mark.parametrize("where", WAITS)
 def test_a_list_the_shell_cannot_read_is_not_green(where: str, tmp_path: Path) -> None:
     """The loop that reads the list never runs: nothing was seen, so nothing is green."""
