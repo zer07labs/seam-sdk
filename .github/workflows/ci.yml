@@ -421,7 +421,7 @@ jobs:
                     tests/test_integration.py tests/test_admin.py \
                     tests/test_streamed_decode.py tests/test_verify_attestation.py \
                     tests/test_verify_anchor.py \
-                    tests/test_mgmt_dpop_live.py
+                    tests/test_mgmt_dpop_live.py tests/test_live_p256_vote.py
       - name: typescript live round-trip
         working-directory: ts
         env:
