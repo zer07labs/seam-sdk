@@ -676,7 +676,8 @@ revocation-stampede-safe, and on an `UNAUTHENTICATED` refreshed once and resent 
 single refresh the credentialed reads `get_escalation`, `get_authorize_record`, `session_status`, `get_decision`,
 `replay_decision`, `get_commitment_proof` (so `verify_decision`), `report_outcome` and the seven
 `submit_*` steps take when they carry a credential, #275; `open_session`, `cancel_session` and
-`expire_session` make exactly one call. A `submit_*` resend after a step that sealed the session returns
+`expire_session` make exactly one call. `report_outcome` also waits about 5 s for a decision the runtime cannot read
+yet, and marks a lost reply `may_have_happened`. A `submit_*` resend after a step that sealed the session returns
 the sealed `decision_id` with no `collective_outcome`; the record's own copy is
 `seal_attestation_of(get_decision(...))`, which on runtime 0.61.x reads `NOT_RECORDED` (see
 *Explaining a sealed record* below), and `usage` is not part of a step's identity) returning a typed `AuthorizeResult` with the closed verdict set
