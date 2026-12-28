@@ -138,6 +138,14 @@ class SharedVotesTest {
             val entries = rows(c["entries"]).map { entry(it, map(it["voter_verification"])) }
             check("record/${c["name"]}", c["because"], entries, c["issuer"], c["tenant"], c["session_id"])
         }
-        return votes + persons + records
+        val two = rows(v["records"]).first { it["name"] == "one-key-two-spellings-two-people" }
+        val (long, short) = rows(two["entries"])
+        val (longVv, shortVv) = listOf(long, short).map { map(it["voter_verification"]) }
+        val forged = entry(short, shortVv + ("signature_hex" to longVv["signature_hex"]))
+        val derived = listOf(
+            Triple("a bad signature comes before the spelling", "signature_does_not_verify", listOf(entry(long, longVv), forged)),
+            Triple("a short spelling alone", "verifies", listOf(entry(short, shortVv))),
+        ).map { (name, because, entries) -> check(name, because, entries, two["issuer"], two["tenant"], two["session_id"]) }
+        return votes + persons + records + derived
     }
 }

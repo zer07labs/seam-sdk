@@ -162,6 +162,31 @@ fn every_vote_decision_and_record_gets_its_answer() {
             (s(&c["tenant"]), s(&c["session_id"])),
         );
     }
+    let two = v["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "one-key-two-spellings-two-people")
+        .unwrap();
+    let (long, short) = (&two["entries"][0], &two["entries"][1]);
+    let mut bad = short["voter_verification"].clone();
+    bad["signature_hex"] = long["voter_verification"]["signature_hex"].clone();
+    let long = entry(long, &long["voter_verification"]);
+    let decision = (s(&two["tenant"]), s(&two["session_id"]));
+    check(
+        "a bad signature comes before the spelling".into(),
+        &json!("signature_does_not_verify"),
+        &[long, entry(short, &bad)],
+        &two["issuer"],
+        decision,
+    );
+    check(
+        "a short spelling alone".into(),
+        &json!("verifies"),
+        &[entry(short, &short["voter_verification"])],
+        &two["issuer"],
+        decision,
+    );
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
@@ -237,10 +262,12 @@ fn every_stream_gets_its_answer() {
             "unknown" => (4, false),
             other => panic!("{name}: unknown answer {other}"),
         };
-        let report: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+        let report: Value = serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|e| panic!("{name}: no JSON on stdout: {e}"));
         let unknown = report["verdict"] == "unknown";
         if out.status.code() != Some(code)
-            || (report["verified"] == true) != verified
+            || report["verified"] != json!(verified)
+            || report["error"].is_string() == verified
             || unknown != (code == 4)
         {
             wrong.push(format!(
@@ -250,4 +277,45 @@ fn every_stream_gets_its_answer() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Two copies of one event with different `flow_ref` stamps are a warning, and exit 4 does not hide it.
+#[test]
+fn an_unknown_verdict_keeps_the_warnings() {
+    let v = load();
+    let c = v["streams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "unknown-event")
+        .unwrap();
+    let mut events = c["events"].as_array().unwrap().clone();
+    let stamp = |rev: u64| json!({"flow_id": "loans", "rev": rev, "env": "live", "version": 0});
+    let mut copy = events[0].clone();
+    events[0]["flow_ref"] = stamp(1);
+    copy["flow_ref"] = stamp(2);
+    events.push(copy);
+    let lines: Vec<String> = events.iter().map(Value::to_string).collect();
+    let file = std::env::temp_dir().join(format!("shared-{}-warned.json", std::process::id()));
+    std::fs::write(&file, lines.join("\n")).unwrap();
+    let run = |json: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_seam-verify"))
+            .args(["chain", file.to_str().unwrap(), "--issuer", s(&c["issuer"])])
+            .args(json)
+            .output()
+            .unwrap()
+    };
+    let (text, report) = (run(&[]), run(&["--json"]));
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(
+        (text.status.code(), report.status.code()),
+        (Some(4), Some(4))
+    );
+    assert!(String::from_utf8_lossy(&text.stderr).contains("FLOW_REF_CONFLICT"));
+    let report: Value = serde_json::from_slice(&report.stdout).unwrap();
+    assert_eq!(
+        report["warnings"].as_array().map(Vec::len),
+        Some(1),
+        "{report}"
+    );
 }

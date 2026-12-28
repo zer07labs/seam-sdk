@@ -85,6 +85,15 @@ for (const c of CASES) {
   });
 }
 
+test("a bad signature comes before the spelling, and a short spelling alone is good", () => {
+  const c = CASES.find((x) => x.name === "record:one-key-two-spellings-two-people")!;
+  const [long, short] = c.entries;
+  const forged = { ...short, voter_verification: { ...short.voter_verification, signature: long.voter_verification.signature } };
+  const failure = (entries: any[]) => commitmentVotersFailure(entries, c.issuer, c.decision, { personReader: true });
+  assert.equal(failure([long, forged]), "BadSignature");
+  assert.equal(failure([short]), null);
+});
+
 for (const c of VOTES.votes as Row[]) {
   test(`shared example vote:${c.name}: what the vote is about is rebuilt`, () => {
     const k = c.content;

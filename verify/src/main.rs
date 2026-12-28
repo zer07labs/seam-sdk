@@ -446,7 +446,7 @@ fn cmd_chain(
             let entries_recomputed: usize =
                 all_reports.iter().map(|ir| ir.entries_recomputed).sum();
             if !uncovered.is_empty() && !allow_uncovered {
-                return unknown_event(&uncovered, json);
+                return unknown_event(&uncovered, &warnings, json);
             }
             // Without --issuer nothing is recomputed: the same events are named, and the answer stays 0.
             let unchecked = if issuers.is_empty() {
@@ -490,12 +490,7 @@ fn cmd_chain(
             } else {
                 String::new()
             };
-            let warnings_json = if warnings.is_empty() {
-                String::new()
-            } else {
-                let w: Vec<&str> = warnings.iter().map(String::as_str).collect();
-                format!(",\"warnings\":{}", q_arr(&w))
-            };
+            let warnings_json = warnings_json(&warnings);
             // Anchored-only key, so JSON stays byte-identical to before this flag existed whenever
             // `--expect-anchor` is absent.
             let truncation_extra = match &expect {
@@ -726,15 +721,19 @@ fn cmd_chain(
 /// The other exit-4 path: the chain holds and the issuer signed for it, but these events' content cannot be
 /// recomputed by this build. Reached only when no check found a fault, so it is neither a pass nor a sign
 /// that anything was altered.
-fn unknown_event(uncovered: &[&verify::Uncovered], json: bool) -> ExitCode {
+fn unknown_event(uncovered: &[&verify::Uncovered], warnings: &[String], json: bool) -> ExitCode {
     let msg = verify::uncovered_refusal(uncovered.iter().copied());
     if json {
         println!(
-            "{{\"verified\":false,\"verdict\":\"unknown\",\"uncovered\":{},\"error\":{}}}",
+            "{{\"verified\":false,\"verdict\":\"unknown\",\"uncovered\":{}{},\"error\":{}}}",
             uncovered_json(uncovered.iter().copied()),
+            warnings_json(warnings),
             q(&msg)
         );
     } else {
+        for w in warnings {
+            eprintln!("  WARNING           : {w}");
+        }
         eprintln!(
             "\nREFUSED (--issuer): not verified, unknown event\n\n{msg}\n  \
              (`chain --issuer <AID> --allow-uncovered` prints a diagnostic report of them; it still \
@@ -742,6 +741,15 @@ fn unknown_event(uncovered: &[&verify::Uncovered], json: bool) -> ExitCode {
         );
     }
     ExitCode::from(UNKNOWN_ITEM)
+}
+
+/// `,"warnings":[…]`, or nothing when there are none.
+fn warnings_json(warnings: &[String]) -> String {
+    if warnings.is_empty() {
+        return String::new();
+    }
+    let w: Vec<&str> = warnings.iter().map(String::as_str).collect();
+    format!(",\"warnings\":{}", q_arr(&w))
 }
 
 /// `[{"event_id":…,"tenant":…,"kind":…,"action":…|null}]`, every wire string escaped by `serde_json`.

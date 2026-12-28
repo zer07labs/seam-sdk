@@ -173,6 +173,33 @@ class SharedVotesTest {
               c.get("tenant"),
               c.get("session_id")));
     }
+    Map<String, Object> two =
+        rows(v.get("records")).stream()
+            .filter(c -> "one-key-two-spellings-two-people".equals(c.get("name")))
+            .findFirst()
+            .orElseThrow();
+    Map<String, Object> first = rows(two.get("entries")).get(0);
+    Map<String, Object> second = rows(two.get("entries")).get(1);
+    Map<String, Object> bad = new HashMap<>(map(second.get("voter_verification")));
+    bad.put("signature_hex", map(first.get("voter_verification")).get("signature_hex"));
+    var longForm = entry(first, map(first.get("voter_verification")));
+    var shortForm = entry(second, map(second.get("voter_verification")));
+    out.add(
+        check(
+            "a bad signature comes before the spelling",
+            "signature_does_not_verify",
+            List.of(longForm, entry(second, bad)),
+            two.get("issuer"),
+            two.get("tenant"),
+            two.get("session_id")));
+    out.add(
+        check(
+            "a short spelling alone",
+            "verifies",
+            List.of(shortForm),
+            two.get("issuer"),
+            two.get("tenant"),
+            two.get("session_id")));
     return out;
   }
 

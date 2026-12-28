@@ -166,6 +166,7 @@ func TestSharedVotes(t *testing.T) {
 		session := c.Content.DecisionID[strings.LastIndex(c.Content.DecisionID, ":")+1:]
 		check("person/"+c.Name, c.Because, []ExplanationEntry{e}, a.Issuer, VoterDecision{a.Tenant, session})
 	}
+	derived := false
 	for _, c := range v.Records {
 		var entries []ExplanationEntry
 		for _, e := range c.Entries {
@@ -178,6 +179,20 @@ func TestSharedVotes(t *testing.T) {
 				Confidence: e.Confidence, RationaleRef: e.RationaleRef, VoterVerification: vv,
 			})
 		}
-		check("record/"+c.Name, c.Because, entries, c.Issuer, VoterDecision{c.Tenant, c.SessionID})
+		d := VoterDecision{c.Tenant, c.SessionID}
+		check("record/"+c.Name, c.Because, entries, c.Issuer, d)
+		if c.Name == "one-key-two-spellings-two-people" {
+			derived = true
+			long, short := entries[0], entries[1]
+			vv := *short.VoterVerification
+			vv.Signature = long.VoterVerification.Signature
+			forged := short
+			forged.VoterVerification = &vv
+			check("a bad signature comes before the spelling", "signature_does_not_verify", []ExplanationEntry{long, forged}, c.Issuer, d)
+			check("a short spelling alone", "verifies", []ExplanationEntry{short}, c.Issuer, d)
+		}
+	}
+	if !derived {
+		t.Fatal("the file lost the record with two spellings")
 	}
 }

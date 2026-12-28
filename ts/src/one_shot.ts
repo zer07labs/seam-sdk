@@ -9,8 +9,9 @@ const VERDICTS = ["APPROVE", "REJECT", "ABSTAIN"];
 /** One vote before it is signed. */
 export type UnsignedVote = readonly [agent: string, value: string] | readonly [agent: string, value: string, reason: string];
 
-/** `votes` with the first vote for the verdict moved to the front; the others keep their order. Sign over
- * `result[0][1]` and send `result` as it is.
+/** `votes` with the first vote for the verdict moved to the front; the others keep their order. Each
+ * voter signs over `result[0][1]`; add each proof as the fourth element, `[agent, value, reason, proof]`, and
+ * send them in this order.
  *
  * The verdict is `APPROVE` when anyone approves, else `REJECT` when anyone rejects, else `ABSTAIN`. Whether the
  * policy then allows it (a split, an abstention) stays the runtime's answer: no order changes a `policy denied`.

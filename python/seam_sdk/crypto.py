@@ -665,6 +665,9 @@ def verify_tct(
     """
     # Any malformed/forged input must fail closed (return False), never raise.
     try:
+        # Read more than once below: an iterator would be empty the second time, and nothing would be checked.
+        if commitment.get("explanation") is not None:
+            commitment = {**commitment, "explanation": list(commitment["explanation"])}
         payload = _tct_envelope(issuer_aid, tct_jws, now_s)
         iat = payload["iat"]
         # Evidence grade (S-4 + P4): iat is the chained seal second and jti names the chained record.

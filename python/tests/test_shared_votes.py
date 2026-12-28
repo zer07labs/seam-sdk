@@ -88,6 +88,20 @@ def _cases() -> dict:
 CASES = _cases()
 
 
+def test_a_bad_signature_comes_before_the_spelling_and_a_short_spelling_alone_is_good():
+    _, (long, short), issuer, decision = CASES[
+        "record:one-key-two-spellings-two-people"
+    ]
+    vv = {**short["voter_verification"]}
+    vv["signature"] = long["voter_verification"]["signature"]
+    forged = {**short, "voter_verification": vv}
+    assert (
+        _commitment_voters_failure([long, forged], issuer, decision, True)
+        == "BadSignature"
+    )
+    assert _commitment_voters_failure([short], issuer, decision, True) is None
+
+
 @pytest.mark.parametrize("name", CASES)
 def test_every_example_gets_its_answer(name):
     because, entries, issuer, decision = CASES[name]

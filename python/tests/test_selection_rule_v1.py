@@ -329,3 +329,18 @@ def test_commitment_view_carries_the_selection_with_explicit_presence():
         ]
     )
     assert commitment_view(proposal)["explanation"][0]["kind"] == "proposal"
+
+
+def test_an_explanation_given_as_an_iterator_is_checked_like_a_list(monkeypatch):
+    """The vector's voter signatures are placeholders, so the voter check has to refuse them in either form."""
+    issuer = _issuer()
+    c = _selection_commitment()
+    c["selection"] = None
+    jws = _tct(issuer, _seam_commitment_digest(c))
+    entries = c["explanation"]
+    for form in (list, iter):
+        given = dict(c, explanation=form(entries))
+        assert verify_tct(issuer, jws, given, now_s=NOW) is False, form
+    monkeypatch.setattr(crypto, "verify_commitment_voters", lambda *a, **k: True)
+    given = dict(c, explanation=iter(entries))
+    assert verify_tct(issuer, jws, given, now_s=NOW) is True

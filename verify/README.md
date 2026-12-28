@@ -109,8 +109,8 @@ run, zero included, naming the kinds:
 ```
 
 Do not try to infer this from `links` minus `records recomputed`: that difference is already non-zero on
-a healthy stream, because `records recomputed` counts only `DECISION_SEALED`. Plain `chain` recomputes no
-entry digest at all. Under `--issuer`, `AUDIT_ENTRY`, `ERASURE_CERTIFICATE` and `CHAIN_HEAD_ATTESTATION`
+a healthy stream, because `records recomputed` counts only `DECISION_SEALED`. Plain `chain` gives no
+verdict on an entry digest. Under `--issuer`, `AUDIT_ENTRY`, `ERASURE_CERTIFICATE` and `CHAIN_HEAD_ATTESTATION`
 are recomputed and counted on their own line, `entries recomputed` (below). Under `--json` the same
 disclosure is `"unverified_content"` (a count) and `"unmodelled_kinds"` (the distinct names).
 
@@ -119,7 +119,7 @@ that cannot read a payload cannot vouch for it.
 
 `unverified content` is a claim about **kinds**, not actions. Without `--issuer`, an `AUDIT_ENTRY` whose
 `action` this build does not know still shows `unverified content: 0`: its kind is modelled, and plain
-`chain` recomputes no entry, whatever its action. The action-level claim, "every chained entry was
+`chain` gives no verdict on an entry, whatever its action (it names this one under `not checked`). The action-level claim, "every chained entry was
 recomputed", exists only under `--issuer`, where such an entry is counted under `uncovered` and refused.
 
 An unmodelled kind is **not** refused. What is refused is a different thing — a non-advisory event
@@ -141,7 +141,7 @@ duplicate) and reported as a warning, exit 0:
 
 Identical stamps warn nothing. A copy that differs in anything inside the identity,
 `stream_id` included, is still the hard `CHAIN VERIFICATION FAILED` (exit 2). Under `--json` the warnings
-are a `"warnings"` array, present only when non-empty. Treat a `flow_ref` as a label you were told, never
+are a `"warnings"` array, present only when non-empty. A run that ends in exit 4 reports them too. Treat a `flow_ref` as a label you were told, never
 as something this tool proved. (Checking `flow_ref.env` against the env a v6 Commitment seals needs the
 record's env, which the event stream does not carry: not checked yet.)
 

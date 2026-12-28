@@ -89,7 +89,7 @@ def test_a_p256_voter_enrols_votes_and_seals_a_record_that_verifies(tmp_path):
 
         client = SeamClient.connect(data)
         session, participants = sid("py-p256"), ["fraud-v3", "risk-v2"]
-        votes = order_one_call_votes([("risk-v2", "APPROVE"), ("fraud-v3", "APPROVE")])
+        votes = order_one_call_votes([("fraud-v3", "REJECT"), ("risk-v2", "APPROVE")])
         target = VoterPopTarget(
             issuer=client.issuer_aid(),
             tenant=DEMO_TENANT,
