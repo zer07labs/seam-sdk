@@ -134,6 +134,15 @@
           "conformance/v7/decision_ref_vectors.json"
         ]
       }
+    },
+    {
+      "name": "votes_vectors",
+      "sha256": "67bb7ad9fef2f3a1397613ff42ed033415bae70e17b2e280939c1791ee7d1adf",
+      "copies": {
+        "seam-sdk": [
+          "conformance/votes/vectors.json"
+        ]
+      }
     }
   ]
 }
