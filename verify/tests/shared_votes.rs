@@ -235,6 +235,24 @@ fn what_a_vote_is_about_is_rebuilt() {
     }
 }
 
+/// `seam-verify chain - --issuer`, with the events on stdin.
+fn chain(lines: &[String], issuer: &str, more: &[&str]) -> std::process::Output {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_seam-verify"))
+        .args(["chain", "-", "--issuer", issuer])
+        .args(more)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(lines.join("\n").as_bytes()).unwrap();
+    drop(stdin);
+    child.wait_with_output().unwrap()
+}
+
 /// `chain --issuer` over every stream: good is 0, bad is 2, and an event nobody here can check is 4, never
 /// a pass and never "altered".
 #[test]
@@ -242,20 +260,13 @@ fn every_stream_gets_its_answer() {
     let mut wrong = Vec::new();
     for c in load()["streams"].as_array().unwrap() {
         let name = s(&c["name"]);
-        let file = std::env::temp_dir().join(format!("shared-{}-{name}.json", std::process::id()));
         let lines: Vec<String> = c["events"]
             .as_array()
             .unwrap()
             .iter()
             .map(Value::to_string)
             .collect();
-        std::fs::write(&file, lines.join("\n")).unwrap();
-        let out = std::process::Command::new(env!("CARGO_BIN_EXE_seam-verify"))
-            .args(["chain", file.to_str().unwrap(), "--issuer", s(&c["issuer"])])
-            .arg("--json")
-            .output()
-            .unwrap();
-        std::fs::remove_file(&file).unwrap();
+        let out = chain(&lines, s(&c["issuer"]), &["--json"]);
         let (code, verified) = match s(&c["answer"]) {
             "good" => (0, true),
             "bad" => (2, false),
@@ -291,27 +302,33 @@ fn an_unknown_verdict_keeps_the_warnings() {
         .unwrap();
     let mut events = c["events"].as_array().unwrap().clone();
     let stamp = |rev: u64| json!({"flow_id": "loans", "rev": rev, "env": "live", "version": 0});
-    let mut copy = events[0].clone();
-    events[0]["flow_ref"] = stamp(1);
+    let audit = events
+        .iter()
+        .position(|e| e["kind"] == "AUDIT_ENTRY")
+        .unwrap();
+    let id = s(&events[audit]["event_id"]).to_owned() + "\n  forged line\u{1b}[2K";
+    events[audit]["event_id"] = json!(id);
+    let mut copy = events[audit].clone();
+    events[audit]["flow_ref"] = stamp(1);
     copy["flow_ref"] = stamp(2);
     events.push(copy);
     let lines: Vec<String> = events.iter().map(Value::to_string).collect();
-    let file = std::env::temp_dir().join(format!("shared-{}-warned.json", std::process::id()));
-    std::fs::write(&file, lines.join("\n")).unwrap();
-    let run = |json: &[&str]| {
-        std::process::Command::new(env!("CARGO_BIN_EXE_seam-verify"))
-            .args(["chain", file.to_str().unwrap(), "--issuer", s(&c["issuer"])])
-            .args(json)
-            .output()
-            .unwrap()
-    };
-    let (text, report) = (run(&[]), run(&["--json"]));
-    std::fs::remove_file(&file).unwrap();
+    let issuer = s(&c["issuer"]);
+    let (text, report) = (
+        chain(&lines, issuer, &[]),
+        chain(&lines, issuer, &["--json"]),
+    );
     assert_eq!(
         (text.status.code(), report.status.code()),
         (Some(4), Some(4))
     );
-    assert!(String::from_utf8_lossy(&text.stderr).contains("FLOW_REF_CONFLICT"));
+    let text = String::from_utf8_lossy(&text.stderr).into_owned();
+    assert!(text.contains("FLOW_REF_CONFLICT"), "{text}");
+    // What the stream says never starts a line of its own or drives the terminal.
+    assert!(
+        !text.contains("\n  forged line") && !text.contains('\u{1b}'),
+        "{text:?}"
+    );
     let report: Value = serde_json::from_slice(&report.stdout).unwrap();
     assert_eq!(
         report["warnings"].as_array().map(Vec::len),
