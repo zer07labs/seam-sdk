@@ -60,7 +60,7 @@ def test_root_carries_the_admission_freshness_sections():
 def test_root_names_its_own_signer_as_its_one_doc_key():
     # H1 (seam-runtime #2337 / #2335, 0.178.0): a root without cp_keys, or whose signer is not a live
     # `doc` key there, is refused, and the runtime then answers "namespace is not governed". The shape
-    # is the runtime's (seam_config_root::cp_keys): kid = hex(sha256(pub)[:8]), no not_after.
+    # is the runtime's (seam_config_root::cp_keys): kid = hex(sha256(pub)[:8]), not_after null.
     root = g.default_root()
     assert root["cp_keys"] == [
         {
@@ -68,6 +68,7 @@ def test_root_names_its_own_signer_as_its_one_doc_key():
             "alg": "ed25519",
             "use": "doc",
             "public_key_hex": "e72c28fe718e3a30afc47438da779d508d2dad5a265fafeb4f377e1d57fb098c",
+            "not_after": None,
         }
     ]
     assert root["cp_keys"][0]["public_key_hex"] == g._pub(g.ROOT_SEED)

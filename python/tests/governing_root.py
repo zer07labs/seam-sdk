@@ -24,6 +24,7 @@ them through ``...process.env``).
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import pathlib
@@ -49,7 +50,7 @@ CONFIG_STALENESS_MS = 900_000
 #: H1 (seam-runtime #2337 / #2335, 0.178.0): a root must carry ``cp_keys`` and its signer must be listed there as a
 #: live ``doc`` key, or the runtime refuses the root, installs no governance, and answers "namespace is not
 #: governed". Mirrors the runtime harness (``integration/src/config_docs.rs`` ``root_cp_keys``): ROOT_SEED's public
-#: half as the one current ``doc`` key, ``kid = hex(sha256(pub)[:8])``, no ``not_after``.
+#: half as the one current ``doc`` key, ``kid = hex(sha256(pub)[:8])``, ``not_after`` null (no end).
 
 DEMO_TENANT = "design-partner"
 DEMO_NAMESPACE = "design-partner/fraud"
@@ -135,10 +136,53 @@ def policy_entry(
     return {**definition, "policy_sha256": hashlib.sha256(_jcs(definition)).hexdigest()}
 
 
+#: Every rule a decision policy has, each saying "none" (seam_coord_macp ``rules_start_form``). The runtime
+#: wants every rule and every setting below written out; what is not limited says so.
 PERMISSIVE_RULES = {
-    "voting": {"algorithm": "none"},
-    "commitment": {"authority": "initiator_only", "require_vote_quorum": False},
+    "voting": {
+        "algorithm": "none",
+        "threshold": 0.5,
+        "quorum": {"type": "count", "value": 0},
+    },
+    "objection_handling": {
+        "critical_severity_vetoes": False,
+        "veto_threshold": 1,
+        "critical_objection_action": "deny",
+    },
+    "evaluation": {"required_before_voting": False, "minimum_confidence": 0},
+    "commitment": {
+        "authority": "initiator_only",
+        "designated_roles": [],
+        "require_vote_quorum": False,
+        "allow_decline_over_approval": False,
+    },
+    "x-com.zer07labs.seam": {"capture_dissent": False, "selection": None},
 }
+
+#: A namespace's settings, as the runtime's own ``write_out_tenant`` writes them: no quota, and the
+#: authorize and guard start values.
+NAMESPACE_SETTINGS = {
+    "quota": {
+        "max_messages": None,
+        "max_tokens": None,
+        "max_cost_micros": None,
+        "max_wall_ms": None,
+        "max_live_sessions": None,
+        "open_rate_limit": None,
+        "open_rate_window_secs": None,
+    },
+    "authorize": {
+        "on_suspicious": "transform",
+        "escalate_tools": [],
+        "emit_events": True,
+        "event_sample_rate": 1,
+        "max_input_bytes": 65536,
+    },
+    "guard": {"pan": "signal", "ssn": "signal", "custom": []},
+}
+
+#: The longest a session may live: the platform maximum, 8 days.
+MAX_SESSION_AGE_S = 8 * 24 * 60 * 60
 
 
 #: ``Agent(bytes([42] * 32)).aid`` — the identity SEAM_DEV_INSECURE auto-enrols. A literal so this module
@@ -177,6 +221,7 @@ def root_cp_keys() -> list[dict]:
             "alg": "ed25519",
             "use": "doc",
             "public_key_hex": pk.hex(),
+            "not_after": None,
         }
     ]
 
@@ -190,7 +235,14 @@ def default_root(**sections: Any) -> dict:
         "tenant": "default",
         "tenant_roster": {
             "schema_version": 1,
-            "tenants": [{"tenant_id": DEMO_TENANT, "signer_keys": [_pub(TENANT_SEED)]}],
+            "tenants": [
+                {
+                    "tenant_id": DEMO_TENANT,
+                    "signer_keys": [_pub(TENANT_SEED)],
+                    "suspended": False,
+                    "cell": None,
+                }
+            ],
         },
         "operator_keys": [
             {"alg": "ed25519", "public_key_hex": k} for k in OPERATOR_KEYS
@@ -215,8 +267,11 @@ def default_tenant_doc(**sections: Any) -> dict:
                 "namespace_id": DEMO_NAMESPACE,
                 "active_policy": DEMO_POLICY,
                 "policy_candidates": [],
+                **copy.deepcopy(NAMESPACE_SETTINGS),
             }
         ],
+        "feature_flags": {"v": 1, "flags": "none"},
+        "max_session_age": {"seconds": MAX_SESSION_AGE_S},
         "capability_registry": {
             "manifests": [manifest_entry(a) for a in agents],
             "pins": [
