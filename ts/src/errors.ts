@@ -47,6 +47,11 @@ export class SeamRpcError extends ConnectError {
     return typeof v === "object" && v !== null && this.prototype.isPrototypeOf(v);
   }
 
+  /** Set by `reportOutcome` on the error it throws: `true` when the reply was lost, so the report may have
+   * been recorded (send it again with the SAME `idempotencyKey`), `false` when the runtime refused it.
+   * `undefined` when nothing is stated: every other call, and a failure before the report was sent. */
+  declare mayHaveHappened?: boolean;
+
   /** Seam's error class — `ErrorInfo.reason` (domain `seam.zer07labs.com`) from
    * `grpc-status-details-bin` — or `undefined` when the server sent no such detail.
    *

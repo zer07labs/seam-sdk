@@ -817,6 +817,9 @@ jobs:
       # checked too.
       - name: no plan files or working logs in this public repository
         run: python -m pytest python/tests/test_no_plan_files.py -q
+      # The same: it needs only a checkout.
+      - name: no text or job adds a second package index
+        run: python -m pytest python/tests/test_one_package_index.py -q
 
   # The single check branch protection requires. Requiring the jobs directly does not work here:
   # `integration` is SKIPPED on every PR that cannot reach a live runtime, and a skipped required

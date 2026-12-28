@@ -6,8 +6,8 @@
 // a malformed value is refused BEFORE any RPC — an outcome report is permanent. The one runtime check
 // that needs the sealed record (`observedAt` within `[sealed_at, now + 300 s]`) stays server-side.
 
-import { Code } from "@connectrpc/connect";
-import { InvalidArgumentError } from "./errors.js";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { InvalidArgumentError, SeamRpcError, toSeamError } from "./errors.js";
 
 /** Enrolment accepts a `kind` (runtime 0.71.0+). seam-runtime `docs/specs/wire-features.md`. */
 export const WIRE_FEATURE_ENROLL_KIND = "enroll.kind";
@@ -104,4 +104,58 @@ export function checkOutcomeFields(f: {
   }
   if (f.observedAt !== undefined) out.observedAtMillis = observedAtMillis(f.observedAt);
   return out;
+}
+
+// The one refusal of `ReportOutcome` that is tried again: `FAILED_PRECONDITION` with this reason. The decision
+// is sealed and this runtime cannot read it yet; nothing was recorded. `NOT_FOUND` is a real miss.
+const NOT_YET_KNOWN_REASON = "RECORD_UNAVAILABLE";
+/** How long after the first such refusal another attempt may still start. */
+export const OUTCOME_NOT_YET_KNOWN_RETRY_MS = 5_000;
+
+// The statuses that say the runtime refused the report. Any other (a deadline, a dropped connection, an
+// internal error) can also follow a report that was recorded. So can `RESOURCE_EXHAUSTED` without a Seam reason:
+// Connect itself answers it for a reply that is too large to receive.
+const REFUSED: ReadonlySet<Code> = new Set([
+  Code.InvalidArgument,
+  Code.FailedPrecondition,
+  Code.PermissionDenied,
+  Code.Unauthenticated,
+  Code.NotFound,
+  Code.AlreadyExists,
+  Code.OutOfRange,
+  Code.Unimplemented,
+]);
+
+/** A typed copy of a `ConnectError`, to put the note on: a caller's own transport may throw plain ConnectErrors,
+ * and may keep the object. Anything else passes through. */
+function ownError(e: unknown): unknown {
+  if (!(e instanceof ConnectError)) return e;
+  const copy = new ConnectError(e.rawMessage, e.code, e.metadata, undefined, e.cause);
+  copy.details = e.details;
+  copy.stack = e.stack;
+  return toSeamError(copy);
+}
+
+/** @internal `send` for ONE `reportOutcome` call, a ticket refresh in between included: sends again while the
+ * decision is not known yet, and notes on every other error whether the report may have been recorded. */
+export function outcomeSender<A, T>(send: (a: A) => Promise<T>): (a: A) => Promise<T> {
+  let until: number | undefined;
+  let waits = 0;
+  return async (a) => {
+    for (;;) {
+      try {
+        return await send(a);
+      } catch (raw) {
+        const e = ownError(raw);
+        if (!(e instanceof SeamRpcError)) throw e;
+        e.mayHaveHappened = !REFUSED.has(e.code) && !(e.code === Code.ResourceExhausted && e.reason);
+        if (e.code !== Code.FailedPrecondition || e.reason !== NOT_YET_KNOWN_REASON) throw e;
+        const now = performance.now();
+        until ??= now + OUTCOME_NOT_YET_KNOWN_RETRY_MS;
+        const delay = Math.min(500, 50 * 2 ** waits++) * (0.5 + Math.random() / 2);
+        if (now + delay >= until) throw e;
+        await new Promise((done) => setTimeout(done, delay));
+      }
+    }
+  };
 }

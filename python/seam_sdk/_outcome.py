@@ -10,10 +10,16 @@ must never reach the wire. The one runtime check that needs the sealed record, `
 from __future__ import annotations
 
 import math
+import random
+import time
 import unicodedata
 import re
 from datetime import datetime, timezone
 from typing import Dict, Mapping, Optional, Tuple, Union
+
+import grpc
+
+from .errors import SeamRpcError
 
 # OI-R6 wire features (seam-runtime ``docs/specs/wire-features.md``). A name is never reused or renamed.
 WIRE_FEATURE_ENROLL_KIND = "enroll.kind"
@@ -38,6 +44,58 @@ _U64_MAX = (1 << 64) - 1
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 ObservedAt = Union[datetime, int]
+
+# The one refusal of ``ReportOutcome`` that is tried again: ``FAILED_PRECONDITION`` with this reason. The
+# decision is sealed and this runtime cannot read it yet (seamd ``record_lookup.rs``); nothing was recorded.
+# ``NOT_FOUND`` is a real miss.
+_NOT_YET_KNOWN_REASON = "RECORD_UNAVAILABLE"
+#: How long after the first such refusal another attempt may still start, in seconds.
+OUTCOME_NOT_YET_KNOWN_RETRY_S = 5.0
+_RETRY_BASE_S = 0.05
+_RETRY_MAX_S = 0.5
+
+# The statuses that say the runtime refused the report. Any other (a deadline, a dropped connection, an
+# internal error) can also follow a report that was recorded. So can ``RESOURCE_EXHAUSTED`` without a Seam
+# reason: gRPC itself answers it for a reply that is too large to receive.
+_REFUSED = frozenset(
+    {
+        grpc.StatusCode.INVALID_ARGUMENT,
+        grpc.StatusCode.FAILED_PRECONDITION,
+        grpc.StatusCode.PERMISSION_DENIED,
+        grpc.StatusCode.UNAUTHENTICATED,
+        grpc.StatusCode.NOT_FOUND,
+        grpc.StatusCode.ALREADY_EXISTS,
+        grpc.StatusCode.OUT_OF_RANGE,
+        grpc.StatusCode.UNIMPLEMENTED,
+    }
+)
+
+
+class OutcomeRetry:
+    """The attempts of ONE ``report_outcome`` call, a ticket refresh in between included."""
+
+    def __init__(self) -> None:
+        self._until: Optional[float] = None
+        self._waits = 0
+
+    def wait_after(self, exc: SeamRpcError) -> Optional[float]:
+        """Note on ``exc`` whether the report may have been recorded; the seconds to wait before the same
+        report is sent again, or ``None`` when ``exc`` must be raised."""
+        exc.may_have_happened = exc.code() not in _REFUSED and not (
+            exc.code() is grpc.StatusCode.RESOURCE_EXHAUSTED and exc.reason
+        )
+        if (
+            exc.code() is not grpc.StatusCode.FAILED_PRECONDITION
+            or exc.reason != _NOT_YET_KNOWN_REASON
+        ):
+            return None
+        now = time.monotonic()
+        if self._until is None:
+            self._until = now + OUTCOME_NOT_YET_KNOWN_RETRY_S
+        delay = min(_RETRY_MAX_S, _RETRY_BASE_S * 2**self._waits)
+        delay *= random.uniform(0.5, 1.0)
+        self._waits += 1
+        return delay if now + delay < self._until else None
 
 
 def _finite(name: str, v: object) -> float:

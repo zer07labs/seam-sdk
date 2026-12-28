@@ -65,7 +65,7 @@ import {
 import { type ChainHeadAttestation } from "../gen/seam/event/v1/seam_event_pb.js";
 import { tenantHeaderInterceptor } from "./tenant.js";
 import { type Clearance, checkClearance, withClearance } from "./clearance.js";
-import { type ObservedAt, checkOutcomeFields } from "./outcome.js";
+import { type ObservedAt, checkOutcomeFields, outcomeSender } from "./outcome.js";
 import {
   aidFromPubkey,
   buildPresentation,
@@ -165,7 +165,8 @@ const REPLAY_GUARDED: ReadonlySet<string> = new Set(
 //     so their worst case doubles.
 //
 // A caller that needs a hard overall bound must impose its own outer clock (the adapters' `Gate`
-// does exactly that). The SDK never retries beyond that single ticket refresh and the one
+// does exactly that). `reportOutcome` also sends a report again, for about 5 s, while its decision is not
+// known yet, on top of the bounds here. Otherwise the SDK never retries beyond that single ticket refresh and the one
 // `VERSION_DRAINED` reopen of `runDecision` / `openSession` (a re-admission, not a resend), and only `authorize`,
 // the credentialed reads, `reportOutcome` and the seven `submit*` steps take it — `openSession`,
 // `cancelSession` and `expireSession` make exactly one call (#275, D-WRITES-EXCLUDED). Adapters own
@@ -2431,7 +2432,13 @@ export class SeamClient {
    * `observedAt` is the source-event time, a `Date` or integer ms since the Unix epoch, and the runtime
    * refuses one earlier than the decision's seal or more than 300 s past its clock. Every check but that
    * last one runs here, before any network call (`InvalidArgumentError`). They are part of the outcome
-   * the key identifies: a replay of the key with a different value is refused. */
+   * the key identifies: a replay of the key with a different value is refused.
+   *
+   * Right after a decision the runtime can refuse the report because it cannot read the decision yet
+   * (`FAILED_PRECONDITION`, reason `RECORD_UNAVAILABLE`). Only that refusal is tried again, with the same key,
+   * for about 5 seconds; then it is thrown. So the call can last that long on top of `timeoutMs`, which bounds
+   * each attempt. A lost reply is not tried again: the error carries `mayHaveHappened = true`, and sending the
+   * same report with the same key is safe. */
   async reportOutcome(
     decisionId: string,
     correct: boolean,
@@ -2458,7 +2465,7 @@ export class SeamClient {
       "/seam.api.v1.SeamCoordination/ReportOutcome",
       "",
       opts,
-      (headers) => this.coord.reportOutcome(init, { ...call(opts), headers }),
+      outcomeSender((headers) => this.coord.reportOutcome(init, { ...call(opts), headers })),
       { schema: ReportOutcomeRequestSchema, init },
     );
     return resp.recorded;
