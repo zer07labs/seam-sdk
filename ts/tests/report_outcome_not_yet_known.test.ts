@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Code, ConnectError, type Transport } from "@connectrpc/connect";
-import { SeamClient, SeamRpcError } from "../src/index.js";
+import { Agent, DeadlineExceededError, OUTCOME_NOT_YET_KNOWN_RETRY_MS, SeamClient, SeamRpcError } from "../src/index.js";
 import { refusal } from "./session_unavailable.js";
 
 type Report = { decisionId: string; idempotencyKey: string };
@@ -155,4 +155,47 @@ test("a reply too large to receive may have happened", async () => {
   const rt = new Runtime();
   rt.refuseWith = refusal(Code.ResourceExhausted, undefined); // Connect's own error, without a Seam reason
   assert.equal((await rt.refused()).mayHaveHappened, true);
+});
+
+test("an error object that the caller's transport keeps is left as it was", async () => {
+  const kept = plain(Code.DeadlineExceeded);
+  kept.metadata.set("x-trace", "t1");
+  Object.freeze(kept);
+  const { client } = onPlainTransport([kept]);
+  await assert.rejects(client.reportOutcome("dec:t:s1", true, { idempotencyKey: "k" }), (e: unknown) => {
+    assert.ok(e instanceof DeadlineExceededError);
+    assert.equal(e.mayHaveHappened, true);
+    assert.deepEqual([e.rawMessage, e.metadata.get("x-trace"), e.stack], ["refused", "t1", kept.stack]);
+    return true;
+  });
+  assert.equal("mayHaveHappened" in kept, false);
+  assert.equal(kept instanceof SeamRpcError, false);
+});
+
+test("a ticket refresh does not start the time limit again", async (t) => {
+  const early = refusal(Code.FailedPrecondition, "RECORD_UNAVAILABLE");
+  const answers = [early, refusal(Code.Unauthenticated, "IDENTITY"), early];
+  let calls = 0;
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const client = SeamClient.connect("http://127.0.0.1:1", { agent: new Agent(new Uint8Array(32)) }); // never dialed
+  Object.assign(client as unknown as Record<string, unknown>, {
+    ticketFor: async () => new Uint8Array([1]),
+    refreshTicket: async () => {
+      now += OUTCOME_NOT_YET_KNOWN_RETRY_MS - 10;
+      return new Uint8Array([2]);
+    },
+    coord: {
+      reportOutcome: async () => {
+        const e = answers[calls++];
+        if (e) throw e;
+        return { recorded: true }; // a limit that started again would get here
+      },
+    },
+  });
+  await assert.rejects(
+    client.reportOutcome("dec:t:s1", true, { idempotencyKey: "k" }),
+    (e: unknown) => e instanceof SeamRpcError && e.reason === "RECORD_UNAVAILABLE",
+  );
+  assert.equal(calls, 3);
 });

@@ -19,13 +19,16 @@ REPO = pathlib.Path(__file__).parents[2]
 #: `index` tables, and Poetry's and PDM's sources. `--index-url` REPLACES the one index and is fine.
 SECOND_INDEX = re.compile(
     r"extra[-_]index"
-    r"|^(?!.*\bgit (?:apply|stash)\b).*--index(?![-\w])"
-    r"|^\s*index\s*=\s*\["
+    r"|--index(?![-\w])"
+    r"|\b(?:uv\.index|poetry\.source|pdm\.source)\s*=\s*\["
+    r"|^\s*(?:index|source)\s*=\s*\[\s*\{\s*[\w\"-]+\s*="
     r"|\bUV_INDEX(?!_URL)\b"
     r"|\[\[\s*(tool\.uv\.index|index|tool\.poetry\.source|tool\.pdm\.source)\s*\]\]"
     r"|\bpoetry\s+source\s+add\b",
     re.IGNORECASE,
 )
+#: Git has an `--index` option of its own.
+GIT_COMMAND = re.compile(r"\bgit (?:apply|stash)\b[^&|;]*")
 #: This file names what it refuses.
 THIS = "python/tests/test_one_package_index.py"
 #: The test that proves the release smoke ignores such a setting; only its line for the local server is let through.
@@ -51,7 +54,7 @@ def second_indexes(repo: pathlib.Path) -> list[str]:
         for number, line in enumerate(text.splitlines(), 1):
             if name == SMOKE_TEST[0] and SMOKE_TEST[1] in line:
                 continue
-            if SECOND_INDEX.search(line):
+            if SECOND_INDEX.search(GIT_COMMAND.sub("", line)):
                 found.append(f"{name}:{number}")
     return found
 
@@ -87,6 +90,12 @@ def test_this_repository_adds_no_second_package_index() -> None:
         ("UV_INDEX_URL=https://example.invalid/simple", False),
         ("git update-index --index-info", False),
         ("git apply --index change.patch", False),
+        ("git apply x && uv add y --index https://example.invalid/simple", True),
+        ('tool.uv.index = [{ url = "https://example.invalid/simple" }]', True),
+        ('source = [{ name = "x", url = "https://example.invalid/simple" }]', True),
+        ("tool.uv.index = [", True),
+        ("index = [1, 2]", False),
+        ('index = [{"a": 1}]', False),
         ("Never give pip both indexes at once: it treats them as one pool.", False),
     ],
 )

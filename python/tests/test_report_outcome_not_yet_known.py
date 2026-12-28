@@ -14,6 +14,7 @@ import asyncio
 import threading
 import time
 from concurrent import futures
+from types import SimpleNamespace
 
 import grpc
 import pytest
@@ -42,6 +43,7 @@ class _Runtime(rpc.SeamCoordinationServicer):
         self.lose_reply = False
         self.reject_ticket: bytes | None = None
         self.requests: list[bytes] = []
+        self.tickets: list[bytes | None] = []
         self.recorded: dict[str, bytes] = {}
         self.release = threading.Event()
 
@@ -55,8 +57,9 @@ class _Runtime(rpc.SeamCoordinationServicer):
     def ReportOutcome(self, request, context):
         raw = request.SerializeToString(deterministic=True)
         self.requests.append(raw)
-        sent = dict(context.invocation_metadata())
-        if self.reject_ticket and sent["x-seam-ticket-bin"] == self.reject_ticket:
+        ticket = dict(context.invocation_metadata()).get("x-seam-ticket-bin")
+        self.tickets.append(ticket)
+        if self.reject_ticket and ticket == self.reject_ticket:
             if len(self.requests) > 1:
                 self._refuse(context, grpc.StatusCode.UNAUTHENTICATED, "IDENTITY")
         if self.refuse_with:
@@ -225,6 +228,37 @@ def test_a_reply_too_large_to_receive_may_have_happened(runtime, kind):
     assert lost.value.may_have_happened is True
 
 
+def _report_as_agent(cls, runtime, monkeypatch, on_refresh=lambda: None) -> bool:
+    """One report by a bound agent whose ticket is ``old``, and ``new`` after the refresh."""
+
+    def refresh(*a):
+        on_refresh()
+        return b"new"
+
+    async def aio_old(*a):
+        return b"old"
+
+    async def aio_refresh(*a):
+        return refresh()
+
+    is_sync = cls is SeamClient
+    monkeypatch.setattr(cls, "_ticket_for", (lambda *a: b"old") if is_sync else aio_old)
+    monkeypatch.setattr(cls, "_refresh_ticket", refresh if is_sync else aio_refresh)
+
+    async def aio():
+        async with grpc.aio.insecure_channel(runtime.target) as channel:
+            return await cls(channel, agent=Agent(bytes(32))).report_outcome(
+                DECISION, True, idempotency_key="review-77"
+            )
+
+    if not is_sync:
+        return asyncio.run(aio())
+    with grpc.insecure_channel(runtime.target) as channel:
+        return cls(channel, agent=Agent(bytes(32))).report_outcome(
+            DECISION, True, idempotency_key="review-77"
+        )
+
+
 @pytest.mark.parametrize("cls", [SeamClient, AioSeamClient])
 def test_a_ticket_refresh_between_the_attempts_keeps_the_report(
     runtime, cls, monkeypatch
@@ -232,33 +266,25 @@ def test_a_ticket_refresh_between_the_attempts_keeps_the_report(
     """Not known yet, then a rejected ticket, then not known yet again, then recorded."""
     runtime.reject_ticket = b"old"
     runtime.visible_from = 4
-    if cls is SeamClient:
-        monkeypatch.setattr(cls, "_ticket_for", lambda *a: b"old")
-        monkeypatch.setattr(cls, "_refresh_ticket", lambda *a: b"new")
-    else:
-
-        async def old(*a):
-            return b"old"
-
-        async def new(*a):
-            return b"new"
-
-        monkeypatch.setattr(cls, "_ticket_for", old)
-        monkeypatch.setattr(cls, "_refresh_ticket", new)
-
-    def sync():
-        with grpc.insecure_channel(runtime.target) as channel:
-            return SeamClient(channel, agent=Agent(bytes(32))).report_outcome(
-                DECISION, True, idempotency_key="review-77"
-            )
-
-    async def aio():
-        async with grpc.aio.insecure_channel(runtime.target) as channel:
-            return await AioSeamClient(channel, agent=Agent(bytes(32))).report_outcome(
-                DECISION, True, idempotency_key="review-77"
-            )
-
-    assert (sync() if cls is SeamClient else asyncio.run(aio())) is True
-    assert len(runtime.requests) == 4
+    assert _report_as_agent(cls, runtime, monkeypatch) is True
+    assert runtime.tickets == [b"old", b"old", b"new", b"new"]
     assert len(set(runtime.requests)) == 1
     assert list(runtime.recorded) == ["review-77"]
+
+
+@pytest.mark.parametrize("cls", [SeamClient, AioSeamClient])
+def test_a_ticket_refresh_does_not_start_the_time_limit_again(
+    runtime, cls, monkeypatch
+):
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(_outcome, "time", SimpleNamespace(monotonic=lambda: clock.now))
+
+    def slow_refresh() -> None:
+        clock.now += _outcome.OUTCOME_NOT_YET_KNOWN_RETRY_S - 0.01
+
+    runtime.reject_ticket = b"old"
+    runtime.visible_from = 6  # a limit that started again would get there
+    with pytest.raises(FailedPreconditionError):
+        _report_as_agent(cls, runtime, monkeypatch, slow_refresh)
+    assert runtime.tickets == [b"old", b"old", b"new"]
+    assert runtime.recorded == {}

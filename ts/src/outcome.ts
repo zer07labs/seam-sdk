@@ -6,7 +6,7 @@
 // a malformed value is refused BEFORE any RPC — an outcome report is permanent. The one runtime check
 // that needs the sealed record (`observedAt` within `[sealed_at, now + 300 s]`) stays server-side.
 
-import { Code } from "@connectrpc/connect";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { InvalidArgumentError, SeamRpcError, toSeamError } from "./errors.js";
 
 /** Enrolment accepts a `kind` (runtime 0.71.0+). seam-runtime `docs/specs/wire-features.md`. */
@@ -126,6 +126,16 @@ const REFUSED: ReadonlySet<Code> = new Set([
   Code.Unimplemented,
 ]);
 
+/** A typed copy of a `ConnectError`, to put the note on: a caller's own transport may throw plain ConnectErrors,
+ * and may keep the object. Anything else passes through. */
+function ownError(e: unknown): unknown {
+  if (!(e instanceof ConnectError)) return e;
+  const copy = new ConnectError(e.rawMessage, e.code, e.metadata, undefined, e.cause);
+  copy.details = e.details;
+  copy.stack = e.stack;
+  return toSeamError(copy);
+}
+
 /** @internal `send` for ONE `reportOutcome` call, a ticket refresh in between included: sends again while the
  * decision is not known yet, and notes on every other error whether the report may have been recorded. */
 export function outcomeSender<A, T>(send: (a: A) => Promise<T>): (a: A) => Promise<T> {
@@ -136,7 +146,7 @@ export function outcomeSender<A, T>(send: (a: A) => Promise<T>): (a: A) => Promi
       try {
         return await send(a);
       } catch (raw) {
-        const e = toSeamError(raw); // a caller's own transport throws plain ConnectErrors
+        const e = ownError(raw);
         if (!(e instanceof SeamRpcError)) throw e;
         e.mayHaveHappened = !REFUSED.has(e.code) && !(e.code === Code.ResourceExhausted && e.reason);
         if (e.code !== Code.FailedPrecondition || e.reason !== NOT_YET_KNOWN_REASON) throw e;
