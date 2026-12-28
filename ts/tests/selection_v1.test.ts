@@ -234,6 +234,12 @@ for (const [at, untagged] of [
   });
 }
 
+test("an untagged key alone still verifies", () => {
+  const entries = structuredClone(VERIFIED.entries) as any[];
+  entries[4].voter_verification.principal = "aid:pubkey:bob-test-key";
+  assert.equal(verifySelection(VERIFIED.block, entries, VERIFIED.action).result, "verified");
+});
+
 // ── end to end through verifyTct ─────────────────────────────────────────────────────────────────────
 // The vector's voter signatures are placeholders, and an ESM module cannot have its internal
 // `verifyCommitmentVoters` stubbed, so the verified case's votes are re-signed here with real per-participant

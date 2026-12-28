@@ -156,6 +156,14 @@ func TestSelectionOneKeyInTwoSpellingsIsOneVoter(t *testing.T) {
 				t.Fatalf("%s: %q at %d, want %q at %d", untagged, got.Result, got.At, SelectionPrincipalNotOneToOne, at)
 			}
 		}
+		// An untagged key alone still verifies.
+		entries := selEntries(t, c.Entries)
+		vv := *entries[4].VoterVerification
+		vv.Principal = "aid:pubkey:bob-test-key"
+		entries[4].VoterVerification = &vv
+		if got := VerifySelection(c.Block.block(t), entries, c.Action); got.Result != SelectionVerified {
+			t.Fatalf("an untagged key alone: %q at %d", got.Result, got.At)
+		}
 		return
 	}
 	t.Fatal("no verified case")

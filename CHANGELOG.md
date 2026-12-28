@@ -18,13 +18,12 @@ than trusting a summary here.
 
 ### Changed — one key is one voter, in every reader
 
-- **Votes signed with a P-256 key verify.** The vote checks in Python, TypeScript, Go, Java, Kotlin and `seam-verify`
-  read only Ed25519 and answered `BadSignature` for a good P-256 vote. They now share the check a person's decision
-  already had: the voter id chooses the algorithm, a high `S` is refused, and the id must decode strictly.
+- **Votes signed with a P-256 key verify** in Python, TypeScript, Go, Java, Kotlin and `seam-verify`, by the check that
+  a person's decision has: the voter id chooses the algorithm, a high `S` is refused, and the id must decode strictly.
 - **One key counts for one participant, in one spelling.** `aid:pubkey:<id>` and `aid:pubkey:ed25519:<id>` name the same
   key. A record that holds one key in both spellings is refused as `KeyInTwoSpellings`, one key signing for two
-  participants as `KeyOfTwoParticipants`. Before, both passed. One participant may still sign several entries with one
-  key. Selection step 9 (`selection_principal_not_one_to_one`) compares keys too.
+  participants as `KeyOfTwoParticipants`. One participant may sign several entries with one key, and a record that uses
+  only the short spelling verifies. Selection step 9 (`selection_principal_not_one_to_one`) follows the same rule.
 - **`verify_enroll_pop` / `verifyEnrollPop`** (Python, TypeScript) accept a P-256 proof and refuse the untagged
   `aid:pubkey:<id>`: a key is enrolled in its full form only.
 - **`seam-verify chain --issuer` exits 4, not 2, over an event whose content it cannot recompute** when nothing else is

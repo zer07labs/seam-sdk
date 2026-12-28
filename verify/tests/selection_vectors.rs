@@ -268,6 +268,10 @@ fn one_key_in_two_spellings_is_one_voter() {
         );
         assert_eq!(got.at(), Some(at), "{untagged}");
     }
+    // An untagged key alone still verifies.
+    let mut e = entries(&c["entries"]);
+    e[4].voter_verification.as_mut().unwrap().principal = "aid:pubkey:bob-test-key".into();
+    assert!(verify_selection(&block(&c["block"]), &e, &s(c, "action")).is_ok());
 }
 
 #[test]

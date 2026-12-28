@@ -147,6 +147,13 @@ def test_one_key_in_two_spellings_is_one_voter(at, untagged):
     assert (got.result, got.at) == ("selection_principal_not_one_to_one", at)
 
 
+def test_an_untagged_key_alone_still_verifies():
+    entries = copy.deepcopy(VERIFIED["entries"])
+    entries[4]["voter_verification"]["principal"] = "aid:pubkey:bob-test-key"
+    got = verify_selection(VERIFIED["block"], entries, VERIFIED["action"])
+    assert got.result == "verified"
+
+
 # ── binding into the commitment digest (§4.4) ────────────────────────────────────────────────────────
 
 

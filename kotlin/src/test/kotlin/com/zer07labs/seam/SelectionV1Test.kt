@@ -211,6 +211,15 @@ class SelectionV1Test {
         }
     }
 
+    @Test
+    fun `an untagged key alone still verifies`() {
+        val k = (vector["sealed_cases"] as List<Map<String, Any?>>).first { it["name"] == "verified" }
+        val changed = entries(k["entries"]).mapIndexed { i, e ->
+            if (i == 4) e.copy(voterVerification = e.voterVerification!!.copy(principal = "aid:pubkey:bob-test-key")) else e
+        }
+        assertEquals("verified", SeamCrypto.verifySelection(block(k["block"] as Map<String, Any?>), changed, k["action"] as String).result)
+    }
+
     // ── end to end through verifyTct ──────────────────────────────────────────────────────────────
 
     private val seed = ByteArray(32) { it.toByte() }
