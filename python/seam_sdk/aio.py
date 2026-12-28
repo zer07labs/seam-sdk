@@ -71,7 +71,7 @@ from .errors import (
     is_version_drained,
     map_rpc_error,
 )
-from ._outcome import LabelClassArg, ObservedAt
+from ._outcome import LabelClassArg, ObservedAt, OutcomeRetry
 from ._requester import requester_pb
 from ._transport import channel_credentials
 from .resend import ResendWhenFull, _Deadline, _wait_before_next
@@ -1252,7 +1252,8 @@ class SeamClient:
         ``reward`` / ``metrics`` / ``observed_at`` (send them only while
         :meth:`server_wire_features` advertises them), and for the label fields ``label`` /
         ``label_class`` / ``source_event_id`` / ``decision_context`` (refused
-        ``GATE_LIFECYCLE_NOT_BUILT`` by a runtime that does not take them; same checks here)."""
+        ``GATE_LIFECYCLE_NOT_BUILT`` by a runtime that does not take them; same checks here). A decision that
+        is not known yet is waited for, and a lost reply is noted, as there."""
         req = pb.ReportOutcomeRequest(
             decision_id=decision_id,
             correct=correct,
@@ -1263,13 +1264,27 @@ class SeamClient:
         if verified_by is not None:
             req.verified_by = verified_by
         # Refresh-once over the SAME ``req`` (#275) — see the sync twin.
+        retry = OutcomeRetry()
+
+        async def send(md):
+            while True:
+                try:
+                    return await self._coord.ReportOutcome(
+                        req, timeout=timeout, metadata=md
+                    )
+                except SeamRpcError as e:
+                    delay = retry.wait_after(e)
+                    if delay is None:
+                        raise
+                await asyncio.sleep(delay)
+
         return (
             await self._credentialed_call(
                 credential,
                 "/seam.api.v1.SeamCoordination/ReportOutcome",
                 "",
                 req,
-                lambda md: self._coord.ReportOutcome(req, timeout=timeout, metadata=md),
+                send,
                 timeout=timeout,
             )
         ).recorded

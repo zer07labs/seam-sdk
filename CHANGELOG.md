@@ -16,6 +16,15 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Changed — `report_outcome` / `reportOutcome` waits for a decision the runtime cannot read yet
+
+- Right after a decision the runtime can refuse its outcome with `FAILED_PRECONDITION`, reason `RECORD_UNAVAILABLE`.
+  Python and TypeScript now send the same report again, with the same idempotency key, for about 5 seconds. A call can
+  therefore last that long on top of `timeout`, which still bounds each attempt. No other refusal is tried again.
+- The error raised says whether the report may have been recorded: `may_have_happened` (Python) and `mayHaveHappened`
+  (TypeScript) are true when the reply was lost, and false when the runtime refused the report. A lost reply is not
+  tried again; sending the same report with the same key is safe.
+
 ## 0.242.4 — 2026-12-23
 
 ### Added — all six SDKs read v8 sealed records

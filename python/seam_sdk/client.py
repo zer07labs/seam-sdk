@@ -54,6 +54,7 @@ from .errors import (  # noqa: F401  (SeamError re-exported)
 from ._outcome import (
     LabelClassArg,
     ObservedAt,
+    OutcomeRetry,
     check_label_fields,
     check_outcome_fields,
 )
@@ -235,7 +236,8 @@ def _reopen_once_on_drain(attempt: Callable[[], _T]) -> _T:
 # refresh, which is a contract change for every existing caller in exchange for a bound the one
 # consumer that needs it already imposes. Recorded in ASSUMPTIONS.md.
 #
-# The SDK never retries beyond that single ticket refresh, and only ``authorize``, the credentialed
+# ``report_outcome`` also sends a report again, for about 5 s, while its decision is not known yet.
+# Otherwise the SDK never retries beyond that single ticket refresh, and only ``authorize``, the credentialed
 # reads, ``report_outcome`` and the seven ``submit_*`` steps take it (the same SIX-call bound) —
 # ``open_session``, ``cancel_session`` and ``expire_session`` make exactly one call (#275,
 # D-WRITES-EXCLUDED). Adapters own every other retry (opt-in: ``with_session_retry``). A deadline breach surfaces as
@@ -1639,7 +1641,13 @@ class SeamClient:
         request message; this is what makes the verb callable on a header-denied plane. With a
         credential (explicit or the bound agent), an ``UNAUTHENTICATED`` refreshes the ticket once and
         re-signs and resends the SAME request once (#275) — safe because the key above makes a resend
-        of a report that already landed a no-op. A second rejection raises ``UnauthenticatedError``."""
+        of a report that already landed a no-op. A second rejection raises ``UnauthenticatedError``.
+
+        **A decision that is not known yet.** Right after a decision the runtime can refuse the report because
+        it cannot read the decision yet (``FAILED_PRECONDITION``, reason ``RECORD_UNAVAILABLE``). Only that
+        refusal is tried again, with the same key, for about 5 seconds; then it is raised. So the call can last
+        that long on top of ``timeout``, which bounds each attempt. A lost reply is not tried again: the error
+        carries ``may_have_happened = True``, and sending the same report with the same key is safe."""
         req = pb.ReportOutcomeRequest(
             decision_id=decision_id,
             correct=correct,
@@ -1652,12 +1660,24 @@ class SeamClient:
         # Refresh-once (#275): ReportOutcome is idempotent on its signed ``idempotency_key`` and exempt
         # from the runtime's write replay guard, so the resend re-signs the SAME ``req`` — if the
         # first attempt had landed, the resend is a no-op returning the original response.
+        retry = OutcomeRetry()
+
+        def send(md):
+            while True:
+                try:
+                    return self._coord.ReportOutcome(req, timeout=timeout, metadata=md)
+                except SeamRpcError as e:
+                    delay = retry.wait_after(e)
+                    if delay is None:
+                        raise
+                time.sleep(delay)
+
         return self._credentialed_call(
             credential,
             "/seam.api.v1.SeamCoordination/ReportOutcome",
             "",
             req,
-            lambda md: self._coord.ReportOutcome(req, timeout=timeout, metadata=md),
+            send,
             timeout=timeout,
         ).recorded
 

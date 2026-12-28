@@ -188,6 +188,11 @@ class SeamRpcError(SeamError, grpc.RpcError):
     (e.g. :class:`PermissionDeniedError`); the raw ``except grpc.RpcError`` still works too.
     """
 
+    #: Set by ``report_outcome`` on the error it raises: ``True`` when the reply was lost, so the report may
+    #: have been recorded (send it again with the SAME ``idempotency_key``), ``False`` when the runtime refused
+    #: it. ``None`` when nothing is stated: every other call, and a failure before the report was sent.
+    may_have_happened: bool | None = None
+
     def __init__(self, code: grpc.StatusCode, details: str, trailing_metadata=None):
         self._code = code
         self._details = details
@@ -203,7 +208,10 @@ class SeamRpcError(SeamError, grpc.RpcError):
         # The third element is normalized to builtins by __init__, so widening this tuple did not
         # widen what pickle has to be able to reach. An OLD two-element pickle still loads, because
         # the third parameter has a default.
-        return (type(self), (self._code, self._details, self._trailing_metadata))
+        args = (self._code, self._details, self._trailing_metadata)
+        if self.may_have_happened is None:
+            return (type(self), args)
+        return (type(self), args, {"may_have_happened": self.may_have_happened})
 
     def code(self) -> grpc.StatusCode:
         return self._code
