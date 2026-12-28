@@ -55,7 +55,8 @@ _RETRY_BASE_S = 0.05
 _RETRY_MAX_S = 0.5
 
 # The statuses that say the runtime refused the report. Any other (a deadline, a dropped connection, an
-# internal error) can also follow a report that was recorded.
+# internal error) can also follow a report that was recorded. So can ``RESOURCE_EXHAUSTED`` without a Seam
+# reason: gRPC itself answers it for a reply that is too large to receive.
 _REFUSED = frozenset(
     {
         grpc.StatusCode.INVALID_ARGUMENT,
@@ -64,7 +65,6 @@ _REFUSED = frozenset(
         grpc.StatusCode.UNAUTHENTICATED,
         grpc.StatusCode.NOT_FOUND,
         grpc.StatusCode.ALREADY_EXISTS,
-        grpc.StatusCode.RESOURCE_EXHAUSTED,
         grpc.StatusCode.OUT_OF_RANGE,
         grpc.StatusCode.UNIMPLEMENTED,
     }
@@ -81,7 +81,9 @@ class OutcomeRetry:
     def wait_after(self, exc: SeamRpcError) -> Optional[float]:
         """Note on ``exc`` whether the report may have been recorded; the seconds to wait before the same
         report is sent again, or ``None`` when ``exc`` must be raised."""
-        exc.may_have_happened = exc.code() not in _REFUSED
+        exc.may_have_happened = exc.code() not in _REFUSED and not (
+            exc.code() is grpc.StatusCode.RESOURCE_EXHAUSTED and exc.reason
+        )
         if (
             exc.code() is not grpc.StatusCode.FAILED_PRECONDITION
             or exc.reason != _NOT_YET_KNOWN_REASON

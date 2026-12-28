@@ -18,13 +18,14 @@ from concurrent import futures
 import grpc
 import pytest
 
-from seam_sdk import SeamClient, _outcome
+from seam_sdk import Agent, SeamClient, _outcome
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 from seam_sdk._gen.seam.api.v1 import seam_pb2_grpc as rpc
 from seam_sdk.aio import SeamClient as AioSeamClient
 from seam_sdk.errors import (
     DeadlineExceededError,
     FailedPreconditionError,
+    ResourceExhaustedError,
     SeamRpcError,
 )
 from test_error_details import KEY, error_info, status
@@ -39,6 +40,7 @@ class _Runtime(rpc.SeamCoordinationServicer):
         self.visible_from = 1
         self.refuse_with: tuple[grpc.StatusCode, str] | None = None
         self.lose_reply = False
+        self.reject_ticket: bytes | None = None
         self.requests: list[bytes] = []
         self.recorded: dict[str, bytes] = {}
         self.release = threading.Event()
@@ -53,6 +55,10 @@ class _Runtime(rpc.SeamCoordinationServicer):
     def ReportOutcome(self, request, context):
         raw = request.SerializeToString(deterministic=True)
         self.requests.append(raw)
+        sent = dict(context.invocation_metadata())
+        if self.reject_ticket and sent["x-seam-ticket-bin"] == self.reject_ticket:
+            if len(self.requests) > 1:
+                self._refuse(context, grpc.StatusCode.UNAUTHENTICATED, "IDENTITY")
         if self.refuse_with:
             self._refuse(context, *self.refuse_with)
         if request.decision_id != DECISION:
@@ -194,3 +200,65 @@ def test_the_note_survives_pickling_and_is_absent_elsewhere():
     error.may_have_happened = True
     again = pickle.loads(pickle.dumps(error))
     assert (again.may_have_happened, again.details()) == (True, "late")
+
+
+@pytest.mark.parametrize("kind", ["sync", "aio"])
+def test_a_reply_too_large_to_receive_may_have_happened(runtime, kind):
+    """gRPC itself answers ``RESOURCE_EXHAUSTED`` here, after the runtime recorded the report."""
+    options = [("grpc.max_receive_message_length", 1)]
+
+    async def aio():
+        async with grpc.aio.insecure_channel(runtime.target, options) as channel:
+            await AioSeamClient(channel).report_outcome(
+                DECISION, True, idempotency_key="review-77"
+            )
+
+    with pytest.raises(ResourceExhaustedError) as lost:
+        if kind == "aio":
+            asyncio.run(aio())
+        else:
+            with grpc.insecure_channel(runtime.target, options) as channel:
+                SeamClient(channel).report_outcome(
+                    DECISION, True, idempotency_key="review-77"
+                )
+    assert list(runtime.recorded) == ["review-77"]
+    assert lost.value.may_have_happened is True
+
+
+@pytest.mark.parametrize("cls", [SeamClient, AioSeamClient])
+def test_a_ticket_refresh_between_the_attempts_keeps_the_report(
+    runtime, cls, monkeypatch
+):
+    """Not known yet, then a rejected ticket, then not known yet again, then recorded."""
+    runtime.reject_ticket = b"old"
+    runtime.visible_from = 4
+    if cls is SeamClient:
+        monkeypatch.setattr(cls, "_ticket_for", lambda *a: b"old")
+        monkeypatch.setattr(cls, "_refresh_ticket", lambda *a: b"new")
+    else:
+
+        async def old(*a):
+            return b"old"
+
+        async def new(*a):
+            return b"new"
+
+        monkeypatch.setattr(cls, "_ticket_for", old)
+        monkeypatch.setattr(cls, "_refresh_ticket", new)
+
+    def sync():
+        with grpc.insecure_channel(runtime.target) as channel:
+            return SeamClient(channel, agent=Agent(bytes(32))).report_outcome(
+                DECISION, True, idempotency_key="review-77"
+            )
+
+    async def aio():
+        async with grpc.aio.insecure_channel(runtime.target) as channel:
+            return await AioSeamClient(channel, agent=Agent(bytes(32))).report_outcome(
+                DECISION, True, idempotency_key="review-77"
+            )
+
+    assert (sync() if cls is SeamClient else asyncio.run(aio())) is True
+    assert len(runtime.requests) == 4
+    assert len(set(runtime.requests)) == 1
+    assert list(runtime.recorded) == ["review-77"]

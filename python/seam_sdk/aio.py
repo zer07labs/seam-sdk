@@ -2,7 +2,8 @@
 
 Every public method mirrors the sync client's signature plus ``timeout`` (propagated as the gRPC
 deadline; the SDK never retries beyond a single ticket refresh, taken by ``authorize``, the credentialed
-reads, ``report_outcome`` and the seven ``submit_*`` steps — #275, see ``client.DEFAULT_TIMEOUT_S``). The advisory-ticket
+reads, ``report_outcome`` and the seven ``submit_*`` steps — #275, see ``client.DEFAULT_TIMEOUT_S``; ``report_outcome`` also waits for a decision
+that is not known yet). The advisory-ticket
 lifecycle shares the sync client's transport-agnostic core (:mod:`seam_sdk._authorize`), guarded here
 by an ``asyncio.Lock`` — cancellation mid-``authorize`` can never corrupt the cache, because cache
 mutations are synchronous and happen only after their RPC await has fully returned.

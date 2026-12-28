@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Code } from "@connectrpc/connect";
+import { Code, ConnectError, type Transport } from "@connectrpc/connect";
 import { SeamClient, SeamRpcError } from "../src/index.js";
 import { refusal } from "./session_unavailable.js";
 
@@ -107,6 +107,7 @@ test("a lost reply is noted, and the same report again records nothing new", asy
   rt.loseReply = true;
   assert.equal((await rt.refused()).mayHaveHappened, true);
   assert.equal(rt.requests.length, 1);
+  assert.deepEqual([...rt.recorded.keys()], ["review-77"], "it did happen");
   rt.loseReply = false;
   assert.equal(await rt.report(), true);
   assert.deepEqual([...rt.recorded.keys()], ["review-77"]);
@@ -116,4 +117,42 @@ test("nothing is noted on an error of another call", () => {
   const e = refusal(Code.DeadlineExceeded, undefined);
   assert.ok(e instanceof SeamRpcError);
   assert.equal("mayHaveHappened" in e, false);
+});
+
+/** A client over a caller's own transport, which throws plain ConnectErrors. */
+function onPlainTransport(errors: ConnectError[]): { client: SeamClient; calls: () => number } {
+  let calls = 0;
+  const transport = {
+    async unary(method: { parent: unknown }) {
+      const e = errors[calls++];
+      if (e) throw e;
+      return { stream: false, service: method.parent, method, header: new Headers(), trailer: new Headers(), message: { recorded: true } };
+    },
+  } as unknown as Transport;
+  return { client: new SeamClient(transport), calls: () => calls };
+}
+const plain = (code: Code, reason?: string) => {
+  const e = new ConnectError("refused", code);
+  e.details = (refusal(code, reason) as ConnectError).details;
+  return e;
+};
+
+test("a caller's own transport gets the retry and the note too", async () => {
+  const early = onPlainTransport([plain(Code.FailedPrecondition, "RECORD_UNAVAILABLE")]);
+  assert.equal(await early.client.reportOutcome("dec:t:s1", true, { idempotencyKey: "k" }), true);
+  assert.equal(early.calls(), 2);
+
+  const lost = onPlainTransport([plain(Code.DeadlineExceeded)]);
+  await assert.rejects(lost.client.reportOutcome("dec:t:s1", true, { idempotencyKey: "k" }), (e: unknown) => {
+    assert.ok(e instanceof SeamRpcError);
+    assert.equal(e.mayHaveHappened, true);
+    return true;
+  });
+  assert.equal(lost.calls(), 1);
+});
+
+test("a reply too large to receive may have happened", async () => {
+  const rt = new Runtime();
+  rt.refuseWith = refusal(Code.ResourceExhausted, undefined); // Connect's own error, without a Seam reason
+  assert.equal((await rt.refused()).mayHaveHappened, true);
 });

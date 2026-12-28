@@ -166,7 +166,7 @@ const REPLAY_GUARDED: ReadonlySet<string> = new Set(
 //
 // A caller that needs a hard overall bound must impose its own outer clock (the adapters' `Gate`
 // does exactly that). `reportOutcome` also sends a report again, for about 5 s, while its decision is not
-// known yet. Otherwise the SDK never retries beyond that single ticket refresh and the one
+// known yet, on top of the bounds here. Otherwise the SDK never retries beyond that single ticket refresh and the one
 // `VERSION_DRAINED` reopen of `runDecision` / `openSession` (a re-admission, not a resend), and only `authorize`,
 // the credentialed reads, `reportOutcome` and the seven `submit*` steps take it — `openSession`,
 // `cancelSession` and `expireSession` make exactly one call (#275, D-WRITES-EXCLUDED). Adapters own

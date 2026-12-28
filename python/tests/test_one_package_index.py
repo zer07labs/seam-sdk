@@ -16,20 +16,20 @@ import pytest
 REPO = pathlib.Path(__file__).parents[2]
 
 #: Every way to ADD an index: pip's and uv's option, setting and variable, uv's `--index` and
-#: `[[tool.uv.index]]`, and Poetry's and PDM's sources. `--index-url` REPLACES the one index and is fine.
+#: `index` tables, and Poetry's and PDM's sources. `--index-url` REPLACES the one index and is fine.
 SECOND_INDEX = re.compile(
     r"extra[-_]index"
-    r"|--index(?![-\w])"
+    r"|^(?!.*\bgit (?:apply|stash)\b).*--index(?![-\w])"
+    r"|^\s*index\s*=\s*\["
     r"|\bUV_INDEX(?!_URL)\b"
     r"|\[\[\s*(tool\.uv\.index|index|tool\.poetry\.source|tool\.pdm\.source)\s*\]\]"
     r"|\bpoetry\s+source\s+add\b",
     re.IGNORECASE,
 )
-#: These two tests must name what they refuse. The second proves the release smoke ignores such a setting.
-NAMES_IT_TO_REFUSE_IT = {
-    "python/tests/test_one_package_index.py",
-    "scripts/test_publish_gate.py",
-}
+#: This file names what it refuses.
+THIS = "python/tests/test_one_package_index.py"
+#: The test that proves the release smoke ignores such a setting; only its line for the local server is let through.
+SMOKE_TEST = ("scripts/test_publish_gate.py", 'PIP_EXTRA_INDEX_URL="http://127.0.0.1:')
 
 
 def second_indexes(repo: pathlib.Path) -> list[str]:
@@ -40,7 +40,7 @@ def second_indexes(repo: pathlib.Path) -> list[str]:
         capture_output=True,
         text=True,
     ).stdout
-    files = [f for f in listed.split("\0") if f and f not in NAMES_IT_TO_REFUSE_IT]
+    files = [f for f in listed.split("\0") if f and f != THIS]
     assert files, f"git lists no files in {repo}, so nothing was checked"
     found = []
     for name in files:
@@ -49,6 +49,8 @@ def second_indexes(repo: pathlib.Path) -> list[str]:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         for number, line in enumerate(text.splitlines(), 1):
+            if name == SMOKE_TEST[0] and SMOKE_TEST[1] in line:
+                continue
             if SECOND_INDEX.search(line):
                 found.append(f"{name}:{number}")
     return found
@@ -78,11 +80,13 @@ def test_this_repository_adds_no_second_package_index() -> None:
         ("UV_INDEX=https://example.invalid/simple uv sync", True),
         ("[[tool.uv.index]]", True),
         ("[[tool.poetry.source]]", True),
+        ('index = [{ name = "x", url = "https://example.invalid/simple" }]', True),
         ("poetry source add seam https://example.invalid/simple", True),
         ("pip download seam-sdk --index-url https://example.invalid/simple", False),
         ("PIP_INDEX_URL=https://example.invalid/simple", False),
         ("UV_INDEX_URL=https://example.invalid/simple", False),
         ("git update-index --index-info", False),
+        ("git apply --index change.patch", False),
         ("Never give pip both indexes at once: it treats them as one pool.", False),
     ],
 )

@@ -20,7 +20,8 @@ than trusting a summary here.
 
 - Right after a decision the runtime can refuse its outcome with `FAILED_PRECONDITION`, reason `RECORD_UNAVAILABLE`.
   Python and TypeScript now send the same report again, with the same idempotency key, for about 5 seconds. A call can
-  therefore last that long on top of `timeout`, which still bounds each attempt. No other refusal is tried again.
+  therefore last that long on top of `timeout`, which still bounds each attempt. No other refusal is waited for;
+  a rejected ticket is still refreshed once.
 - The error raised says whether the report may have been recorded: `may_have_happened` (Python) and `mayHaveHappened`
   (TypeScript) are true when the reply was lost, and false when the runtime refused the report. A lost reply is not
   tried again; sending the same report with the same key is safe.

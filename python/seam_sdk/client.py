@@ -236,7 +236,8 @@ def _reopen_once_on_drain(attempt: Callable[[], _T]) -> _T:
 # refresh, which is a contract change for every existing caller in exchange for a bound the one
 # consumer that needs it already imposes. Recorded in ASSUMPTIONS.md.
 #
-# ``report_outcome`` also sends a report again, for about 5 s, while its decision is not known yet.
+# ``report_outcome`` also sends a report again, for about 5 s, while its decision is not known yet,
+# on top of the bounds here.
 # Otherwise the SDK never retries beyond that single ticket refresh, and only ``authorize``, the credentialed
 # reads, ``report_outcome`` and the seven ``submit_*`` steps take it (the same SIX-call bound) —
 # ``open_session``, ``cancel_session`` and ``expire_session`` make exactly one call (#275,
@@ -1647,7 +1648,8 @@ class SeamClient:
         it cannot read the decision yet (``FAILED_PRECONDITION``, reason ``RECORD_UNAVAILABLE``). Only that
         refusal is tried again, with the same key, for about 5 seconds; then it is raised. So the call can last
         that long on top of ``timeout``, which bounds each attempt. A lost reply is not tried again: the error
-        carries ``may_have_happened = True``, and sending the same report with the same key is safe."""
+        carries ``may_have_happened = True``, and sending the same report with the same key is safe. A call that you
+        cancel yourself (async) carries no such note and may have been recorded too."""
         req = pb.ReportOutcomeRequest(
             decision_id=decision_id,
             correct=correct,

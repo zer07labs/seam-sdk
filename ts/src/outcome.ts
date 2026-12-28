@@ -7,7 +7,7 @@
 // that needs the sealed record (`observedAt` within `[sealed_at, now + 300 s]`) stays server-side.
 
 import { Code } from "@connectrpc/connect";
-import { InvalidArgumentError, SeamRpcError } from "./errors.js";
+import { InvalidArgumentError, SeamRpcError, toSeamError } from "./errors.js";
 
 /** Enrolment accepts a `kind` (runtime 0.71.0+). seam-runtime `docs/specs/wire-features.md`. */
 export const WIRE_FEATURE_ENROLL_KIND = "enroll.kind";
@@ -113,7 +113,8 @@ const NOT_YET_KNOWN_REASON = "RECORD_UNAVAILABLE";
 export const OUTCOME_NOT_YET_KNOWN_RETRY_MS = 5_000;
 
 // The statuses that say the runtime refused the report. Any other (a deadline, a dropped connection, an
-// internal error) can also follow a report that was recorded.
+// internal error) can also follow a report that was recorded. So can `RESOURCE_EXHAUSTED` without a Seam reason:
+// Connect itself answers it for a reply that is too large to receive.
 const REFUSED: ReadonlySet<Code> = new Set([
   Code.InvalidArgument,
   Code.FailedPrecondition,
@@ -121,7 +122,6 @@ const REFUSED: ReadonlySet<Code> = new Set([
   Code.Unauthenticated,
   Code.NotFound,
   Code.AlreadyExists,
-  Code.ResourceExhausted,
   Code.OutOfRange,
   Code.Unimplemented,
 ]);
@@ -135,9 +135,10 @@ export function outcomeSender<A, T>(send: (a: A) => Promise<T>): (a: A) => Promi
     for (;;) {
       try {
         return await send(a);
-      } catch (e) {
+      } catch (raw) {
+        const e = toSeamError(raw); // a caller's own transport throws plain ConnectErrors
         if (!(e instanceof SeamRpcError)) throw e;
-        e.mayHaveHappened = !REFUSED.has(e.code);
+        e.mayHaveHappened = !REFUSED.has(e.code) && !(e.code === Code.ResourceExhausted && e.reason);
         if (e.code !== Code.FailedPrecondition || e.reason !== NOT_YET_KNOWN_REASON) throw e;
         const now = performance.now();
         until ??= now + OUTCOME_NOT_YET_KNOWN_RETRY_MS;
