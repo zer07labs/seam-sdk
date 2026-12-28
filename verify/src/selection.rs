@@ -648,7 +648,8 @@ pub fn verify_selection(
         linked += 1;
     }
     let mut p2a: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
-    let mut a2p: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
+    // By the key, not by its text: one key has two spellings.
+    let mut k2p: std::collections::HashMap<String, &str> = std::collections::HashMap::new();
     for (at, e) in entries.iter().enumerate() {
         if e.kind != "vote" {
             continue;
@@ -660,7 +661,8 @@ pub fn verify_selection(
             .expect("checked above")
             .principal
             .as_str();
-        if *p2a.entry(p).or_insert(a) != a || *a2p.entry(a).or_insert(p) != p {
+        let key = crate::person::canonical_spelling(a);
+        if *p2a.entry(p).or_insert(a) != a || *k2p.entry(key).or_insert(p) != p {
             return Err(SelectionFailure::PrincipalNotOneToOne { at });
         }
     }

@@ -172,15 +172,36 @@ pub struct At<'a>(&'a Event);
 
 impl std::fmt::Display for At<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "event {}", self.0.event_id)?;
+        write!(f, "event {}", OneLine(&self.0.event_id))?;
         match &self.0.chain_locator {
             Some(l) => write!(
                 f,
                 " (flow_seq {} on {}/{}/{}/v{}/s{})",
-                l.flow_seq, l.tenant, l.flow_id, l.env, l.version, l.stripe
+                l.flow_seq,
+                OneLine(&l.tenant),
+                OneLine(&l.flow_id),
+                OneLine(&l.env),
+                l.version,
+                l.stripe
             ),
             None => Ok(()),
         }
+    }
+}
+
+/// Text from the wire with its control characters escaped: it can neither start a line of its own in a report
+/// nor drive the terminal.
+struct OneLine<'a>(&'a str);
+
+impl std::fmt::Display for OneLine<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.chars().try_for_each(|c| {
+            if c.is_control() {
+                write!(f, "{}", c.escape_default())
+            } else {
+                write!(f, "{c}")
+            }
+        })
     }
 }
 

@@ -851,14 +851,14 @@ public final class SeamCrypto {
       linked++;
     }
     Map<String, String> byParticipant = new java.util.HashMap<>();
-    Map<String, String> byPrincipal = new java.util.HashMap<>();
+    Map<String, String> byKey = new java.util.HashMap<>();
     for (int i = 0; i < entries.size(); i++) {
       ExplanationEntry e = entries.get(i);
       if (!"vote".equals(e.kind())) continue;
       String p = e.participant();
       String a = e.voterVerification().principal();
       String sealedPrincipal = byParticipant.putIfAbsent(p, a);
-      String sealedParticipant = byPrincipal.putIfAbsent(a, p);
+      String sealedParticipant = byKey.putIfAbsent(canonicalAid(a), p);
       if ((sealedPrincipal != null && !sealedPrincipal.equals(a))
           || (sealedParticipant != null && !sealedParticipant.equals(p))) {
         return SelectionResult.at("selection_principal_not_one_to_one", i);
@@ -3336,8 +3336,9 @@ public final class SeamCrypto {
   }
 
   /**
-   * {@code true} iff {@code signature} is {@code voterAid}'s Ed25519 signature over {@link
-   * #voterPopPayload}. The binding only; the window is the runtime's (and a re-verifier's) to check.
+   * {@code true} iff {@code signature} is {@code voterAid}'s over {@link #voterPopPayload}: Ed25519
+   * or P-256, by the AID, under the same strict rule as a person's decision ({@link
+   * PersonDecision#signatureOk}). The binding only; the window is the runtime's (and a re-verifier's) to check.
    * Never throws: anything malformed is {@code false}.
    */
   public static boolean verifyVoterPop(
@@ -3349,9 +3350,8 @@ public final class SeamCrypto {
       byte[] entryBytes,
       byte[] signature) {
     try {
-      if (signature == null || signature.length != 64) return false;
-      return ed25519VerifyStrict(
-          aidToPubkey(voterAid),
+      return PersonDecision.signatureOk(
+          voterAid,
           voterPopPayload(target, voterAid, contentDigest, issuedAtMs, expiresAtMs, entryBytes),
           signature);
     } catch (RuntimeException e) {
@@ -3463,8 +3463,10 @@ public final class SeamCrypto {
    * true} iff every {@code vote}, {@code ballot} and {@code objection} carries a record and no {@code
    * evaluation} or {@code proposal} does; every record's {@code issuer} is {@code issuer} (the one the
    * verifier pinned); all records share one {@code (tenant, namespace, session_id, opened_at_millis,
-   * audience)}; when {@code decision} is given, that is the records' own; and each record re-checks
-   * ({@link #verifyVoterRecord}). An explanation with no voter-kind entries passes. {@code
+   * audience)}; when {@code decision} is given, that is the records' own; each record re-checks
+   * ({@link #verifyVoterRecord}); and no key counts as two voters: one key has one spelling and one
+   * participant, compared by the key and not by its text alone (one participant may sign several
+   * entries with one key). An explanation with no voter-kind entries passes. {@code
    * content_digest} is not re-derived: what it covers is not in the commitment. Twin of Python {@code
    * verify_commitment_voters}. One component check, not a verdict on a record: {@code true} says
    * nothing about the token, the commitment digest or a v8 record's content state; that verdict is
@@ -3499,8 +3501,8 @@ public final class SeamCrypto {
   /**
    * The first failure of {@link #verifyCommitmentVoters(List, String, VoterDecisionRef, boolean)},
    * named as the runtime's {@code CommitmentVoterFailure} ({@code PersonDecisionUnchecked}, {@code
-   * UnexpectedRecord}, {@code WrongIssuer}, {@code MixedSession}, {@code WrongDecision}) or its record
-   * failure ({@link #voterRecordFailure}), or {@code null} when it passes.
+   * UnexpectedRecord}, {@code WrongIssuer}, {@code MixedSession}, {@code WrongDecision}, {@code
+   * KeyInTwoSpellings}, {@code KeyOfTwoParticipants}) or its record failure ({@link #voterRecordFailure}), or {@code null} when it passes.
    */
   public static String commitmentVotersFailure(
       List<ExplanationEntry> entries,
@@ -3526,6 +3528,7 @@ public final class SeamCrypto {
     Objects.requireNonNull(entries, "entries");
     Objects.requireNonNull(issuer, "issuer");
     List<Object> addressing = null;
+    Map<String, ExplanationEntry> keys = new java.util.HashMap<>();
     for (ExplanationEntry e : entries) {
       if (e == null) return "Malformed";
       boolean person = PersonDecision.KIND.equals(e.kind());
@@ -3555,7 +3558,24 @@ public final class SeamCrypto {
       }
       String failure = voterRecordFailure(e);
       if (failure != null) return failure;
+      ExplanationEntry first = keys.putIfAbsent(canonicalAid(vv.principal()), e);
+      if (first == null) continue;
+      if (!first.voterVerification().principal().equals(vv.principal())) return "KeyInTwoSpellings";
+      if (!first.participant().equals(e.participant())) return "KeyOfTwoParticipants";
     }
     return null;
+  }
+
+  /**
+   * The one spelling that names {@code aid}'s key: {@code aid:pubkey:<id>} is {@code
+   * aid:pubkey:ed25519:<id>}, every other text is itself. Two AIDs under which {@link
+   * PersonDecision#signatureOk} passed have equal results exactly when their keys are equal, because
+   * it decodes strictly.
+   */
+  private static String canonicalAid(String aid) {
+    String prefix = "aid:pubkey:";
+    return aid != null && aid.startsWith(prefix) && aid.indexOf(':', prefix.length()) < 0
+        ? "aid:pubkey:ed25519:" + aid.substring(prefix.length())
+        : aid;
   }
 }

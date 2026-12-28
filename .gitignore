@@ -20,6 +20,9 @@ ts/gen/
 
 .claude/
 
+# A tool's state, written when it runs without a home folder
+/.local/
+
 # transient /drive concurrency lock — never committed
 .drive.lock
 

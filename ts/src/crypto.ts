@@ -620,15 +620,16 @@ export function verifySelection(block: SelectionBlock, entries: readonly Explana
     linked++;
   }
   const byParticipant = new Map<string, string>();
-  const byPrincipal = new Map<string, string>();
+  const byKey = new Map<string, string>();
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i]!;
     if (e.kind !== "vote") continue;
     const p = e.participant;
     const a = e.voter_verification!.principal;
     if (!byParticipant.has(p)) byParticipant.set(p, a);
-    if (!byPrincipal.has(a)) byPrincipal.set(a, p);
-    if (byParticipant.get(p) !== a || byPrincipal.get(a) !== p)
+    const k = canonicalAid(a);
+    if (!byKey.has(k)) byKey.set(k, p);
+    if (byParticipant.get(p) !== a || byKey.get(k) !== p)
       return selectionResult("selection_principal_not_one_to_one", { at: i });
   }
   return selectionResult("verified", { winner_proposal_id: d.winner_proposal_id, votes_linked: linked });
@@ -1787,11 +1788,14 @@ export function enrollPop(
   return { issuedAtMs, nonce: f.nonce, signature: ed25519.sign(payload, agentSeed) };
 }
 
-/** `true` iff `signature` is `subjectAid`'s Ed25519 signature over {@link enrollPopPayload} of these
- * exact fields. Checks the binding only — freshness is the runtime's call, on its clock. */
+/** `true` iff `signature` is `subjectAid`'s signature (Ed25519 or P-256, by the AID) over
+ * {@link enrollPopPayload} of these exact fields. The untagged `aid:pubkey:<id>` is `false`: a key is enrolled
+ * in its full form only. Freshness is the runtime's call, on its clock. */
 export function verifyEnrollPop(f: EnrollPopFields, signature: Uint8Array): boolean {
   try {
-    return ed25519VerifyStrict(signature, enrollPopPayload(f), aidToPubkey(f.subjectAid));
+    return (
+      canonicalAid(f.subjectAid) === f.subjectAid && personDecisionSignatureOk(f.subjectAid, enrollPopPayload(f), signature)
+    );
   } catch {
     return false;
   }
@@ -2016,8 +2020,8 @@ export function signVoterPop(
   return { voterAid, issuedAtMs: issued, expiresAtMs: expires, signature: ed25519.sign(payload, voterSeed) };
 }
 
-/** `true` iff `signature` is `voterAid`'s Ed25519 signature over {@link voterPopPayload}. The binding
- * only; the window is the runtime's (and a re-verifier's) to check. */
+/** `true` iff `signature` is `voterAid`'s over {@link voterPopPayload}: Ed25519 or P-256, by the AID, under the
+ * same strict rule as a person's decision ({@link personDecisionSignatureOk}). The binding only; the window is the runtime's (and a re-verifier's) to check. */
 export function verifyVoterPop(
   target: VoterPopTarget,
   voterAid: string,
@@ -2028,10 +2032,10 @@ export function verifyVoterPop(
   signature: Uint8Array,
 ): boolean {
   try {
-    return ed25519VerifyStrict(
-      signature,
+    return personDecisionSignatureOk(
+      voterAid,
       voterPopPayload(target, voterAid, contentDigest, issuedAtMs, expiresAtMs, entryBytesOf(entry)),
-      aidToPubkey(voterAid),
+      signature,
     );
   } catch {
     return false;
@@ -2145,7 +2149,9 @@ export type CommitmentVoterFailure =
   | "UnexpectedRecord"
   | "WrongIssuer"
   | "MixedSession"
-  | "WrongDecision";
+  | "WrongDecision"
+  | "KeyInTwoSpellings"
+  | "KeyOfTwoParticipants";
 
 /** Re-check one sealed entry's `voter_verification` offline, from the record alone: rebuild the signed
  * input from the record's own addressing fields and the entry, check the window at `accepted_at_ms`, and
@@ -2183,6 +2189,7 @@ export function commitmentVotersFailure(
   const personReader = opts.personReader === true;
   const bindPerson = opts.bindPersonToDecision !== false;
   let addressing: string | undefined;
+  const keys = new Map<string, { aid: string; participant: string }>();
   for (const e of entries) {
     const kind = e.kind;
     const person = kind === PERSON_DECISION_KIND;
@@ -2212,6 +2219,12 @@ export function commitmentVotersFailure(
       return "WrongDecision";
     const failure = voterRecordFailure(e);
     if (failure !== null) return failure;
+    const aid = vv.principal;
+    const key = canonicalAid(aid);
+    const first = keys.get(key) ?? { aid, participant: e.participant };
+    keys.set(key, first);
+    if (first.aid !== aid) return "KeyInTwoSpellings";
+    if (first.participant !== e.participant) return "KeyOfTwoParticipants";
   }
   return null;
 }
@@ -2220,8 +2233,9 @@ export function commitmentVotersFailure(
  * `vote`, `ballot`, `objection` and `person_decision` carries a record and no `evaluation` or `proposal`
  * does; every record's `issuer` is `issuer` (the one the verifier pinned); all records share one `(tenant,
  * namespace, session_id, opened_at_millis, audience)`; when `decision` = `[tenant, sessionId]` is known,
- * that is the records' own; and each record re-checks ({@link verifyVoterRecord}, which branches on the
- * kind). An explanation with no voter-kind entries passes. `content_digest` is not re-derived: what it
+ * that is the records' own; each record re-checks ({@link verifyVoterRecord}, which branches on the
+ * kind); and no key counts as two voters: one key has one spelling and one participant, compared by the key and
+ * not by its text alone (one participant may sign several entries with one key). An explanation with no voter-kind entries passes. `content_digest` is not re-derived: what it
  * covers is not in the commitment.
  *
  * **Fail closed on a person's decision.** A `person_decision` entry is refused unless
@@ -2351,6 +2365,13 @@ function p256PublicKey(aid: string): Uint8Array | null {
 
 function bigFromBytes(b: Uint8Array): bigint {
   return b.length === 0 ? 0n : BigInt("0x" + Buffer.from(b).toString("hex"));
+}
+
+/** The one spelling that names `aid`'s key: `aid:pubkey:<id>` is `aid:pubkey:ed25519:<id>`, every other text is
+ * itself. Two AIDs under which {@link personDecisionSignatureOk} passed have equal results exactly when their
+ * keys are equal, because it decodes strictly. */
+function canonicalAid(aid: string): string {
+  return /^aid:pubkey:[^:]*$/.test(aid) ? `aid:pubkey:ed25519:${aid.slice("aid:pubkey:".length)}` : aid;
 }
 
 /** Whether `signature` is `voterAid`'s over `signed`, by the algorithm the AID pins: exactly 64 bytes;

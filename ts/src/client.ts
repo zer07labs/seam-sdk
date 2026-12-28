@@ -1656,7 +1656,8 @@ export class SeamClient {
    * identically with or without them. Omitted ⇒ no features (non-breaking). Mirrors the Rust reference's
    * `run_decision_with_features`.
    *
-   * `votes` holds `[agent, value]` pairs or `[agent, value, reason]` triples, mixed freely. `reason` is
+   * `votes` holds `[agent, value]`, `[agent, value, reason]` or `[agent, value, reason, proof]`, mixed freely;
+   * the runtime refuses a vote without its proof. `reason` is
    * the voter's stated reason, sealed in that vote's envelope (`Vote.reason`, seam-runtime #804/#851)
    * exactly as `submitVote`'s is. A pair, or an empty reason, sends none — byte-identical to a vote
    * without one. The runtime bounds it (4096 bytes, redacted, classified) and REQUIRES it — non-empty

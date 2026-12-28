@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -321,8 +322,8 @@ func SignVoterPopEntryBytes(voterSeed []byte, t VoterPopTarget, contentDigest, e
 	return VoterPopProof{VoterAID: aid, IssuedAtMs: issuedAtMs, ExpiresAtMs: expiresAtMs, Signature: ed25519.Sign(key, payload)}, nil
 }
 
-// VerifyVoterPop reports whether signature is voterAID's Ed25519 signature over VoterPopPayload. The
-// binding only: the window is the runtime's (and a re-verifier's) to check. Any malformed input is false.
+// VerifyVoterPop reports whether signature is voterAID's over VoterPopPayload: Ed25519 or P-256, by the AID,
+// under the same strict rule as a person's decision (PersonDecisionSignatureOK). The binding only: the window is the runtime's (and a re-verifier's) to check. Any malformed input is false.
 func VerifyVoterPop(t VoterPopTarget, voterAID string, contentDigest []byte, issuedAtMs, expiresAtMs uint64, entry VoteEntry, signature []byte) bool {
 	eb, err := VoteEntryBytes(entry)
 	if err != nil {
@@ -332,15 +333,11 @@ func VerifyVoterPop(t VoterPopTarget, voterAID string, contentDigest []byte, iss
 }
 
 func verifyVoterPopBytes(t VoterPopTarget, audience, voterAID string, contentDigest []byte, issuedAtMs, expiresAtMs uint64, entryBytes, signature []byte) bool {
-	pub, err := aidToPubkey(voterAID)
-	if err != nil || len(pub) != ed25519.PublicKeySize || len(signature) != ed25519.SignatureSize {
-		return false
-	}
 	payload, err := voterPopPayload(t, audience, voterAID, contentDigest, issuedAtMs, expiresAtMs, entryBytes)
 	if err != nil {
 		return false
 	}
-	return ed25519VerifyStrict(pub, payload, signature)
+	return PersonDecisionSignatureOK(voterAID, payload, signature)
 }
 
 // The runtime's VoterRecordFailure / CommitmentVoterFailure names, as CommitmentVotersFailure and
@@ -355,6 +352,8 @@ const (
 	VoterFailureMixedSession            = "MixedSession"
 	VoterFailureWrongDecision           = "WrongDecision"
 	VoterFailurePersonDecisionUnchecked = "PersonDecisionUnchecked"
+	VoterFailureKeyInTwoSpellings       = "KeyInTwoSpellings"
+	VoterFailureKeyOfTwoParticipants    = "KeyOfTwoParticipants"
 )
 
 // VoterCheckFailure is a commitment voter check that failed, named as the runtime names it (Failure is a
@@ -462,7 +461,8 @@ func bindsAVoter(kind string) bool {
 // CommitmentVotersFailure is the first failure of the commitment-level voter check, named as the runtime's
 // CommitmentVoterFailure (VoterFailurePersonDecisionUnchecked, VoterFailureMissing,
 // VoterFailureUnexpectedRecord, VoterFailureWrongIssuer, VoterFailureMixedSession,
-// VoterFailureWrongDecision) or its record failure (VoterRecordFailure), or "" when it passes. See
+// VoterFailureWrongDecision, VoterFailureKeyInTwoSpellings, VoterFailureKeyOfTwoParticipants) or its record
+// failure (VoterRecordFailure), or "" when it passes. See
 // VerifyCommitmentVoters for the rule.
 func CommitmentVotersFailure(entries []ExplanationEntry, issuer string, decision *VoterDecision, opts VoterCheckOptions) string {
 	type addressing struct {
@@ -471,6 +471,8 @@ func CommitmentVotersFailure(entries []ExplanationEntry, issuer string, decision
 		audience                     string
 	}
 	var first *addressing
+	type voter struct{ aid, participant string }
+	keys := map[string]voter{}
 	for _, e := range entries {
 		person := e.Kind == PersonDecisionKind
 		if person && !opts.PersonReader {
@@ -503,16 +505,39 @@ func CommitmentVotersFailure(entries []ExplanationEntry, issuer string, decision
 		if f := VoterRecordFailure(e); f != "" {
 			return f
 		}
+		this, key := voter{vv.Principal, e.Participant}, canonicalAID(vv.Principal)
+		seen, ok := keys[key]
+		if !ok {
+			keys[key] = this
+			continue
+		}
+		if seen.aid != this.aid {
+			return VoterFailureKeyInTwoSpellings
+		}
+		if seen.participant != this.participant {
+			return VoterFailureKeyOfTwoParticipants
+		}
 	}
 	return ""
+}
+
+// canonicalAID is the one spelling that names aid's key: `aid:pubkey:<id>` is `aid:pubkey:ed25519:<id>`, every
+// other text is itself. Two AIDs under which PersonDecisionSignatureOK passed have equal results exactly when
+// their keys are equal, because it decodes strictly.
+func canonicalAID(aid string) string {
+	if id, ok := strings.CutPrefix(aid, "aid:pubkey:"); ok && !strings.Contains(id, ":") {
+		return "aid:pubkey:ed25519:" + id
+	}
+	return aid
 }
 
 // VerifyCommitmentVoters is the commitment-level voter check (voter-verification.v1.md §"The sealed
 // record"). It is true iff every vote, ballot, objection and person_decision carries a record and no
 // evaluation or proposal does; every record's issuer is issuer (the one the verifier pinned); all records
 // share one (tenant, namespace, session_id, opened_at_millis, audience); when decision is non-nil, that is
-// the records' own; and each record re-checks (VerifyVoterRecord, which branches on the kind). An
-// explanation with no voter-kind entries passes. The content digest is not re-derived: what it covers is
+// the records' own; each record re-checks (VerifyVoterRecord, which branches on the kind); and no key counts
+// as two voters: one key has one spelling and one participant, compared by the key and not by its text alone
+// (one participant may sign several entries with one key). An explanation with no voter-kind entries passes. The content digest is not re-derived: what it covers is
 // not in the commitment. Twin of Python `verify_commitment_voters` and TypeScript `verifyCommitmentVoters`.
 //
 // Fail closed on a person's decision: a person_decision entry is refused here, because only

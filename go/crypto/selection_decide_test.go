@@ -141,6 +141,34 @@ func TestSelectionEverySealedCase(t *testing.T) {
 	}
 }
 
+func TestSelectionOneKeyInTwoSpellingsIsOneVoter(t *testing.T) {
+	for _, c := range loadSelCases(t).SealedCases {
+		if c.Name != "verified" {
+			continue
+		}
+		for at, untagged := range map[int]string{4: "aid:pubkey:alice-test-key", 6: "aid:pubkey:carol-test-key"} {
+			entries := selEntries(t, c.Entries)
+			vv := *entries[at].VoterVerification
+			vv.Principal = untagged
+			entries[at].VoterVerification = &vv
+			got := VerifySelection(c.Block.block(t), entries, c.Action)
+			if got.Result != SelectionPrincipalNotOneToOne || got.At != at {
+				t.Fatalf("%s: %q at %d, want %q at %d", untagged, got.Result, got.At, SelectionPrincipalNotOneToOne, at)
+			}
+		}
+		// An untagged key alone still verifies.
+		entries := selEntries(t, c.Entries)
+		vv := *entries[4].VoterVerification
+		vv.Principal = "aid:pubkey:bob-test-key"
+		entries[4].VoterVerification = &vv
+		if got := VerifySelection(c.Block.block(t), entries, c.Action); got.Result != SelectionVerified {
+			t.Fatalf("an untagged key alone: %q at %d", got.Result, got.At)
+		}
+		return
+	}
+	t.Fatal("no verified case")
+}
+
 // resignVotes replaces the vector's placeholder voter signatures with real ones from one local key per
 // participant, over the same content digest, session and window, for the given issuer. VerifyTCT checks the
 // records before it recomputes the winner. An entry without a record keeps none.

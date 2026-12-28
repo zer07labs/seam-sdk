@@ -578,7 +578,7 @@ fn from_anchor_over_a_multi_tenant_window_seeds_only_the_named_tenant() {
 
 /// The per-tenant anchored path (`WINDOW AUTHENTICATED … per tenant`): an uncovered entry in ONE tenant
 /// refuses the whole call ("there is no such thing as some tenants authenticated"), and
-/// `--allow-uncovered` replaces the per-tenant banner with the non-green one, exit 2. `globex` carries a
+/// `--allow-uncovered` replaces the per-tenant banner with the non-green one. Exit 4 throughout. `globex` carries a
 /// chain link of an unknown kind with no payload; its attestation covers it, so only the uncovered
 /// refusal can object.
 #[test]
@@ -610,15 +610,16 @@ fn an_uncovered_entry_in_one_tenant_of_an_anchored_window_refuses_the_whole_call
     let anchor = anchor_json(base_len, &base_head, 1_700, ISSUER, 2, &sk, "acme");
 
     let (code, out) = run_anchored("uncovered-multi", &body, &anchor, &[]);
-    assert_eq!(code, FAILED, "{out}");
+    assert_eq!(code, 4, "{out}");
     assert!(out.contains("REFUSED (--issuer)"), "{out}");
     assert!(out.contains("UNCOVERED ENTRY"), "{out}");
     assert!(!out.contains("AUTHENTICATED"), "{out}");
 
     let (code, out) = run_anchored("uncovered-multi-json", &body, &anchor, &["--json"]);
-    assert_eq!(code, FAILED, "{out}");
+    assert_eq!(code, 4, "{out}");
     let v: serde_json::Value = serde_json::from_str(out.lines().next().unwrap()).unwrap();
     assert_eq!(v["verified"], false, "{out}");
+    assert_eq!(v["verdict"], "unknown", "{out}");
     assert!(
         v["error"].as_str().unwrap().contains("cannot recompute"),
         "{out}"
@@ -630,7 +631,7 @@ fn an_uncovered_entry_in_one_tenant_of_an_anchored_window_refuses_the_whole_call
         &anchor,
         &["--allow-uncovered"],
     );
-    assert_eq!(code, FAILED, "{out}");
+    assert_eq!(code, 4, "{out}");
     assert!(!out.contains("VERIFIED"), "{out}");
     assert!(!out.contains("AUTHENTICATED"), "{out}");
     assert!(

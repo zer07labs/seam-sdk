@@ -22,8 +22,9 @@
 //! **not an answer**: the v8 content is not complete (verified, but not a yes), or is erased (not
 //! verified: `--json` gives `verified:false`), or a bundle does not carry the decision's
 //! `commitment.json` at all; the last two lead their text output with NOT AN ANSWER (v8 SPEC §10 — the yes is verified AND complete) · `4`
-//! **not verified: unknown item** — a critical item this build does not know (v8 SPEC §3.3), which is
-//! neither a pass nor a forgery.
+//! **not verified: unknown** — a critical item this build does not know (v8 SPEC §3.3), or, under
+//! `chain --issuer`, an event whose content it cannot recompute while nothing else is wrong. Neither a pass
+//! nor a forgery; a fault beside it is `2`.
 #![forbid(unsafe_code)]
 
 // The verification logic lives in `lib.rs` so it is EMBEDDABLE, not only invocable: an auditor
@@ -38,7 +39,8 @@ use wire::Event;
 const FAILED: u8 = 2;
 /// Verified, but the content is not complete: no answer to act on (v8 SPEC §10).
 const NOT_AN_ANSWER: u8 = 3;
-/// A critical item this build does not know: "not verified: unknown item" (v8 SPEC §3.3).
+/// "Not verified: unknown": a critical item this build does not know (v8 SPEC §3.3), or an event whose
+/// content it cannot recompute under `chain --issuer`.
 const UNKNOWN_ITEM: u8 = 4;
 
 fn usage() -> ! {
@@ -93,13 +95,14 @@ fn usage() -> ! {
                        EVERY OTHER CHAINED ENTRY (AUDIT_ENTRY, CHAIN_HEAD_ATTESTATION, ERASURE_CERTIFICATE)\n                      \
                        is recomputed from its own fields too: a mismatch is an ENTRY REWRITE. One this\n                      \
                        build has no preimage for (an unknown action, fact_appended, an unknown kind) is\n                      \
-                       UNCOVERED and REFUSED: its content was never checked. The report prints\n                      \
+                       UNCOVERED and REFUSED: its content was never checked. With no other fault that is\n                      \
+                       exit 4, not verified: unknown, never exit 2. The report prints\n                      \
                        `entries recomputed` and `uncovered`, zero included.\n\
          \n    \
              --allow-uncovered  DIAGNOSIS ONLY (chain, with --issuer, never with --json): print the full\n                      \
                        report with each uncovered (event, tenant, kind, action) instead of refusing. It is\n                      \
                        NOT an authentication: the banner is AUTHENTICITY NOT ESTABLISHED and the exit is\n                      \
-                       still 2. Over a stream with nothing uncovered it changes nothing.\n\
+                       still 4. Over a stream with nothing uncovered it changes nothing.\n\
          \n    \
              --from-anchor <FILE>  ANCHORED START (spec clause (f)): seed the running head from an\n                      \
                        issuer-signed CHAIN_HEAD_ATTESTATION instead of genesis, and verify the window from\n                      \
@@ -158,7 +161,7 @@ fn usage() -> ! {
          EXIT CODES:\n    \
              0  verified and complete     1  usage/IO error     2  VERIFICATION FAILED\n    \
              3  not an answer (content not complete; a bundle erased or without commitment.json)\n    \
-             4  not verified: unknown item"
+             4  not verified: unknown item, or (chain --issuer) an event it cannot recompute"
     );
     std::process::exit(1);
 }
@@ -401,9 +404,9 @@ fn cmd_chain(
             // that is the anchored tenant from its anchor (`tc.base_len`/`tc.heads[0]`) and every other
             // tenant from genesis — the anchor seeds exactly the tenant it names (#835 step 4).
             let multi_tenant = r.tenants.len() > 1;
-            // The library refuses an uncovered entry (spec `:293`) unless this is set, and only the
-            // `--allow-uncovered` diagnostic sets it (argument validation keeps it off `--json`).
-            let opts = verify::AuthOptions::allow_uncovered(allow_uncovered);
+            // Set, so that an uncovered entry comes back as data and every fault in any tenant still
+            // refuses first (exit 2). What is left uncovered is answered below, never passed.
+            let opts = verify::AuthOptions::allow_uncovered(true);
             let issuer_report = if issuers.is_empty() || multi_tenant {
                 None
             } else {
@@ -421,7 +424,7 @@ fn cmd_chain(
                     &opts,
                 ) {
                     Ok(ir) => Some(ir),
-                    Err(e) => return authenticity_failed(&e, json),
+                    Err(e) => return fail(&e, json, "AUTHENTICITY VERIFICATION FAILED"),
                 }
             };
             let tenant_issuer_reports = if issuers.is_empty() || !multi_tenant {
@@ -429,11 +432,11 @@ fn cmd_chain(
             } else {
                 match verify::verify_authenticity_by_tenant_with(&events, &r, issuers, &opts) {
                     Ok(m) => Some(m),
-                    Err(e) => return authenticity_failed(&e, json),
+                    Err(e) => return fail(&e, json, "AUTHENTICITY VERIFICATION FAILED"),
                 }
             };
             // Every report under `--issuer`, single or per tenant, and the uncovered entries across all
-            // of them. Non-empty only under `--allow-uncovered`: the library refused otherwise.
+            // of them.
             let all_reports: Vec<&verify::IssuerReport> = issuer_report
                 .iter()
                 .chain(tenant_issuer_reports.iter().flat_map(|m| m.values()))
@@ -442,20 +445,20 @@ fn cmd_chain(
                 all_reports.iter().flat_map(|ir| &ir.uncovered).collect();
             let entries_recomputed: usize =
                 all_reports.iter().map(|ir| ir.entries_recomputed).sum();
-            if !uncovered.is_empty() && json {
-                // Unreachable: `--allow-uncovered` never pairs with `--json`. Kept so a future change to
-                // argument validation still cannot print a JSON green over an uncovered entry.
-                return fail(
-                    &format!(
-                        "{} — {} uncovered chained entr{} (this build cannot recompute them)",
-                        verify::UNCOVERED_ENTRY,
-                        uncovered.len(),
-                        if uncovered.len() == 1 { "y" } else { "ies" }
-                    ),
-                    json,
-                    "REFUSED (--issuer)",
-                );
+            if !uncovered.is_empty() && !allow_uncovered {
+                return unknown_event(&uncovered, &warnings, json);
             }
+            // Without --issuer nothing is recomputed: the same events are named, and the answer stays 0.
+            let unchecked = if issuers.is_empty() {
+                verify::uncovered_links(&events)
+            } else {
+                Vec::new()
+            };
+            let unchecked_json = if unchecked.is_empty() {
+                String::new()
+            } else {
+                format!(",\"uncovered\":{}", uncovered_json(&unchecked))
+            };
             // Additive: a window spanning more than one tenant (`r.tenants` — see [`ChainReport`]'s own
             // doc comment on its genesis-sentinel top-level fields in that case) reports each tenant's
             // OWN links/head/authenticity here. Absent entirely for `r.tenants.len() <= 1` — the one
@@ -487,12 +490,7 @@ fn cmd_chain(
             } else {
                 String::new()
             };
-            let warnings_json = if warnings.is_empty() {
-                String::new()
-            } else {
-                let w: Vec<&str> = warnings.iter().map(String::as_str).collect();
-                format!(",\"warnings\":{}", q_arr(&w))
-            };
+            let warnings_json = warnings_json(&warnings);
             // Anchored-only key, so JSON stays byte-identical to before this flag existed whenever
             // `--expect-anchor` is absent.
             let truncation_extra = match &expect {
@@ -526,7 +524,7 @@ fn cmd_chain(
                 println!(
                     "{{\"verified\":true,\"events\":{},\"links\":{},\"advisory\":{},\"duplicates\":{},\
                      \"unverified_content\":{},\"unmodelled_kinds\":{},\
-                     \"head\":\"{}\"{}{}{}{}}}",
+                     \"head\":\"{}\"{}{}{}{}{}}}",
                     r.events,
                     r.links,
                     r.advisory,
@@ -542,12 +540,13 @@ fn cmd_chain(
                     authenticity,
                     tenants_json,
                     truncation_extra,
+                    unchecked_json,
                     warnings_json,
                 );
             } else {
                 // `--allow-uncovered` with something uncovered REPLACES the AUTHENTICATED banners: no
                 // line of that report may read as a green claim (spec §Versioning, `:1679-1683`), and
-                // it exits 2 below. The banner deliberately contains neither VERIFIED nor
+                // it exits 4 below. The banner deliberately contains neither VERIFIED nor
                 // AUTHENTICATED (nor UNVERIFIED, which contains VERIFIED).
                 if uncovered.is_empty() {
                     println!(
@@ -611,6 +610,16 @@ fn cmd_chain(
                         "",
                         "",
                     );
+                }
+                if !unchecked.is_empty() {
+                    println!(
+                        "  not checked       : {} (this build cannot recompute their content; --issuer \
+                         answers 4 over them)",
+                        unchecked.len()
+                    );
+                    for u in &unchecked {
+                        println!("    {}", u.describe());
+                    }
                 }
                 if let Some(ir) = &issuer_report {
                     println!("  attestations      : {} (issuer-signed)", ir.attestations);
@@ -694,14 +703,14 @@ fn cmd_chain(
                     eprintln!(
                         "\nNOT AN AUTHENTICATION: the {} entr{} listed under `uncovered` carr{} an \
                          action or kind this build cannot recompute, so {} content was never checked. \
-                         --allow-uncovered prints this report for diagnosis and still exits 2; without \
-                         it --issuer refuses the stream. A newer producer needs a newer seam-verify.",
+                         --allow-uncovered prints this report for diagnosis and still exits 4, not \
+                         verified: unknown. A newer producer needs a newer seam-verify.",
                         uncovered.len(),
                         if uncovered.len() == 1 { "y" } else { "ies" },
                         if uncovered.len() == 1 { "ies" } else { "y" },
                         if uncovered.len() == 1 { "its" } else { "their" },
                     );
-                    return ExitCode::from(FAILED);
+                    return ExitCode::from(UNKNOWN_ITEM);
                 }
             }
             ExitCode::SUCCESS
@@ -709,18 +718,51 @@ fn cmd_chain(
     }
 }
 
-/// An authenticity refusal. An uncovered entry is named as the runtime names it (`REFUSED (--issuer)`)
-/// and gains the diagnostic hint; every other library refusal keeps its banner.
-fn authenticity_failed(e: &str, json: bool) -> ExitCode {
-    if e.contains(verify::UNCOVERED_ENTRY) {
-        let msg = format!(
-            "{e}\n  (`chain --issuer <AID> --allow-uncovered` prints a diagnostic report of them; it \
-             still exits 2)"
+/// The other exit-4 path: the chain holds and the issuer signed for it, but these events' content cannot be
+/// recomputed by this build. Reached only when no check found a fault, so it is neither a pass nor a sign
+/// that anything was altered.
+fn unknown_event(uncovered: &[&verify::Uncovered], warnings: &[String], json: bool) -> ExitCode {
+    let msg = verify::uncovered_refusal(uncovered.iter().copied());
+    if json {
+        println!(
+            "{{\"verified\":false,\"verdict\":\"unknown\",\"uncovered\":{}{},\"error\":{}}}",
+            uncovered_json(uncovered.iter().copied()),
+            warnings_json(warnings),
+            q(&msg)
         );
-        fail(&msg, json, "REFUSED (--issuer)")
     } else {
-        fail(e, json, "AUTHENTICITY VERIFICATION FAILED")
+        for w in warnings {
+            eprintln!("  WARNING           : {w}");
+        }
+        eprintln!(
+            "\nREFUSED (--issuer): not verified, unknown event\n\n{msg}\n  \
+             (`chain --issuer <AID> --allow-uncovered` prints a diagnostic report of them; it still \
+             exits 4)"
+        );
     }
+    ExitCode::from(UNKNOWN_ITEM)
+}
+
+/// `,"warnings":[…]`, or nothing when there are none.
+fn warnings_json(warnings: &[String]) -> String {
+    if warnings.is_empty() {
+        return String::new();
+    }
+    let w: Vec<&str> = warnings.iter().map(String::as_str).collect();
+    format!(",\"warnings\":{}", q_arr(&w))
+}
+
+/// `[{"event_id":…,"tenant":…,"kind":…,"action":…|null}]`, every wire string escaped by `serde_json`.
+fn uncovered_json<'a>(entries: impl IntoIterator<Item = &'a verify::Uncovered>) -> String {
+    let rows: Vec<_> = entries
+        .into_iter()
+        .map(|u| {
+            serde_json::json!({
+                "event_id": u.event_id, "tenant": u.tenant, "kind": u.kind, "action": u.action,
+            })
+        })
+        .collect();
+    serde_json::Value::Array(rows).to_string()
 }
 
 fn cmd_cert(path: &str, issuer: &str, json: bool) -> ExitCode {
@@ -984,7 +1026,8 @@ fn cmd_commitment(
         print_content("  content     : ", r.content_state, r.requester_not_shown);
         println!("  explanation : {} entr(y/ies)", c.explanation.len());
         println!(
-            "  voters      : {} verified (distinct keys, not distinct parties)",
+            "  voters      : {} record(s) verified (one key, one voter; distinct keys, not distinct \
+             parties)",
             r.voters_verified
         );
         match &r.selection {

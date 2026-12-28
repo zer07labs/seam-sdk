@@ -410,7 +410,7 @@ func VerifySelection(block SelectionBlock, entries []ExplanationEntry, action st
 		linked++
 	}
 	byParticipant := map[string]string{}
-	byPrincipal := map[string]string{}
+	byKey := map[string]string{}
 	for i, e := range entries {
 		if e.Kind != "vote" {
 			continue
@@ -419,10 +419,11 @@ func VerifySelection(block SelectionBlock, entries []ExplanationEntry, action st
 		if got, ok := byParticipant[p]; ok && got != a {
 			return SelectionResult{Result: SelectionPrincipalNotOneToOne, At: i}
 		}
-		if got, ok := byPrincipal[a]; ok && got != p {
+		k := canonicalAID(a)
+		if got, ok := byKey[k]; ok && got != p {
 			return SelectionResult{Result: SelectionPrincipalNotOneToOne, At: i}
 		}
-		byParticipant[p], byPrincipal[a] = a, p
+		byParticipant[p], byKey[k] = a, p
 	}
 	return SelectionResult{Result: SelectionVerified, WinnerProposalID: d.WinnerProposalID, VotesLinked: linked, At: -1}
 }

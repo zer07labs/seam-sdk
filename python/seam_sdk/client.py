@@ -851,13 +851,13 @@ class SeamClient:
         inert ``subject:<i>`` declaration, which is what makes GDPR erasure find the record. The
         ``subject:`` prefix is reserved — supplying it here is the server's INVALID_ARGUMENT to raise.
 
-        ``votes`` is a sequence of ``(agent, value)`` pairs or ``(agent, value, reason)`` triples,
-        mixed freely. ``reason`` is the voter's stated reason, sealed in that vote's envelope
+        ``votes`` is a sequence of ``(agent, value)``, ``(agent, value, reason)`` or ``(agent, value, reason,
+        proof)``, mixed freely; the runtime refuses a vote without its proof. ``reason`` is the voter's stated reason, sealed in that vote's envelope
         (``Vote.reason``, seam-runtime #804/#851) exactly as :meth:`submit_vote`'s is. A pair, or an
         empty reason, sends no reason — byte-identical to a vote without one. The runtime bounds it
         (4096 bytes, redacted, classified) and REQUIRES it — non-empty after trimming whitespace — on
         every vote when the governing policy sets ``rules["x-com.zer07labs.seam"].capture_dissent``, refusing the whole
-        decision otherwise; neither rule is mirrored here. A malformed entry (not a 2- or 3-element
+        decision otherwise; neither rule is mirrored here. A malformed entry (not a 2-, 3- or 4-element
         non-string sequence) raises ``TypeError`` before any RPC.
 
         **Decision lifecycle (L0.5c, dark).** ``gate_case`` (:class:`seam_sdk.GateCase`), ``unit``
