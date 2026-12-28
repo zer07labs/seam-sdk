@@ -1,0 +1,3401 @@
+{
+ "format": "seam-votes.v1",
+ "note": "Made by contract/votes/generate.py in zer07labs/seam. Do not edit. TEST KEYS ONLY: every secret here is public.",
+ "keys": [
+  {
+   "name": "issuer",
+   "from": "SHA-256 of 'seam contract/votes, TEST KEY ONLY, never enrol it: issuer'",
+   "secret_hex": "f65ed7022edf148abd6fa0325c8194b45afe25dbfa68a5dc9771e2439b60a2a1",
+   "aid": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "short_aid": "aid:pubkey:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI"
+  },
+  {
+   "name": "ed25519",
+   "from": "SHA-256 of 'seam contract/votes, TEST KEY ONLY, never enrol it: ed25519'",
+   "secret_hex": "04101755bb2ecb7b90ce9f3f1d56202df6c80d13b03f9716a6fe0369d8a7660f",
+   "aid": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+   "short_aid": "aid:pubkey:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4"
+  },
+  {
+   "name": "ed25519-other",
+   "from": "SHA-256 of 'seam contract/votes, TEST KEY ONLY, never enrol it: ed25519-other'",
+   "secret_hex": "a73e52259c3164782eed39995d4db31f473944fab7618a7879e56c252fb8b6e6",
+   "aid": "aid:pubkey:ed25519:LWm2p3zbB0XJ7pMzFArdTvC-rXZ2vybniliJbCbSFLo",
+   "short_aid": "aid:pubkey:LWm2p3zbB0XJ7pMzFArdTvC-rXZ2vybniliJbCbSFLo"
+  },
+  {
+   "name": "p256",
+   "from": "SHA-256 of 'seam contract/votes, TEST KEY ONLY, never enrol it: p256'",
+   "secret_hex": "7bb50a8fe45c26f57f43d6d76e729ce0b5cb1f464a33756e9353a332586f6de1",
+   "aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+   "short_aid": null
+  },
+  {
+   "name": "p256-other",
+   "from": "SHA-256 of 'seam contract/votes, TEST KEY ONLY, never enrol it: p256-other'",
+   "secret_hex": "5c88b55ab8a6045fe69f0e03294edcbe4b4d2f9cd177069b27c0f9f0552f483f",
+   "aid": "aid:pubkey:p256:A1qEPwFoykn4aqwwsUXq3Rtsou6LkY1AcHrQrArUdHf-",
+   "short_aid": null
+  },
+  {
+   "name": "browser",
+   "from": "browser.json: made in a browser that never gave out the private key",
+   "secret_hex": null,
+   "aid": "aid:pubkey:p256:A_wYO08TlnqEKtAjdCjY7bMhhwP9GRJ7lm99caTP0slX",
+   "short_aid": null
+  }
+ ],
+ "enrolments": [
+  {
+   "name": "ed25519",
+   "why": "consent to become a voter, signed with an Ed25519 key",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "ed25519",
+   "signature_form": "raw",
+   "subject_aid": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1799999940000,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c336578737674413744567154340400000061636d65050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "2128e5832bd88e600746d2b8971c984d2d8e03ab2075fa3c6ac52abf090702048497a58e16d29f19148ab8281b1486378db722eaac9a18f453ea5ad4636a3707"
+  },
+  {
+   "name": "p256",
+   "why": "consent to become a voter, signed with a P-256 key: ES256, R || S, low-S",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "subject_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1799999940000,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000061636d65050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "b247e96ab068cb5715dfe6c379f33f117287b03c4e72fde7a84ccd65a8b2d20f4cbb11448b610ece17909fad495d49d5fd8be2baf659be0eddec30c1509e58af"
+  },
+  {
+   "name": "p256-high-s",
+   "why": "the same signature with N - S for S: same key, same text, second spelling",
+   "answer": "bad",
+   "because": "signature_not_low_s",
+   "signed_by": "p256",
+   "signature_form": "high-s",
+   "subject_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1799999940000,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000061636d65050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "b247e96ab068cb5715dfe6c379f33f117287b03c4e72fde7a84ccd65a8b2d20fb344eeba749ef132e86f6052b6a2b629bf5b17f2b0bde07615cd9a01abc4cca2"
+  },
+  {
+   "name": "p256-der",
+   "why": "the same signature in ASN.1 DER",
+   "answer": "bad",
+   "because": "signature_not_64_bytes",
+   "signed_by": "p256",
+   "signature_form": "der",
+   "subject_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1799999940000,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000061636d65050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "3045022100b247e96ab068cb5715dfe6c379f33f117287b03c4e72fde7a84ccd65a8b2d20f02204cbb11448b610ece17909fad495d49d5fd8be2baf659be0eddec30c1509e58af"
+  },
+  {
+   "name": "ed25519-wrong-key",
+   "why": "signed with another Ed25519 key than the one the id names",
+   "answer": "bad",
+   "because": "signature_does_not_verify",
+   "signed_by": "ed25519-other",
+   "signature_form": "raw",
+   "subject_aid": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1799999940000,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c336578737674413744567154340400000061636d65050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "7cd4905b4c49cd37447a0ad131f31a0211d4c5b185c471f51aa43dba5109bda862286adc728740e6f057435c6672a2df3ebb1d21adbece63ad392084bb32e602",
+   "signed_text_hex": "120000007365616d2d656e726f6c6c2d706f702d76323e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c336578737674413744567154340400000061636d65050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031"
+  },
+  {
+   "name": "p256-wrong-key",
+   "why": "signed with another P-256 key than the one the id names",
+   "answer": "bad",
+   "because": "signature_does_not_verify",
+   "signed_by": "p256-other",
+   "signature_form": "raw",
+   "subject_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1799999940000,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000061636d65050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "714349a883c43db6aafbb6213a1205023c22232c48814c4a86078731c4af16952ddde51be746de9290adcde3cd618a6b0afa30aafe6175cb7d117bd03f0b9541",
+   "signed_text_hex": "120000007365616d2d656e726f6c6c2d706f702d76323c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000061636d65050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031"
+  },
+  {
+   "name": "ed25519-other-text",
+   "why": "the right key, but it signed another request",
+   "answer": "bad",
+   "because": "signature_does_not_verify",
+   "signed_by": "ed25519",
+   "signature_form": "raw",
+   "subject_aid": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1799999940000,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c336578737674413744567154340400000061636d65050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "f4cdea8766b94b8e6bb64eef37050fc9612c3863afc8fc52384367e52bdb2abb4ab49ae7a02ad3bf1fb041b319269f5293fc3882b1cc6cd11c6549a10e34ea06",
+   "signed_text_hex": "120000007365616d2d656e726f6c6c2d706f702d76323e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c33657873767441374456715434050000006f74686572050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031"
+  },
+  {
+   "name": "p256-other-text",
+   "why": "the right key, but it signed another request",
+   "answer": "bad",
+   "because": "signature_does_not_verify",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "subject_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1799999940000,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000061636d65050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "2f66cafd07e6539f91356297845bdfebbdfdb204aba55688b81ec78c5e0ea0a3300c6dc49046667f6fccc35d6c51646ebd87ac305df2706128ae4999603c2633",
+   "signed_text_hex": "120000007365616d2d656e726f6c6c2d706f702d76323c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d050000006f74686572050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031"
+  },
+  {
+   "name": "p256-browser",
+   "why": "signed in a real browser with a key that can't leave it, then turned into low-S",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "browser",
+   "signature_form": "raw",
+   "subject_aid": "aid:pubkey:p256:A_wYO08TlnqEKtAjdCjY7bMhhwP9GRJ7lm99caTP0slX",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1799999940000,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323c0000006169643a7075626b65793a703235363a415f77594f3038546c6e71454b74416a64436a5937624d686877503947524a376c6d39396361545030736c580400000061636d65050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "9b9da640c5ff6c78bdc40d7b73f176daf04fb0a55d532fdd448a73595d50d7c26f6e5bde6b32ece331af8fe51262ac7c9fd6f9800fc3f6c4528efdc1e038d8c5"
+  },
+  {
+   "name": "p256-browser-high-s",
+   "why": "the same signature as the browser gave it",
+   "answer": "bad",
+   "because": "signature_not_low_s",
+   "signed_by": "browser",
+   "signature_form": "raw",
+   "subject_aid": "aid:pubkey:p256:A_wYO08TlnqEKtAjdCjY7bMhhwP9GRJ7lm99caTP0slX",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1799999940000,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323c0000006169643a7075626b65793a703235363a415f77594f3038546c6e71454b74416a64436a5937624d686877503947524a376c6d39396361545030736c580400000061636d65050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "9b9da640c5ff6c78bdc40d7b73f176daf04fb0a55d532fdd448a73595d50d7c29091a42094cd131dce50701aed9d53831d10012d9753a7c0a12acd011c2a4c8c"
+  },
+  {
+   "name": "ed25519-short-id",
+   "why": "the signature holds, but the id is written without its algorithm: enrolling takes the full form only",
+   "answer": "bad",
+   "because": "aid_not_in_full_form",
+   "signed_by": "ed25519",
+   "signature_form": "raw",
+   "subject_aid": "aid:pubkey:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1799999940000,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d7632360000006169643a7075626b65793a524348692d695f65795f6f584464735655785a4b49616f414d477333694c336578737674413744567154340400000061636d65050000006672617564040000007665726108000000a0655b18a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "2b0e370670ea15ed090947d0a711269873e01641f30a22b4fea1ac395df52ab0772691a381249a702ab9853e4a8fe2ab367c9fd41ac7b419d5a69d8ea5980207"
+  },
+  {
+   "name": "five-minutes-old",
+   "why": "a proof is fresh for five minutes",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "subject_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1799999700000,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000061636d6505000000667261756404000000766572610800000020bc5718a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "f6f481b835b215fed27327582b5547d5374f474949f16fa05adfa20e9ab5505760e18d12455a47ec441c8f4a73c667aa8341c56ac9994857fb7691bcd5d4d774"
+  },
+  {
+   "name": "too-old",
+   "why": "one millisecond more",
+   "answer": "bad",
+   "because": "outside_its_time",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "subject_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1799999699999,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000061636d650500000066726175640400000076657261080000001fbc5718a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "a2dbbec1fb69799a8252b4619fd86358443dc5503e0843c8dcb67e2d68b1d5c718ca76f75214a782916e75f018fa9d2cfd5d5a3956529dba131baee073138baf"
+  },
+  {
+   "name": "issued-60-seconds-ahead",
+   "why": "a clock may run ahead by 60 seconds",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "subject_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1800000060000,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000061636d65050000006672617564040000007665726108000000603a5d18a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "6aebbddea485efc1bb2e15037094f8d2f447efbec5f4eff185cdd03426668d05202cf5b6804630edc65fcd2fefb007ae8d827ba209d620902cc4a07b7944eb92"
+  },
+  {
+   "name": "issued-too-far-ahead",
+   "why": "one millisecond more",
+   "answer": "bad",
+   "because": "outside_its_time",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "subject_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+   "tenant": "acme",
+   "namespace": "fraud",
+   "participant_id": "vera",
+   "issued_at_ms": 1800000060001,
+   "nonce": "votes-example-0001",
+   "now_ms": 1800000000000,
+   "payload_hex": "120000007365616d2d656e726f6c6c2d706f702d76323c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000061636d65050000006672617564040000007665726108000000613a5d18a301000012000000766f7465732d6578616d706c652d30303031",
+   "signature_hex": "0e6f240a84b517fc8375d4f13470ef7ba60daa298536dfdb2a78f4c8aa45081b25c917276be2662ab67d0f9b2c8246ff140582920a30d3d7e0cbc8038063f759"
+  }
+ ],
+ "votes": [
+  {
+   "name": "ed25519",
+   "why": "a vote, signed with an Ed25519 key",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "ed25519",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c3365787376744137445671543420000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "18e48a400684bd4e46a9cefd2539ca5ac426fe7c6320c2c6e437740a5188fbd88d1e31867daa5f85c4ab5b4d5fe49ec62cdcd738de951a560d3479ce4e615b01"
+  },
+  {
+   "name": "p256",
+   "why": "a vote, signed with a P-256 key: ES256, R || S, low-S",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "aa6ed3af3e3c3e93cf3209161ee2fe73e61e592ef4cb7e8628174982c2a8eeab441196445f5341af5267f3bd874b7f802ea07a7aefbb6ed126c46064e48f6458"
+  },
+  {
+   "name": "p256-high-s",
+   "why": "the same signature with N - S for S: same key, same text, second spelling",
+   "answer": "bad",
+   "because": "signature_not_low_s",
+   "signed_by": "p256",
+   "signature_form": "high-s",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "aa6ed3af3e3c3e93cf3209161ee2fe73e61e592ef4cb7e8628174982c2a8eeabbbee69baa0acbe51ad980c4278b4807f8e468032b75c2fb3ccf56a5e17d3c0f9"
+  },
+  {
+   "name": "p256-der",
+   "why": "the same signature in ASN.1 DER",
+   "answer": "bad",
+   "because": "signature_not_64_bytes",
+   "signed_by": "p256",
+   "signature_form": "der",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "3045022100aa6ed3af3e3c3e93cf3209161ee2fe73e61e592ef4cb7e8628174982c2a8eeab0220441196445f5341af5267f3bd874b7f802ea07a7aefbb6ed126c46064e48f6458"
+  },
+  {
+   "name": "ed25519-wrong-key",
+   "why": "signed with another Ed25519 key than the one the id names",
+   "answer": "bad",
+   "because": "signature_does_not_verify",
+   "signed_by": "ed25519-other",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c3365787376744137445671543420000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "144edb073c7b53daa71dc547cef80a1e906f08a52431a1eb9b8d1d71d922b1d52bbe2108d6c651a1bc96af1c41480f9649bdbcf8efde7835390ab2f9751ab809",
+   "signed_text_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c3365787376744137445671543420000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000"
+  },
+  {
+   "name": "p256-wrong-key",
+   "why": "signed with another P-256 key than the one the id names",
+   "answer": "bad",
+   "because": "signature_does_not_verify",
+   "signed_by": "p256-other",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "8b1a152cb8dadefcae29b9b0295d24733c43491add853472e3eeef441654835352186979309af5ad729abc1c4d1f04bb93835659dbd933b2273ee9eba21ba1eb",
+   "signed_text_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000"
+  },
+  {
+   "name": "ed25519-other-text",
+   "why": "the right key, but it signed another request",
+   "answer": "bad",
+   "because": "signature_does_not_verify",
+   "signed_by": "ed25519",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c3365787376744137445671543420000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "fb047de5a8ba27dd3c01b3e71176d19f001327426878fb21245d674e59ad5cf751b454459dcb1d836b665170d3638f9f6e2cfaec7095acacd291487e49cb3d08",
+   "signed_text_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c3365787376744137445671543420000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004d0000000000000000000004766f746500000000000000047665726100000000000000027031000000000000000652454a4543540000000000000013636865636b65642074686520696e766f6963650000"
+  },
+  {
+   "name": "p256-other-text",
+   "why": "the right key, but it signed another request",
+   "answer": "bad",
+   "because": "signature_does_not_verify",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "014e798f88559c6cfbbf207c81c1c96b187a358e7964a642a7c10a7e8e8583a9193e09afb19c8bf7ef66c33b756be93650d5316dc9fc4b515466416334cc5fdc",
+   "signed_text_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004d0000000000000000000004766f746500000000000000047665726100000000000000027031000000000000000652454a4543540000000000000013636865636b65642074686520696e766f6963650000"
+  },
+  {
+   "name": "p256-browser",
+   "why": "signed in a real browser with a key that can't leave it, then turned into low-S",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "browser",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:A_wYO08TlnqEKtAjdCjY7bMhhwP9GRJ7lm99caTP0slX",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a415f77594f3038546c6e71454b74416a64436a5937624d686877503947524a376c6d39396361545030736c5820000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "0c851db42b580053461fbd966361e624b8d2b4773be9841ff16acff211b57b552effb9da34009f374dcf9af39ce1de4c8d83e5b8e29d10331994fd5bf135af8c"
+  },
+  {
+   "name": "p256-browser-high-s",
+   "why": "the same signature as the browser gave it",
+   "answer": "bad",
+   "because": "signature_not_low_s",
+   "signed_by": "browser",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:A_wYO08TlnqEKtAjdCjY7bMhhwP9GRJ7lm99caTP0slX",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a415f77594f3038546c6e71454b74416a64436a5937624d686877503947524a376c6d39396361545030736c5820000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "0c851db42b580053461fbd966361e624b8d2b4773be9841ff16acff211b57b55d1004624cbff60c9b230650c631e21b32f6314f4c47a8e51da24cd670b2d75c5"
+  },
+  {
+   "name": "lives-15-minutes",
+   "why": "the longest lifetime",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000840000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a30100000800000040216918a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "2cbb5f3488ceb81b07180ceb738cd6221fc5743edaa0b7881a6006f7daacb1c77008f4fb2e6a8fe6eae69cd4dd50ad8c10ff475ac407c1bf1775f6d58c49bb60"
+  },
+  {
+   "name": "lives-too-long",
+   "why": "one millisecond more",
+   "answer": "bad",
+   "because": "outside_its_time",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000840001
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a30100000800000041216918a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "e9b017cf46c97220c9d87c2e5956c265a6716bfe1ebe8b5b257f6b6af72792897c2c67d60614b60c0f2d1afa93ea428dde28a694a4e84b0d8f5acf2df12e226c"
+  },
+  {
+   "name": "issued-60-seconds-ahead",
+   "why": "a clock may run ahead by 60 seconds",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1800000060000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000603a5d18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "f52d25201991e8062e88279bd6bde4c0b5404aa7caf5a7ecdffc6d12d1e56a4f11439749d7947cc9f52927234db12d4ebf100dcd7d68fb8bf1ceeda133e661d8"
+  },
+  {
+   "name": "issued-too-far-ahead",
+   "why": "one millisecond more",
+   "answer": "bad",
+   "because": "outside_its_time",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1800000060001,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000613a5d18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "bcbaaacfa04f8cd9c98c98f2c0094a566968728d2938984bfca8e8496e8e9cb95991a87bc14b55d92539cf512b9fd64522e1dc996c62dbce2a1031a92d1a60b6"
+  },
+  {
+   "name": "expires-now",
+   "why": "the last millisecond still counts",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000000000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a30100000800000000505c18a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "087137c0bb615127c871359507769bc0e6b72763bc0cd11ba85ce4212de65182748f98aed8e70e5ab7bfca0542cfe0a09994d8811d1732e11eb028091f15ef12"
+  },
+  {
+   "name": "expired",
+   "why": "one millisecond later",
+   "answer": "bad",
+   "because": "outside_its_time",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [],
+    "context": [
+     {
+      "ctx_ref": "ctx-1",
+      "content_hash": "sha256:abababababababababababababababababababababababababababababababab"
+     }
+    ],
+    "features": {},
+    "policy": {
+     "policy_version": "fraud-policy@1",
+     "rules_digest_hex": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+    }
+   },
+   "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1799999999999
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d08000000a0655b18a301000008000000ff4f5c18a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "dce65f999d5502d86a0ade587fa631821492da4c7bac217b4743a514cd172a670b2bbbe4ec04bafb80a5bbf4eaff51e22d1c212bcbebfcda4be0eedd65021fab"
+  },
+  {
+   "name": "features-and-no-policy",
+   "why": "the other shapes of the content. Features go by the UTF-8 bytes of their name: U+E000 comes before U+10000, and sorting by UTF-16 units turns them round",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "target": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "tenant": "acme",
+    "namespace": "fraud",
+    "session_id": "s-votes-example-0001",
+    "opened_at_millis": 1799999700000
+   },
+   "content": {
+    "mode": "macp.mode.decision.v1",
+    "proposal_id": "p1",
+    "content": "Release the held payment",
+    "participants": [
+     "vera",
+     "víctor"
+    ],
+    "on_behalf_of": [
+     "acme-treasury"
+    ],
+    "context": [],
+    "features": {
+     "𐀀": "last",
+     "amount": "120.00",
+     "": "before it"
+    },
+    "policy": null
+   },
+   "content_digest_hex": "a12dd4a27475365c174519e7e7c920b9f8d11383d354fab51fa446163b711396",
+   "entry": {
+    "kind": "vote",
+    "participant": "vera",
+    "proposal_id": "p1",
+    "value": "APPROVE",
+    "reason": "checked the invoice",
+    "confidence": null,
+    "rationale_ref": null
+   },
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "110000007365616d2d766f7465722d706f702d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d650400000061636d6505000000667261756414000000732d766f7465732d6578616d706c652d303030310800000020bc5718a30100003c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d20000000a12dd4a27475365c174519e7e7c920b9f8d11383d354fab51fa446163b71139608000000a0655b18a301000008000000608d6418a30100004e0000000000000000000004766f7465000000000000000476657261000000000000000270310000000000000007415050524f56450000000000000013636865636b65642074686520696e766f6963650000",
+   "signature_hex": "b5610d9b1e8642e76577acf181a6e41ab864ea88ca74df7b4bc777c786e1822434f6e456a17ed136b150a5329c6ede6184bfbe18e84590e8ea990f126a722ff8"
+  }
+ ],
+ "person_decisions": [
+  {
+   "name": "ed25519",
+   "why": "a person's decision, signed with an Ed25519 key",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "ed25519",
+   "signature_form": "raw",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c336578737674413744567154340400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "2d4a1b429c021e3761ee68a208e760a25bf0759c8ceac96e6c67ee3f6eb0c915df8327683df5c1903ab9b2d2a4ba7e2721093e7295e0af906aa9f39baa5a530f"
+  },
+  {
+   "name": "p256",
+   "why": "a person's decision, signed with a P-256 key: ES256, R || S, low-S",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "f709c6a66f0b2357cb2fd6356e0f9151271cbacd2c5c40da99e837261577b30707bac45fd2ee7c0776a38c14de7d97946f456fe63367062e880fdd9c25cc7687"
+  },
+  {
+   "name": "p256-high-s",
+   "why": "the same signature with N - S for S: same key, same text, second spelling",
+   "answer": "bad",
+   "because": "signature_not_low_s",
+   "signed_by": "p256",
+   "signature_form": "high-s",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "f709c6a66f0b2357cb2fd6356e0f9151271cbacd2c5c40da99e837261577b307f8453b9f2d1183f9895c73eb2182686b4da18ac773b098566ba9ed26d696aeca"
+  },
+  {
+   "name": "p256-der",
+   "why": "the same signature in ASN.1 DER",
+   "answer": "bad",
+   "because": "signature_not_64_bytes",
+   "signed_by": "p256",
+   "signature_form": "der",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "3045022100f709c6a66f0b2357cb2fd6356e0f9151271cbacd2c5c40da99e837261577b307022007bac45fd2ee7c0776a38c14de7d97946f456fe63367062e880fdd9c25cc7687"
+  },
+  {
+   "name": "ed25519-wrong-key",
+   "why": "signed with another Ed25519 key than the one the id names",
+   "answer": "bad",
+   "because": "signature_does_not_verify",
+   "signed_by": "ed25519-other",
+   "signature_form": "raw",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c336578737674413744567154340400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "f1c39a66ab7911b70c00554a5df32beebd439ff7c7a7d79d29d7a36977626a16453a500074607bdd6c0faa2ff290c40d015c7c41e457806df80d20973d55310d",
+   "signed_text_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c336578737674413744567154340400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65"
+  },
+  {
+   "name": "p256-wrong-key",
+   "why": "signed with another P-256 key than the one the id names",
+   "answer": "bad",
+   "because": "signature_does_not_verify",
+   "signed_by": "p256-other",
+   "signature_form": "raw",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "29cf63b124e3c34a0cd6ac3be11eaabb95251702da19256cb056a2d3de238dbf3aaeeeb54c522f9fe16c3e9d029a4fda04d6e59aab8e643e75205c92447048b3",
+   "signed_text_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65"
+  },
+  {
+   "name": "ed25519-other-text",
+   "why": "the right key, but it signed another request",
+   "answer": "bad",
+   "because": "signature_does_not_verify",
+   "signed_by": "ed25519",
+   "signature_form": "raw",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c336578737674413744567154340400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "cb0704b451295ec2f2d88c8ebe54bc5956df9d6985d142ffada3221081dce86612b2a006b1f3ba943e596447e7061cf97798dd57c5a63516b2c96cac353d5f01",
+   "signed_text_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653e0000006169643a7075626b65793a656432353531393a524348692d695f65795f6f584464735655785a4b49616f414d477333694c336578737674413744567154340400000076657261df1ce8334b7d2063a38f7e7fa548fee8b00aa7acb0adfc76e4db70b0de5c89a1000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65"
+  },
+  {
+   "name": "p256-other-text",
+   "why": "the right key, but it signed another request",
+   "answer": "bad",
+   "because": "signature_does_not_verify",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "3303d6a73bdc4a427a1d63dccd8a329e50e3be92f0d8b92479629bf173fffb23456a23addeb989c871aab2fa85d0b0b5516e4fa6ac6aed585c58ba3143ab7b09",
+   "signed_text_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000076657261df1ce8334b7d2063a38f7e7fa548fee8b00aa7acb0adfc76e4db70b0de5c89a1000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65"
+  },
+  {
+   "name": "p256-browser",
+   "why": "signed in a real browser with a key that can't leave it, then turned into low-S",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "browser",
+   "signature_form": "raw",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:A_wYO08TlnqEKtAjdCjY7bMhhwP9GRJ7lm99caTP0slX",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a415f77594f3038546c6e71454b74416a64436a5937624d686877503947524a376c6d39396361545030736c580400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "c03de30bdc445bea04a3562a5f9ae319b9e7203c81c62201748d76cc03fc94b02c1f3397435d332f71c85b4dafa58c3abcfe1e2ea6f53a23642c98af0e613bc1"
+  },
+  {
+   "name": "p256-browser-high-s",
+   "why": "the same signature as the browser gave it",
+   "answer": "bad",
+   "because": "signature_not_low_s",
+   "signed_by": "browser",
+   "signature_form": "raw",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:A_wYO08TlnqEKtAjdCjY7bMhhwP9GRJ7lm99caTP0slX",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a415f77594f3038546c6e71454b74416a64436a5937624d686877503947524a376c6d39396361545030736c580400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "c03de30bdc445bea04a3562a5f9ae319b9e7203c81c62201748d76cc03fc94b0d3e0cc67bca2ccd18e37a4b2505a73c4ffe8dc7f002264618f8d3213ee01e990"
+  },
+  {
+   "name": "issued-60-seconds-ahead",
+   "why": "a clock may run ahead by 60 seconds",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1800000060000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185d3a60000001a318648d601600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "23ce5e4b0e4fd19d125d37f4f1df8d5dd1237b830a41db3d5039027462df91b30bfb194539c18652a84e3b612e950102be169facca87b6f6af2e5d71b948ee7e"
+  },
+  {
+   "name": "issued-too-far-ahead",
+   "why": "one millisecond more",
+   "answer": "bad",
+   "because": "outside_its_time",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1800000060001,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185d3a61000001a318648d601600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "6c87cd5ed03dc805fc38418f5f04aefd79f9d00dedbf689dee244ce4b7c1926971c70594bcda6ee6f2662468f86614535555eb6462a0e13071877a5c0205e50c"
+  },
+  {
+   "name": "expires-now",
+   "why": "the last millisecond still counts",
+   "answer": "good",
+   "because": "verifies",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000000000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a3185c50001600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "5a1a55b1f28e130dd525a678b40bfab7f63d0618992d81e57bc1246d0d4ae3162bf47e5024a71dcb58ba5b1f2d3bc8ce710f2a65bfa0a600800c06f986c5dd2c"
+  },
+  {
+   "name": "expired",
+   "why": "one millisecond later",
+   "answer": "bad",
+   "because": "outside_its_time",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1799999999999
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a3185c4fff1600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "943186dd75a1edac68c3fe40b30cc1b81186d2c07e167da09b2a1f4a077786a736f5f116c302a6e6f489f3ccc024bc6042d91ffb50c1c2ce9d147608f9c3ebba"
+  },
+  {
+   "name": "session-of-another-decision",
+   "why": "the signature holds, for it does not cover the session; but the decision id ends in another one",
+   "answer": "bad",
+   "because": "session_is_not_the_decisions",
+   "signed_by": "p256",
+   "signature_form": "raw",
+   "content": {
+    "tenant": "acme",
+    "namespace": "fraud",
+    "decision_id": "dec:acme:0123456789AB:l:018f3c2e-7a10-7000-8000-000000000001",
+    "case_digest_hex": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+    "action": "approve"
+   },
+   "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+   "address": {
+    "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+    "audience": "seam-runtime",
+    "session_id": "018f3c2e-7a10-7000-8000-000000000002",
+    "opened_at_millis": 1799999700000
+   },
+   "participant": "vera",
+   "decision_reason": "the receipt is genuine",
+   "pop": {
+    "voter_aid": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+    "issued_at_ms": 1799999940000,
+    "expires_at_ms": 1800000540000
+   },
+   "now_ms": 1800000000000,
+   "payload_hex": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a454e7a46623636315341372d5633506b354d397942746b784d4f614946766c72756b6c4f346833316d41490c0000007365616d2d72756e74696d653c0000006169643a7075626b65793a703235363a41682d786e796c6438786d6738464a70556f673063776d38624f71774e744b6d674a646f69476d6c68505f4d0400000076657261f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136000001a3185b65a0000001a318648d601600000074686520726563656970742069732067656e75696e65",
+   "signature_hex": "f709c6a66f0b2357cb2fd6356e0f9151271cbacd2c5c40da99e837261577b30707bac45fd2ee7c0776a38c14de7d97946f456fe63367062e880fdd9c25cc7687"
+  }
+ ],
+ "records": [
+  {
+   "name": "two-people-two-keys",
+   "why": "an Ed25519 key and a P-256 key, one each",
+   "answer": "good",
+   "because": "verifies",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "s-votes-example-0001",
+   "entries": [
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "18e48a400684bd4e46a9cefd2539ca5ac426fe7c6320c2c6e437740a5188fbd88d1e31867daa5f85c4ab5b4d5fe49ec62cdcd738de951a560d3479ce4e615b01",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    },
+    {
+     "kind": "vote",
+     "participant": "víctor",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "fbb86a5b503c1e9bead3215cdf7887d90992adf80271ebea47389e0f0ed27c544e42cccb249a33cd14e848450cb09894092927ae082502450ab74dbf5f8e526a",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "one-person-two-proposals",
+   "why": "the same person votes twice with the same key, written the same way",
+   "answer": "good",
+   "because": "verifies",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "s-votes-example-0001",
+   "entries": [
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "18e48a400684bd4e46a9cefd2539ca5ac426fe7c6320c2c6e437740a5188fbd88d1e31867daa5f85c4ab5b4d5fe49ec62cdcd738de951a560d3479ce4e615b01",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    },
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p2",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "00d1006ea4bb45ca9b3309cfa4ab43c28a3f7a71ebfb70bdd4d71e7add7f40ba",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "833840408721989066c25a3521c4744466824c8de6896381b50c8d1e9161f73a79049870ab9476c39e55bd592ea188c87c8a55b5e48a5e968b3817d8285bbc02",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "one-key-two-people",
+   "why": "every signature holds, but one key stands for two people",
+   "answer": "bad",
+   "because": "one_key_two_participants",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "s-votes-example-0001",
+   "entries": [
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "18e48a400684bd4e46a9cefd2539ca5ac426fe7c6320c2c6e437740a5188fbd88d1e31867daa5f85c4ab5b4d5fe49ec62cdcd738de951a560d3479ce4e615b01",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    },
+    {
+     "kind": "vote",
+     "participant": "víctor",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "a8e0d2995b4f67659e274642c5df010c2ee1cad254cbc27de76adbee0c5d74813d3c162a249ca19557963c6ea6f4bc321ff39b6534567563eb8361bd70e6e505",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "one-key-two-people-objection",
+   "why": "the same with a vote and an objection: not only votes count",
+   "answer": "bad",
+   "because": "one_key_two_participants",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "s-votes-example-0001",
+   "entries": [
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "18e48a400684bd4e46a9cefd2539ca5ac426fe7c6320c2c6e437740a5188fbd88d1e31867daa5f85c4ab5b4d5fe49ec62cdcd738de951a560d3479ce4e615b01",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    },
+    {
+     "kind": "objection",
+     "participant": "víctor",
+     "proposal_id": "p1",
+     "value": "high",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "f206e55d206907650b974da6ce623690db2e736e7fcc4048d4ff54dd31e8652992a34b4976c7ee2c2192847985fd21de73a8492802957ce2c6f13ad8163acf0d",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "one-key-two-spellings-two-people",
+   "why": "one key, once as aid:pubkey:ed25519:... and once as aid:pubkey:...: the texts differ, the key does not",
+   "answer": "bad",
+   "because": "one_key_two_spellings",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "s-votes-example-0001",
+   "entries": [
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "18e48a400684bd4e46a9cefd2539ca5ac426fe7c6320c2c6e437740a5188fbd88d1e31867daa5f85c4ab5b4d5fe49ec62cdcd738de951a560d3479ce4e615b01",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    },
+    {
+     "kind": "vote",
+     "participant": "víctor",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "d87844a2c08ad7cbce7d2920fcb1000e9e096cebb7874f3b4808eafdf87d6115af4fb0b59b76fe784fce087db4259330123a50040450eedab60123bf642f8509",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "one-key-two-spellings-one-person",
+   "why": "the same two spellings, both for one person",
+   "answer": "bad",
+   "because": "one_key_two_spellings",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "s-votes-example-0001",
+   "entries": [
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "18e48a400684bd4e46a9cefd2539ca5ac426fe7c6320c2c6e437740a5188fbd88d1e31867daa5f85c4ab5b4d5fe49ec62cdcd738de951a560d3479ce4e615b01",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    },
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p2",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "00d1006ea4bb45ca9b3309cfa4ab43c28a3f7a71ebfb70bdd4d71e7add7f40ba",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "d337bcb68e4acc76d05e10d85b27918dae4b1320ebc921b6df5054220466df582152f5518d9cdceae30fe78c22b8b6335b4298882b0152590a40ce79a736da05",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "one-p256-key-two-people",
+   "why": "the rule is the same for a P-256 key",
+   "answer": "bad",
+   "because": "one_key_two_participants",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "s-votes-example-0001",
+   "entries": [
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "aa6ed3af3e3c3e93cf3209161ee2fe73e61e592ef4cb7e8628174982c2a8eeab441196445f5341af5267f3bd874b7f802ea07a7aefbb6ed126c46064e48f6458",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    },
+    {
+     "kind": "vote",
+     "participant": "víctor",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "fbb86a5b503c1e9bead3215cdf7887d90992adf80271ebea47389e0f0ed27c544e42cccb249a33cd14e848450cb09894092927ae082502450ab74dbf5f8e526a",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "one-p256-key-one-person",
+   "why": "one person votes, objects and casts a ballot with one P-256 key",
+   "answer": "good",
+   "because": "verifies",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "s-votes-example-0001",
+   "entries": [
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "aa6ed3af3e3c3e93cf3209161ee2fe73e61e592ef4cb7e8628174982c2a8eeab441196445f5341af5267f3bd874b7f802ea07a7aefbb6ed126c46064e48f6458",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    },
+    {
+     "kind": "objection",
+     "participant": "vera",
+     "proposal_id": "p2",
+     "value": "high",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+      "content_digest_hex": "00d1006ea4bb45ca9b3309cfa4ab43c28a3f7a71ebfb70bdd4d71e7add7f40ba",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "c6a7faef24affce0d13db2b5af4a6ebcb2223188d5175433e59bd945c97a354804865e4ec4b053e2e2e0382ca33cefef7c3aad7729bc92b495d018bb86c160ff",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    },
+    {
+     "kind": "ballot",
+     "participant": "vera",
+     "proposal_id": "p3",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+      "content_digest_hex": "e5ee2638d9ad707d2a0b5e34ed2dfc788aee418ee2c7428269e56ca9b5dc9541",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "dc66ba8954a7c59a1938743b4b390a579541362f0f695c3764987dbf62fb2b1c485b94507845a6770ce891cf449bc4368a9780159875989f0c1408661a05e4fa",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "p256-high-s",
+   "why": "one of two signatures has a high S",
+   "answer": "bad",
+   "because": "signature_not_low_s",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "s-votes-example-0001",
+   "entries": [
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "18e48a400684bd4e46a9cefd2539ca5ac426fe7c6320c2c6e437740a5188fbd88d1e31867daa5f85c4ab5b4d5fe49ec62cdcd738de951a560d3479ce4e615b01",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    },
+    {
+     "kind": "vote",
+     "participant": "víctor",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "fbb86a5b503c1e9bead3215cdf7887d90992adf80271ebea47389e0f0ed27c54b1bd3333db65cc33eb17b7baf34f676bb3bdd2ff9ef29c3fe9027d039cd4d2e7",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "wrong-key",
+   "why": "one of two signatures is from another key than its entry names",
+   "answer": "bad",
+   "because": "signature_does_not_verify",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "s-votes-example-0001",
+   "entries": [
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "18e48a400684bd4e46a9cefd2539ca5ac426fe7c6320c2c6e437740a5188fbd88d1e31867daa5f85c4ab5b4d5fe49ec62cdcd738de951a560d3479ce4e615b01",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    },
+    {
+     "kind": "vote",
+     "participant": "víctor",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "d5f4e0cf1fe6598259e08f80ebe8411d27219044b5786be956c9b380e9111ba80844d25e9cf0bdbb18becfe86a5834ace678518067c1604fbd8fb6954d207aa7",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "addressed-to-another-issuer",
+   "why": "both signatures hold, but one vote was given to another runtime",
+   "answer": "bad",
+   "because": "addressed_elsewhere",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "s-votes-example-0001",
+   "entries": [
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:ed25519:RCHi-i_ey_oXDdsVUxZKIaoAMGs3iL3exsvtA7DVqT4",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "18e48a400684bd4e46a9cefd2539ca5ac426fe7c6320c2c6e437740a5188fbd88d1e31867daa5f85c4ab5b4d5fe49ec62cdcd738de951a560d3479ce4e615b01",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    },
+    {
+     "kind": "vote",
+     "participant": "víctor",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "bd084495ea7fa6b8600aed1f5a5378b71e35ed587280af770c9dd3aabe25dab24af443e1ec6190968e87250516a4768e9d53a22c9514ff266666971f2528e507",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:LWm2p3zbB0XJ7pMzFArdTvC-rXZ2vybniliJbCbSFLo",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "person-decision-p256",
+   "why": "a person's decision, signed with a P-256 key",
+   "answer": "good",
+   "because": "verifies",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+   "entries": [
+    {
+     "kind": "person_decision",
+     "participant": "vera",
+     "proposal_id": "",
+     "value": "approve",
+     "reason": "the receipt is genuine",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+      "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "f709c6a66f0b2357cb2fd6356e0f9151271cbacd2c5c40da99e837261577b30707bac45fd2ee7c0776a38c14de7d97946f456fe63367062e880fdd9c25cc7687",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "person-decision-p256-high-s",
+   "why": "the same with a high S",
+   "answer": "bad",
+   "because": "signature_not_low_s",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+   "entries": [
+    {
+     "kind": "person_decision",
+     "participant": "vera",
+     "proposal_id": "",
+     "value": "approve",
+     "reason": "the receipt is genuine",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+      "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000540000,
+      "signature_hex": "f709c6a66f0b2357cb2fd6356e0f9151271cbacd2c5c40da99e837261577b307f8453b9f2d1183f9895c73eb2182686b4da18ac773b098566ba9ed26d696aeca",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "person-decision-16-minutes",
+   "why": "a sealed person's decision has no longest lifetime: that rule is for admission",
+   "answer": "good",
+   "because": "verifies",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+   "entries": [
+    {
+     "kind": "person_decision",
+     "participant": "vera",
+     "proposal_id": "",
+     "value": "approve",
+     "reason": "the receipt is genuine",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+      "content_digest_hex": "f37c2aa48e246f11e8664888b668c5e558a4d7ae6a76dd5940b69c1e808a7136",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000900000,
+      "signature_hex": "661c3fb83999244f3987507e40d762ba8f709cf0eaf64acd008c2918a75d27f8171f386069fdc11e61beeef53748a9f4d98f5702e87f26a8500c431e2d929f23",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "018f3c2e-7a10-7000-8000-000000000001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  },
+  {
+   "name": "vote-16-minutes",
+   "why": "a vote may live 15 minutes at most, in a record too",
+   "answer": "bad",
+   "because": "outside_its_time",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "tenant": "acme",
+   "session_id": "s-votes-example-0001",
+   "entries": [
+    {
+     "kind": "vote",
+     "participant": "vera",
+     "proposal_id": "p1",
+     "value": "APPROVE",
+     "reason": "checked the invoice",
+     "confidence": null,
+     "rationale_ref": null,
+     "voter_verification": {
+      "method": "pop",
+      "principal": "aid:pubkey:p256:Ah-xnyld8xmg8FJpUog0cwm8bOqwNtKmgJdoiGmlhP_M",
+      "content_digest_hex": "340776f2c34060d35db3369c98852d7fd7abf484fbdd774317745c012ef1aa1d",
+      "issued_at_ms": 1799999940000,
+      "expires_at_ms": 1800000900000,
+      "signature_hex": "5c2ea532e47add037091a41b70079aa9ec90625b6d8af771976eb6fe19b51bed7743c9a24c79d8997a0e855acdb5ccac80c61d5a1f489a1de34d6afc7424b1be",
+      "signer_certificate_hex": "",
+      "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "audience": "seam-runtime",
+      "tenant": "acme",
+      "namespace": "fraud",
+      "session_id": "s-votes-example-0001",
+      "opened_at_millis": 1799999700000,
+      "accepted_at_ms": 1800000000000
+     }
+    }
+   ]
+  }
+ ],
+ "streams": [
+  {
+   "name": "known-events",
+   "why": "a reader knows every event",
+   "answer": "good",
+   "because": "verifies",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "events": [
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/0#0",
+     "occurred_at": 1800000000000,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-0",
+     "cost_micros": 0,
+     "prev_checksum": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "vera",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "M9tFBgPTcY/aMIIJExLWNSZJ86gYcyqj2SIVdk//qKo=",
+     "checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/1#1",
+     "occurred_at": 1800000000001,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-1",
+     "cost_micros": 0,
+     "prev_checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "víctor",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "oSWbok/TMUF4RD8rHoO31mDx9afLgEz3a4SnlWaXuhc=",
+     "checksum": "9i/OY4H6fJQkeM/YtRkU0PwMRf9761QGwureDO8EVQ4=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/2#2",
+     "occurred_at": 1800000000002,
+     "tenant": "acme",
+     "namespace": "",
+     "classification": "Internal",
+     "kind": "CHAIN_HEAD_ATTESTATION",
+     "session_id": null,
+     "decision_id": "votes-2",
+     "cost_micros": 0,
+     "prev_checksum": "9i/OY4H6fJQkeM/YtRkU0PwMRf9761QGwureDO8EVQ4=",
+     "chain_head_attestation": {
+      "attested_len": 2,
+      "attested_head": "9i/OY4H6fJQkeM/YtRkU0PwMRf9761QGwureDO8EVQ4=",
+      "attested_at": 1800000060000,
+      "issuer_aid": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "digest_schema": 4,
+      "tenant": "acme",
+      "signature": "L3zr6grYyNhjkxwlvS0mq2SIB/1jmb6bgesLITxSq9jxda+w9Fe0mv3zpcF/B5c3H6exTdcxmE5BmAUwkuHJBA=="
+     },
+     "digest": "2sixW3zsrnr/powH0PaXXnYZf0oSHkUgxdMkD6zenck=",
+     "checksum": "zfpbVqKzJcSTGcsGz79anU6qDEJk01DqbvtfNxxSINA=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    }
+   ]
+  },
+  {
+   "name": "known-events-no-head",
+   "why": "the signed head is left out: every link holds, but nobody vouches for them",
+   "answer": "bad",
+   "because": "no_signed_head",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "events": [
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/0#0",
+     "occurred_at": 1800000000000,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-0",
+     "cost_micros": 0,
+     "prev_checksum": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "vera",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "M9tFBgPTcY/aMIIJExLWNSZJ86gYcyqj2SIVdk//qKo=",
+     "checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/1#1",
+     "occurred_at": 1800000000001,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-1",
+     "cost_micros": 0,
+     "prev_checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "víctor",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "oSWbok/TMUF4RD8rHoO31mDx9afLgEz3a4SnlWaXuhc=",
+     "checksum": "9i/OY4H6fJQkeM/YtRkU0PwMRf9761QGwureDO8EVQ4=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    }
+   ]
+  },
+  {
+   "name": "known-events-head-of-another-issuer",
+   "why": "the head names another key and that key signed it: everything holds, but nobody trusts that key. The pinned issuer decides, not the name in the head",
+   "answer": "bad",
+   "because": "head_signature_does_not_verify",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "events": [
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/0#0",
+     "occurred_at": 1800000000000,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-0",
+     "cost_micros": 0,
+     "prev_checksum": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "vera",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "M9tFBgPTcY/aMIIJExLWNSZJ86gYcyqj2SIVdk//qKo=",
+     "checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/1#1",
+     "occurred_at": 1800000000001,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-1",
+     "cost_micros": 0,
+     "prev_checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "víctor",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "oSWbok/TMUF4RD8rHoO31mDx9afLgEz3a4SnlWaXuhc=",
+     "checksum": "9i/OY4H6fJQkeM/YtRkU0PwMRf9761QGwureDO8EVQ4=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/2#2",
+     "occurred_at": 1800000000002,
+     "tenant": "acme",
+     "namespace": "",
+     "classification": "Internal",
+     "kind": "CHAIN_HEAD_ATTESTATION",
+     "session_id": null,
+     "decision_id": "votes-2",
+     "cost_micros": 0,
+     "prev_checksum": "9i/OY4H6fJQkeM/YtRkU0PwMRf9761QGwureDO8EVQ4=",
+     "chain_head_attestation": {
+      "attested_len": 2,
+      "attested_head": "9i/OY4H6fJQkeM/YtRkU0PwMRf9761QGwureDO8EVQ4=",
+      "attested_at": 1800000060000,
+      "issuer_aid": "aid:pubkey:ed25519:LWm2p3zbB0XJ7pMzFArdTvC-rXZ2vybniliJbCbSFLo",
+      "digest_schema": 4,
+      "tenant": "acme",
+      "signature": "YL2kl/ouJoASKsreUwMeTDFyL2CpYc3rJZpGjxN6E54GIW9fJ4FQHKIYt8nJf3eBBi6Qrm6udbcXoHeWuk+aCg=="
+     },
+     "digest": "Kmmu/qVZ2gOi7yIqM0lnEFRvL2U8llRhX6GVgs/3P+4=",
+     "checksum": "aJZqVBGiK8gSxs2lsAezRdz0L6jqpq6zheIt5X+SdZ0=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    }
+   ]
+  },
+  {
+   "name": "unknown-event",
+   "why": "one event of a kind that the reader does not know: its link holds, its content can't be checked",
+   "answer": "unknown",
+   "because": "unknown_event_kind",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "events": [
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/0#0",
+     "occurred_at": 1800000000000,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-0",
+     "cost_micros": 0,
+     "prev_checksum": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "vera",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "M9tFBgPTcY/aMIIJExLWNSZJ86gYcyqj2SIVdk//qKo=",
+     "checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/1#1",
+     "occurred_at": 1800000000001,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "EXAMPLE_FROM_A_LATER_VERSION",
+     "session_id": null,
+     "decision_id": "votes-1",
+     "cost_micros": 0,
+     "prev_checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "later": {
+      "note": "a reader of today has no rule for this"
+     },
+     "digest": "ZwD8MLBcZOcoBHs7wcsJIJ0ZHVaRiamYgECL4Xj66k4=",
+     "checksum": "miibQofNkEnhCSHpDgkPdAosSR6fRx8L625gfwLtzhc=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/2#2",
+     "occurred_at": 1800000000002,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-2",
+     "cost_micros": 0,
+     "prev_checksum": "miibQofNkEnhCSHpDgkPdAosSR6fRx8L625gfwLtzhc=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "víctor",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "rfXBoG4z4oyKSac7Jm+4jCmATdzoSs+B+cxMddYECiY=",
+     "checksum": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/3#3",
+     "occurred_at": 1800000000003,
+     "tenant": "acme",
+     "namespace": "",
+     "classification": "Internal",
+     "kind": "CHAIN_HEAD_ATTESTATION",
+     "session_id": null,
+     "decision_id": "votes-3",
+     "cost_micros": 0,
+     "prev_checksum": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+     "chain_head_attestation": {
+      "attested_len": 3,
+      "attested_head": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+      "attested_at": 1800000060000,
+      "issuer_aid": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "digest_schema": 4,
+      "tenant": "acme",
+      "signature": "U0XZkSxkCMH6vKz4X6CzKLJiP2qfML4Her6nRI1jz4W8Sq/VO2zu+5uhKAqY9R45pDtLTlt2FnmyxQthuunGAA=="
+     },
+     "digest": "nclREV5oHudwccxRMPPcnXZxUerOLSzzLlxbGHRwGDM=",
+     "checksum": "ln7dngUiMSUNKpfV1gjE3peWcYKbjmtwNkUE99gc7TI=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    }
+   ]
+  },
+  {
+   "name": "unknown-event-content-changed",
+   "why": "the content of that event was changed: nobody without its rule can see it, so this is never a good answer",
+   "answer": "unknown",
+   "because": "unknown_event_kind",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "events": [
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/0#0",
+     "occurred_at": 1800000000000,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-0",
+     "cost_micros": 0,
+     "prev_checksum": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "vera",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "M9tFBgPTcY/aMIIJExLWNSZJ86gYcyqj2SIVdk//qKo=",
+     "checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/1#1",
+     "occurred_at": 1800000000001,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "EXAMPLE_FROM_A_LATER_VERSION",
+     "session_id": null,
+     "decision_id": "votes-1",
+     "cost_micros": 0,
+     "prev_checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "later": {
+      "note": "changed after sealing"
+     },
+     "digest": "ZwD8MLBcZOcoBHs7wcsJIJ0ZHVaRiamYgECL4Xj66k4=",
+     "checksum": "miibQofNkEnhCSHpDgkPdAosSR6fRx8L625gfwLtzhc=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/2#2",
+     "occurred_at": 1800000000002,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-2",
+     "cost_micros": 0,
+     "prev_checksum": "miibQofNkEnhCSHpDgkPdAosSR6fRx8L625gfwLtzhc=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "víctor",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "rfXBoG4z4oyKSac7Jm+4jCmATdzoSs+B+cxMddYECiY=",
+     "checksum": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/3#3",
+     "occurred_at": 1800000000003,
+     "tenant": "acme",
+     "namespace": "",
+     "classification": "Internal",
+     "kind": "CHAIN_HEAD_ATTESTATION",
+     "session_id": null,
+     "decision_id": "votes-3",
+     "cost_micros": 0,
+     "prev_checksum": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+     "chain_head_attestation": {
+      "attested_len": 3,
+      "attested_head": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+      "attested_at": 1800000060000,
+      "issuer_aid": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "digest_schema": 4,
+      "tenant": "acme",
+      "signature": "U0XZkSxkCMH6vKz4X6CzKLJiP2qfML4Her6nRI1jz4W8Sq/VO2zu+5uhKAqY9R45pDtLTlt2FnmyxQthuunGAA=="
+     },
+     "digest": "nclREV5oHudwccxRMPPcnXZxUerOLSzzLlxbGHRwGDM=",
+     "checksum": "ln7dngUiMSUNKpfV1gjE3peWcYKbjmtwNkUE99gc7TI=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    }
+   ]
+  },
+  {
+   "name": "unknown-event-link-broken",
+   "why": "the digest of the unknown event was changed: that is a fault, not an unknown",
+   "answer": "bad",
+   "because": "link_broken",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "events": [
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/0#0",
+     "occurred_at": 1800000000000,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-0",
+     "cost_micros": 0,
+     "prev_checksum": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "vera",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "M9tFBgPTcY/aMIIJExLWNSZJ86gYcyqj2SIVdk//qKo=",
+     "checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/1#1",
+     "occurred_at": 1800000000001,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "EXAMPLE_FROM_A_LATER_VERSION",
+     "session_id": null,
+     "decision_id": "votes-1",
+     "cost_micros": 0,
+     "prev_checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "later": {
+      "note": "a reader of today has no rule for this"
+     },
+     "digest": "rkSKyGxOjk3sZFcpcI70GHOuecbf+E7/czYJiUh/COU=",
+     "checksum": "miibQofNkEnhCSHpDgkPdAosSR6fRx8L625gfwLtzhc=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/2#2",
+     "occurred_at": 1800000000002,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-2",
+     "cost_micros": 0,
+     "prev_checksum": "miibQofNkEnhCSHpDgkPdAosSR6fRx8L625gfwLtzhc=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "víctor",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "rfXBoG4z4oyKSac7Jm+4jCmATdzoSs+B+cxMddYECiY=",
+     "checksum": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/3#3",
+     "occurred_at": 1800000000003,
+     "tenant": "acme",
+     "namespace": "",
+     "classification": "Internal",
+     "kind": "CHAIN_HEAD_ATTESTATION",
+     "session_id": null,
+     "decision_id": "votes-3",
+     "cost_micros": 0,
+     "prev_checksum": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+     "chain_head_attestation": {
+      "attested_len": 3,
+      "attested_head": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+      "attested_at": 1800000060000,
+      "issuer_aid": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "digest_schema": 4,
+      "tenant": "acme",
+      "signature": "U0XZkSxkCMH6vKz4X6CzKLJiP2qfML4Her6nRI1jz4W8Sq/VO2zu+5uhKAqY9R45pDtLTlt2FnmyxQthuunGAA=="
+     },
+     "digest": "nclREV5oHudwccxRMPPcnXZxUerOLSzzLlxbGHRwGDM=",
+     "checksum": "ln7dngUiMSUNKpfV1gjE3peWcYKbjmtwNkUE99gc7TI=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    }
+   ]
+  },
+  {
+   "name": "unknown-event-beside-a-changed-one",
+   "why": "an unknown event does not cover up a fault in a known one",
+   "answer": "bad",
+   "because": "content_does_not_match_digest",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "events": [
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/0#0",
+     "occurred_at": 1800000000000,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-0",
+     "cost_micros": 0,
+     "prev_checksum": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "mallory",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "M9tFBgPTcY/aMIIJExLWNSZJ86gYcyqj2SIVdk//qKo=",
+     "checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/1#1",
+     "occurred_at": 1800000000001,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "EXAMPLE_FROM_A_LATER_VERSION",
+     "session_id": null,
+     "decision_id": "votes-1",
+     "cost_micros": 0,
+     "prev_checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "later": {
+      "note": "a reader of today has no rule for this"
+     },
+     "digest": "ZwD8MLBcZOcoBHs7wcsJIJ0ZHVaRiamYgECL4Xj66k4=",
+     "checksum": "miibQofNkEnhCSHpDgkPdAosSR6fRx8L625gfwLtzhc=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/2#2",
+     "occurred_at": 1800000000002,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-2",
+     "cost_micros": 0,
+     "prev_checksum": "miibQofNkEnhCSHpDgkPdAosSR6fRx8L625gfwLtzhc=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "víctor",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "rfXBoG4z4oyKSac7Jm+4jCmATdzoSs+B+cxMddYECiY=",
+     "checksum": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/3#3",
+     "occurred_at": 1800000000003,
+     "tenant": "acme",
+     "namespace": "",
+     "classification": "Internal",
+     "kind": "CHAIN_HEAD_ATTESTATION",
+     "session_id": null,
+     "decision_id": "votes-3",
+     "cost_micros": 0,
+     "prev_checksum": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+     "chain_head_attestation": {
+      "attested_len": 3,
+      "attested_head": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+      "attested_at": 1800000060000,
+      "issuer_aid": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "digest_schema": 4,
+      "tenant": "acme",
+      "signature": "U0XZkSxkCMH6vKz4X6CzKLJiP2qfML4Her6nRI1jz4W8Sq/VO2zu+5uhKAqY9R45pDtLTlt2FnmyxQthuunGAA=="
+     },
+     "digest": "nclREV5oHudwccxRMPPcnXZxUerOLSzzLlxbGHRwGDM=",
+     "checksum": "ln7dngUiMSUNKpfV1gjE3peWcYKbjmtwNkUE99gc7TI=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    }
+   ]
+  },
+  {
+   "name": "unknown-event-before-a-changed-one",
+   "why": "the same with the fault after it: a reader goes on after an unknown event",
+   "answer": "bad",
+   "because": "content_does_not_match_digest",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "events": [
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/0#0",
+     "occurred_at": 1800000000000,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-0",
+     "cost_micros": 0,
+     "prev_checksum": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "vera",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "M9tFBgPTcY/aMIIJExLWNSZJ86gYcyqj2SIVdk//qKo=",
+     "checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/1#1",
+     "occurred_at": 1800000000001,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "EXAMPLE_FROM_A_LATER_VERSION",
+     "session_id": null,
+     "decision_id": "votes-1",
+     "cost_micros": 0,
+     "prev_checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "later": {
+      "note": "a reader of today has no rule for this"
+     },
+     "digest": "ZwD8MLBcZOcoBHs7wcsJIJ0ZHVaRiamYgECL4Xj66k4=",
+     "checksum": "miibQofNkEnhCSHpDgkPdAosSR6fRx8L625gfwLtzhc=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/2#2",
+     "occurred_at": 1800000000002,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-2",
+     "cost_micros": 0,
+     "prev_checksum": "miibQofNkEnhCSHpDgkPdAosSR6fRx8L625gfwLtzhc=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "mallory",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "rfXBoG4z4oyKSac7Jm+4jCmATdzoSs+B+cxMddYECiY=",
+     "checksum": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/3#3",
+     "occurred_at": 1800000000003,
+     "tenant": "acme",
+     "namespace": "",
+     "classification": "Internal",
+     "kind": "CHAIN_HEAD_ATTESTATION",
+     "session_id": null,
+     "decision_id": "votes-3",
+     "cost_micros": 0,
+     "prev_checksum": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+     "chain_head_attestation": {
+      "attested_len": 3,
+      "attested_head": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+      "attested_at": 1800000060000,
+      "issuer_aid": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "digest_schema": 4,
+      "tenant": "acme",
+      "signature": "U0XZkSxkCMH6vKz4X6CzKLJiP2qfML4Her6nRI1jz4W8Sq/VO2zu+5uhKAqY9R45pDtLTlt2FnmyxQthuunGAA=="
+     },
+     "digest": "nclREV5oHudwccxRMPPcnXZxUerOLSzzLlxbGHRwGDM=",
+     "checksum": "ln7dngUiMSUNKpfV1gjE3peWcYKbjmtwNkUE99gc7TI=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    }
+   ]
+  },
+  {
+   "name": "unknown-event-and-a-wrong-head",
+   "why": "the head is signed by another key than the pinned one",
+   "answer": "bad",
+   "because": "head_signature_does_not_verify",
+   "issuer": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+   "events": [
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/0#0",
+     "occurred_at": 1800000000000,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-0",
+     "cost_micros": 0,
+     "prev_checksum": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "vera",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "M9tFBgPTcY/aMIIJExLWNSZJ86gYcyqj2SIVdk//qKo=",
+     "checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/1#1",
+     "occurred_at": 1800000000001,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "EXAMPLE_FROM_A_LATER_VERSION",
+     "session_id": null,
+     "decision_id": "votes-1",
+     "cost_micros": 0,
+     "prev_checksum": "7lQAUeb3w44pASisPvPyEm+TSZtkb7S/3DUHrlmzFKM=",
+     "later": {
+      "note": "a reader of today has no rule for this"
+     },
+     "digest": "ZwD8MLBcZOcoBHs7wcsJIJ0ZHVaRiamYgECL4Xj66k4=",
+     "checksum": "miibQofNkEnhCSHpDgkPdAosSR6fRx8L625gfwLtzhc=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/2#2",
+     "occurred_at": 1800000000002,
+     "tenant": "acme",
+     "namespace": "fraud",
+     "classification": "Internal",
+     "kind": "AUDIT_ENTRY",
+     "session_id": null,
+     "decision_id": "votes-2",
+     "cost_micros": 0,
+     "prev_checksum": "miibQofNkEnhCSHpDgkPdAosSR6fRx8L625gfwLtzhc=",
+     "audit_entry": {
+      "action": "party_registered",
+      "subject": "víctor",
+      "reason": "example",
+      "actor": "operator"
+     },
+     "digest": "rfXBoG4z4oyKSac7Jm+4jCmATdzoSs+B+cxMddYECiY=",
+     "checksum": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    },
+    {
+     "schema_version": "seam-event.v1",
+     "event_id": "votes/3#3",
+     "occurred_at": 1800000000003,
+     "tenant": "acme",
+     "namespace": "",
+     "classification": "Internal",
+     "kind": "CHAIN_HEAD_ATTESTATION",
+     "session_id": null,
+     "decision_id": "votes-3",
+     "cost_micros": 0,
+     "prev_checksum": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+     "chain_head_attestation": {
+      "attested_len": 3,
+      "attested_head": "jB3bQsc0zwOga1L+Bcjs8NYrzI9krvZJSlrNLIZ3B/A=",
+      "attested_at": 1800000060000,
+      "issuer_aid": "aid:pubkey:ed25519:ENzFb661SA7-V3Pk5M9yBtkxMOaIFvlruklO4h31mAI",
+      "digest_schema": 4,
+      "tenant": "acme",
+      "signature": "Mp9EJSeMkYuzyHCHqWJT3oV2IQQh++qSwbfB99oSoDEx+uorSbhtkLTgcqdDYz2kXXd922QJHP3i8dUs5IAfCQ=="
+     },
+     "digest": "ogAqrMiz1Y6TJkySiWSMdMgPioy1JWG1Y9T8PgAyQJM=",
+     "checksum": "h9lv8vx67iBE929FkgmzgxABzY2C42E+yvATpNk1+Os=",
+     "stream_id": "votes",
+     "leaf_count": 1
+    }
+   ]
+  }
+ ]
+}
