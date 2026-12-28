@@ -1734,15 +1734,18 @@ def verify_enroll_pop(
     signature: bytes,
     participant_id: str = "",
 ) -> bool:
-    """``True`` iff ``signature`` is ``subject_aid``'s Ed25519 signature over :func:`enroll_pop_payload`
-    of these exact fields. Checks the binding only — freshness is the runtime's call, on its clock."""
+    """``True`` iff ``signature`` is ``subject_aid``'s signature (Ed25519 or P-256, by the AID) over
+    :func:`enroll_pop_payload` of these exact fields. The untagged ``aid:pubkey:<id>`` is ``False``: a key is
+    enrolled in its full form only. Freshness is the runtime's call, on its clock."""
     try:
-        return _ed25519_verify_strict(
-            _aid_to_pubkey(subject_aid),
-            bytes(signature),
+        return _canonical_aid(
+            subject_aid
+        ) == subject_aid and person_decision_signature_ok(
+            subject_aid,
             enroll_pop_payload(
                 subject_aid, tenant, namespace, issued_at_ms, nonce, participant_id
             ),
+            signature,
         )
     except Exception:
         return False
@@ -2045,12 +2048,12 @@ def verify_voter_pop(
     entry,
     signature: bytes,
 ) -> bool:
-    """``True`` iff ``signature`` is ``voter_aid``'s Ed25519 signature over :func:`voter_pop_payload`.
+    """``True`` iff ``signature`` is ``voter_aid``'s over :func:`voter_pop_payload`: Ed25519 or P-256, by the
+    AID, under the same strict rule as a person's decision (:func:`person_decision_signature_ok`).
     The binding only; the window is the caller's to check (see :func:`verify_voter_record`)."""
     try:
-        return _ed25519_verify_strict(
-            _aid_to_pubkey(voter_aid),
-            bytes(signature),
+        return person_decision_signature_ok(
+            voter_aid,
             voter_pop_payload(
                 target,
                 voter_aid,
@@ -2059,6 +2062,7 @@ def verify_voter_pop(
                 expires_at_ms,
                 _entry_bytes_of(entry),
             ),
+            signature,
         )
     except Exception:
         return False
@@ -2153,10 +2157,11 @@ def _commitment_voters_failure(
 ) -> Optional[str]:
     """The first failure of :func:`verify_commitment_voters`, named as the runtime's
     ``CommitmentVoterFailure`` (``PersonDecisionUnchecked``, ``UnexpectedRecord``, ``WrongIssuer``,
-    ``MixedSession``, ``WrongDecision``) or its record failure (:func:`_voter_record_failure`), or
-    ``None``. ``bind_person_to_decision=False`` leaves a ``person_decision`` record's decision check to
+    ``MixedSession``, ``WrongDecision``, ``KeyInTwoSpellings``) or its record failure (:func:`_voter_record_failure`), or
+    ``KeyOfTwoParticipants``, or ``None``. ``bind_person_to_decision=False`` leaves a ``person_decision`` record's decision check to
     the reader rule, which names it ``person_decision_content_mismatch``."""
     addressing = None
+    keys: dict[str, tuple[str, str]] = {}
     for e in entries:
         kind = e["kind"]
         if kind == PERSON_DECISION_KIND and not person_reader:
@@ -2191,6 +2196,12 @@ def _commitment_voters_failure(
         failure = _voter_record_failure(e)
         if failure is not None:
             return failure
+        aid, who = vv["principal"], e["participant"]
+        spelling, participant = keys.setdefault(_canonical_aid(aid), (aid, who))
+        if spelling != aid:
+            return "KeyInTwoSpellings"
+        if participant != who:
+            return "KeyOfTwoParticipants"
     return None
 
 
@@ -2205,8 +2216,10 @@ def verify_commitment_voters(
     record). ``True`` iff: every ``vote``, ``ballot``, ``objection`` and ``person_decision`` carries a
     record and no ``evaluation`` or ``proposal`` does; every record's ``issuer`` is ``issuer`` (the one the
     verifier pinned); all records share one ``(tenant, namespace, session_id, opened_at_millis,
-    audience)``; when ``decision`` = ``(tenant, session_id)`` is known, that is the records' own; and each
-    record re-checks (:func:`verify_voter_record`, which branches on the kind). An explanation with no
+    audience)``; when ``decision`` = ``(tenant, session_id)`` is known, that is the records' own; each
+    record re-checks (:func:`verify_voter_record`, which branches on the kind); and no key counts as two
+    voters: one key has one spelling and one participant, compared by the key and not by its text alone
+    (one participant may sign several entries with one key). An explanation with no
     voter-kind entries passes. ``content_digest`` is not re-derived: what it covers is not in the
     commitment.
 
@@ -2797,12 +2810,13 @@ def verify_selection(record, entries, action: str) -> SelectionResult:
             return SelectionResult("selection_content_link_mismatch", at=i)
         linked += 1
     by_participant: dict[str, str] = {}
-    by_principal: dict[str, str] = {}
+    by_key: dict[str, str] = {}
     for i, e in enumerate(entries):
         if e["kind"] != "vote":
             continue
         p, a = e["participant"], e["voter_verification"]["principal"]
-        if by_participant.setdefault(p, a) != a or by_principal.setdefault(a, p) != p:
+        k = _canonical_aid(a)
+        if by_participant.setdefault(p, a) != a or by_key.setdefault(k, p) != p:
             return SelectionResult("selection_principal_not_one_to_one", at=i)
     return SelectionResult(
         "verified", winner_proposal_id=d["winner_proposal_id"], votes_linked=linked
@@ -3923,6 +3937,16 @@ def _p256_public_key(aid: str):
         return ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw)
     except Exception:
         return None
+
+
+def _canonical_aid(aid: str) -> str:
+    """The one spelling that names ``aid``'s key: ``aid:pubkey:<id>`` is ``aid:pubkey:ed25519:<id>``, every other
+    text is itself. Two AIDs under which :func:`person_decision_signature_ok` passed have equal results exactly
+    when their keys are equal, because it decodes strictly."""
+    head, sep, key = str(aid).partition("aid:pubkey:")
+    if sep and not head and ":" not in key:
+        return "aid:pubkey:ed25519:" + key
+    return aid
 
 
 def person_decision_signature_ok(

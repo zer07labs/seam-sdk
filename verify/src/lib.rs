@@ -58,7 +58,8 @@
 //!   pinned by the spec's worked examples and the shared `conformance/` vectors.
 //! * **The voters** (seam-runtime#1687, [`voter`]): every sealed vote, ballot and objection's
 //!   `seam-voter-pop-v1` record re-checked offline, all from this decision's session, addressed to the
-//!   pinned issuer. A record proves distinct keys, not distinct parties.
+//!   pinned issuer. A key is Ed25519 or P-256, and counts for one participant, in one spelling: distinct
+//!   keys, not distinct parties.
 //! * **Record format v7** (Stage B F1, seamd-v0.162.0; [`record_v7`], [`stage_b`]) — readers only: the
 //!   runtime at 0.162.0 still writes v6, and no seal path writes v7 before Stage B F3. The v7 body
 //!   (format and dictionary bytes, the TCT rebuilt from its stored header and the seal-key certificate it

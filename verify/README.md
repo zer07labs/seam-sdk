@@ -17,8 +17,9 @@ Exit **0** = verified **and complete** · **1** = usage/IO error · **2** = **ve
 **3** = **not an answer** (v8 SPEC §10: the content is not complete — not shown, missing, not available
 now, which is verified but not a yes — or erased, which is not verified; a `bundle` that does not carry the
 decision's `commitment.json`, erased or withheld for any other reason, is here too, and its text output
-leads with NOT AN ANSWER rather than VERIFIED) · **4** = **not verified: unknown item** (a critical item
-this build does not know).
+leads with NOT AN ANSWER rather than VERIFIED) · **4** = **not verified: unknown** (a critical item
+this build does not know, or under `chain --issuer` an event whose content it cannot recompute while nothing
+else is wrong).
 
 ---
 
@@ -254,24 +255,27 @@ Three things a forger cannot fake:
 **An entry this build cannot recompute is refused, not passed.** An `AUDIT_ENTRY` with an action this
 build has no domain for, a `fact_appended` entry (the runtime leaves it uncovered too), or a chained link
 of a kind it does not model is **uncovered**: its content was never checked. Spec (b′) refuses it under
-`--issuer`, and so does this build, in the library as well as the CLI and `bundle`:
+`--issuer`, and so does this build, in the library as well as the CLI and `bundle`. When nothing else is
+wrong, `chain --issuer` exits **4**, not verified: unknown. Nothing was found altered, and nothing was passed;
+a fault anywhere beside it is still exit 2, and `bundle` refuses it as a failed step 2, exit 2:
 
 ```
-REFUSED (--issuer)
+REFUSED (--issuer): not verified, unknown event
 
 UNCOVERED ENTRY — 1 chained entry carries an action or kind this build cannot recompute, so its content is unverified, and --issuer refuses to report a green chain over content it never checked (spec (b′): uncovered is REFUSED under --issuer). A rewritten entry relabelled to an unknown action would otherwise verify. A newer producer needs a newer seam-verify.
   event "dev/legal-hold:hold_placed:d2#7", tenant "acme", kind "AUDIT_ENTRY", action "hold_extended"
-  (`chain --issuer <AID> --allow-uncovered` prints a diagnostic report of them; it still exits 2)
+  (`chain --issuer <AID> --allow-uncovered` prints a diagnostic report of them; it still exits 4)
 ```
 
 (That is `entry_domains.jsonl` with one `hold_placed` relabelled `hold_extended`. Plain `chain` still
-passes it, with `unverified content: 0`: the link hashes and the kind is modelled.) One uncovered entry
-in any tenant refuses the whole call.
+passes it, exit 0, with `unverified content: 0`: the link hashes and the kind is modelled. It names the event
+under `not checked`, and in an `uncovered` list under `--json`.) One uncovered entry in any tenant refuses the
+whole call.
 
 **`--allow-uncovered` is a diagnosis, never a pass.** It is accepted only on `chain`, only with
 `--issuer`, and never with `--json` (each is a usage error, exit 1). On the same stream it prints the full
 report under a banner that says neither VERIFIED nor AUTHENTICATED, lists each uncovered entry, and **still
-exits 2**:
+exits 4**:
 
 ```
 AUTHENTICITY NOT ESTABLISHED: 1 uncovered chained entry (--allow-uncovered diagnostic report)
@@ -295,9 +299,10 @@ Over a stream with nothing uncovered the flag changes nothing: normal banner, ex
 verified and nothing else (D-042). **The runtime's verifier used to differ**: before seam-runtime#1699 (#1561)
 its `--allow-uncovered` printed its AUTHENTICATED banner and exited 0 over an uncovered entry, a green claim
 over content nobody checked, which spec §Versioning forbids. From #1699 it reports NOT VERIFIED and exits 2
-there too. The `--json` shape is unchanged:
-no `entries recomputed` or `uncovered` keys, and a rewrite or uncovered entry arrives as
-`{"verified":false,"error":…}`, exit 2.
+there too; this build answers 4, so that an unknown event is not mistaken for an altered one. Under `--json` a
+rewrite is `{"verified":false,"error":…}`, exit 2, and an uncovered entry is
+`{"verified":false,"verdict":"unknown","uncovered":[{"event_id":…,"tenant":…,"kind":…,"action":…}],"error":…}`,
+exit 4. A stream with nothing uncovered has no `uncovered` key.
 
 **Three more places this build and the runtime's verifier differ**, all on purpose (D-042):
 
@@ -477,9 +482,10 @@ The steps:
    addressed to the pinned issuer (compared by key); all come from one `(tenant, namespace, session,
    open time, audience)`, which is this decision's `dec:{tenant}:{session}`; and each re-checks from the
    record and its entry alone — the `seam-voter-pop-v1` input rebuilt, the window checked at
-   `accepted_at_ms`, the Ed25519 signature verified (`verify_strict`) under the key the `principal`
-   embeds. A P-256 voter key and the declared-but-unserved `cp_signed` method are refused, not skipped. A
-   record proves **distinct keys, not distinct parties**, and the vote content digest it signs is not
+   `accepted_at_ms`, the signature verified under the key the `principal` embeds: Ed25519
+   (`verify_strict`), or P-256 with a low `S`. Records are compared by that key, not by its text: one key
+   under two spellings of its AID, or for two participants, is refused, so no voter counts twice. The
+   declared-but-unserved `cp_signed` method is refused, not skipped. A record proves **distinct keys, not distinct parties**, and the vote content digest it signs is not
    re-derived (what it covers is not in the bundle). The JSON output carries `voters_verified`. Then the
    self-attestation TCT verifies against the pinned AID through its seal-key certificate (S-4, runtime
    0.123.0: the pinned issuer certifies a seal key, the seal key signs the TCT with `iss == sub == aud` = the

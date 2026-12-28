@@ -544,12 +544,12 @@ object SeamCrypto {
             linked++
         }
         val byParticipant = HashMap<String, String>()
-        val byPrincipal = HashMap<String, String>()
+        val byKey = HashMap<String, String>()
         entries.forEachIndexed { i, e ->
             if (e.kind != "vote") return@forEachIndexed
             val p = e.participant
             val a = e.voterVerification!!.principal
-            if (byParticipant.getOrPut(p) { a } != a || byPrincipal.getOrPut(a) { p } != p) {
+            if (byParticipant.getOrPut(p) { a } != a || byKey.getOrPut(canonicalAid(a)) { p } != p) {
                 return SelectionResult("selection_principal_not_one_to_one", at = i)
             }
         }
@@ -2357,7 +2357,8 @@ object SeamCrypto {
     ): VoterPopProof = signVoterPop(voterSeed, target, contentDigest, voteEntryBytes(entry), issuedAtMs, expiresAtMs)
 
     /**
-     * `true` iff [signature] is [voterAid]'s Ed25519 signature over [voterPopPayload]. The binding only;
+     * `true` iff [signature] is [voterAid]'s over [voterPopPayload]: Ed25519 or P-256, by the AID, under the
+     * same strict rule as a person's decision ([PersonDecision.signatureOk]). The binding only;
      * the window is the runtime's (and a re-verifier's) to check. Never throws: anything malformed is
      * `false`.
      */
@@ -2371,12 +2372,11 @@ object SeamCrypto {
         signature: ByteArray,
     ): Boolean =
         try {
-            signature.size == 64 &&
-                ed25519VerifyStrict(
-                    aidToPubkey(voterAid),
-                    voterPopPayload(target, voterAid, contentDigest, issuedAtMs, expiresAtMs, entryBytes),
-                    signature,
-                )
+            PersonDecision.signatureOk(
+                voterAid,
+                voterPopPayload(target, voterAid, contentDigest, issuedAtMs, expiresAtMs, entryBytes),
+                signature,
+            )
         } catch (e: RuntimeException) {
             false
         }
@@ -2471,7 +2471,8 @@ object SeamCrypto {
 
     /**
      * The first failure of [verifyCommitmentVoters], named as the runtime's `CommitmentVoterFailure`
-     * (`PersonDecisionUnchecked`, `UnexpectedRecord`, `WrongIssuer`, `MixedSession`, `WrongDecision`) or its
+     * (`PersonDecisionUnchecked`, `UnexpectedRecord`, `WrongIssuer`, `MixedSession`, `WrongDecision`,
+     * `KeyInTwoSpellings`, `KeyOfTwoParticipants`) or its
      * record failure ([voterRecordFailure]), or `null`. [bindPersonToDecision] `= false` leaves a
      * `person_decision` record's decision check to the reader rule, which names it
      * `person_decision_content_mismatch`. Twin of Python `_commitment_voters_failure`.
@@ -2484,6 +2485,7 @@ object SeamCrypto {
         bindPersonToDecision: Boolean = true,
     ): String? {
         var addressing: List<Any>? = null
+        val keys = HashMap<String, Pair<String, String>>()
         for (e in entries) {
             val person = e.kind == PersonDecision.KIND
             if (person && !personReader) return "PersonDecisionUnchecked"
@@ -2503,8 +2505,21 @@ object SeamCrypto {
                 return "WrongDecision"
             }
             voterRecordFailure(e)?.let { return it }
+            val (spelling, participant) = keys.getOrPut(canonicalAid(vv.principal)) { vv.principal to e.participant }
+            if (spelling != vv.principal) return "KeyInTwoSpellings"
+            if (participant != e.participant) return "KeyOfTwoParticipants"
         }
         return null
+    }
+
+    /**
+     * The one spelling that names [aid]'s key: `aid:pubkey:<id>` is `aid:pubkey:ed25519:<id>`, every other text
+     * is itself. Two AIDs under which [PersonDecision.signatureOk] passed have equal results exactly when their
+     * keys are equal, because it decodes strictly.
+     */
+    private fun canonicalAid(aid: String): String {
+        val id = aid.removePrefix("aid:pubkey:")
+        return if (id != aid && ':' !in id) "aid:pubkey:ed25519:$id" else aid
     }
 
     /**
@@ -2512,7 +2527,9 @@ object SeamCrypto {
      * every `vote`, `ballot`, `objection` and `person_decision` carries a record and no `evaluation` or
      * `proposal` does; every record's `issuer` is [issuer] (the one the verifier pinned); all records share one
      * `(tenant, namespace, session_id, opened_at_millis, audience)`; when [decision] is given, that is the
-     * records' own; and each record re-checks ([verifyVoterRecord], which branches on the kind). An explanation
+     * records' own; each record re-checks ([verifyVoterRecord], which branches on the kind); and no key counts
+     * as two voters: one key has one spelling and one participant, compared by the key and not by its text alone
+     * (one participant may sign several entries with one key). An explanation
      * with no voter-kind entries passes. `content_digest` is not re-derived: what it covers is not in the
      * commitment. Twin of Python `verify_commitment_voters`. One component check, not a verdict on a record: `true`
      * says nothing about the token, the commitment digest or a v8 record's content state; that verdict is

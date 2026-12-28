@@ -243,6 +243,33 @@ fn every_sealed_case_verifies_as_the_vector_says() {
     }
 }
 
+/// Step 9 compares keys: `aid:pubkey:<id>` and `aid:pubkey:ed25519:<id>` name one, whether two participants
+/// use it or one participant uses both forms on two proposals.
+#[test]
+fn one_key_in_two_spellings_is_one_voter() {
+    let v = load();
+    let c = v["sealed_cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "verified")
+        .unwrap();
+    for (at, untagged) in [
+        (4, "aid:pubkey:alice-test-key"),
+        (6, "aid:pubkey:carol-test-key"),
+    ] {
+        let mut e = entries(&c["entries"]);
+        e[at].voter_verification.as_mut().unwrap().principal = untagged.into();
+        let got = verify_selection(&block(&c["block"]), &e, &s(c, "action")).unwrap_err();
+        assert_eq!(
+            got.name(),
+            "selection_principal_not_one_to_one",
+            "{untagged}"
+        );
+        assert_eq!(got.at(), Some(at), "{untagged}");
+    }
+}
+
 #[test]
 fn commitment_digest_v5_frames_field_9_from_the_selection_digest() {
     let v = load();

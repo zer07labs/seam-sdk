@@ -10,13 +10,17 @@
 //! * the **entry bytes** (frozen, standalone) use the explanation family's `F(x) = u64_BE(len(x)) ‖ x`.
 //!
 //! What a record proves: the holder of the voter key the `principal` embeds signed exactly this entry, for
-//! exactly this session open identity, content digest and runtime. **Distinct keys, not distinct parties.**
+//! exactly this session open identity, content digest and runtime. The key is Ed25519 or P-256, as the AID
+//! says. Within one commitment a key has one spelling and one participant ([`verify_commitment_voters`]).
+//! **Distinct keys, not distinct parties.**
 //! The content digest is NOT re-derived here: what it covers (the proposal content, the participant set,
 //! on-behalf-of, the context hashes) is not in a Commitment or a bundle, so a record proves the voter
 //! signed that digest, not what the digest covers.
 
 use crate::commitment::ExplanationEntry;
+use crate::person::canonical_spelling;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 
 /// The signed input's domain tag.
 pub const VOTER_POP_DOMAIN: &[u8] = b"seam-voter-pop-v1";
@@ -178,19 +182,6 @@ pub fn window_holds(issued_at_ms: u64, expires_at_ms: u64, at_ms: u64) -> bool {
         && at_ms <= expires_at_ms
 }
 
-/// The strict Ed25519 check with the key `aid` embeds. A P-256 (or any non-Ed25519) principal is refused:
-/// this verifier carries no P-256 implementation, and it fails closed rather than skip.
-fn signature_verifies(aid: &str, msg: &[u8], sig: &[u8]) -> bool {
-    let Ok(key) = crate::verify::aid_to_key(aid) else {
-        return false;
-    };
-    let Ok(sig) = <[u8; 64]>::try_from(sig) else {
-        return false;
-    };
-    ed25519_dalek::VerifyingKey::from_bytes(&key)
-        .is_ok_and(|vk| crate::verify::ed25519_verify_strict(&vk, msg, &sig))
-}
-
 /// Does this entry kind bind a voter? `vote`, `ballot`, `objection` and (since 0.19.0) `person_decision` do;
 /// `evaluation` and `proposal` do not.
 pub fn binds_a_voter(kind: &str) -> bool {
@@ -219,6 +210,11 @@ pub enum VoterFailure {
     /// A `person_decision` entry given to [`verify_commitment_voters`], whose caller does not run the reader
     /// rule ([`crate::person::check_person_route`]): without it the entry's content digest is never rebuilt.
     PersonDecisionUnchecked,
+    /// One key signs under two textual forms of its AID: `aid:pubkey:<id>` and `aid:pubkey:ed25519:<id>`
+    /// name one Ed25519 key, so two entries would read as two voters.
+    KeyInTwoSpellings,
+    /// One key signs for two participants: one voter counted as two.
+    KeyOfTwoParticipants,
 }
 
 impl std::fmt::Display for VoterFailure {
@@ -233,6 +229,8 @@ impl std::fmt::Display for VoterFailure {
             Self::MixedSession => "the records come from more than one session (tenant, namespace, session, open time, audience)",
             Self::WrongDecision => "the records come from a session other than this decision's",
             Self::PersonDecisionUnchecked => "a person's decision this reader cannot check (it does not run the reader rule for a person's decision)",
+            Self::KeyInTwoSpellings => "one key signs under two spellings of its AID, so one voter would count as two",
+            Self::KeyOfTwoParticipants => "one key signs for two participants, so one voter would count as two",
         })
     }
 }
@@ -342,7 +340,7 @@ pub fn verify_record(e: &ExplanationEntry) -> Result<(), VoterFailure> {
         r.expires_at_ms,
         &entry_bytes(e),
     );
-    if signature_verifies(&r.principal, &msg, &r.signature) {
+    if crate::person::person_decision_signature_ok(&r.principal, &msg, &r.signature) {
         Ok(())
     } else {
         Err(VoterFailure::BadSignature)
@@ -356,6 +354,10 @@ pub fn verify_record(e: &ExplanationEntry) -> Result<(), VoterFailure> {
 /// textual AID forms name one key, as everywhere else in this crate) and as the exact string for a
 /// `person_decision` record, as the runtime compares it; an unparseable record issuer is
 /// [`VoterFailure::WrongIssuer`].
+/// Records are compared by the KEY their principal embeds, never by its text alone: one key under two
+/// spellings is [`VoterFailure::KeyInTwoSpellings`], and one key for two participants is
+/// [`VoterFailure::KeyOfTwoParticipants`]. One participant may sign several entries with one key.
+///
 /// `decision` is `(tenant, session_id)` where the caller knows it (the bundle's manifest).
 ///
 /// A `person_decision` entry is refused here ([`VoterFailure::PersonDecisionUnchecked`]): this caller does
@@ -387,6 +389,7 @@ fn voters(
 ) -> Result<usize, VoterError> {
     let pinned = crate::verify::aid_to_key(issuer).ok();
     let mut session: Option<(&str, &str, &str, u64, &str)> = None;
+    let mut keys: HashMap<String, (&str, &str)> = HashMap::new();
     let mut verified = 0;
     for (index, e) in explanation.iter().enumerate() {
         let fail = |failure| VoterError { index, failure };
@@ -432,6 +435,15 @@ fn voters(
             }
         }
         verify_record(e).map_err(fail)?;
+        let (spelling, participant) = *keys
+            .entry(canonical_spelling(&r.principal))
+            .or_insert((r.principal.as_str(), e.participant.as_str()));
+        if spelling != r.principal {
+            return Err(fail(VoterFailure::KeyInTwoSpellings));
+        }
+        if participant != e.participant {
+            return Err(fail(VoterFailure::KeyOfTwoParticipants));
+        }
         verified += 1;
     }
     Ok(verified)

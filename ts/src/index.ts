@@ -87,6 +87,8 @@ export * from "./retry.js";
 export { CHALLENGE_FULL_REASON, DEFAULT_RESEND_BASE_DELAY_MS, DEFAULT_RESEND_MAX_ATTEMPTS, DEFAULT_RESEND_MAX_DELAY_MS, OVERLOAD_REASON, isOverloaded, type ResendWhenFull } from "./resend.js";
 // Stage B step journal (Python's `seam_sdk.StepJournal`): re-send from `last_step_held` on STEP_GAP.
 export * from "./steps.js";
+
+export { type UnsignedVote, orderOneCallVotes } from "./one_shot.js";
 // Session / decision ids — the runtime's P4 / P5 rules (Python's `seam_sdk.ids`).
 export * from "./ids.js";
 // Identity custody (seam-sdk#201, #274): the schema-v1 bootstrap file — the same six names Python's

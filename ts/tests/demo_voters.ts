@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 
 import { SeamClient, type RunDecisionVote } from "../src/client.js";
 import { signVoterPop, voteContentDigest, type VoterPopTarget } from "../src/crypto.js";
+import { type UnsignedVote, orderOneCallVotes } from "../src/one_shot.js";
 
 export const DEMO_TENANT = "design-partner";
 export const DEMO_NAMESPACE = "design-partner/fraud";
@@ -61,11 +62,13 @@ export function demoVoting<C extends SeamClient>(client: C): C {
     let signed: readonly RunDecisionVote[] = votes;
     if (votes.length > 0 && votes.every((v) => v.length === 2 || v.length === 3)) {
       // Spec: a one-shot opens and seals in one call, so it is addressed `(sessionId, 0)`; content is
-      // `votes[0].value`, proposal `p1`, mode the decision mode.
+      // `votes[0].value`, proposal `p1`, mode the decision mode. That first vote must be the verdict, so
+      // the order is fixed here, before anyone signs.
+      const ordered = orderOneCallVotes(votes as readonly UnsignedVote[]);
       const t = await target(sessionId, 0n);
       // One-shot: the request features, canonical; policy 0x00 (server-resolved).
-      const content = voteContentDigest(DECISION_MODE, "p1", votes[0]![1], participants, onBehalfOf ?? [], [], { features: features ?? {} });
-      signed = votes.map((v) => {
+      const content = voteContentDigest(DECISION_MODE, "p1", ordered[0]![1], participants, onBehalfOf ?? [], [], { features: features ?? {} });
+      signed = ordered.map((v) => {
         const [agentId, value] = v;
         const reason = v.length === 3 ? v[2] : "";
         const pop = signVoterPop(demoVoterSeed(agentId), t, content, { kind: "vote", participant: agentId, proposalId: "p1", value, reason });

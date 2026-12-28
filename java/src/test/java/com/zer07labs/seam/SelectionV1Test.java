@@ -258,6 +258,27 @@ class SelectionV1Test {
     }
   }
 
+  @Test
+  @SuppressWarnings("unchecked")
+  void oneKeyInTwoSpellingsIsOneVoter() throws Exception {
+    Map<Integer, String> untagged =
+        Map.of(4, "aid:pubkey:alice-test-key", 6, "aid:pubkey:carol-test-key");
+    for (var u : untagged.entrySet()) {
+      Map<String, Object> k =
+          ((List<Map<String, Object>>) vector().get("sealed_cases"))
+              .stream().filter(c -> "verified".equals(c.get("name"))).findFirst().orElseThrow();
+      Map<String, Object> e = ((List<Map<String, Object>>) k.get("entries")).get(u.getKey());
+      ((Map<String, Object>) e.get("voter_verification")).put("principal", u.getValue());
+      SeamCrypto.SelectionResult got =
+          SeamCrypto.verifySelection(
+              block((Map<String, Object>) k.get("block")),
+              entries(k.get("entries")),
+              (String) k.get("action"));
+      assertEquals("selection_principal_not_one_to_one", got.result(), u.getValue());
+      assertEquals(u.getKey(), got.at(), u.getValue());
+    }
+  }
+
   // ── verifyTct wiring: a block present requires the entries and a verified selection ─────────
 
   private static final byte[] SEED = new byte[32];

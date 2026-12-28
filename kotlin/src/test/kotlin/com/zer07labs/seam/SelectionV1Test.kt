@@ -196,6 +196,21 @@ class SelectionV1Test {
         }
     }
 
+    @Test
+    @Suppress("UNCHECKED_CAST")
+    fun `one key in two spellings is one voter`() {
+        val k = (vector["sealed_cases"] as List<Map<String, Any?>>).first { it["name"] == "verified" }
+        for ((at, untagged) in mapOf(4 to "aid:pubkey:alice-test-key", 6 to "aid:pubkey:carol-test-key")) {
+            val changed = entries(k["entries"]).mapIndexed { i, e ->
+                if (i == at) e.copy(voterVerification = e.voterVerification!!.copy(principal = untagged)) else e
+            }
+            val block = block(k["block"] as Map<String, Any?>)
+            val got = SeamCrypto.verifySelection(block, changed, k["action"] as String)
+            assertEquals("selection_principal_not_one_to_one", got.result, untagged)
+            assertEquals(at, got.at, untagged)
+        }
+    }
+
     // ── end to end through verifyTct ──────────────────────────────────────────────────────────────
 
     private val seed = ByteArray(32) { it.toByte() }

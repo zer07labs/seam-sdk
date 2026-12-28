@@ -343,6 +343,7 @@ from .tenant import (
     TenantInterceptor,
     aio_tenant_interceptors,
 )
+from .one_shot import order_one_call_votes
 from .resend import (
     CHALLENGE_FULL_REASON,
     OVERLOAD_REASON,
@@ -532,6 +533,7 @@ __all__ = [
     "VoterPop",
     "VoterPopTarget",
     "sign_voter_pop",
+    "order_one_call_votes",
     "verify_voter_pop",
     "verify_voter_record",
     "verify_commitment_voters",

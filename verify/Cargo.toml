@@ -50,7 +50,8 @@ categories = ["command-line-utilities", "cryptography"]
 # `src/gate_answer.rs` and `src/person.rs`, which ship. `tests/commitment_proof_cases.rs` too (it reads
 # `../conformance/v7/commitment_proof_cases.json`, the cases all six languages replay).
 # `tests/v8_parts_vectors.rs` and `tests/record_v8_vectors.rs` too (they read `../conformance/v8/`); read
-# format v8's unit tests are in `src/parts.rs` and `src/record_v8.rs`, which ship.
+# format v8's unit tests are in `src/parts.rs` and `src/record_v8.rs`, which ship. `tests/shared_votes.rs` too (it
+# reads `../conformance/votes/vectors.json`); the voter check's unit tests are in `src/voter.rs`, which ship.
 exclude = [
     "tests/conformance.rs",
     "tests/commitment_vectors.rs",
@@ -67,6 +68,7 @@ exclude = [
     "tests/person_decision_records.rs",
     "tests/v8_parts_vectors.rs",
     "tests/record_v8_vectors.rs",
+    "tests/shared_votes.rs",
 ]
 
 # MSRV. There was NONE before publishing was contemplated, and crates.io would have accepted that

@@ -24,6 +24,7 @@ from typing import Any, Optional, Sequence
 from seam_sdk import (
     SeamClient,
     VoterPopTarget,
+    order_one_call_votes,
     sign_voter_pop,
     vote_content_digest,
 )
@@ -78,7 +79,9 @@ class DemoVotingClient(SeamClient):
         votes = list(votes)
         if votes and all(isinstance(v, tuple) and len(v) in (2, 3) for v in votes):
             # Spec: a one-shot opens and seals in one call, so it is addressed `(session_id, 0)`; its
-            # content is `votes[0].value`, its proposal `p1`, its mode the decision mode.
+            # content is `votes[0].value`, its proposal `p1`, its mode the decision mode. That first
+            # vote must be the verdict, so the order is fixed here, before anyone signs.
+            votes = order_one_call_votes(votes)
             target = self._target(session_id, 0)
             content = vote_content_digest(
                 DECISION_MODE,

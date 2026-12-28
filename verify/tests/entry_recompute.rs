@@ -19,6 +19,8 @@ use serde_json::Value;
 
 const VERIFIED: i32 = 0;
 const FAILED: i32 = 2;
+/// Not verified: unknown.
+const UNKNOWN: i32 = 4;
 
 /// The AID of the `21×32` seed that signs `entry_domains.jsonl` (see `tests/entry_vectors.rs`).
 const ENTRY_ISSUER: &str = "aid:pubkey:1UIH2hlJd9z0atv-wrwudbUtWopCGE_t_cAAJPDj6No";
@@ -613,25 +615,44 @@ const SEQ6: &str =
 fn assert_uncovered_refused(name: &str, rows: &[Value], names: &str) {
     let (code, out) = run(&format!("{name}-plain"), rows, &[]);
     assert_eq!(code, VERIFIED, "{name}: integrity does not refuse:\n{out}");
+    assert!(out.contains("  not checked       : 1 "), "{name}:\n{out}");
+    assert!(
+        out.contains(names),
+        "{name}: named without --issuer too:\n{out}"
+    );
+    let (code, plain, _) = run_split(&format!("{name}-plain-json"), rows, &["--json"]);
+    assert_eq!(code, VERIFIED, "{name}:\n{plain}");
+    let plain: Value = serde_json::from_str(plain.trim()).expect("one JSON object on stdout");
+    assert_eq!(plain["verified"], true, "{plain}");
+    let listed = &plain["uncovered"];
+    assert_eq!(listed.as_array().map(Vec::len), Some(1), "{plain}");
+    for f in ["event_id", "tenant", "kind"] {
+        assert!(names.contains(listed[0][f].as_str().unwrap()), "{plain}");
+    }
     {
         let args = &["--issuer", ENTRY_ISSUER][..];
         let (code, out) = run(name, rows, args);
-        assert_eq!(code, FAILED, "{name} {args:?}:\n{out}");
-        assert!(out.contains("REFUSED (--issuer)"), "{name}:\n{out}");
+        assert_eq!(code, UNKNOWN, "{name} {args:?}:\n{out}");
+        assert!(
+            out.contains("REFUSED (--issuer): not verified, unknown event"),
+            "{name}:\n{out}"
+        );
         assert!(out.contains("UNCOVERED ENTRY"), "{name}:\n{out}");
         assert!(out.contains("cannot recompute"), "{name}:\n{out}");
         assert!(out.contains(names), "{name}:\n{out}");
         assert!(!out.contains("AUTHENTICATED"), "{name}:\n{out}");
     }
     let (code, stdout, _) = run_split(name, rows, &["--issuer", ENTRY_ISSUER, "--json"]);
-    assert_eq!(code, FAILED, "{name} --json:\n{stdout}");
+    assert_eq!(code, UNKNOWN, "{name} --json:\n{stdout}");
     let v: Value = serde_json::from_str(stdout.trim()).expect("one JSON object on stdout");
     assert_eq!(v["verified"], false, "{stdout}");
+    assert_eq!(v["verdict"], "unknown", "{stdout}");
     assert!(v.get("authenticated").is_none(), "{stdout}");
     assert!(
         v["error"].as_str().unwrap().contains("cannot recompute"),
         "{stdout}"
     );
+    assert_eq!(&v["uncovered"], listed, "{stdout}");
 }
 
 /// Exit code, stdout and stderr, kept apart.
@@ -652,12 +673,12 @@ fn run_split(name: &str, rows: &[Value], args: &[&str]) -> (i32, String, String)
     )
 }
 
-/// The `--allow-uncovered` diagnostic: exit 2, the non-green banner, and the full report. No line may
+/// The `--allow-uncovered` diagnostic: exit 4, the non-green banner, and the full report. No line may
 /// contain `VERIFIED` (which `UNVERIFIED` also contains) or `AUTHENTICATED`.
 fn assert_diagnostic(name: &str, out: &str, code: i32, n: usize, entries: &[&str]) {
     assert_eq!(
-        code, FAILED,
-        "{name}: a diagnostic is never a pass (exit 2):\n{out}"
+        code, UNKNOWN,
+        "{name}: a diagnostic is never a pass (exit 4):\n{out}"
     );
     assert!(!out.contains("VERIFIED"), "{name}: no VERIFIED:\n{out}");
     assert!(
@@ -696,6 +717,27 @@ fn an_unknown_action_is_refused_under_issuer() {
     assert_uncovered_refused("unknown-action", &unknown_action(), SEQ6);
     // The single-tenant report path refuses too.
     assert_uncovered_refused("unknown-action-acme", &only(unknown_action(), "acme"), SEQ6);
+}
+
+/// Unknown is the answer only when nothing is wrong: a rewritten entry in another tenant is still exit 2, and
+/// no output calls it unknown.
+#[test]
+fn a_fault_beside_an_unknown_action_is_still_a_failure() {
+    let mut rows = unknown_action();
+    let r = rows
+        .iter_mut()
+        .find(|r| r["tenant"] == "beta" && r["kind"] == "AUDIT_ENTRY")
+        .expect("beta has an audit entry");
+    r["audit_entry"]["subject"] = "someone-else".into();
+    let args = ["--issuer", ENTRY_ISSUER];
+    for extra in [None, Some("--json"), Some("--allow-uncovered")] {
+        let args: Vec<&str> = args.into_iter().chain(extra).collect();
+        let (code, stdout, stderr) = run_split("unknown-and-rewrite", &rows, &args);
+        assert_eq!(code, FAILED, "{extra:?}:\n{stdout}{stderr}");
+        let all = format!("{stdout}{stderr}");
+        assert!(all.contains("ENTRY REWRITE"), "{extra:?}:\n{all}");
+        assert!(!all.contains("unknown"), "{extra:?}:\n{all}");
+    }
 }
 
 /// `fact_appended` has no domain (it chains the fact's own checksum, so recomputing it as management
@@ -812,7 +854,7 @@ fn the_library_refuses_an_uncovered_entry_unless_the_caller_opts_in() {
 
 /// Criterion 2, on both report paths (per tenant, and single tenant).
 #[test]
-fn allow_uncovered_exits_2_under_a_non_green_banner_with_the_full_report() {
+fn allow_uncovered_exits_4_under_a_non_green_banner_with_the_full_report() {
     for (name, rows) in [
         ("allow-multi", unknown_action()),
         ("allow-acme", only(unknown_action(), "acme")),
@@ -967,7 +1009,7 @@ fn an_uncovered_entry_in_an_anchored_window_is_refused_and_never_reads_as_authen
         serde_json::json!({"action": "party_registered_v2", "subject": "s"}),
     );
     let (code, out) = run_window("window-uncovered", &rows);
-    assert_eq!(code, FAILED, "{out}");
+    assert_eq!(code, UNKNOWN, "{out}");
     assert!(out.contains("UNCOVERED ENTRY"), "{out}");
     assert!(!out.contains("AUTHENTICATED"), "{out}");
 

@@ -951,7 +951,7 @@ pub struct IssuerReport {
     /// entry (spec `:293`, "uncovered and REFUSED under `--issuer`"). It is non-empty only when the
     /// caller opted in with [`AuthOptions::allow_uncovered`], and such a report is **not an
     /// authentication**: the content of these links was never checked, and spec §Versioning forbids
-    /// folding them into a green claim. The CLI maps it to exit 2.
+    /// folding them into a green claim. The CLI's `chain` exits 4 over it (not verified, unknown).
     pub uncovered: Vec<Uncovered>,
     /// **Spec clause (f4).** The number of valid attestations whose `attested_len` is strictly greater
     /// than `base_len` — the ones that actually warrant the window, as opposed to the anchor (which
@@ -993,9 +993,20 @@ impl AuthOptions {
 /// parsing its prose.
 pub const UNCOVERED_ENTRY: &str = "UNCOVERED ENTRY";
 
+/// Every chained link this build has no preimage for, in stream order: what [`IssuerReport::uncovered`]
+/// would list, without an issuer. It says which content nobody checked, and nothing about any other link.
+pub fn uncovered_links(events: &[Event]) -> Vec<Uncovered> {
+    events
+        .iter()
+        .filter(|e| e.is_link() && e.decision.is_none())
+        .filter(|e| matches!(entry::recompute(e), entry::Body::Uncovered))
+        .map(Uncovered::of)
+        .collect()
+}
+
 /// The uncovered-entry refusal (spec `:293`): `entries` are every uncovered link in the call, in the
 /// order they were found. Lists each one, so the refusal itself is the diagnosis.
-fn uncovered_refusal<'a>(entries: impl IntoIterator<Item = &'a Uncovered>) -> String {
+pub fn uncovered_refusal<'a>(entries: impl IntoIterator<Item = &'a Uncovered>) -> String {
     let entries: Vec<&Uncovered> = entries.into_iter().collect();
     let n = entries.len();
     let mut msg = format!(
@@ -1028,6 +1039,15 @@ pub struct Uncovered {
 }
 
 impl Uncovered {
+    fn of(e: &Event) -> Self {
+        Self {
+            event_id: e.event_id.clone(),
+            tenant: e.tenant.clone(),
+            kind: e.kind.clone(),
+            action: e.audit.as_ref().map(|a| a.action.clone()),
+        }
+    }
+
     /// `event E, tenant "t", kind "K", action "a"` — every wire string `Debug`-quoted, since each is
     /// whatever the stream carried.
     pub fn describe(&self) -> String {
@@ -1327,12 +1347,7 @@ pub fn verify_authenticity_anchored_with(
         if e.is_link() && e.decision.is_none() {
             match entry::recompute(e) {
                 entry::Body::Recomputed => entries_recomputed += 1,
-                entry::Body::Uncovered => uncovered.push(Uncovered {
-                    event_id: e.event_id.clone(),
-                    tenant: e.tenant.clone(),
-                    kind: e.kind.clone(),
-                    action: e.audit.as_ref().map(|a| a.action.clone()),
-                }),
+                entry::Body::Uncovered => uncovered.push(Uncovered::of(e)),
                 entry::Body::Rewritten(what) if what.ends_with("classification") => {
                     return Err(format!(
                         "{}: ENTRY REWRITE — the chained {what} ({:?}) is not the label its action \

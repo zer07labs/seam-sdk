@@ -16,6 +16,30 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Changed — one key is one voter, in every reader
+
+- **Votes signed with a P-256 key verify.** The vote checks in Python, TypeScript, Go, Java, Kotlin and `seam-verify`
+  read only Ed25519 and answered `BadSignature` for a good P-256 vote. They now share the check a person's decision
+  already had: the voter id chooses the algorithm, a high `S` is refused, and the id must decode strictly.
+- **One key counts for one participant, in one spelling.** `aid:pubkey:<id>` and `aid:pubkey:ed25519:<id>` name the same
+  key. A record that holds one key in both spellings is refused as `KeyInTwoSpellings`, one key signing for two
+  participants as `KeyOfTwoParticipants`. Before, both passed. One participant may still sign several entries with one
+  key. Selection step 9 (`selection_principal_not_one_to_one`) compares keys too.
+- **`verify_enroll_pop` / `verifyEnrollPop`** (Python, TypeScript) accept a P-256 proof and refuse the untagged
+  `aid:pubkey:<id>`: a key is enrolled in its full form only.
+- **`seam-verify chain --issuer` exits 4, not 2, over an event whose content it cannot recompute** when nothing else is
+  wrong. `--json` says `"verified":false`, `"verdict":"unknown"` and lists the events under `uncovered`; `--allow-uncovered`
+  exits 4 too. A fault beside such an event is still exit 2, and so is a `bundle` that holds one. Without `--issuer` the
+  exit stays 0 and the events are named, under `uncovered` in `--json`.
+- **`seam-verify` library:** `uncovered_links` and `uncovered_refusal` are new. `VoterFailure` has the two new variants, so an
+  exhaustive `match` on it needs them.
+
+### Added — `order_one_call_votes` / `orderOneCallVotes`
+
+Python and TypeScript. In a one-call decision every voter signs the first vote's value, and the runtime refuses a call
+whose first vote is not the verdict. This puts such a vote first. Call it before signing: it refuses a vote that already
+carries a proof.
+
 ## 0.242.4 — 2026-12-23
 
 ### Added — all six SDKs read v8 sealed records

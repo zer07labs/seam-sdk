@@ -222,6 +222,18 @@ for (const c of SEALED_CASES) {
   });
 }
 
+for (const [at, untagged] of [
+  [4, "aid:pubkey:alice-test-key"],
+  [6, "aid:pubkey:carol-test-key"],
+] as const) {
+  test(`one key in two spellings is one voter (${untagged} at ${at})`, () => {
+    const entries = structuredClone(VERIFIED.entries) as any[];
+    entries[at].voter_verification.principal = untagged;
+    const got = verifySelection(VERIFIED.block, entries, VERIFIED.action);
+    assert.deepEqual([got.result, got.at], ["selection_principal_not_one_to_one", at]);
+  });
+}
+
 // ── end to end through verifyTct ─────────────────────────────────────────────────────────────────────
 // The vector's voter signatures are placeholders, and an ESM module cannot have its internal
 // `verifyCommitmentVoters` stubbed, so the verified case's votes are re-signed here with real per-participant

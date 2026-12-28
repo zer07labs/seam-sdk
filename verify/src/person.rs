@@ -125,6 +125,16 @@ pub fn voter_key(aid: &str) -> Option<VoterKey> {
     strict(id, 43)?.try_into().ok().map(VoterKey::Ed25519)
 }
 
+/// The one spelling that names `aid`'s key: `aid:pubkey:<id>` is `aid:pubkey:ed25519:<id>`, every other text is
+/// itself. Of two AIDs that [`voter_key`] parses, the results are equal exactly when the keys are, because its
+/// base64url is strict. Text that is no key stays distinct text.
+pub fn canonical_spelling(aid: &str) -> String {
+    match aid.strip_prefix("aid:pubkey:") {
+        Some(id) if !id.contains(':') => format!("aid:pubkey:ed25519:{id}"),
+        _ => aid.to_owned(),
+    }
+}
+
 /// Verify a 64-byte signature under the key `voter_aid` embeds: strict Ed25519, or P-256 ECDSA over
 /// SHA-256(`signed`) with `R`/`S` in `1..n` and **high-S refused** (RFC-AITP-0001 §5.4.7). The algorithm is
 /// the AID's, never the signature's.
