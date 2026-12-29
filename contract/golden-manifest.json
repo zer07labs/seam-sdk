@@ -188,6 +188,15 @@
           "conformance/event-tag/vectors.json"
         ]
       }
+    },
+    {
+      "name": "sealed_entry_v8_took_part_vectors",
+      "sha256": "3b53df976cd8775158cd5459b537c47a167e8b57593596fa59f5ff89b44a261b",
+      "copies": {
+        "seam-sdk": [
+          "conformance/v8/took-part-vectors.json"
+        ]
+      }
     }
   ]
 }
