@@ -63,6 +63,12 @@ from ._gate_v3 import (
     decode_gate_seal_body,
     gate_seal_digest,
 )
+from ._gate_v4 import (
+    GATE_BODY_V4,
+    OUTAGE_REASONS,
+    GateBodyV4,
+    decode_gate_body_v4,
+)
 from ._gate_deferred import (
     GATE_DEFERRED_ACK_KEYS,
     GATE_DEFERRED_FALLBACKS,
@@ -181,7 +187,10 @@ from ._person_decision import (
     person_decision_signed,
     sign_person_decision,
 )
+from ._stamp import RIGHTS_STAMP_DOC_TYPE, context_name, stamp_state
 from ._items import (
+    Amount,
+    DecidedAmount,
     DecisionItem,
     DecodedItems,
     HeldItem,
@@ -190,6 +199,7 @@ from ._items import (
     Requester,
     UnreadItem,
     check_part_proof,
+    currency_decimals,
     decode_item_secrets,
     decode_items,
     decode_requester,
@@ -453,6 +463,18 @@ __all__ = [
     # record format v8: seam-commitment-digest:v8, a decision's items and its requester
     "COMMITMENT_DIGEST_V8_DOMAIN",
     "commitment_digest_v8",
+    # a person's decision in an outage of the model (Gate body v4, seal kind 7)
+    "GATE_BODY_V4",
+    "OUTAGE_REASONS",
+    "GateBodyV4",
+    "decode_gate_body_v4",
+    # the decided amount, and the documents a decision names
+    "Amount",
+    "DecidedAmount",
+    "currency_decimals",
+    "RIGHTS_STAMP_DOC_TYPE",
+    "context_name",
+    "stamp_state",
     "DecisionItem",
     "DecodedItems",
     "HeldItem",

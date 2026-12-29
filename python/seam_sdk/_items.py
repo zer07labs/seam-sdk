@@ -31,6 +31,8 @@ from .crypto import (
 )
 
 __all__ = [
+    "Amount",
+    "DecidedAmount",
     "DecisionItem",
     "DecodedItems",
     "HeldItem",
@@ -39,6 +41,7 @@ __all__ = [
     "Requester",
     "UnreadItem",
     "check_part_proof",
+    "currency_decimals",
     "decode_item_secrets",
     "decode_items",
     "decode_requester",
@@ -54,11 +57,29 @@ CRITICAL_TYPE_MIN = 0x8000
 _HELD = 0x8001
 _REFERENCE = 0x0001
 _DECISION = 0x0002
+_DECIDED_AMOUNT = 0x0003
 _PART_MAX_LEN = 16 * 1024 * 1024
 #: The smallest stored part: one byte of text plus the seal's own bytes.
 _STORED_MIN_LEN = 42
 _U32_MAX = 2**32 - 1
 _LOWER_HEX = re.compile(r"(?:[0-9a-f]{2})*")
+_CURRENCY = re.compile(r"[A-Z]{3}")
+_UNIT = re.compile(r"[a-z][a-z0-9_]{0,31}")
+# The decimals of each currency (ISO 4217 list one, published 2026-09-17). The table only grows, and the
+# decimals of a code never change.
+_CURRENCIES = {
+    0: "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF",
+    2: "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BMD BND BOB BOV BRL BSD BTN BWP BYN BZD "
+    "CAD CDF CHE CHF CHW CNY COP COU CRC CUP CVE CZK DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP "
+    "GEL GHS GIP GMD GTQ GYD HKD HNL HTG HUF IDR ILS INR IRR JMD KES KGS KHR KPW KYD KZT LAK "
+    "LBP LKR LRD LSL MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO "
+    "NOK NPR NZD PAB PEN PGK PHP PKR PLN QAR RON RSD RUB SAR SBD SCR SDG SEK SGD SHP SLE SOS "
+    "SRD SSP STN SVC SYP SZL THB TJS TMT TOP TRY TTD TWD TZS UAH USD USN UYU UZS VED VES WST "
+    "XAD XCD XCG YER ZAR ZMW ZWG",
+    3: "BHD IQD JOD KWD LYD OMR TND",
+    4: "CLF UYW",
+}
+_DECIMALS = {code: d for d, codes in _CURRENCIES.items() for code in codes.split()}
 
 
 @dataclass(frozen=True)
@@ -100,6 +121,38 @@ class DecisionItem:
 
 
 @dataclass(frozen=True)
+class Amount:
+    """``number / 10**decimals`` of ``unit``. ``number`` is never negative: a direction is part of the
+    action. ``str()`` writes it with all its decimals (``1250.00 EUR``)."""
+
+    number: int
+    decimals: int
+    unit: str
+
+    @property
+    def money(self) -> bool:
+        """Whether the unit is a currency (three capitals)."""
+        return _CURRENCY.fullmatch(self.unit) is not None
+
+    def __str__(self) -> str:
+        digits = str(self.number).rjust(self.decimals + 1, "0")
+        cut = len(digits) - self.decimals
+        value = f"{digits[:cut]}.{digits[cut:]}" if self.decimals else digits
+        return f"{value} {self.unit}"
+
+
+@dataclass(frozen=True)
+class DecidedAmount:
+    """What the caller stated the amount of the decision to be. ``action`` says what the amount is of; it is
+    not compared with the action of the record. ``amount`` is ``None`` for "no amount", which is not 0."""
+
+    type: int
+    action: str
+    amount: Optional[Amount]
+    kind: str = field(default="decided_amount", init=False)
+
+
+@dataclass(frozen=True)
 class UnreadItem:
     """An item whose type has no meaning here. ``kind`` is ``"must_refuse"`` (a critical type: the decision
     must be refused), ``"customer_box"`` (the customer's own types) or ``"unknown"`` (safe to pass over)."""
@@ -109,7 +162,7 @@ class UnreadItem:
     value: bytes
 
 
-Item = Union[HeldItem, ReferenceItem, DecisionItem, UnreadItem]
+Item = Union[HeldItem, ReferenceItem, DecisionItem, DecidedAmount, UnreadItem]
 
 
 @dataclass(frozen=True)
@@ -121,6 +174,11 @@ class DecodedItems:
     unknown_item: bool
     items_hash: bytes
     critical_types: tuple[int, ...]
+
+    @property
+    def decided_amount(self) -> Optional[DecidedAmount]:
+        """The decided amount, when the record states one."""
+        return next((i for i in self.items if isinstance(i, DecidedAmount)), None)
 
 
 @dataclass(frozen=True)
@@ -158,6 +216,29 @@ def _optional_hash(r: _FrameReader) -> Optional[bytes]:
     return r.take(32) if present else None
 
 
+def currency_decimals(code: str) -> Optional[int]:
+    """The decimals of a currency, ``None`` for a code that is not in this SDK's table."""
+    return _DECIMALS.get(code)
+
+
+def _amount(r: _FrameReader) -> Optional[Amount]:
+    present = r.u8()
+    if present > 1:
+        raise CommitmentRefused("item_value")
+    if not present:
+        return None
+    number, decimals = struct.unpack(">QB", r.take(9))
+    a = Amount(number, decimals, _named(r, r.take(r.u8())))
+    # One form of each value. A currency that is not in the table is refused last, by `decode_items`.
+    if a.money:
+        good = currency_decimals(a.unit) in (None, decimals)
+    else:
+        good = _UNIT.fullmatch(a.unit) is not None and (not decimals or number % 10 > 0)
+    if not good or number > 2**63 - 1 or decimals > 18:
+        raise CommitmentRefused("item_value")
+    return a
+
+
 def _item(kind: int, value: bytes) -> Item:
     # One name for every fault inside a value, a cut-off one included.
     r = _FrameReader(value, "item_value")
@@ -179,6 +260,8 @@ def _item(kind: int, value: bytes) -> Item:
         item = DecisionItem(
             kind, relation, _named(r, r.take(r.u8())), _optional_hash(r)
         )
+    elif kind == _DECIDED_AMOUNT:
+        item = DecidedAmount(kind, _named(r, r.take(r.u8())), _amount(r))
     elif kind >= CRITICAL_TYPE_MIN:
         return UnreadItem(kind, "must_refuse", value)
     else:
@@ -190,6 +273,10 @@ def _item(kind: int, value: bytes) -> Item:
 def decode_items(body: bytes) -> DecodedItems:
     """Strictly decode an items body: ``u8(1) ‖ salt[32] ‖ u8(count) ‖ count × (be16 type ‖ be16 length ‖
     value)``, 1 to 16 items in strictly rising ``type ‖ value`` order, 4096 bytes at most.
+
+    At most one item is a decided amount (``amount_twice``). ``amount_currency_unknown`` says nothing
+    against the record: its currency may be younger than this SDK. Show it as "not verified", never as
+    forged.
 
     An unknown critical type does not fail the decode: it is reported in ``unknown_item``, and a reader of
     a decision must then refuse the decision (``unknown_item``)."""
@@ -213,6 +300,13 @@ def decode_items(body: bytes) -> DecodedItems:
             raise CommitmentRefused("items_order")
         last = head + value
     r.done("items_trailing")
+    amounts = [i.amount for i in items if isinstance(i, DecidedAmount)]
+    if len(amounts) > 1:
+        raise CommitmentRefused("amount_twice")
+    # Last, so that it is only said of a body without any other fault.
+    for a in amounts:
+        if a is not None and a.money and currency_decimals(a.unit) is None:
+            raise CommitmentRefused("amount_currency_unknown", a.unit)
     critical = tuple(sorted({i.type for i in items if i.type >= CRITICAL_TYPE_MIN}))
     return DecodedItems(tuple(items), _unknown(critical), items_hash(b), critical)
 

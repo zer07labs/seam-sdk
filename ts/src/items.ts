@@ -16,6 +16,23 @@ const MAX_ITEMS = 16;
 /** What the stored form of a part adds: a nonce, a tag and at least two bytes. */
 const MIN_STORED_LENGTH = 42;
 
+const DECIDED_AMOUNT = 0x0003;
+/** The decimals of each currency (ISO 4217 list one, published 2026-09-17). The table only grows, and the
+ * decimals of a code never change. */
+const CURRENCIES = new Map(
+  ([
+  [0, "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF"],
+    [2, "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BMD BND BOB BOV BRL BSD BTN BWP BYN BZD CAD CDF CHE " +
+      "CHF CHW CNY COP COU CRC CUP CVE CZK DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GTQ GYD " +
+      "HKD HNL HTG HUF IDR ILS INR IRR JMD KES KGS KHR KPW KYD KZT LAK LBP LKR LRD LSL MAD MDL MGA MKD MMK " +
+      "MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO NOK NPR NZD PAB PEN PGK PHP PKR PLN QAR RON RSD " +
+      "RUB SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TOP TRY TTD TWD TZS UAH " +
+      "USD USN UYU UZS VED VES WST XAD XCD XCG YER ZAR ZMW ZWG"],
+    [3, "BHD IQD JOD KWD LYD OMR TND"],
+    [4, "CLF UYW"],
+  ] as const).flatMap(([decimals, codes]) => codes.split(" ").map((code) => [code, decimals] as const)),
+);
+
 const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
 const same = (a: Uint8Array, b: Uint8Array): boolean => Buffer.compare(a, b) === 0;
 
@@ -32,9 +49,28 @@ export interface HeldItem {
   stored_hash: Uint8Array;
 }
 
+/** `number / 10^decimals` of `unit`. `number` is never negative: a direction is part of the action. `money` is
+ * whether the unit is a currency (three capitals). */
+export interface Amount {
+  number: bigint;
+  decimals: number;
+  unit: string;
+  money: boolean;
+}
+
+/** What the caller stated the amount of the decision to be. `action` says what the amount is of; it is not
+ * compared with the action of the record. `amount` is `null` for "no amount", which is not 0. */
+export interface DecidedAmount {
+  type: number;
+  kind: "decided_amount";
+  action: string;
+  amount: Amount | null;
+}
+
 /** One item of an items body. `must_refuse` is a type this reader does not know and may not skip. */
 export type Item =
   | HeldItem
+  | DecidedAmount
   | { type: number; kind: "reference"; system: string; id: string; hash: Uint8Array | null }
   | { type: number; kind: "decision"; relation: number; id: string; hash: Uint8Array | null }
   | { type: number; kind: "customer_box" | "unknown" | "must_refuse"; value: Uint8Array };
@@ -77,7 +113,8 @@ class Reader {
   }
   take(n: number): Uint8Array {
     if (n > this.left) refuse(this.#rule);
-    return this.#body.slice(this.#at, (this.#at += n));
+    // A copy with its own memory: `slice` of a Node Buffer is a view into the caller's.
+    return new Uint8Array(this.#body.subarray(this.#at, (this.#at += n)));
   }
   uint(bytes: 1 | 2 | 4): number {
     return this.take(bytes).reduce((n, b) => n * 256 + b, 0);
@@ -92,6 +129,23 @@ class Reader {
       return refuse(this.#rule);
     }
   }
+  be64(): bigint {
+    return new DataView(this.take(8).buffer).getBigUint64(0, false);
+  }
+  /** `0`, or `1`, be64 number, decimals and unit, in the one form of each value. A currency that is not in
+   * the table is refused last, by `decodeItemsBody`. */
+  optionalAmount(): Amount | null {
+    const present = this.uint(1);
+    if (present > 1) refuse(this.#rule);
+    if (present === 0) return null;
+    const [number, decimals, unit] = [this.be64(), this.uint(1), this.text(this.uint(1))];
+    const money = /^[A-Z]{3}$/.test(unit);
+    const good = money
+      ? (currencyDecimals(unit) ?? decimals) === decimals
+      : /^[a-z][a-z0-9_]{0,31}$/.test(unit) && (decimals === 0 || number % 10n > 0n);
+    if (!good || number > 2n ** 63n - 1n || decimals > 18) refuse(this.#rule);
+    return { number, decimals, unit, money };
+  }
   /** `0`, or `1` and 32 bytes. */
   optionalHash(): Uint8Array | null {
     const present = this.uint(1);
@@ -102,6 +156,20 @@ class Reader {
     if (this.left > 0) refuse(rule);
   }
 }
+
+/** The decimals of a currency, `null` for a code that is not in this SDK's table. */
+export const currencyDecimals = (code: string): number | null => CURRENCIES.get(code) ?? null;
+
+/** The value with all its decimals, then the unit: `1250.00 EUR`. */
+export function formatAmount({ number, decimals, unit }: Amount): string {
+  const digits = number.toString().padStart(decimals + 1, "0");
+  const cut = digits.length - decimals;
+  return `${digits.slice(0, cut)}${decimals > 0 ? "." : ""}${digits.slice(cut)} ${unit}`;
+}
+
+/** The decided amount of a record, or `null` when it states none. */
+export const decidedAmountOf = (body: ItemsBody): DecidedAmount | null =>
+  body.items.find((i): i is DecidedAmount => i.kind === "decided_amount") ?? null;
 
 function item(type: number, value: Uint8Array): Item {
   const r = new Reader(value, "item_value");
@@ -131,13 +199,20 @@ function item(type: number, value: Uint8Array): Item {
     r.end();
     return decision.relation === 0 ? refuse("item_value") : decision;
   }
+  if (type === DECIDED_AMOUNT) {
+    const decided: Item = { type, kind: "decided_amount", action: r.text(r.uint(1)), amount: r.optionalAmount() };
+    r.end();
+    return decided;
+  }
   return { type, kind: type >= FIRST_CRITICAL_TYPE ? "must_refuse" : type >> 12 === 4 ? "customer_box" : "unknown", value };
 }
 
 /** Read an items body (field 0x08 of a v8 record). A type from 0x8000 up that this reader does not know sets
  * `unknown_item`: the body is well formed, but the record must be refused. Throws
  * {@link CommitmentRefusedError}: `items_too_long`, `items_version`, `items_truncated`, `items_count`,
- * `item_value`, `items_order` or `items_trailing`. */
+ * `item_value`, `items_order`, `items_trailing`, `amount_twice` or `amount_currency_unknown`. The last one says
+ * nothing against the record: its currency may be younger than this SDK. Show it as "not verified", never as
+ * forged. */
 export function decodeItemsBody(body: Uint8Array): ItemsBody {
   if (body.length > ITEMS_MAX_LEN) refuse("items_too_long");
   const r = new Reader(body, "items_truncated");
@@ -156,6 +231,11 @@ export function decodeItemsBody(body: Uint8Array): ItemsBody {
     before = key;
   }
   r.end("items_trailing");
+  const [decided, second] = items.filter((i) => i.kind === "decided_amount");
+  if (second !== undefined) refuse("amount_twice");
+  // Last, so that it is only said of a body without any other fault.
+  if (decided?.amount?.money && currencyDecimals(decided.amount.unit) === null)
+    refuse("amount_currency_unknown", decided.amount.unit);
   const critical_types = [...new Set(items.map((i) => i.type))].filter((t) => t >= FIRST_CRITICAL_TYPE);
   return { items, unknown_item: critical_types.some(isUnknownType), items_hash: itemsHash(body), critical_types };
 }
@@ -321,19 +401,22 @@ export function checkPublicItems(o: PublicItems | undefined): {
   items_hash: string;
   critical_types: readonly number[];
   content_state: ContentState;
+  decided_amount: DecidedAmount | null;
 } {
-  if (o === undefined) return { items_hash: ITEMS_HASH_NONE, critical_types: [], content_state: "complete" };
+  let decided_amount: DecidedAmount | null = null;
+  if (o === undefined) return { items_hash: ITEMS_HASH_NONE, critical_types: [], content_state: "complete", decided_amount };
   const items_hash = publishedHash(o.digest, "items", ITEMS_HASH_NONE);
   const critical_types = criticalTypes(o.critical_types);
   if (o.raw !== undefined) {
     const shown = decodeItemsBody(o.raw);
     if (shown.items_hash !== items_hash) refuse("items_hash_mismatch");
     if (shown.critical_types.join() !== critical_types.join()) refuse("critical_types_mismatch");
+    decided_amount = decidedAmountOf(shown);
   }
   if (critical_types.some(isUnknownType)) refuse("unknown_item");
   // A proof never carries the held content itself.
   const complete = o.raw !== undefined && critical_types.length === 0;
-  return { items_hash, critical_types, content_state: complete ? "complete" : "not_shown" };
+  return { items_hash, critical_types, content_state: complete ? "complete" : "not_shown", decided_amount };
 }
 
 /** What the `requester` object of a proof gives the digest, and whether the requester is named but not shown. */

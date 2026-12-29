@@ -3,14 +3,17 @@ package com.zer07labs.seam;
 import com.zer07labs.seam.SeamCrypto.CommitmentRefusal;
 import com.zer07labs.seam.SeamCrypto.Reader;
 import java.io.ByteArrayOutputStream;
+import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -30,7 +33,7 @@ public record SealedItems(
   private static final int FIRST_CRITICAL = 0x8000;
 
   /** One item. {@link #kind()} is its word. */
-  public sealed interface Item permits Held, Reference, Decision, Other {
+  public sealed interface Item permits Held, Reference, Decision, DecidedAmount, Other {
     int type();
 
     String kind();
@@ -98,6 +101,77 @@ public record SealedItems(
   }
 
   /**
+   * What the caller stated the amount of the decision to be. {@code action} says what the amount is of; it
+   * is not compared with the action of the record. {@code amount} is {@code null} for "no amount", which is
+   * not 0.
+   */
+  public record DecidedAmount(String action, Amount amount) implements Item {
+    @Override
+    public int type() {
+      return 0x0003;
+    }
+
+    @Override
+    public String kind() {
+      return "decided_amount";
+    }
+  }
+
+  /**
+   * {@code number / 10^decimals} of {@code unit}. A direction is part of the action, so {@code number} is
+   * never negative.
+   */
+  public record Amount(long number, int decimals, String unit) {
+    /** Whether the unit is a currency (three capitals). */
+    public boolean money() {
+      return unit.matches("[A-Z]{3}");
+    }
+
+    /** The amount with all its decimals, as {@code 1250.00 EUR}. */
+    @Override
+    public String toString() {
+      return BigDecimal.valueOf(number, decimals).toPlainString() + " " + unit;
+    }
+  }
+
+  // ISO 4217 list one, published 2026-09-17. The table only grows, and the decimals of a code never change.
+  private static final Map<String, Integer> CURRENCIES = currencies();
+
+  private static Map<String, Integer> currencies() {
+    Map<Integer, String> byDecimals =
+        Map.of(
+            0,
+            "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF",
+            2,
+            "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BMD BND BOB BOV BRL BSD "
+                + "BTN BWP BYN BZD CAD CDF CHE CHF CHW CNY COP COU CRC CUP CVE CZK DKK DOP "
+                + "DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GTQ GYD HKD HNL HTG HUF "
+                + "IDR ILS INR IRR JMD KES KGS KHR KPW KYD KZT LAK LBP LKR LRD LSL MAD MDL "
+                + "MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO NOK NPR "
+                + "NZD PAB PEN PGK PHP PKR PLN QAR RON RSD RUB SAR SBD SCR SDG SEK SGD SHP "
+                + "SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TOP TRY TTD TWD TZS UAH USD "
+                + "USN UYU UZS VED VES WST XAD XCD XCG YER ZAR ZMW ZWG",
+            3,
+            "BHD IQD JOD KWD LYD OMR TND",
+            4,
+            "CLF UYW");
+    Map<String, Integer> out = new HashMap<>();
+    byDecimals.forEach((d, codes) -> List.of(codes.split(" ")).forEach(code -> out.put(code, d)));
+    return Map.copyOf(out);
+  }
+
+  /** The decimals of a currency; {@code null} for a code that is not in this SDK's table. */
+  public static Integer currencyDecimals(String code) {
+    return CURRENCIES.get(code);
+  }
+
+  /** The decided amount, {@code null} when the record states none. */
+  public DecidedAmount decidedAmount() {
+    for (Item item : items) if (item instanceof DecidedAmount d) return d;
+    return null;
+  }
+
+  /**
    * An item of a type this version does not read. Its kind is {@code must_refuse} for a critical type,
    * {@code customer_box} for {@code 0x4000..0x4fff}, else {@code unknown}.
    */
@@ -119,7 +193,10 @@ public record SealedItems(
    * Decode an items body. An unknown critical type is not refused here: it is {@link #unknownItem()}.
    *
    * @throws CommitmentRefusal {@code items_too_long}, {@code items_truncated}, {@code items_version},
-   *     {@code items_count}, {@code item_value}, {@code items_order} or {@code items_trailing}.
+   *     {@code items_count}, {@code item_value}, {@code items_order}, {@code items_trailing}, {@code
+   *     amount_twice} (at most one item is a decided amount) or {@code amount_currency_unknown}. The last
+   *     says nothing against the record: its currency may be younger than this SDK. Show it as "not
+   *     verified", never as forged.
    */
   public static SealedItems decode(byte[] body) {
     if (body.length > MAX_BODY) throw refused("items_too_long");
@@ -142,11 +219,24 @@ public record SealedItems(
       if (type >= FIRST_CRITICAL && !critical.contains(type)) critical.add(type);
     }
     r.done("items_trailing");
-    return new SealedItems(
-        List.copyOf(items),
-        hasUnknown(critical),
-        HexFormat.of().formatHex(hash(body)),
-        List.copyOf(critical));
+    if (items.stream().filter(DecidedAmount.class::isInstance).count() > 1) {
+      throw refused("amount_twice");
+    }
+    SealedItems read =
+        new SealedItems(
+            List.copyOf(items),
+            hasUnknown(critical),
+            HexFormat.of().formatHex(hash(body)),
+            List.copyOf(critical));
+    // Last, so that it is only said of a body without any other fault.
+    DecidedAmount d = read.decidedAmount();
+    if (d != null
+        && d.amount() != null
+        && d.amount().money()
+        && currencyDecimals(d.amount().unit()) == null) {
+      throw refused("amount_currency_unknown");
+    }
+    return read;
   }
 
   private static Item item(int type, byte[] value) {
@@ -169,12 +259,30 @@ public record SealedItems(
         if (relation == 0) throw refused(bad);
         item = new Decision(relation, name(r), optionalHash(r));
       }
+      case 0x0003 -> item = new DecidedAmount(name(r), optionalAmount(r));
       default -> {
         return new Other(type, value);
       }
     }
     r.done(bad);
     return item;
+  }
+
+  private static Amount optionalAmount(Reader r) {
+    int present = r.u8();
+    if (present > 1) throw refused("item_value");
+    if (present == 0) return null;
+    Amount a = new Amount(r.be64(), r.u8(), name(r));
+    // One form of each value. A currency that is not in the table is refused last, by decode.
+    boolean good;
+    if (a.money()) {
+      Integer decimals = currencyDecimals(a.unit());
+      good = decimals == null || decimals == a.decimals();
+    } else {
+      good = a.unit().matches("[a-z][a-z0-9_]{0,31}") && (a.decimals() == 0 || a.number() % 10 != 0);
+    }
+    if (!good || a.number() < 0 || a.decimals() > 18) throw refused("item_value");
+    return a;
   }
 
   private static String name(Reader r) {

@@ -7,7 +7,11 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"math"
+	"regexp"
 	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -32,12 +36,13 @@ const (
 type ItemKind string
 
 const (
-	ItemHeld        ItemKind = "held"         // a part held outside the record (Item.Held)
-	ItemReference   ItemKind = "reference"    // an object in another system (Item.System, ID, Hash)
-	ItemDecision    ItemKind = "decision"     // another decision (Item.Relation, ID, Hash)
-	ItemMustRefuse  ItemKind = "must_refuse"  // a critical type this reader does not know
-	ItemCustomerBox ItemKind = "customer_box" // a customer's own bytes, not read
-	ItemUnknown     ItemKind = "unknown"      // a later type that is safe to pass over
+	ItemHeld        ItemKind = "held"           // a part held outside the record (Item.Held)
+	ItemReference   ItemKind = "reference"      // an object in another system (Item.System, ID, Hash)
+	ItemDecision    ItemKind = "decision"       // another decision (Item.Relation, ID, Hash)
+	ItemAmount      ItemKind = "decided_amount" // what the caller stated the amount to be (Item.DecidedAmount)
+	ItemMustRefuse  ItemKind = "must_refuse"    // a critical type this reader does not know
+	ItemCustomerBox ItemKind = "customer_box"   // a customer's own bytes, not read
+	ItemUnknown     ItemKind = "unknown"        // a later type that is safe to pass over
 )
 
 // HeldPart is one part of a message that is stored beside the record: its place, its lengths, the proof of its
@@ -54,14 +59,74 @@ type HeldPart struct {
 
 // Item is one item of a sealed record. Value is always its exact bytes; Kind says which other members are set.
 type Item struct {
-	Type     uint16
-	Kind     ItemKind
-	Held     *HeldPart
-	System   string
-	Relation uint8
-	ID       string
-	Hash     []byte // nil when the item states none
-	Value    []byte
+	Type          uint16
+	Kind          ItemKind
+	Held          *HeldPart
+	System        string
+	Relation      uint8
+	ID            string
+	Hash          []byte // nil when the item states none
+	DecidedAmount *DecidedAmount
+	Value         []byte
+}
+
+// Amount is Number / 10^Decimals of Unit. A direction is part of the action, so Number is never negative.
+// String writes it with all its decimals (1250.00 EUR).
+type Amount struct {
+	Number   uint64
+	Decimals uint8
+	Unit     string
+}
+
+// Money reports whether the unit is a currency (three capitals).
+func (a Amount) Money() bool { return currencyForm.MatchString(a.Unit) }
+
+func (a Amount) String() string {
+	digits := fmt.Sprintf("%0*d", int(a.Decimals)+1, a.Number)
+	if cut := len(digits) - int(a.Decimals); a.Decimals > 0 {
+		digits = digits[:cut] + "." + digits[cut:]
+	}
+	return digits + " " + a.Unit
+}
+
+// DecidedAmount is what the caller stated the amount of the decision to be. Action says what the amount is of;
+// it is not compared with the action of the record. Amount is nil for "no amount", which is not 0.
+type DecidedAmount struct {
+	Action string
+	Amount *Amount
+}
+
+var (
+	currencyForm = regexp.MustCompile(`^[A-Z]{3}$`)
+	unitForm     = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+)
+
+// currencies are the decimals of each currency (ISO 4217 list one, published 2026-09-17). The table only grows,
+// and the decimals of a code never change.
+var currencies = func() map[string]uint8 {
+	out := map[string]uint8{}
+	for decimals, codes := range map[uint8]string{
+		0: "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF",
+		2: "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BMD BND BOB BOV BRL BSD BTN BWP BYN BZD CAD CDF CHE " +
+			"CHF CHW CNY COP COU CRC CUP CVE CZK DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GTQ GYD " +
+			"HKD HNL HTG HUF IDR ILS INR IRR JMD KES KGS KHR KPW KYD KZT LAK LBP LKR LRD LSL MAD MDL MGA MKD MMK " +
+			"MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO NOK NPR NZD PAB PEN PGK PHP PKR PLN QAR RON RSD " +
+			"RUB SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TOP TRY TTD TWD TZS UAH " +
+			"USD USN UYU UZS VED VES WST XAD XCD XCG YER ZAR ZMW ZWG",
+		3: "BHD IQD JOD KWD LYD OMR TND",
+		4: "CLF UYW",
+	} {
+		for _, code := range strings.Fields(codes) {
+			out[code] = decimals
+		}
+	}
+	return out
+}()
+
+// CurrencyDecimals gives the decimals of a currency; false for a code that is not in this SDK's table.
+func CurrencyDecimals(code string) (uint8, bool) {
+	d, ok := currencies[code]
+	return d, ok
 }
 
 // ItemsBody is a decoded items body. CriticalTypes are the types from 0x8000 on, each once and rising. Hash is
@@ -80,6 +145,16 @@ func refuseUnknownItem(criticalTypes []uint32) error {
 	for _, t := range criticalTypes {
 		if t != ItemTypeHeld {
 			return refuse("unknown_item")
+		}
+	}
+	return nil
+}
+
+// DecidedAmount is the decided amount, nil when the record states none.
+func (b ItemsBody) DecidedAmount() *DecidedAmount {
+	for _, it := range b.Items {
+		if it.DecidedAmount != nil {
+			return it.DecidedAmount
 		}
 	}
 	return nil
@@ -134,7 +209,9 @@ func (r *byteReader) optionalHash() ([]byte, error) {
 }
 
 // DecodeItems is the strict decoder of an items body. It refuses with items_too_long, items_truncated,
-// items_version, items_count, item_value, items_order or items_trailing.
+// items_version, items_count, item_value, items_order, items_trailing, amount_twice (at most one item is a
+// decided amount) or amount_currency_unknown. The last says nothing against the record: its currency may be
+// younger than this SDK. Show it as "not verified", never as forged.
 func DecodeItems(body []byte) (ItemsBody, error) {
 	var none ItemsBody
 	if len(body) > itemsMaxBytes {
@@ -190,6 +267,21 @@ func DecodeItems(body []byte) (ItemsBody, error) {
 	if err := r.done("items_trailing"); err != nil {
 		return none, err
 	}
+	amounts := 0
+	for _, it := range out.Items {
+		if it.DecidedAmount != nil {
+			amounts++
+		}
+	}
+	if amounts > 1 {
+		return none, refuse("amount_twice")
+	}
+	// Last, so that it is only said of a body without any other fault.
+	if d := out.DecidedAmount(); d != nil && d.Amount != nil && d.Amount.Money() {
+		if _, ok := CurrencyDecimals(d.Amount.Unit); !ok {
+			return none, refuse("amount_currency_unknown")
+		}
+	}
 	return out, nil
 }
 
@@ -216,6 +308,12 @@ func decodeItem(typ uint16, value []byte) (Item, error) {
 		if it.Relation == 0 {
 			return it, refuse("item_value")
 		}
+	case typ == 3:
+		it.Kind = ItemAmount
+		if it.DecidedAmount, err = r.decidedAmount(); err != nil {
+			return it, err
+		}
+		return it, r.done("item_value")
 	case typ >= criticalItemType:
 		it.Kind = ItemMustRefuse
 		return it, nil
@@ -233,6 +331,44 @@ func decodeItem(typ uint16, value []byte) (Item, error) {
 		return it, err
 	}
 	return it, r.done("item_value")
+}
+
+func (r *byteReader) decidedAmount() (*DecidedAmount, error) {
+	action, err := r.shortText()
+	if err != nil {
+		return nil, err
+	}
+	out := &DecidedAmount{Action: action}
+	present, err := r.u8()
+	if err != nil || present == 0 {
+		return out, err
+	}
+	if present != 1 {
+		return nil, refuse("item_value")
+	}
+	a := &Amount{}
+	if a.Number, err = r.be64(); err != nil {
+		return nil, err
+	}
+	if a.Decimals, err = r.u8(); err != nil {
+		return nil, err
+	}
+	if a.Unit, err = r.shortText(); err != nil {
+		return nil, err
+	}
+	// One form of each value. A currency that is not in the table is refused last, by DecodeItems.
+	var good bool
+	if a.Money() {
+		decimals, known := CurrencyDecimals(a.Unit)
+		good = !known || decimals == a.Decimals
+	} else {
+		good = unitForm.MatchString(a.Unit) && (a.Decimals == 0 || a.Number%10 > 0)
+	}
+	if !good || a.Number > math.MaxInt64 || a.Decimals > 18 {
+		return nil, refuse("item_value")
+	}
+	out.Amount = a
+	return out, nil
 }
 
 func decodeHeldPart(v []byte) (*HeldPart, error) {

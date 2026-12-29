@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.zer07labs.seam.GateBlockV2.GateAnswerFacts;
 import com.zer07labs.seam.GateBlockV3.GateSealBody;
+import com.zer07labs.seam.GateBlockV4.GateBodyV4;
 import com.zer07labs.seam.SeamCrypto.Commitment;
 import com.zer07labs.seam.SeamCrypto.CommitmentRefusal;
 import com.zer07labs.seam.SeamCrypto.CommitmentVersion;
@@ -51,8 +52,8 @@ public final class CommitmentProof {
 
   /**
    * A verified proof. {@code decisionId} is the decision the record is bound to ({@code null} when the
-   * caller gave none). {@code route} is {@code "person_decided"} for a valid seal kind 6 and {@code null}
-   * otherwise; then {@code participant} and {@code personAction} are the person's ({@code null}
+   * caller gave none). {@code route} is {@code "person_decided"} for a valid seal kind 6, {@code
+   * "person_decided_in_outage"} for a valid seal kind 7 and {@code null} otherwise; with a route, {@code participant} and {@code personAction} are the person's ({@code null}
    * otherwise). {@code sealKind} is the Gate seal kind of a v7 or v8 record ({@code null} when it carries
    * none). {@code votersVerified} counts the entries whose voter record was checked.
    *
@@ -60,6 +61,11 @@ public final class CommitmentProof {
    * requesterNotShown} that it names a requester only by its hash. {@code answer} is the answer yes:
    * verified and complete. A record can verify and still not be an answer, so test {@code answer}. Records
    * before v8 seal no such content and are complete.
+   *
+   * <p>{@code decidedAmount} is the amount the caller stated, from the items shown. {@code outage} is what
+   * the server states of an outage of the model (seal kind 7): its own statement, which nothing here proves.
+   * {@code contexts} are the names of the documents sent with the decision ({@link RightsStamp#compare}),
+   * {@code null} for a decision without a selection, whose contexts only the seal event covers.
    */
   public record CommitmentProofReport(
       boolean verified,
@@ -72,7 +78,10 @@ public final class CommitmentProof {
       String personAction,
       ContentState contentState,
       boolean requesterNotShown,
-      boolean answer) {}
+      boolean answer,
+      SealedItems.DecidedAmount decidedAmount,
+      GateBodyV4 outage,
+      List<String> contexts) {}
 
   /** What {@link #checkContent} read: the Gate body ({@code null} under v5/v6) and the route. */
   record Content(GateSealBody gate, String route) {}
@@ -116,8 +125,8 @@ public final class CommitmentProof {
     if (SeamCrypto.readsGateV2(version) && c.gateV2() != null) {
       gate = GateBlockV3.decodeGateSealBody(c.gateV2());
       String kind = gate.sealKind();
-      // Kind 6 is checked inside the reader rule; the others here, when the block reads.
-      if (bound != null && kind != null && !GateBlockV3.PERSON_DECIDED.equals(kind)) {
+      // Kinds 6 and 7 are checked inside the reader rule; the others here, when the block reads.
+      if (bound != null && kind != null && !gate.personSealed()) {
         GateAnswerFacts facts = PersonDecision.factsOf(gate);
         if (facts != null) {
           GateBlockV3.checkSealKind(kind, bound, gate.unitRef(), c.action(), facts);
@@ -125,8 +134,9 @@ public final class CommitmentProof {
       }
     }
     String route = PersonDecision.checkPersonRoute(gate, c, bound, namespace);
-    // From v8 the authority alone tells an exploration; the rule above only sees an `explore` part.
-    if (version == CommitmentVersion.V8 && route != null) {
+    // From v8 the authority alone tells an exploration; the rule above only sees an `explore` part. A
+    // decision in an outage has no answer that could be one.
+    if (version == CommitmentVersion.V8 && PersonDecision.ROUTE_PERSON_DECIDED.equals(route)) {
       GateAnswerFacts facts = PersonDecision.factsOf(gate);
       if (facts == null || facts.byExploration()) {
         throw refused("seal_person_decided_with_explore");
@@ -297,7 +307,7 @@ public final class CommitmentProof {
       if (e.voterVerification() != null) voters++;
       if (person == null && PersonDecision.KIND.equals(e.kind())) person = e;
     }
-    if (!PersonDecision.ROUTE_PERSON_DECIDED.equals(content.route())) person = null;
+    if (content.route() == null) person = null;
     ContentState state = contentState(c.items());
     return new CommitmentProofReport(
         true,
@@ -310,7 +320,14 @@ public final class CommitmentProof {
         person == null ? null : person.value(),
         state,
         c.requester() != null && c.requester().raw() == null,
-        state == ContentState.COMPLETE);
+        state == ContentState.COMPLETE,
+        c.items() == null || c.items().raw() == null
+            ? null
+            : SealedItems.decode(c.items().raw()).decidedAmount(),
+        content.gate() == null ? null : content.gate().v4(),
+        selection == null
+            ? null
+            : selection.context().stream().map(SelectionContext::ctxRef).toList());
   }
 
   /** A proof never carries a held part, so a record with one is not shown whole. */

@@ -1208,14 +1208,15 @@ object SeamCrypto {
             ?.let { throw CommitmentRefusal(it) }
         // v7 needs the block and refused a record without it when the digest was recomputed; v8 does not.
         val gate = if (readsGateV2(version)) c.gateV2?.let(GateBlockV3::decodeGateSealBody) else null
-        // person_decided is cross-checked inside the reader rule; the other kinds here, when the block reads.
+        // A person's kinds are cross-checked inside the reader rule; the other kinds here, when the block reads.
         val kind = gate?.sealKind
-        if (bound != null && gate != null && kind != null && kind != "person_decided") {
+        if (bound != null && gate != null && kind != null && !gate.personSealed) {
             GateBlockV3.answerFactsOf(gate)?.let { GateBlockV3.checkSealKind(kind, bound, gate.unitRef, c.action, it) }
         }
         val route = PersonDecision.checkPersonRoute(gate, c, bound, namespace)
-        // From v8 the authority alone tells an exploration; the rule above only sees an `explore` part.
-        if (version == CommitmentVersion.V8 && route != null && gate != null &&
+        // From v8 the authority alone tells an exploration; the rule above only sees an `explore` part. A
+        // decision in an outage has no answer that could be one.
+        if (version == CommitmentVersion.V8 && route == "person_decided" && gate != null &&
             GateBlockV3.answerFactsOf(gate)?.byExploration != false
         ) {
             throw CommitmentRefusal("seal_person_decided_with_explore")
@@ -1712,7 +1713,9 @@ object SeamCrypto {
 
     /** `seam-gate-digest:v2` over a strictly decoded Gate body v2 or v3; a body v1 is not one. */
     private fun gateV2Digest(version: CommitmentVersion, body: ByteArray): ByteArray {
-        if (version == CommitmentVersion.V8 && (body.isEmpty() || body[0].toInt() !in 2..3)) {
+        // A v4 body never has 1 or 2 as its second byte: that is an older body with a new number in front.
+        val renumbered = body.size > 1 && body[0].toInt() == GateBlockV4.GATE_BODY_V4 && body[1].toInt() in 1..2
+        if (version == CommitmentVersion.V8 && (body.isEmpty() || body[0].toInt() !in 2..4 || renumbered)) {
             throw CommitmentRefusal("gate_body_version")
         }
         if (body.isNotEmpty() && body[0] == 0x01.toByte()) throw CommitmentRefusal("v7_refuses_gate_body_v1")
@@ -1860,8 +1863,12 @@ object SeamCrypto {
             throw CommitmentRefusal(if (c.gateV2 != null) "gate_v1_and_v2" else "v7_refuses_gate_body_v1")
         }
         val body = c.gateV2 ?: throw CommitmentRefusal("v7_gate_v2_missing")
+        // A v4 body is sealed under v8 only.
+        if (body.isNotEmpty() && body[0].toInt() == GateBlockV4.GATE_BODY_V4) {
+            throw CommitmentRefusal("gate_seal_body_unknown_version")
+        }
         val digest = GateBlockV3.gateSealDigest(body)
-        if (!personReader && GateBlockV3.decodeGateSealBody(body).sealKind == "person_decided") {
+        if (!personReader && GateBlockV3.decodeGateSealBody(body).personSealed) {
             throw CommitmentRefusal("seal_person_decided_unchecked")
         }
         val env = c.env ?: throw CommitmentRefusal("v7_env_missing")
@@ -1880,7 +1887,7 @@ object SeamCrypto {
             if (c.explanation.orEmpty().any { it.kind == PersonDecision.KIND }) {
                 throw CommitmentRefusal("person_decision_without_gate")
             }
-        } else if (!personReader && GateBlockV3.decodeGateSealBody(c.gateV2).sealKind == "person_decided") {
+        } else if (!personReader && GateBlockV3.decodeGateSealBody(c.gateV2).personSealed) {
             throw CommitmentRefusal("seal_person_decided_unchecked")
         }
         c.items?.check()

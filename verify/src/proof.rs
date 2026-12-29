@@ -23,6 +23,7 @@
 //! Nothing inside a Gate block is verified beyond what those rules read (decision-api's signature and anchor
 //! are not checked): the JSON `gate_v2` word is `bound_not_inspected`, as the runtime's.
 
+use crate::allocation::AllocationV2;
 use crate::commitment::{
     explanation_digest, parse_no_duplicate_keys, select_from_ext, served_commitment_trailers,
     verify_tct_envelope, Commitment, CommitmentDigestVersion, ExplanationEntry, VoterVerification,
@@ -34,11 +35,13 @@ use crate::record_v7::{
     verify_record_v7_claims, RecordV7,
 };
 use crate::record_v8::{
-    content_state, json_items_and_requester, public_field_needs_v8, ContentState, JsonBytes,
-    PartOutcome, ReadAs, Shown, ShownItems, ShownRequester,
+    content_state, json_items_and_requester, public_field_needs_v8, ContentState, DecidedAmount,
+    JsonBytes, PartOutcome, ReadAs, Shown, ShownItems, ShownRequester, AMOUNT_CURRENCY_UNKNOWN,
 };
 use crate::selection::{encode_body, selection_digest, SelectionBlock};
-use crate::stage_b::{verify_record_entry_v7, DecisionIdV2, RecordEntryV7Refusal};
+use crate::stage_b::{
+    verify_record_entry_v7, DecisionIdV2, ErasureTag, EventRole, RecordEntryV7Refusal,
+};
 use crate::voter::ContentContext;
 use crate::wire::{CommitmentPb, ExplanationEntryPb};
 use prost::Message;
@@ -54,12 +57,17 @@ pub enum ProofError {
     /// A critical item this version does not know (rule `unknown_item`). The record is not shown to be
     /// false: a newer reader may take it. It is never answered from.
     UnknownItem(String),
+    /// The amount is in a currency this version does not know (rule `amount_currency_unknown`). Like an
+    /// unknown item: not verified, and not shown to be false.
+    UnknownCurrency(String),
 }
 
 impl std::fmt::Display for ProofError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Usage(m) | Self::Failed(m) | Self::UnknownItem(m) => f.write_str(m),
+            Self::Usage(m) | Self::Failed(m) | Self::UnknownItem(m) | Self::UnknownCurrency(m) => {
+                f.write_str(m)
+            }
         }
     }
 }
@@ -89,7 +97,7 @@ pub struct ProofReport {
     pub commitment_digest: [u8; 32],
     pub explanation_digest: [u8; 32],
     pub env: Option<String>,
-    /// The sealed Gate body (v2 or v3), bound by the TCT; its answer is read only by the route rule.
+    /// The sealed Gate body (v2, v3 or v4), bound by the TCT; its answer is read only by the route rule.
     pub gate_v2: Option<GateSealBody>,
     /// The decision the record is bound to (a TCT `jti` named it, or the export's header), if any.
     pub decision_id: Option<String>,
@@ -103,12 +111,29 @@ pub struct ProofReport {
     pub content_state: ContentState,
     /// There is a requester, and this form does not show it.
     pub requester_not_shown: bool,
+    /// The action that was decided and its amount, as the caller stated them; `None` when the record states
+    /// none, or this form does not show it.
+    pub decided_amount: Option<DecidedAmount>,
+    /// The names of the contexts, in the order of the selection that seals them; `None` when the decision has
+    /// no selection: then only the seal event covers them ([`crate::stamp`]).
+    pub contexts: Option<Vec<String>>,
+    /// Which option served the case, as the server recorded it; no signature covers it. Only an export has it.
+    pub allocation: Option<AllocationV2>,
+    /// The event and the waiting case of an export's clear header. No signature of the record covers them,
+    /// and only the holder of the customer's key can check the tag.
+    pub event: Option<(EventRole, ErasureTag)>,
+    pub waiting_case_id: Option<DecisionIdV2>,
     /// Whether the record may be answered from: it is verified, and its content is complete.
     pub answer: bool,
 }
 
 fn failed(m: impl Into<String>) -> ProofError {
     ProofError::Failed(m.into())
+}
+
+/// The amount a record states, if it does and shows it.
+fn decided_amount(rec: &RecordV7) -> Option<DecidedAmount> {
+    rec.items.as_ref()?.decided_amount().cloned()
 }
 
 /// A refusal of the record checks, which name an unknown critical item in their text.
@@ -283,6 +308,7 @@ fn verify_export(
             failed(format!("{}: voter verification: {f:?}: {f}", e.code()))
         }
         RecordEntryV7Refusal::UnknownItem(ref m) => record_refused(e.code(), m),
+        _ if e.code() == AMOUNT_CURRENCY_UNKNOWN => ProofError::UnknownCurrency(e.to_string()),
         _ => failed(format!("{}: {e:?}", e.code())),
     })?;
     let decision_id = v.decision_id.to_string();
@@ -328,6 +354,11 @@ fn verify_export(
         selection,
         content_state: state,
         requester_not_shown: false,
+        decided_amount: decided_amount(&rec),
+        contexts: rec.selection.as_ref().map(SelectionBlock::context_names),
+        allocation: rec.allocation.clone(),
+        event: v.event,
+        waiting_case_id: v.waiting_case_id,
         answer: state.answer(true),
         commitment: rec.commitment,
     })
@@ -423,9 +454,10 @@ fn voter_verification_of(v: &Value) -> Result<VoterVerification, ProofError> {
 
 fn entry_of(i: usize, v: &Value) -> Result<ExplanationEntry, ProofError> {
     let at = |e: ProofError| match e {
-        ProofError::Usage(m) | ProofError::Failed(m) | ProofError::UnknownItem(m) => {
-            failed(format!("{m} (explanation[{i}])"))
-        }
+        ProofError::Usage(m)
+        | ProofError::Failed(m)
+        | ProofError::UnknownItem(m)
+        | ProofError::UnknownCurrency(m) => failed(format!("{m} (explanation[{i}])")),
     };
     let kind = v
         .get("kind")
@@ -849,7 +881,13 @@ fn verify_public_form(
     .version;
     let shown = match version {
         CommitmentDigestVersion::V8 => {
-            Shown::check(items.as_ref(), requester.as_ref()).map_err(|r| failed(r.to_string()))?
+            Shown::check(items.as_ref(), requester.as_ref()).map_err(|r| {
+                if r.rule == AMOUNT_CURRENCY_UNKNOWN {
+                    ProofError::UnknownCurrency(r.to_string())
+                } else {
+                    failed(r.to_string())
+                }
+            })?
         }
         CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 | CommitmentDigestVersion::V7 => {
             public_field_needs_v8(items.as_ref(), requester.as_ref())
@@ -929,6 +967,7 @@ fn verify_public_form(
     };
     let rec = RecordV7::of_projection(commitment, gate_v2, gate_governing_run).with_shown(shown);
     let gate = rec.gate_v2.as_ref().map(|(g, _)| g);
+    let contexts = selection.as_ref().map(SelectionBlock::context_names);
     let (statement, bound, sealed_at_ms, checked) = match *seal {
         Seal::Pinned {
             pinned,
@@ -980,6 +1019,11 @@ fn verify_public_form(
         selection,
         content_state,
         requester_not_shown,
+        decided_amount: decided_amount(&rec),
+        contexts,
+        allocation: None,
+        event: None,
+        waiting_case_id: None,
         answer: content_state.answer(true),
         commitment: rec.commitment,
     })

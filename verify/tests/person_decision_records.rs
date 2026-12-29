@@ -768,7 +768,7 @@ fn a_v8_trailer_under_a_v7_statement_is_refused() {
     let r = cert.cert_ref();
     let mut items = vec![1];
     items.extend_from_slice(&[0x33; 32]);
-    items.extend_from_slice(&[1, 0x00, 0x03, 0, 1, 0]);
+    items.extend_from_slice(&[1, 0x00, 0x04, 0, 1, 0]);
     let mut secrets = vec![1, 1, 0];
     secrets.extend_from_slice(&[0x44; 64]);
     let mut requester = vec![1];

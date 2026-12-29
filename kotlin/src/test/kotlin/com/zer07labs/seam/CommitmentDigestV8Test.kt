@@ -97,7 +97,7 @@ class CommitmentDigestV8Test {
         for (y in small) assertFalse(SeamCrypto.ed25519VerifyStrict(y, ByteArray(0), identity), hexOf(y))
     }
 
-    private fun itemJson(i: SealedItems.Item): JsonObject = when (i) {
+    internal fun itemJson(i: SealedItems.Item): JsonObject = when (i) {
         is SealedItems.Held -> obj(
             "type" to i.type, "kind" to i.kind, "role" to i.role, "media" to i.media,
             "message_number" to i.messageNumber, "plain_length" to i.plainLength, "stored_length" to i.storedLength,
@@ -107,6 +107,12 @@ class CommitmentDigestV8Test {
             obj("type" to i.type, "kind" to i.kind, "system" to i.system, "id" to i.id, "hash" to i.hash)
         is SealedItems.Decision ->
             obj("type" to i.type, "kind" to i.kind, "relation" to i.relation, "id" to i.id, "hash" to i.hash)
+        is SealedItems.DecidedAmount -> obj(
+            "type" to i.type, "kind" to i.kind, "action" to i.action,
+            "amount" to i.amount?.let {
+                obj("number" to it.number.toString(), "decimals" to it.decimals, "unit" to it.unit, "money" to it.money)
+            },
+        )
         is SealedItems.Other -> obj("type" to i.type, "kind" to i.kind, "value" to i.value)
     }
 

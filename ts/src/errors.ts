@@ -8,6 +8,8 @@
 
 import { Code, ConnectError, type Interceptor } from "@connectrpc/connect";
 
+import { fields } from "./bytes.js";
+
 /**
  * The server answered something the wire contract forbids — e.g. a TRANSFORM verdict with no
  * `transformed_input`. Typed (not a bare `Error`) so adapters can route it to their hard-deny path:
@@ -205,55 +207,6 @@ const STATUS_DETAILS_KEY = "grpc-status-details-bin";
 const ERROR_INFO_TYPE = "google.rpc.ErrorInfo";
 const RETRY_INFO_TYPE = "google.rpc.RetryInfo";
 const utf8 = new TextDecoder("utf-8", { fatal: true });
-
-type Field = { num: number; wt: number; v: bigint | Uint8Array | undefined };
-
-function varint(buf: Uint8Array, i: number): [bigint, number] {
-  let out = 0n;
-  let shift = 0n;
-  for (;;) {
-    if (i >= buf.length || shift > 63n) throw new RangeError("truncated varint");
-    const b = buf[i++];
-    out |= BigInt(b & 0x7f) << shift;
-    if (!(b & 0x80)) return [out, i];
-    shift += 7n;
-  }
-}
-
-/** The `(field_number, wire_type, value)` triples of one protobuf message. Length-delimited values are
- * bytes, varints are bigints; fixed32/fixed64 are skipped. Throws on a malformed buffer.
- *
- * Hand-rolled on purpose, as in the Python twin: decoding `google.rpc.Status` with real classes needs
- * the googleapis protos, and three tiny shapes are all that is read — `Status`/`Any`, `ErrorInfo`,
- * `RetryInfo` — with nothing trusted beyond "a string the server sent". */
-function fields(buf: Uint8Array): Field[] {
-  const out: Field[] = [];
-  let i = 0;
-  while (i < buf.length) {
-    const [key, j] = varint(buf, i);
-    i = j;
-    const num = Number(key >> 3n);
-    const wt = Number(key & 7n);
-    let v: bigint | Uint8Array | undefined;
-    if (wt === 0) {
-      [v, i] = varint(buf, i);
-    } else if (wt === 2) {
-      const [n, k] = varint(buf, i);
-      if (BigInt(k) + n > BigInt(buf.length)) throw new RangeError("truncated field");
-      v = buf.subarray(k, k + Number(n));
-      i = k + Number(n);
-    } else if (wt === 1) {
-      i += 8;
-    } else if (wt === 5) {
-      i += 4;
-    } else {
-      throw new RangeError(`unsupported wire type ${wt}`);
-    }
-    if (i > buf.length) throw new RangeError("truncated field");
-    out.push({ num, wt, v });
-  }
-  return out;
-}
 
 /** The `google.rpc.Status.details` of an error as `(type, value)` pairs, `type` being the fully
  * qualified message name (`google.rpc.ErrorInfo`), or `[]`.

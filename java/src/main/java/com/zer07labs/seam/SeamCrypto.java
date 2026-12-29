@@ -2360,8 +2360,11 @@ public final class SeamCrypto {
       throw refused(c.gateV2() != null ? "gate_v1_and_v2" : "v7_refuses_gate_body_v1");
     }
     if (c.gateV2() == null) throw refused("v7_gate_v2_missing");
-    String kind = GateBlockV3.decodeGateSealBody(c.gateV2()).sealKind();
-    if (GateBlockV3.PERSON_DECIDED.equals(kind) && !personReader) {
+    // A v4 body is sealed under v8 only.
+    if (c.gateV2().length > 0 && c.gateV2()[0] == GateBlockV4.GATE_BODY_V4) {
+      throw refused("gate_seal_body_unknown_version");
+    }
+    if (GateBlockV3.decodeGateSealBody(c.gateV2()).personSealed() && !personReader) {
       throw refused("seal_person_decided_unchecked");
     }
     if (c.env() == null) throw refused("v7_env_missing");
@@ -2386,7 +2389,7 @@ public final class SeamCrypto {
     byte[] gate = null;
     if (c.gateV2() != null) {
       GateBlockV3.GateSealBody body = GateBlockV3.decodeGateSealBody(c.gateV2());
-      if (GateBlockV3.PERSON_DECIDED.equals(body.sealKind()) && !personReader) {
+      if (body.personSealed() && !personReader) {
         throw refused("seal_person_decided_unchecked");
       }
       gate = body.digest();

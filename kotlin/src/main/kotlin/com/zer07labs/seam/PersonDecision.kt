@@ -206,12 +206,13 @@ object PersonDecision {
 
     /**
      * person-decision.v1's reader rule over a record (seam-runtime `person_reader::check_person_route`, same
-     * rules, same order). Returns `"person_decided"` for a valid kind 6, `null` for any other record; throws
+     * rules, same order). Returns `"person_decided"` for a valid kind 6, `"person_decided_in_outage"` for a valid
+     * kind 7 (the same rule, over the body's own case digest), `null` for any other record; throws
      * [PersonRouteRefusal] naming the first rule broken.
      *
      * [gate] is the record's Gate seal body (`null` for an ungated record). [action] / [explanation] are the
      * sealed commitment's. [decisionId] is the decision id the record is BOUND to (a verified TCT's `jti`
-     * names it), never `Commitment.id`; `null` when there is none, and then every kind 6 is
+     * names it), never `Commitment.id`; `null` when there is none, and then every kind 6 or 7 is
      * `seal_person_decided_unchecked`.
      *
      * SDK addition: with [namespace] (the caller's expected namespace), the entry's record must name it, else
@@ -229,11 +230,11 @@ object PersonDecision {
     ): String? {
         val entries = explanation.filter { it.kind == KIND }
         val kind = gate?.sealKind
-        if (kind != "person_decided") {
+        if (gate == null || !gate.personSealed) {
             if (entries.isNotEmpty()) throw PersonRouteRefusal("person_decision_without_route")
             // An answered `answer` seal over a route. A block this reader cannot read is left to the readers
             // that already bind it (the TCT binds its bytes).
-            if (kind == "answer" && gate != null) {
+            if (gate != null && kind == "answer") {
                 val f = GateBlockV3.answerFactsOf(gate)
                 if (f != null && f.instruction == "escalate") throw PersonRouteRefusal("seal_answer_on_escalate")
             }
@@ -244,13 +245,19 @@ object PersonDecision {
         } catch (e: SeamIds.InvalidDecisionIdException) {
             null
         }
-        if (bound == null || bound.form != 2 || gate == null) throw PersonRouteRefusal("seal_person_decided_unchecked")
-        val facts = GateBlockV3.answerFactsOf(gate) ?: throw PersonRouteRefusal("seal_person_decided_unchecked")
+        if (bound == null || bound.form != 2) throw PersonRouteRefusal("seal_person_decided_unchecked")
         val decisionText = bound.toString()
-        try {
-            GateBlockV3.checkSealKind("person_decided", decisionText, gate.unitRef, action, facts)
-        } catch (e: CommitmentRefusal) {
-            throw PersonRouteRefusal(e.rule)
+        val caseDigest = if (gate.v4 != null) {
+            if (action.isEmpty()) throw PersonRouteRefusal("seal_empty_action")
+            gate.v4.caseDigest
+        } else {
+            val facts = GateBlockV3.answerFactsOf(gate) ?: throw PersonRouteRefusal("seal_person_decided_unchecked")
+            try {
+                GateBlockV3.checkSealKind("person_decided", decisionText, gate.unitRef, action, facts)
+            } catch (e: CommitmentRefusal) {
+                throw PersonRouteRefusal(e.rule)
+            }
+            facts.inputsHash
         }
         if (entries.isEmpty()) throw PersonRouteRefusal("route_without_person")
         if (entries.size > 1) throw PersonRouteRefusal("person_decisions_too_many")
@@ -261,7 +268,7 @@ object PersonDecision {
         }
         // A field with no UTF-8 form (a lone surrogate) has no content to match.
         val content = try {
-            content(r.tenant, r.namespace, decisionText, facts.inputsHash, action)
+            content(r.tenant, r.namespace, decisionText, caseDigest, action)
         } catch (e: IllegalArgumentException) {
             throw PersonRouteRefusal("person_decision_content_mismatch")
         }
@@ -274,7 +281,7 @@ object PersonDecision {
         ) {
             throw PersonRouteRefusal("person_decision_content_mismatch")
         }
-        return "person_decided"
+        return kind
     }
 
     /** [checkPersonRoute] over the exact Gate seal body bytes (strictly decoded first). */

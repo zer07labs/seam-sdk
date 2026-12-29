@@ -82,6 +82,113 @@ impl<'a> Cursor<'a> {
         };
         self.0.is_empty().then_some(hash)
     }
+
+    /// `0x00`, or `0x01 ‖ be64 number ‖ u8 decimals ‖ u8 b ‖ unit[b]`; then nothing.
+    fn last_amount(&mut self) -> Option<Option<Amount>> {
+        let amount = match self.byte()? {
+            0 => None,
+            1 => Some(Amount {
+                number: u64::from_be_bytes(self.array()?),
+                decimals: self.byte()?,
+                unit: self.text()?,
+            }),
+            _ => return None,
+        };
+        (self.0.is_empty() && amount.as_ref().is_none_or(Amount::well_formed)).then_some(amount)
+    }
+}
+
+// ----- the decided amount ---------------------------------------------------------------------------
+
+/// The item type of a decided amount.
+const DECIDED_AMOUNT: u16 = 0x0003;
+/// The one refusal that says nothing against the record: the currency may be younger than this reader.
+pub(crate) const AMOUNT_CURRENCY_UNKNOWN: &str = "amount_currency_unknown";
+
+/// The decimals of each currency (ISO 4217 list one, published 2026-09-17). The table only grows, and the
+/// decimals of a code never change.
+const CURRENCIES: [(u8, &str); 4] = [
+    (
+        0,
+        "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF",
+    ),
+    (
+        2,
+        "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BMD BND BOB BOV BRL BSD BTN BWP BYN BZD  \
+         CAD CDF CHE CHF CHW CNY COP COU CRC CUP CVE CZK DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP  \
+         GEL GHS GIP GMD GTQ GYD HKD HNL HTG HUF IDR ILS INR IRR JMD KES KGS KHR KPW KYD KZT LAK  \
+         LBP LKR LRD LSL MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO  \
+         NOK NPR NZD PAB PEN PGK PHP PKR PLN QAR RON RSD RUB SAR SBD SCR SDG SEK SGD SHP SLE SOS  \
+         SRD SSP STN SVC SYP SZL THB TJS TMT TOP TRY TTD TWD TZS UAH USD USN UYU UZS VED VES WST  \
+         XAD XCD XCG YER ZAR ZMW ZWG",
+    ),
+    (3, "BHD IQD JOD KWD LYD OMR TND"),
+    (4, "CLF UYW"),
+];
+
+/// The decimals of a currency, `None` for a code that is not in this reader's table.
+pub fn currency_decimals(code: &str) -> Option<u8> {
+    CURRENCIES
+        .iter()
+        .find(|(_, codes)| codes.split(' ').any(|c| c == code))
+        .map(|(decimals, _)| *decimals)
+}
+
+/// What the caller stated the amount to be. The action here says what the amount is of; it is not compared
+/// with the action of the record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecidedAmount {
+    pub action: String,
+    /// `None` is "no amount", which is not 0.
+    pub amount: Option<Amount>,
+}
+
+/// `number / 10^decimals` of `unit`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Amount {
+    /// At most 2^63 - 1. Never negative: a direction is part of the action.
+    pub number: u64,
+    pub decimals: u8,
+    /// Three capitals are a currency; every other unit is small letters, digits and `_`.
+    pub unit: String,
+}
+
+impl Amount {
+    /// Whether the unit is a currency.
+    pub fn money(&self) -> bool {
+        self.unit.len() == 3 && self.unit.bytes().all(|b| b.is_ascii_uppercase())
+    }
+
+    /// The one form of each value. A currency that is not in the table passes here and is refused by
+    /// [`Items::parse`], after every other fault of the body.
+    fn well_formed(&self) -> bool {
+        if self.number > i64::MAX as u64 || self.decimals > 18 {
+            return false;
+        }
+        if self.money() {
+            return currency_decimals(&self.unit).is_none_or(|d| d == self.decimals);
+        }
+        (1..=32).contains(&self.unit.len())
+            && self.unit.as_bytes()[0].is_ascii_lowercase()
+            && self
+                .unit
+                .bytes()
+                .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
+            && (self.decimals == 0 || self.number % 10 != 0)
+    }
+}
+
+impl std::fmt::Display for Amount {
+    /// The value with all its decimals, then the unit: `1250.00 EUR`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (n, d) = (self.number, usize::from(self.decimals));
+        if d == 0 {
+            return write!(f, "{n} {}", self.unit);
+        }
+        let digits = format!("{n:0>width$}", width = d + 1);
+        let (whole, rest) = digits.split_at(digits.len() - d);
+        write!(f, "{whole}.{rest} {}", self.unit)
+    }
 }
 
 // ----- items ----------------------------------------------------------------------------------------
@@ -101,6 +208,8 @@ pub enum ItemValue {
         id: String,
         hash: Option<[u8; 32]>,
     },
+    /// `0x0003`: the action that was decided and its amount.
+    DecidedAmount(DecidedAmount),
     /// `0x4000`-`0x4fff`: the customer's own bytes.
     CustomerBox(Vec<u8>),
     /// `0x8001`: a part held in the content store.
@@ -139,6 +248,10 @@ impl Item {
                 id: c.text()?,
                 hash: c.last_hash()?,
             },
+            DECIDED_AMOUNT => ItemValue::DecidedAmount(DecidedAmount {
+                action: c.text()?,
+                amount: c.last_amount()?,
+            }),
             HELD_PART => ItemValue::Held(HeldItem::parse(v).ok()?),
             0x4000..=0x4fff => ItemValue::CustomerBox(v.to_vec()),
             t if t & CRITICAL != 0 => ItemValue::MustRefuse(v.to_vec()),
@@ -193,9 +306,33 @@ impl Items {
         if !c.0.is_empty() {
             return refuse("items_trailing", "bytes after the last item");
         }
-        Ok(Self {
+        if list
+            .iter()
+            .filter(|i| i.item_type == DECIDED_AMOUNT)
+            .count()
+            > 1
+        {
+            return refuse("amount_twice", "a record states at most one amount");
+        }
+        let items = Self {
             list,
             body: body.to_vec(),
+        };
+        // Last, so that it is only said of a body without any other fault.
+        match items.decided_amount().and_then(|d| d.amount.as_ref()) {
+            Some(a) if a.money() && currency_decimals(&a.unit).is_none() => refuse(
+                AMOUNT_CURRENCY_UNKNOWN,
+                format!("this reader's table has no currency {}", a.unit),
+            ),
+            _ => Ok(items),
+        }
+    }
+
+    /// The decided amount, when the record states one.
+    pub fn decided_amount(&self) -> Option<&DecidedAmount> {
+        self.list.iter().find_map(|i| match &i.value {
+            ItemValue::DecidedAmount(d) => Some(d),
+            _ => None,
         })
     }
 
@@ -413,10 +550,16 @@ fn critical_types_body(types: &[u32]) -> Result<Vec<u8>, CommitmentRefusal> {
 /// `seam-commitment-digest:v8`: the thirteen slots of v7 under its own domain (a Gate body is optional),
 /// then `F(items digest) ‖ F(critical types) ‖ F(requester digest)`.
 pub fn commitment_digest_v8(d: &DigestV8) -> Result<DigestV8Out, CommitmentRefusal> {
-    if !matches!(d.gate_body.map(<[u8]>::first), None | Some(Some(2 | 3))) {
+    let bindable = |body: &[u8]| match body.first() {
+        Some(2 | 3) => true,
+        // An older body with the new number in front is no body v4.
+        Some(4) => crate::gate_v4::decode_gate_body_v4(body).is_ok(),
+        _ => false,
+    };
+    if !d.gate_body.is_none_or(bindable) {
         return refuse(
             "gate_body_version",
-            "digest v8 binds a Gate body v2 or v3 only",
+            "digest v8 binds a Gate body v2, v3 or v4 only",
         );
     }
     let gate = d.gate_body.map(crate::gate::gate_digest_v2);

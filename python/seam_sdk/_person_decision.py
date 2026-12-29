@@ -31,12 +31,14 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from ._gate_v2 import GateAnswerFacts, compact_answer_facts, sealable_answer
 from ._gate_v3 import GateSealBody, check_seal_kind, decode_gate_seal_body
+from ._gate_v4 import GateBodyV4
 from .crypto import (
     _P256_N,
     _P256_PREFIX,
     PERSON_DECISION_DEFAULT_LIFETIME_MS,
     PERSON_DECISION_DOMAIN,
     PERSON_DECISION_MAX_LIFETIME_MS_DEFAULT,
+    PERSON_SEAL_KINDS,
     CommitmentRefused,
     VoterPop,
     _b64url_nopad,
@@ -232,6 +234,10 @@ def check_person_route(
     same rules, same order). Returns ``"person_decided"`` for a valid kind 6, ``None`` for any other
     record; raises :class:`PersonRouteRefused` naming the first rule broken.
 
+    A record sealed in an outage of the model (seal kind 7, a Gate body v4) has the same rule, over the body's
+    own ``case_digest``, and returns ``"person_decided_in_outage"``. The person's choice is proven; that the
+    model was out is the server's statement.
+
     ``gate_body`` is the record's Gate seal body (v2/v3 bytes or a decoded :class:`~seam_sdk.GateSealBody`;
     ``None`` for an ungated record). ``commitment`` is the sealed commitment (``action`` and the
     ``explanation`` entries, kind words). ``decision_id`` is the decision id the record is BOUND to (a
@@ -253,7 +259,7 @@ def check_person_route(
         if e["kind"] == "person_decision"
     ]
     kind = None if gate is None else gate.seal_kind
-    if kind != "person_decided":
+    if kind not in PERSON_SEAL_KINDS:
         if entries:
             raise PersonRouteRefused("person_decision_without_route")
         # An answered `answer` seal over a route. A block this reader cannot read is left to the
@@ -269,13 +275,19 @@ def check_person_route(
         bound = None
     if not isinstance(bound, DecisionIdV2):
         raise PersonRouteRefused("seal_person_decided_unchecked")
-    facts = _facts_of(gate)
-    if facts is None:
-        raise PersonRouteRefused("seal_person_decided_unchecked")
-    try:
-        check_seal_kind("person_decided", str(bound), gate.unit_ref, action, facts)
-    except CommitmentRefused as e:
-        raise PersonRouteRefused(e.rule) from None
+    if isinstance(gate.body, GateBodyV4):
+        case_digest = gate.body.case_digest
+        if action == "":
+            raise PersonRouteRefused("seal_empty_action")
+    else:
+        facts = _facts_of(gate)
+        if facts is None:
+            raise PersonRouteRefused("seal_person_decided_unchecked")
+        case_digest = facts.inputs_hash
+        try:
+            check_seal_kind(kind, str(bound), gate.unit_ref, action, facts)
+        except CommitmentRefused as e:
+            raise PersonRouteRefused(e.rule) from None
     if not entries:
         raise PersonRouteRefused("route_without_person")
     if len(entries) > 1:
@@ -294,7 +306,7 @@ def check_person_route(
     decision_text = str(bound)
     try:
         content = person_decision_content(
-            r["tenant"], r["namespace"], decision_text, facts.inputs_hash, action
+            r["tenant"], r["namespace"], decision_text, case_digest, action
         )
     except (
         UnicodeEncodeError
@@ -309,4 +321,4 @@ def check_person_route(
         or (namespace is not None and r["namespace"] != namespace)
     ):
         raise PersonRouteRefused("person_decision_content_mismatch")
-    return "person_decided"
+    return kind

@@ -111,33 +111,35 @@ class CommitmentV8VectorsTest {
 
   // ── the bodies ──────────────────────────────────────────────────────────────────────────────
 
+  static JsonObject itemJson(SealedItems.Item item) {
+    JsonObject o = new JsonObject();
+    o.addProperty("type", item.type());
+    o.addProperty("kind", item.kind());
+    if (item instanceof SealedItems.Held h) {
+      o.addProperty("role", h.role());
+      o.addProperty("media", h.media());
+      o.addProperty("message_number", h.messageNumber());
+      o.addProperty("plain_length", h.plainLength());
+      o.addProperty("stored_length", h.storedLength());
+      o.addProperty("proof", HEX.formatHex(h.proof()));
+      o.addProperty("stored_hash", HEX.formatHex(h.storedHash()));
+    } else if (item instanceof SealedItems.Reference r) {
+      o.addProperty("system", r.system());
+      o.addProperty("id", r.id());
+      o.addProperty("hash", r.hash() == null ? null : HEX.formatHex(r.hash()));
+    } else if (item instanceof SealedItems.Decision d) {
+      o.addProperty("relation", d.relation());
+      o.addProperty("id", d.id());
+      o.addProperty("hash", d.hash() == null ? null : HEX.formatHex(d.hash()));
+    } else if (item instanceof SealedItems.Other other) {
+      o.addProperty("value", HEX.formatHex(other.value()));
+    }
+    return o;
+  }
+
   private static JsonObject itemsJson(SealedItems read) {
     JsonArray items = new JsonArray();
-    for (SealedItems.Item item : read.items()) {
-      JsonObject o = new JsonObject();
-      o.addProperty("type", item.type());
-      o.addProperty("kind", item.kind());
-      if (item instanceof SealedItems.Held h) {
-        o.addProperty("role", h.role());
-        o.addProperty("media", h.media());
-        o.addProperty("message_number", h.messageNumber());
-        o.addProperty("plain_length", h.plainLength());
-        o.addProperty("stored_length", h.storedLength());
-        o.addProperty("proof", HEX.formatHex(h.proof()));
-        o.addProperty("stored_hash", HEX.formatHex(h.storedHash()));
-      } else if (item instanceof SealedItems.Reference r) {
-        o.addProperty("system", r.system());
-        o.addProperty("id", r.id());
-        o.addProperty("hash", r.hash() == null ? null : HEX.formatHex(r.hash()));
-      } else if (item instanceof SealedItems.Decision d) {
-        o.addProperty("relation", d.relation());
-        o.addProperty("id", d.id());
-        o.addProperty("hash", d.hash() == null ? null : HEX.formatHex(d.hash()));
-      } else if (item instanceof SealedItems.Other other) {
-        o.addProperty("value", HEX.formatHex(other.value()));
-      }
-      items.add(o);
-    }
+    for (SealedItems.Item item : read.items()) items.add(itemJson(item));
     JsonObject out = new JsonObject();
     out.add("items", items);
     out.addProperty("unknown_item", read.unknownItem());

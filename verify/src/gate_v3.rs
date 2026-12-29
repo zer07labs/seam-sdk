@@ -15,6 +15,7 @@
 use crate::gate::{
     decode_gate_body_v2, GateBodyV2, GateResultV2, GateV2Refusal, GATE_BLOCK_MAX_LEN,
 };
+use crate::gate_v4::{decode_gate_body_v4, GateBodyV4, GateV4Refusal, GATE_BODY_V4};
 use crate::stage_b::{DecisionIdV2, DECISION_ID_V2_MAX};
 
 /// The version byte leading a Gate body v3.
@@ -34,6 +35,8 @@ pub enum SealKind {
     GateDisagrees,
     /// A person decided a routed (`escalate`) case (`person-decision.v1.md`).
     PersonDecided,
+    /// A person decided while the model was out: only in a Gate body v4 ([`crate::gate_v4`]).
+    PersonDecidedInOutage,
 }
 
 impl SealKind {
@@ -45,6 +48,7 @@ impl SealKind {
             Self::ExplorePrepared => 4,
             Self::GateDisagrees => 5,
             Self::PersonDecided => 6,
+            Self::PersonDecidedInOutage => 7,
         }
     }
 
@@ -56,6 +60,7 @@ impl SealKind {
             4 => Some(Self::ExplorePrepared),
             5 => Some(Self::GateDisagrees),
             6 => Some(Self::PersonDecided),
+            7 => Some(Self::PersonDecidedInOutage),
             _ => None,
         }
     }
@@ -68,6 +73,7 @@ impl SealKind {
             Self::ExplorePrepared => "explore_prepared",
             Self::GateDisagrees => "gate_disagrees",
             Self::PersonDecided => "person_decided",
+            Self::PersonDecidedInOutage => "person_decided_in_outage",
         }
     }
 }
@@ -151,7 +157,9 @@ pub fn decode_gate_body_v3(body: &[u8]) -> Result<GateBodyV3, GateV3Refusal> {
         return Err(GateV3Refusal::OnOutageInvalid);
     }
     let requested_at_ms = be64(11)?;
-    let seal_kind = SealKind::from_byte(byte(19)?).ok_or(GateV3Refusal::SealKindInvalid)?;
+    let seal_kind = SealKind::from_byte(byte(19)?)
+        .filter(|k| *k != SealKind::PersonDecidedInOutage)
+        .ok_or(GateV3Refusal::SealKindInvalid)?;
     let len = usize::from(byte(20)?);
     let mut p = 21;
     let unit_ref = if len == 0 {
@@ -202,20 +210,23 @@ fn canonical_decision_id(raw: &[u8]) -> Result<DecisionIdV2, GateV3Refusal> {
     Ok(id)
 }
 
-/// The Gate body a v7 record's `0x05` trailer seals: v2, or v3 when the seal needs a kind or a `unit_ref`.
+/// The Gate body a record's `0x05` trailer seals: v2, v3 when the seal needs a kind or a `unit_ref`, or v4
+/// when a person decided while the model was out (under digest v8 only).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GateSealBody {
     V2(GateBodyV2),
     V3(GateBodyV3),
+    V4(GateBodyV4),
 }
 
 /// Why a Gate seal body is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GateSealBodyRefusal {
-    /// Empty, or a first byte that is neither `0x02` nor `0x03`.
+    /// Empty, or a first byte that is not `0x02`, `0x03` or `0x04`.
     UnknownVersion,
     V2(GateV2Refusal),
     V3(GateV3Refusal),
+    V4(GateV4Refusal),
 }
 
 impl GateSealBodyRefusal {
@@ -225,6 +236,7 @@ impl GateSealBodyRefusal {
             Self::UnknownVersion => "gate_seal_body_unknown_version",
             Self::V2(e) => e.rule(),
             Self::V3(e) => e.rule(),
+            Self::V4(e) => e.rule(),
         }
     }
 }
@@ -245,6 +257,13 @@ impl GateSealBody {
             Some(&GATE_BODY_V3) => decode_gate_body_v3(body)
                 .map(Self::V3)
                 .map_err(GateSealBodyRefusal::V3),
+            Some(&GATE_BODY_V4) => decode_gate_body_v4(body)
+                .map(Self::V4)
+                .map_err(|e| match e {
+                    // An older body with the new number in front.
+                    GateV4Refusal::Version => GateSealBodyRefusal::UnknownVersion,
+                    e => GateSealBodyRefusal::V4(e),
+                }),
             _ => Err(GateSealBodyRefusal::UnknownVersion),
         }
     }
@@ -258,13 +277,14 @@ impl GateSealBody {
             }) => Some(SealKind::Answer),
             Self::V2(_) => None,
             Self::V3(b) => Some(b.seal_kind),
+            Self::V4(_) => Some(SealKind::PersonDecidedInOutage),
         }
     }
 
     /// The unit's first record, when the seal names one.
     pub fn unit_ref(&self) -> Option<&DecisionIdV2> {
         match self {
-            Self::V2(_) => None,
+            Self::V2(_) | Self::V4(_) => None,
             Self::V3(b) => b.unit_ref.as_ref(),
         }
     }
@@ -276,32 +296,42 @@ impl GateSealBody {
                 result: GateResultV2::Answered { tag, payload },
                 ..
             }) => Some((*tag, payload)),
-            Self::V2(_) => None,
+            Self::V2(_) | Self::V4(_) => None,
             Self::V3(b) => Some((b.tag, &b.payload)),
         }
     }
 
-    /// The Gate body v2 this is, or `None` for a v3 body.
+    /// The Gate body v4 this is, or `None` for an older body.
+    pub fn v4(&self) -> Option<&GateBodyV4> {
+        match self {
+            Self::V4(b) => Some(b),
+            Self::V2(_) | Self::V3(_) => None,
+        }
+    }
+
+    /// The Gate body v2 this is, or `None` for another one.
     pub fn v2(&self) -> Option<&GateBodyV2> {
         match self {
             Self::V2(b) => Some(b),
-            Self::V3(_) => None,
+            Self::V3(_) | Self::V4(_) => None,
         }
     }
 
-    /// The body's `on_outage` byte.
-    pub fn on_outage(&self) -> u8 {
+    /// The body's `on_outage` byte; a v4 body has none.
+    pub fn on_outage(&self) -> Option<u8> {
         match self {
-            Self::V2(b) => b.on_outage,
-            Self::V3(b) => b.on_outage,
+            Self::V2(b) => Some(b.on_outage),
+            Self::V3(b) => Some(b.on_outage),
+            Self::V4(_) => None,
         }
     }
 
-    /// The body's `requested_at_ms`.
-    pub fn requested_at_ms(&self) -> u64 {
+    /// The body's `requested_at_ms`; a v4 body has none.
+    pub fn requested_at_ms(&self) -> Option<u64> {
         match self {
-            Self::V2(b) => b.requested_at_ms,
-            Self::V3(b) => b.requested_at_ms,
+            Self::V2(b) => Some(b.requested_at_ms),
+            Self::V3(b) => Some(b.requested_at_ms),
+            Self::V4(_) => None,
         }
     }
 }
@@ -326,10 +356,10 @@ mod tests {
 
     #[test]
     fn kinds_round_trip_and_two_is_not_a_kind() {
-        for b in [1, 3, 4, 5, 6] {
+        for b in [1, 3, 4, 5, 6, 7] {
             assert_eq!(SealKind::from_byte(b).unwrap().byte(), b);
         }
-        for b in [0, 2, 7, 255] {
+        for b in [0, 2, 8, 255] {
             assert_eq!(SealKind::from_byte(b), None);
         }
     }
@@ -348,6 +378,8 @@ mod tests {
             r(body(6, ID.as_bytes(), &[2, 9])),
             "gate_v3_person_decided_unit_ref"
         );
+        // Kind 7 is only in a body v4.
+        assert_eq!(r(body(7, b"", &[2, 9])), "gate_v3_seal_kind_invalid");
         assert_eq!(r(body(6, b"", &[])), "gate_v3_truncated");
         assert_eq!(r(body(6, b"", &[1, 9])), "gate_block_tag_reserved");
         assert_eq!(r(body(6, b"", &[2])), "gate_block_payload_empty");

@@ -11,11 +11,18 @@ use std::collections::BTreeMap;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use seam_verify::allocation::decode_allocation_v2;
 use seam_verify::bundle::check_part_names_and_withheld;
 use seam_verify::commitment::{
     select_commitment_version_in_ext, Commitment, CommitmentDigestVersion, ExplanationEntry,
 };
+use seam_verify::gate::gate_digest_v2;
+use seam_verify::gate_v4::decode_gate_body_v4;
 use seam_verify::parts::{open_part, HeldItem};
+use seam_verify::person::{
+    person_decision_content, person_decision_signature_ok, person_decision_signed,
+    PersonDecisionSigner,
+};
 use seam_verify::proof::{
     replay_public_form_without_binding, replay_public_json_without_binding,
     verify_commitment_document, verify_commitment_protobuf, ProofError, ProofReport,
@@ -29,12 +36,19 @@ use seam_verify::record_v8::{
     json_items_and_requester, parse_secrets, requester_hash, ContentState, DigestV8, Item,
     ItemValue, Items, JsonBytes, PartOutcome, ReadAs, Requester, SealedDigest,
 };
+use seam_verify::stamp::{context_digest, context_name, stamp_state};
 use serde_json::{json, Value};
 
 const NOW: u64 = 1_790_000_000;
 
 fn vectors() -> Value {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance/v8/vectors.json");
+    file("v8/vectors.json")
+}
+
+fn file(name: &str) -> Value {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../conformance")
+        .join(name);
     serde_json::from_str(
         &std::fs::read_to_string(&p)
             .unwrap_or_else(|e| panic!("{}: {e} — this test refuses to skip", p.display())),
@@ -44,6 +58,13 @@ fn vectors() -> Value {
 
 fn section(name: &str) -> Vec<Value> {
     vectors()[name].as_array().unwrap().clone()
+}
+
+fn amounts(name: &str) -> Vec<Value> {
+    file("v8/amount-vectors.json")[name]
+        .as_array()
+        .unwrap()
+        .clone()
 }
 
 fn hex(b: &[u8]) -> String {
@@ -147,6 +168,12 @@ fn item_json(i: &Item) -> Value {
             "decision",
             json!({"relation": relation, "id": id, "hash": hash.map(|h| hex(&h))}),
         ),
+        ItemValue::DecidedAmount(d) => (
+            "decided_amount",
+            json!({"action": d.action, "amount": d.amount.as_ref().map(|a|
+                json!({"number": a.number.to_string(), "decimals": a.decimals, "unit": a.unit,
+                    "money": a.money()}))}),
+        ),
         ItemValue::CustomerBox(x) => ("customer_box", json!({"value": hex(x)})),
         ItemValue::Held(h) => (
             "held",
@@ -166,15 +193,29 @@ fn items_json(items: &Items) -> Vec<Value> {
     items.list().iter().map(item_json).collect()
 }
 
+fn read_items(c: &Value) -> Result<Value, String> {
+    let i = Items::parse(&bytes(c, "body")).map_err(|e| e.to_string())?;
+    Ok(
+        json!({"items": items_json(&i), "unknown_item": i.unknown_item(),
+        "items_hash": hex(&i.hash()), "critical_types": i.critical_types()}),
+    )
+}
+
 #[test]
 fn items_cases() {
-    replay(&section("items"), 77, 40, &[], |c| {
-        let i = Items::parse(&bytes(c, "body")).map_err(|e| e.to_string())?;
-        Ok(
-            json!({"items": items_json(&i), "unknown_item": i.unknown_item(),
-            "items_hash": hex(&i.hash()), "critical_types": i.critical_types()}),
-        )
-    });
+    replay(&section("items"), 77, 40, &[], read_items);
+}
+
+#[test]
+fn amount_items_cases() {
+    replay(&amounts("items"), 65, 24, &[], read_items);
+    let table = file("v8/amount-vectors.json")["currencies"].clone();
+    let table = table.as_object().unwrap();
+    assert_eq!(table.len(), 165);
+    for (code, decimals) in table {
+        let ours = record_v8::currency_decimals(code).map(u64::from);
+        assert_eq!(ours, decimals.as_u64(), "{code}");
+    }
 }
 
 #[test]
@@ -387,27 +428,34 @@ const RECORD_NAMES: &[(&str, &str)] = &[
     ("person_decision_signature", "BadSignature"),
 ];
 
-#[test]
-fn records_cases() {
-    replay(&section("records"), 190, 26, RECORD_NAMES, |c| {
-        let read = read_record(c);
-        if c["name"] == NOT_ASKED {
-            return not_asked(c, read.map(|_| ()));
-        }
-        let (version, digest, rec) = read?;
-        let before = match content_state(Some(&rec), ReadAs::Exported, |_, _| PartOutcome::NotTried)
-        {
-            // Parts have to be fetched first; a part over the limits needs no fetch.
-            ContentState::NotAvailableNow | ContentState::Missing => Value::Null,
-            s => json!(s.as_str()),
-        };
-        Ok(
-            json!({"digest_version": version_number(version), "commitment_digest": hex(&digest),
+fn read_whole(c: &Value) -> Result<Value, String> {
+    let read = read_record(c);
+    if c["name"] == NOT_ASKED {
+        return not_asked(c, read.map(|_| ()));
+    }
+    let (version, digest, rec) = read?;
+    let before = match content_state(Some(&rec), ReadAs::Exported, |_, _| PartOutcome::NotTried) {
+        // Parts have to be fetched first; a part over the limits needs no fetch.
+        ContentState::NotAvailableNow | ContentState::Missing => Value::Null,
+        s => json!(s.as_str()),
+    };
+    Ok(
+        json!({"digest_version": version_number(version), "commitment_digest": hex(&digest),
             "items": rec.items.as_ref().map(items_json).unwrap_or_default(),
             "requester": rec.requester.as_ref().map(|r| json!({"kind": r.kind, "id": r.id})),
             "content_state_before_parts": before}),
-        )
-    });
+    )
+}
+
+#[test]
+fn records_cases() {
+    replay(&section("records"), 190, 26, RECORD_NAMES, read_whole);
+}
+
+#[test]
+fn amount_records_cases() {
+    let names = &[("digest_mismatch", "commitment_digest_mismatch")];
+    replay(&amounts("records"), 7, 4, names, read_whole);
 }
 
 fn named_record(name: &str) -> Value {
@@ -940,4 +988,162 @@ fn the_constants_and_limits_are_the_vectors() {
         (Some(1), Some(42))
     );
     assert_eq!([own(1, 42), own(0, 42), own(1, 41)], [true, false, false]);
+}
+
+fn of(name: &str, part: &str) -> Vec<Value> {
+    file(name)[part].as_array().unwrap().clone()
+}
+
+#[test]
+fn allocation_v2_cases() {
+    replay(
+        &of("allocation-v2/vectors.json", "bodies"),
+        48,
+        13,
+        &[],
+        |c| {
+            let a = decode_allocation_v2(&bytes(c, "body"))?;
+            let (kind, rules) = a.case_kind.unzip();
+            let (experiment, snapshot) = a.test.unzip();
+            let unit = a.unit.as_ref();
+            Ok(
+                json!({"mode": a.mode, "option": a.option, "option_version": a.option_version,
+            "share_bp": a.share_bp, "decision_point": a.decision_point, "case_kind": kind,
+            "case_kind_rules_version": rules, "no_unit": unit.is_none(),
+            "unit_tag": unit.map(|u| hex(&u.tag)), "bucket_version": unit.map(|u| u.bucket_version),
+            "unit_key_id": unit.map(|u| hex(&u.key_id)), "experiment_id": experiment,
+            "snapshot_id": snapshot}),
+            )
+        },
+    );
+}
+
+const GATE_V4: &str = "gate-v4/vectors.json";
+
+#[test]
+fn gate_v4_body_cases() {
+    replay(&of(GATE_V4, "bodies"), 51, 12, &[], |c| {
+        let raw = bytes(c, "body");
+        let g = decode_gate_body_v4(&raw).map_err(|e| e.rule())?;
+        Ok(
+            json!({"seal_kind": 7, "reason": g.reason, "outage_since_ms": g.outage_since_ms,
+            "given_up_at_ms": g.given_up_at_ms, "settings_confirmed_at_ms": g.settings_confirmed_at_ms,
+            "terms_rev": g.terms_rev, "settings_digest": hex(&g.settings_digest),
+            "case_digest": hex(&g.case_digest),
+            "expired_answer_digest": g.expired_answer_digest.map(|d| hex(&d)), "domain": g.domain,
+            "gate_digest": hex(&gate_digest_v2(&raw))}),
+        )
+    });
+}
+
+#[test]
+fn gate_v4_person_cases() {
+    replay(&of(GATE_V4, "person"), 8, 2, &[], |c| {
+        let e = &c["entry"];
+        let ms = |k: &str| e[k].as_u64().unwrap();
+        let content = person_decision_content(
+            text(e, "tenant"),
+            text(e, "namespace"),
+            text(c, "decision_id"),
+            &key32(c, "case_digest"),
+            text(c, "action"),
+        );
+        if hex(&content) != text(e, "content_digest") {
+            return Err("person_decision_content_mismatch".into());
+        }
+        let signer = PersonDecisionSigner {
+            issuer: text(e, "issuer"),
+            audience: text(e, "audience"),
+            voter_aid: text(e, "principal"),
+            participant: text(e, "participant"),
+            issued_at_ms: ms("issued_at_ms"),
+            expires_at_ms: ms("expires_at_ms"),
+            reason: text(e, "reason"),
+        };
+        let signed = person_decision_signed(&signer, &content);
+        if !person_decision_signature_ok(signer.voter_aid, &signed, &bytes(e, "signature")) {
+            return Err("person_decision_signature".into());
+        }
+        Ok(json!({"content": hex(&content), "signed": hex(&signed)}))
+    });
+}
+
+#[test]
+fn gate_v4_records_cases() {
+    let names = &[
+        ("digest_mismatch", "commitment_digest_mismatch"),
+        ("record_trailer_body", "record_v7_trailer_body"),
+        ("person_decision_malformed", "UnsupportedMethod"),
+        ("person_decision_window", "Malformed"),
+        ("person_decision_signature", "BadSignature"),
+    ];
+    replay(&of(GATE_V4, "records"), 31, 5, names, |c| {
+        let (version, digest, rec) = replay_record_without_binding(
+            &bytes(c, "record"),
+            &[] as &[(Vec<u8>, Vec<u8>)],
+            text(c, "decision_id"),
+            &key32(c, "signing_key"),
+        )?;
+        let (gate, _) = rec.gate_v2.as_ref().ok_or("no gate")?;
+        let mut entries = rec.commitment.explanation.iter();
+        let person = entries.rfind(|e| e.kind == "person_decision");
+        Ok(
+            json!({"digest_version": version_number(version), "commitment_digest": hex(&digest),
+            "seal_kind": gate.seal_kind().map(|k| k.byte()), "action": rec.commitment.action,
+            "participant": person.map(|e| &e.participant),
+            "case_digest": gate.v4().map(|g| hex(&g.case_digest))}),
+        )
+    });
+}
+
+const STAMPS: &str = "v8/stamp-vectors.json";
+
+#[test]
+fn context_names_and_their_digest() {
+    let names = of(STAMPS, "context_hash");
+    assert_eq!(names.len(), 5);
+    for c in &names {
+        assert_eq!(context_name(&bytes(c, "content")), text(c, "ctx_ref"));
+    }
+    let digests = of(STAMPS, "context_digest");
+    assert_eq!(digests.len(), 7);
+    for c in &digests {
+        let contexts: Vec<_> = c["contexts"].as_array().unwrap().iter().collect();
+        let contexts: Vec<_> = contexts
+            .iter()
+            .map(|x| {
+                (
+                    text(x, "ctx_ref"),
+                    text(x, "fidelity"),
+                    text(x, "classification"),
+                )
+            })
+            .collect();
+        assert_eq!(hex(&context_digest(&contexts)), text(c, "context_digest"));
+    }
+}
+
+#[test]
+fn stamp_state_cases() {
+    replay(&of(STAMPS, "stamp_state"), 21, 15, &[], |c| {
+        let names: Option<Vec<String>> = serde_json::from_value(c["contexts"].clone()).unwrap();
+        let state = stamp_state(names.as_deref(), opt_bytes(c, "envelope").as_deref())?;
+        Ok(json!(state.as_str()))
+    });
+}
+
+#[test]
+fn stamp_records_cases() {
+    let names = &[
+        ("digest_mismatch", "commitment_digest_mismatch"),
+        ("record_trailer_body", "record_v7_trailer_body"),
+    ];
+    replay(&of(STAMPS, "stamp_records"), 8, 6, names, |c| {
+        let (_, digest, rec) = read_record(c)?;
+        let contexts = rec.selection.as_ref().map(|s| s.context_names());
+        let stamp = stamp_state(contexts.as_deref(), opt_bytes(c, "envelope").as_deref())?;
+        Ok(
+            json!({"commitment_digest": hex(&digest), "contexts": contexts, "stamp": stamp.as_str()}),
+        )
+    });
 }

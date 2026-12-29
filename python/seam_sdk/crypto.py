@@ -3437,6 +3437,17 @@ def commitment_digest_v7(commitment: dict) -> str:
     return hashlib.sha256(b"".join(slots)).hexdigest()
 
 
+#: The seal kinds of a person's decision, with the model's answer and in an outage of the model.
+PERSON_SEAL_KINDS = ("person_decided", "person_decided_in_outage")
+
+
+def _refuse_gate_body_v4(raw: bytes) -> None:
+    if raw[:1] == b"\x04":
+        raise CommitmentRefused(
+            "gate_seal_body_unknown_version", "a Gate body v4 is sealed under v8 only"
+        )
+
+
 def _v7_slots(domain: str, commitment: dict) -> list[bytes]:
     """Fields 0-12 as v7 and v8 both write them, under ``domain``."""
     env = commitment.get("env")
@@ -3445,7 +3456,10 @@ def _v7_slots(domain: str, commitment: dict) -> list[bytes]:
     if body is not None:
         if commitment.get("gate_digest_v2") is not None:
             raise ValueError("gate_v2 and gate_digest_v2 are exclusive")
-        gate = _gate_seal_reader()(_bytes_or_hex(body))[0]
+        raw = _bytes_or_hex(body)
+        if domain == COMMITMENT_DIGEST_V7_DOMAIN:
+            _refuse_gate_body_v4(raw)
+        gate = _gate_seal_reader()(raw)[0]
     else:
         gate = _slot_input(commitment, "gate_digest_v2")
     if commitment.get("selection") is None:
@@ -3549,8 +3563,9 @@ def _v7_projected(commitment: dict, person_reader: bool) -> dict:
     if body is None:
         raise CommitmentRefused("v7_gate_v2_missing")
     raw = _bytes_or_hex(body)
+    _refuse_gate_body_v4(raw)
     _, seal_kind = _gate_seal_reader()(raw)
-    if seal_kind == "person_decided" and not person_reader:
+    if seal_kind in PERSON_SEAL_KINDS and not person_reader:
         raise CommitmentRefused("seal_person_decided_unchecked")
     env = commitment.get("env")
     if env is None:
@@ -3585,7 +3600,7 @@ def _v8_projected(commitment: dict, person_reader: bool) -> dict:
         return commitment
     raw = _bytes_or_hex(body)
     _, seal_kind = _gate_seal_reader()(raw)
-    if seal_kind == "person_decided" and not person_reader:
+    if seal_kind in PERSON_SEAL_KINDS and not person_reader:
         raise CommitmentRefused("seal_person_decided_unchecked")
     return {**commitment, "gate_v2": raw}
 

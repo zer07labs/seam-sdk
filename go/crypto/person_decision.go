@@ -382,9 +382,14 @@ func SignPersonDecisionP256(key *ecdsa.PrivateKey, in PersonDecisionInput) (Pers
 // PersonRouteDecided is CheckPersonRoute's route word for a valid kind-6 record.
 const PersonRouteDecided = "person_decided"
 
+// PersonRouteDecidedInOutage is its route word for a valid kind-7 record. The person's choice is proven; that
+// the model was out is the server's statement.
+const PersonRouteDecidedInOutage = "person_decided_in_outage"
+
 // CheckPersonRoute is person-decision.v1's reader rule over a record (seam-runtime
 // person_reader::check_person_route, same rules, same order). It returns PersonRouteDecided for a valid
-// kind 6 and "" for any other record, else a *Refusal naming the first rule broken:
+// kind 6, PersonRouteDecidedInOutage for a valid kind 7 (the same rule, over the body's own case digest) and
+// "" for any other record, else a *Refusal naming the first rule broken:
 // seal_person_decided_unchecked, a CheckSealKind rule, route_without_person, person_decisions_too_many,
 // person_decision_without_route, person_decision_malformed or person_decision_content_mismatch.
 //
@@ -410,7 +415,7 @@ func CheckPersonRoute(gate *GateSealBody, action string, entries []ExplanationEn
 	if gate != nil {
 		kind = gate.SealKind()
 	}
-	if kind != SealKindPersonDecided {
+	if gate == nil || !gate.personSealed() {
 		if len(person) > 0 {
 			return "", refuse("person_decision_without_route")
 		}
@@ -427,12 +432,21 @@ func CheckPersonRoute(gate *GateSealBody, action string, entries []ExplanationEn
 	if err != nil || bound.Form != 2 {
 		return "", refuse("seal_person_decided_unchecked")
 	}
-	facts, ok := gate.AnswerFacts()
-	if !ok {
-		return "", refuse("seal_person_decided_unchecked")
-	}
-	if err := CheckSealKind(SealKindPersonDecided, bound, gate.UnitRef(), action, facts); err != nil {
-		return "", err
+	var caseDigest [32]byte
+	if gate.V4 != nil {
+		caseDigest = gate.V4.CaseDigest
+		if action == "" {
+			return "", refuse("seal_empty_action")
+		}
+	} else {
+		facts, ok := gate.AnswerFacts()
+		if !ok {
+			return "", refuse("seal_person_decided_unchecked")
+		}
+		caseDigest = facts.InputsHash
+		if err := CheckSealKind(kind, bound, gate.UnitRef(), action, facts); err != nil {
+			return "", err
+		}
 	}
 	switch {
 	case len(person) == 0:
@@ -445,7 +459,7 @@ func CheckPersonRoute(gate *GateSealBody, action string, entries []ExplanationEn
 	if r == nil || e.Value != action || e.ProposalID != "" || e.Confidence != nil || e.RationaleRef != nil {
 		return "", refuse("person_decision_malformed")
 	}
-	content, err := PersonDecisionContent(r.Tenant, r.Namespace, bound.String(), facts.InputsHash, action)
+	content, err := PersonDecisionContent(r.Tenant, r.Namespace, bound.String(), caseDigest, action)
 	// The session fields are outside the person's signature: the record's session must be the bound
 	// decision's, whatever voter check the caller runs.
 	if err != nil || r.Tenant != bound.Tenant || r.SessionID != bound.SessionID ||
@@ -453,7 +467,7 @@ func CheckPersonRoute(gate *GateSealBody, action string, entries []ExplanationEn
 		(namespace != nil && r.Namespace != *namespace) {
 		return "", refuse("person_decision_content_mismatch")
 	}
-	return PersonRouteDecided, nil
+	return kind, nil
 }
 
 // CheckPersonDecisionRecord reads one sealed record as a v7 reader does, past its TCT: the Gate seal body
@@ -483,7 +497,7 @@ func CheckPersonDecisionRecord(gateBody []byte, action string, entries []Explana
 		d, err := ids.ParseDecisionID(decisionID)
 		if err != nil || d.Form != 2 {
 			// An id that names no v2 decision binds nothing, so nothing could be checked against it.
-			if gate != nil && gate.SealKind() == SealKindPersonDecided {
+			if gate != nil && gate.personSealed() {
 				return "", refuse("seal_person_decided_unchecked")
 			}
 			return "", refuse("record_v7_decision_binding")
@@ -496,7 +510,7 @@ func CheckPersonDecisionRecord(gateBody []byte, action string, entries []Explana
 		return "", &VoterCheckFailure{Failure: f}
 	}
 	if gate != nil && bound != nil {
-		if kind := gate.SealKind(); kind != "" && kind != SealKindPersonDecided {
+		if kind := gate.SealKind(); kind != "" && !gate.personSealed() {
 			if f, ok := gate.AnswerFacts(); ok {
 				if err := CheckSealKind(kind, *bound, gate.UnitRef(), action, f); err != nil {
 					return "", err

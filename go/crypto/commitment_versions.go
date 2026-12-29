@@ -304,12 +304,14 @@ func projectV7(c Commitment, personReader bool) (Commitment, CommitmentDigestFie
 		return c, none, refuse("v7_refuses_gate_body_v1")
 	case c.GateV2 == nil:
 		return c, none, refuse("v7_gate_v2_missing")
+	case len(c.GateV2) > 0 && c.GateV2[0] == GateBodyV4Version: // sealed under v8 only
+		return c, none, refuse("gate_seal_body_unknown_version")
 	}
 	body, err := DecodeGateSealBody(c.GateV2)
 	if err != nil {
 		return c, none, err
 	}
-	if body.SealKind() == SealKindPersonDecided && !personReader {
+	if body.personSealed() && !personReader {
 		return c, none, refuse("seal_person_decided_unchecked")
 	}
 	if c.Env == nil {
@@ -355,7 +357,7 @@ func projectV8(c Commitment, personReader bool) (Commitment, CommitmentDigestFie
 		if err != nil {
 			return c, none, err
 		}
-		if body.SealKind() == SealKindPersonDecided && !personReader {
+		if body.personSealed() && !personReader {
 			return c, none, refuse("seal_person_decided_unchecked")
 		}
 		digest := body.Digest()

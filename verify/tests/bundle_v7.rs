@@ -320,7 +320,10 @@ fn write_bundle(tag: &str, case: &Case) -> PathBuf {
     }
     let withheld: Vec<Value> = ["items", "requester"]
         .iter()
-        .filter(|name| case.commitment.get(name).is_some())
+        .filter(|name| {
+            let part = case.commitment.get(name);
+            part.is_some_and(|p| p.get("raw").is_none())
+        })
         .map(|name| json!({"item": name, "reason": "only its digest is shown"}))
         .collect();
     let manifest = json!({
@@ -730,8 +733,17 @@ fn a_statement_naming_another_version_is_refused() {
 const V8_BASE: &str = "gate_disagrees_route_null";
 
 fn v8_case(critical: &[u32]) -> Case {
-    let mut c = v7_case(V8_BASE);
-    let (items, requester) = ([0x11; 32], [0x22; 32]);
+    v8_case_with(critical, None)
+}
+
+/// [`v8_case`], showing the items body `raw`.
+fn v8_case_with(critical: &[u32], raw: Option<&[u8]>) -> Case {
+    v8_of(v7_case(V8_BASE), critical, raw)
+}
+
+fn v8_of(mut c: Case, critical: &[u32], raw: Option<&[u8]>) -> Case {
+    let items = raw.map_or([0x11; 32], seam_verify::record_v8::items_hash);
+    let requester = [0x22; 32];
     let commitment = parse_commitment(&c.commitment).unwrap();
     let gate = unhex(c.commitment["gate_v2"].as_str().unwrap());
     let out = commitment_digest_v8(&DigestV8 {
@@ -747,6 +759,9 @@ fn v8_case(critical: &[u32]) -> Case {
     })
     .unwrap();
     c.commitment["items"] = json!({"digest": hex(&items), "critical_types": critical});
+    if let Some(raw) = raw {
+        c.commitment["items"]["raw"] = json!(hex(raw));
+    }
     c.commitment["requester"] = json!({"digest": hex(&requester)});
     restate(&mut c, &out.digest, "seam-commitment-digest:v8");
     c.bound_digest = out.digest.to_vec();
@@ -787,10 +802,16 @@ fn rest_proof(name: &str, case: &Case) -> Value {
         .clone();
     let c = &case.commitment;
     p["signed_artifact"] = json!(c["signed_artifact"].as_str().unwrap().as_bytes());
+    if let Some(gate) = c["gate_v2"].as_str() {
+        p["gate_v2"] = json!(unhex(gate));
+    }
     let digest = |x: &Value| json!(unhex(x["digest"].as_str().unwrap()));
     if c.get("items").is_some() {
         p["items"] =
             json!({"digest": digest(&c["items"]), "critical_types": c["items"]["critical_types"]});
+        if let Some(raw) = c["items"]["raw"].as_str() {
+            p["items"]["raw"] = json!(unhex(raw));
+        }
     }
     if c.get("requester").is_some() {
         p["requester"] = json!({"digest": digest(&c["requester"])});
@@ -892,6 +913,80 @@ fn an_unknown_critical_item_prints_not_verified_unknown_item() {
     for (i, (code, out)) in runs.into_iter().enumerate() {
         assert_eq!(code, 2, "run {i}: {out}");
         assert!(!out.contains("unknown item"), "run {i}: {out}");
+    }
+}
+
+/// A decided amount is printed as the caller stated it. One in a currency this build does not know prints
+/// "not verified: this reader can't read the amount" with exit 4, never the banner of a failure.
+#[test]
+fn a_decided_amount_is_shown_and_an_unknown_currency_is_not_a_failure() {
+    let doc = read_json("../conformance/v8/amount-vectors.json");
+    let body = |name: &str| {
+        let all = doc["items"].as_array().unwrap();
+        unhex(
+            all.iter().find(|c| c["name"] == name).unwrap()["body"]
+                .as_str()
+                .unwrap(),
+        )
+    };
+    for (name, want, said) in [
+        ("euros", 0, ["1250.00 EUR", "\"number\":\"125000\""]),
+        ("no_amount", 0, ["no amount", "\"amount\":null"]),
+        (
+            "currency_for_tests",
+            4,
+            [
+                "not verified: this reader can't read the amount",
+                "amount_currency_unknown",
+            ],
+        ),
+    ] {
+        let c = v8_case_with(&[], Some(&body(name)));
+        let runs = cli(&format!("cli-{name}"), &c, &rest_proof(V8_BASE, &c));
+        for (i, (code, out)) in runs.into_iter().enumerate() {
+            assert_eq!(code, want, "{name}, run {i}: {out}");
+            assert!(out.contains(said[i % 2]), "{name}, run {i}: {out}");
+            assert!(!out.contains("FAILED"), "{name}, run {i}: {out}");
+        }
+    }
+}
+
+/// A person decided while the model was out: both readers rebuild that decision from the body's own case, and
+/// show the outage as the server's statement, never as `person_decided`.
+#[test]
+fn a_decision_in_an_outage_is_shown_as_the_servers_statement() {
+    let mut base = v7_case("valid");
+    let gate = unhex(base.commitment["gate_v2"].as_str().unwrap());
+    let gate = seam_verify::gate_v3::GateSealBody::decode(&gate).unwrap();
+    let case_digest = seam_verify::gate_answer::facts_of(&gate)
+        .unwrap()
+        .inputs_hash;
+    let mut body = vec![4, 7, 2];
+    for n in [1_000u64, 2_000, 1_500, 41] {
+        body.extend_from_slice(&n.to_be_bytes());
+    }
+    body.extend_from_slice(&[0x33; 32]);
+    body.extend_from_slice(&case_digest);
+    body.extend_from_slice(&[0; 32]);
+    body.extend_from_slice(b"\x06refund");
+    base.commitment["gate_v2"] = hex(&body).into();
+    let doc = read_json("../conformance/v8/amount-vectors.json");
+    let items = doc["items"].as_array().unwrap();
+    let euros = items.iter().find(|c| c["name"] == "euros").unwrap();
+    let c = v8_of(base, &[], Some(&unhex(euros["body"].as_str().unwrap())));
+    let runs = cli("cli-outage", &c, &rest_proof("valid", &c));
+    for (i, (code, out)) in runs.into_iter().enumerate() {
+        assert_eq!(code, 0, "run {i}: {out}");
+        assert!(out.contains("person_decided_in_outage"), "run {i}: {out}");
+        if i % 2 == 1 {
+            let v: Value = serde_json::from_str(out.trim()).unwrap();
+            assert_eq!(v["outage"]["stated_by"], "server", "run {i}");
+            assert_eq!(v["outage"]["case_digest"], hex(&case_digest), "run {i}");
+            assert_eq!(v["stamp"], "look_elsewhere", "run {i}");
+        } else {
+            assert!(out.contains("the server states that the model was out (no connection)"));
+            assert!(out.contains("case and event: not available"), "{out}");
+        }
     }
 }
 

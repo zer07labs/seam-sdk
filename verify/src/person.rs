@@ -1,6 +1,7 @@
 //! A person's decision on a routed case (seam-runtime `docs/specs/person-decision.v1.md`): the
 //! `seam-person-decision-v1` framing, its signature under an Ed25519 or P-256 voter AID, and the reader rule
-//! for a `person_decided` seal (Gate body v3 kind 6), [`check_person_route`].
+//! for a `person_decided` seal (Gate body v3 kind 6) and for one while the model was out (Gate body v4
+//! kind 7), [`check_person_route`].
 //!
 //! Pinned by `conformance/person_decision_v1_vector.json` (the framing, the signatures and the windows) and
 //! `conformance/v7/person_decision_records.json` (whole records, through the `commitment` subcommand). An
@@ -190,11 +191,14 @@ pub fn person_decision_admission_window_holds(
         && expires_at_ms - issued_at_ms <= max_lifetime_ms
 }
 
-/// What [`check_person_route`] found: no person route, or a `person_decided` seal whose decision rebuilt.
+/// What [`check_person_route`] found: no person route, or a person's decision that rebuilt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PersonRoute {
     None,
+    /// The model said that a person decides, and one did.
     PersonDecided,
+    /// A person decided and there is no answer of the model. That it was out is the server's statement.
+    PersonDecidedInOutage,
 }
 
 impl PersonRoute {
@@ -203,6 +207,7 @@ impl PersonRoute {
         match self {
             Self::None => None,
             Self::PersonDecided => Some("person_decided"),
+            Self::PersonDecidedInOutage => Some("person_decided_in_outage"),
         }
     }
 }
@@ -238,17 +243,17 @@ impl PersonRouteError {
     pub fn explain(self) -> String {
         let why = match self {
             Self::Unchecked => {
-                "a person_decided seal (kind 6) is read only with the decision id its TCT names (pass \
-                 --decision <ID>) and an answer this verifier can read"
+                "a person's decision (seal kind 6 or 7) is read only with the decision id its TCT names (pass \
+                 --decision <ID>), and kind 6 only with an answer this verifier can read"
             }
             Self::SealKind(_) => "the Gate seal kind does not fit the answer it seals",
             Self::RouteWithoutPerson => {
-                "a person_decided seal (kind 6) carries no person_decision entry: a routed case sealed \
+                "a seal of a person's decision (kind 6 or 7) carries no person_decision entry: a case sealed \
                  without the person's signed decision"
             }
-            Self::TooMany => "a person_decided seal carries more than one person_decision entry (v1: one)",
+            Self::TooMany => "the seal of a person's decision carries more than one person_decision entry",
             Self::WithoutRoute => {
-                "a person_decision entry on a record that is not a person_decided seal (kind 6)"
+                "a person_decision entry on a record that is not a person's decision (seal kind 6 or 7)"
             }
             Self::Malformed => {
                 "the person_decision entry is not the record's action, sets a proposal, confidence or \
@@ -257,7 +262,7 @@ impl PersonRouteError {
             Self::ContentMismatch => {
                 "the person signed another decision, case, action, tenant or namespace than this \
                  record's: its content does not rebuild from the record, the bound decision id and the \
-                 answer's inputs_hash"
+                 case (the answer's inputs_hash, or the case digest of an outage)"
             }
         };
         format!("{}: {why}", self.rule())
@@ -282,6 +287,9 @@ impl std::fmt::Display for PersonRouteError {
 ///    tenant and namespace, the decision id, the answer's `inputs_hash` and the action
 ///    (`person_decision_content_mismatch`).
 ///
+/// While the model was out (kind 7) there is no answer: step 2 needs the decision id and an action
+/// (`seal_empty_action`), and the case is the body's own `case_digest`.
+///
 /// `decision_id` must be the decision the record is **bound to** (a TCT `jti` names it, or an export's
 /// header), never the Commitment's id. The signature is the voter check's ([`crate::voter`]), not this rule's.
 ///
@@ -300,7 +308,10 @@ pub fn check_person_route(
         .filter(|e| e.kind == PERSON_DECISION_KIND)
         .collect();
     let kind = gate.and_then(GateSealBody::seal_kind);
-    if kind != Some(SealKind::PersonDecided) {
+    if !matches!(
+        kind,
+        Some(SealKind::PersonDecided | SealKind::PersonDecidedInOutage)
+    ) {
         if !entries.is_empty() {
             return Err(PersonRouteError::WithoutRoute);
         }
@@ -317,15 +328,23 @@ pub fn check_person_route(
     let id = decision_id
         .and_then(|d| DecisionIdV2::parse(d).ok())
         .ok_or(PersonRouteError::Unchecked)?;
-    let facts = facts_of(gate).ok_or(PersonRouteError::Unchecked)?;
-    check_seal_kind(
-        SealKind::PersonDecided,
-        &id,
-        gate.unit_ref(),
-        &commitment.action,
-        &facts,
-    )
-    .map_err(PersonRouteError::SealKind)?;
+    let (route, case_digest) = if let Some(outage) = gate.v4() {
+        if commitment.action.is_empty() {
+            return Err(PersonRouteError::SealKind(SealKindError::EmptyAction));
+        }
+        (PersonRoute::PersonDecidedInOutage, outage.case_digest)
+    } else {
+        let facts = facts_of(gate).ok_or(PersonRouteError::Unchecked)?;
+        check_seal_kind(
+            SealKind::PersonDecided,
+            &id,
+            gate.unit_ref(),
+            &commitment.action,
+            &facts,
+        )
+        .map_err(PersonRouteError::SealKind)?;
+        (PersonRoute::PersonDecided, facts.inputs_hash)
+    };
     let e = match entries.as_slice() {
         [] => return Err(PersonRouteError::RouteWithoutPerson),
         [e] => *e,
@@ -347,7 +366,7 @@ pub fn check_person_route(
         &r.tenant,
         &r.namespace,
         &decision_text,
-        &facts.inputs_hash,
+        &case_digest,
         &commitment.action,
     );
     if r.tenant != id.tenant()
@@ -359,7 +378,7 @@ pub fn check_person_route(
     if expected_namespace.is_some_and(|ns| ns != r.namespace) {
         return Err(PersonRouteError::ContentMismatch);
     }
-    Ok(PersonRoute::PersonDecided)
+    Ok(route)
 }
 
 #[cfg(test)]

@@ -1,0 +1,1446 @@
+{
+ "about": "Vectors of the decided amount, item type 0x0003 (SPEC.md, sections 3.4 and 16). Written by generate.py; do not edit. Bytes are lowercase hex. Keys and salts are test values: never use them.",
+ "sections": [
+  "currencies",
+  "requests",
+  "items",
+  "records"
+ ],
+ "currencies": {
+  "AED": 2,
+  "AFN": 2,
+  "ALL": 2,
+  "AMD": 2,
+  "AOA": 2,
+  "ARS": 2,
+  "AUD": 2,
+  "AWG": 2,
+  "AZN": 2,
+  "BAM": 2,
+  "BBD": 2,
+  "BDT": 2,
+  "BHD": 3,
+  "BIF": 0,
+  "BMD": 2,
+  "BND": 2,
+  "BOB": 2,
+  "BOV": 2,
+  "BRL": 2,
+  "BSD": 2,
+  "BTN": 2,
+  "BWP": 2,
+  "BYN": 2,
+  "BZD": 2,
+  "CAD": 2,
+  "CDF": 2,
+  "CHE": 2,
+  "CHF": 2,
+  "CHW": 2,
+  "CLF": 4,
+  "CLP": 0,
+  "CNY": 2,
+  "COP": 2,
+  "COU": 2,
+  "CRC": 2,
+  "CUP": 2,
+  "CVE": 2,
+  "CZK": 2,
+  "DJF": 0,
+  "DKK": 2,
+  "DOP": 2,
+  "DZD": 2,
+  "EGP": 2,
+  "ERN": 2,
+  "ETB": 2,
+  "EUR": 2,
+  "FJD": 2,
+  "FKP": 2,
+  "GBP": 2,
+  "GEL": 2,
+  "GHS": 2,
+  "GIP": 2,
+  "GMD": 2,
+  "GNF": 0,
+  "GTQ": 2,
+  "GYD": 2,
+  "HKD": 2,
+  "HNL": 2,
+  "HTG": 2,
+  "HUF": 2,
+  "IDR": 2,
+  "ILS": 2,
+  "INR": 2,
+  "IQD": 3,
+  "IRR": 2,
+  "ISK": 0,
+  "JMD": 2,
+  "JOD": 3,
+  "JPY": 0,
+  "KES": 2,
+  "KGS": 2,
+  "KHR": 2,
+  "KMF": 0,
+  "KPW": 2,
+  "KRW": 0,
+  "KWD": 3,
+  "KYD": 2,
+  "KZT": 2,
+  "LAK": 2,
+  "LBP": 2,
+  "LKR": 2,
+  "LRD": 2,
+  "LSL": 2,
+  "LYD": 3,
+  "MAD": 2,
+  "MDL": 2,
+  "MGA": 2,
+  "MKD": 2,
+  "MMK": 2,
+  "MNT": 2,
+  "MOP": 2,
+  "MRU": 2,
+  "MUR": 2,
+  "MVR": 2,
+  "MWK": 2,
+  "MXN": 2,
+  "MXV": 2,
+  "MYR": 2,
+  "MZN": 2,
+  "NAD": 2,
+  "NGN": 2,
+  "NIO": 2,
+  "NOK": 2,
+  "NPR": 2,
+  "NZD": 2,
+  "OMR": 3,
+  "PAB": 2,
+  "PEN": 2,
+  "PGK": 2,
+  "PHP": 2,
+  "PKR": 2,
+  "PLN": 2,
+  "PYG": 0,
+  "QAR": 2,
+  "RON": 2,
+  "RSD": 2,
+  "RUB": 2,
+  "RWF": 0,
+  "SAR": 2,
+  "SBD": 2,
+  "SCR": 2,
+  "SDG": 2,
+  "SEK": 2,
+  "SGD": 2,
+  "SHP": 2,
+  "SLE": 2,
+  "SOS": 2,
+  "SRD": 2,
+  "SSP": 2,
+  "STN": 2,
+  "SVC": 2,
+  "SYP": 2,
+  "SZL": 2,
+  "THB": 2,
+  "TJS": 2,
+  "TMT": 2,
+  "TND": 3,
+  "TOP": 2,
+  "TRY": 2,
+  "TTD": 2,
+  "TWD": 2,
+  "TZS": 2,
+  "UAH": 2,
+  "UGX": 0,
+  "USD": 2,
+  "USN": 2,
+  "UYI": 0,
+  "UYU": 2,
+  "UYW": 4,
+  "UZS": 2,
+  "VED": 2,
+  "VES": 2,
+  "VND": 0,
+  "VUV": 0,
+  "WST": 2,
+  "XAD": 2,
+  "XAF": 0,
+  "XCD": 2,
+  "XCG": 2,
+  "XOF": 0,
+  "XPF": 0,
+  "YER": 2,
+  "ZAR": 2,
+  "ZMW": 2,
+  "ZWG": 2
+ },
+ "requests": [
+  {
+   "name": "euros",
+   "request": {
+    "action": "pay",
+    "number": "125000",
+    "decimals": 2,
+    "unit": "EUR"
+   },
+   "accept": true,
+   "result": "0370617901000000000001e8480203455552"
+  },
+  {
+   "name": "yen",
+   "request": {
+    "action": "pay",
+    "number": "125000",
+    "decimals": 0,
+    "unit": "JPY"
+   },
+   "accept": true,
+   "result": "0370617901000000000001e84800034a5059"
+  },
+  {
+   "name": "days",
+   "request": {
+    "action": "grant_leave",
+    "number": "15",
+    "decimals": 1,
+    "unit": "days"
+   },
+   "accept": true,
+   "result": "0b6772616e745f6c6561766501000000000000000f010464617973"
+  },
+  {
+   "name": "no_amount",
+   "request": {
+    "action": "pay"
+   },
+   "accept": true,
+   "result": "0370617900"
+  },
+  {
+   "name": "zero_that_is_set",
+   "request": {
+    "action": "pay",
+    "number": "0",
+    "decimals": 2,
+    "unit": "EUR"
+   },
+   "accept": true,
+   "result": "037061790100000000000000000203455552"
+  },
+  {
+   "name": "largest_number",
+   "request": {
+    "action": "pay",
+    "number": "9223372036854775807",
+    "decimals": 2,
+    "unit": "EUR"
+   },
+   "accept": true,
+   "result": "03706179017fffffffffffffff0203455552"
+  },
+  {
+   "name": "action_128",
+   "request": {
+    "action": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "number": "125000",
+    "decimals": 2,
+    "unit": "EUR"
+   },
+   "accept": true,
+   "result": "80616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616101000000000001e8480203455552"
+  },
+  {
+   "name": "only_the_action_and_a_zero",
+   "request": {
+    "action": "pay",
+    "number": "0"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "number_missing",
+   "request": {
+    "action": "pay",
+    "decimals": 2,
+    "unit": "EUR"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "decimals_missing",
+   "request": {
+    "action": "pay",
+    "number": "125000",
+    "unit": "EUR"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_missing",
+   "request": {
+    "action": "pay",
+    "number": "125000",
+    "decimals": 2
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "only_the_number",
+   "request": {
+    "action": "pay",
+    "number": "125000"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "only_the_decimals",
+   "request": {
+    "action": "pay",
+    "decimals": 2
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "only_the_unit",
+   "request": {
+    "action": "pay",
+    "unit": "EUR"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "yen_decimals_missing",
+   "request": {
+    "action": "pay",
+    "number": "125000",
+    "unit": "JPY"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_set_and_empty",
+   "request": {
+    "action": "pay",
+    "number": "125000",
+    "decimals": 2,
+    "unit": ""
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "negative",
+   "request": {
+    "action": "pay",
+    "number": "-1",
+    "decimals": 2,
+    "unit": "EUR"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "wrong_decimals",
+   "request": {
+    "action": "pay",
+    "number": "1250000",
+    "decimals": 3,
+    "unit": "EUR"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "decimals_257",
+   "request": {
+    "action": "pay",
+    "number": "125000",
+    "decimals": 257,
+    "unit": "EUR"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "second_form_is_not_rewritten",
+   "request": {
+    "action": "pay",
+    "number": "150",
+    "decimals": 2,
+    "unit": "days"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "code_in_small_letters",
+   "request": {
+    "action": "pay",
+    "number": "125000",
+    "decimals": 2,
+    "unit": "eur"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "code_in_mixed_letters",
+   "request": {
+    "action": "pay",
+    "number": "125000",
+    "decimals": 2,
+    "unit": "Eur"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unknown_code",
+   "request": {
+    "action": "pay",
+    "number": "125000",
+    "decimals": 2,
+    "unit": "XTS"
+   },
+   "accept": false,
+   "rule": "amount_currency_unknown"
+  },
+  {
+   "name": "action_missing",
+   "request": {
+    "number": "125000",
+    "decimals": 2,
+    "unit": "EUR"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "action_empty",
+   "request": {
+    "action": "",
+    "number": "125000",
+    "decimals": 2,
+    "unit": "EUR"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "action_129",
+   "request": {
+    "action": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "number": "125000",
+    "decimals": 2,
+    "unit": "EUR"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "action_not_ascii",
+   "request": {
+    "action": "zahle_zurück",
+    "number": "125000",
+    "decimals": 2,
+    "unit": "EUR"
+   },
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "action_with_a_line_break",
+   "request": {
+    "action": "pay\n",
+    "number": "125000",
+    "decimals": 2,
+    "unit": "EUR"
+   },
+   "accept": false,
+   "rule": "item_value"
+  }
+ ],
+ "items": [
+  {
+   "name": "euros",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300120370617901000000000001e8480203455552",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": {
+       "number": "125000",
+       "decimals": 2,
+       "unit": "EUR",
+       "money": true
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "6f04a3dc8ed437e1885a3be2e6bc595c84771179033256b096769c7d2743fd83",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "yen_no_decimals",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300120370617901000000000001e84800034a5059",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": {
+       "number": "125000",
+       "decimals": 0,
+       "unit": "JPY",
+       "money": true
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "19f6b16108b1bdf9cf1a317d76bcb004e423d25b9c5320169e0a76defcb72bfd",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "dinar_three_decimals",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300120370617901000000000001e84803034b5744",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": {
+       "number": "125000",
+       "decimals": 3,
+       "unit": "KWD",
+       "money": true
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "55510f1b417b2cf05af1586b7c648eeb2314f83483c96f74d0b235b5003373ce",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "four_decimals",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300120370617901000000000001e8480403434c46",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": {
+       "number": "125000",
+       "decimals": 4,
+       "unit": "CLF",
+       "money": true
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "1d3394507574153c6d68071bcf5892f39c551540a18bdae688c8507e0574cd1e",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "days_whole",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001b0b6772616e745f6c6561766501000000000000000c000464617973",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "grant_leave",
+      "amount": {
+       "number": "12",
+       "decimals": 0,
+       "unit": "days",
+       "money": false
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "13575bd4fa85aed8af844fe087501f227b121015d6853d996e826ac9faba8749",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "days_one_and_a_half",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001b0b6772616e745f6c6561766501000000000000000f010464617973",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "grant_leave",
+      "amount": {
+       "number": "15",
+       "decimals": 1,
+       "unit": "days",
+       "money": false
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "c4473deca83bbfeba738fda3f59d15c5840d27d34284a52a251992f444419764",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "days_less_than_one",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001b0b6772616e745f6c65617665010000000000000005010464617973",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "grant_leave",
+      "amount": {
+       "number": "5",
+       "decimals": 1,
+       "unit": "days",
+       "money": false
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "caf7641f69e1cf2b2c9881f5e2f5e981a6803d16047202272587c139feab9bdb",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "days_ten_whole",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001b0b6772616e745f6c6561766501000000000000000a000464617973",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "grant_leave",
+      "amount": {
+       "number": "10",
+       "decimals": 0,
+       "unit": "days",
+       "money": false
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "261a30b639566c6aa092de3ca8badd9a88ac802330a6f3d4247ee245dcfb7680",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "no_amount",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003000e0c636c6f73655f7469636b657400",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "close_ticket",
+      "amount": null
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "0bec157420ad0df811fa121eab3548c21ceb9545b893f55e81fb804628630ea1",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "zero_euros",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030012037061790100000000000000000203455552",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": {
+       "number": "0",
+       "decimals": 2,
+       "unit": "EUR",
+       "money": true
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "abbb3187ddd64a21e7f536081fe857388d6daed6ab47fe4340a1b4110c071fce",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "zero_yen",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300120370617901000000000000000000034a5059",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": {
+       "number": "0",
+       "decimals": 0,
+       "unit": "JPY",
+       "money": true
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "9f1356b3ab9f250db80f9e980bbdc13610cc6ab61c72cbbe8812298a9dc470e9",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "zero_days",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001b0b6772616e745f6c65617665010000000000000000000464617973",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "grant_leave",
+      "amount": {
+       "number": "0",
+       "decimals": 0,
+       "unit": "days",
+       "money": false
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "826bf8dde4c5c3c53491b766eab7123e9bd04d4e5c9b5fa142faf1a48202221f",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "largest_number_money",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001203706179017fffffffffffffff0203455552",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": {
+       "number": "9223372036854775807",
+       "decimals": 2,
+       "unit": "EUR",
+       "money": true
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "2b7d4d12e6d6b897320241380f4982bf12b551181039a72b07da704583ff5182",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "largest_number_unit",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001605636f756e74017fffffffffffffff00056974656d73",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "count",
+      "amount": {
+       "number": "9223372036854775807",
+       "decimals": 0,
+       "unit": "items",
+       "money": false
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "77103405898fc8ccd0c23d6077be9a8a7940bb22dde38170978d2e4e8071f73d",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "above_2_53",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030012037061790100200000000000010203455552",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": {
+       "number": "9007199254740993",
+       "decimals": 2,
+       "unit": "EUR",
+       "money": true
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "a6301e3d400137800a8cd41779f6702e4703d50758ecb293870123b22839cbce",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "most_decimals",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001504646f736501000000000000000112056772616d73",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "dose",
+      "amount": {
+       "number": "1",
+       "decimals": 18,
+       "unit": "grams",
+       "money": false
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "ff450d2003fe426397d308ead6ccc77fa07732e26936e0b46d5423d4554d094f",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "unit_with_digit_and_line",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300180472656e7401000000000000032501086d325f666c6f6f72",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "rent",
+      "amount": {
+       "number": "805",
+       "decimals": 1,
+       "unit": "m2_floor",
+       "money": false
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "4a8aa13b6ae9277d2e40bbd5385c88fdb0ffeeadaa11082cf84221474772e6aa",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "unit_one_letter",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001104646f7365010000000000000003000167",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "dose",
+      "amount": {
+       "number": "3",
+       "decimals": 0,
+       "unit": "g",
+       "money": false
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "97781a77c7f554fd54b507aaedd1facefeba529172262bc61b99171c3edce0cc",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "unit_longest",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003003105636f756e7401000000000000000300207575757575757575757575757575757575757575757575757575757575757575",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "count",
+      "amount": {
+       "number": "3",
+       "decimals": 0,
+       "unit": "uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu",
+       "money": false
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "69b6b5f44d56dff3619f7d3034bd95b6d39866ec7a2f8ad5acd4379a8234a9ff",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "small_letters_are_no_money",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030012037061790100000000000004e70303657572",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": {
+       "number": "1255",
+       "decimals": 3,
+       "unit": "eur",
+       "money": false
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "adb9254d98bcc5b7cd7198148145d76fefee025e232466caf191b27b2bb0a12d",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "action_not_ascii",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001c0d7a61686c655f7a7572c3bc636b0100000000000000640203455552",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "zahle_zurück",
+      "amount": {
+       "number": "100",
+       "decimals": 2,
+       "unit": "EUR",
+       "money": true
+      }
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "b7b6b5f5954701ed9b433650c972e9346526026c2baa003bad49bc7389d02220",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "action_longest",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030101ff61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616100",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "amount": null
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "c90b94a4a2de4c249b6ebc99cf6091dd7826586d8c88b66b15a5303386683ec9",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "beside_other_items",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be040001000f046a697261085041592d34343131000002005901366465633a61636d653a666c6f775f313a6c3a30313962306334652d303030302d376162632d386465662d303132333435363738396162012e95ab14d86dd01eccbd5ab641c6015718664ad3e2ff6b06ab3da88f8c1fd8ba000300120370617901000000000001e84802034555524000000178",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 1,
+      "kind": "reference",
+      "system": "jira",
+      "id": "PAY-4411",
+      "hash": null
+     },
+     {
+      "type": 2,
+      "kind": "decision",
+      "relation": 1,
+      "id": "dec:acme:flow_1:l:019b0c4e-0000-7abc-8def-0123456789ab",
+      "hash": "2e95ab14d86dd01eccbd5ab641c6015718664ad3e2ff6b06ab3da88f8c1fd8ba"
+     },
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": {
+       "number": "125000",
+       "decimals": 2,
+       "unit": "EUR",
+       "money": true
+      }
+     },
+     {
+      "type": 16384,
+      "kind": "customer_box",
+      "value": "78"
+     }
+    ],
+    "unknown_item": false,
+    "items_hash": "510412aa50a6d6d9e6cbc282b0e9fafaae27e9553cb584c5b4ad15925da13b84",
+    "critical_types": []
+   }
+  },
+  {
+   "name": "beside_an_unknown_critical_item",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be02000300120370617901000000000001e8480203455552800200056c61746572",
+   "accept": true,
+   "result": {
+    "items": [
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": {
+       "number": "125000",
+       "decimals": 2,
+       "unit": "EUR",
+       "money": true
+      }
+     },
+     {
+      "type": 32770,
+      "kind": "must_refuse",
+      "value": "6c61746572"
+     }
+    ],
+    "unknown_item": true,
+    "items_hash": "574131577c5699d47d8bb59fe7793ab489b41c3e5dd0885bac32cd13e4ca0bc7",
+    "critical_types": [
+     32770
+    ]
+   }
+  },
+  {
+   "name": "top_bit_set_is_negative",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300120370617901ffffffffffffffff0203455552",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "number_2_63",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030012037061790180000000000000000203455552",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "euros_no_decimals",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030012037061790100000000000004e20003455552",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "euros_one_decimal",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030012037061790100000000000030d40103455552",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "euros_three_decimals",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030012037061790100000000001312d00303455552",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "zero_euros_no_decimals",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030012037061790100000000000000000003455552",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "yen_two_decimals",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001203706179010000000000bebc2002034a5059",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "dinar_two_decimals",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030012037061790100000000000030d402034b5744",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "days_second_form",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001b0b6772616e745f6c65617665010000000000000096020464617973",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "days_whole_with_a_decimal",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001b0b6772616e745f6c65617665010000000000000078010464617973",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "zero_days_with_a_decimal",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001b0b6772616e745f6c65617665010000000000000000010464617973",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "decimals_19",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003001504646f736501000000000000000113056772616d73",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "currency_for_tests",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030012037061790100000000000004e20203585453",
+   "accept": false,
+   "rule": "amount_currency_unknown"
+  },
+  {
+   "name": "currency_gold_has_no_decimals",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030012037061790100000000000000010003584155",
+   "accept": false,
+   "rule": "amount_currency_unknown"
+  },
+  {
+   "name": "unknown_currency_comes_after_malformed",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0200030012037061790100000000000004e202035854538001004e010001000000010000004400000076736e834f7837a8b81158f49f682d77005207023782b6dddf882ffc72394ad48327b657ba98b9bd251644aa428734d57e9f160da48a7b013d8b0a14a28749b2",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_missing",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003000f037061790100000000000004e20200",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_two_capitals",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030011037061790100000000000004e202024555",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_four_capitals",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030013037061790100000000000004e202044555524f",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_mixed_case",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030012037061790100000000000004e20203457572",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_capital_later",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300120375736501000000000000000300036b5768",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_starts_with_a_digit",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300140375736501000000000000000300053264617973",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_starts_with_a_line",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300140375736501000000000000000300055f64617973",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_with_a_space",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030018037573650100000000000000030009776f726b2064617973",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_ends_with_a_line_break",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030014037573650100000000000000030005646179730a",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "currency_ends_with_a_line_break",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030013037061790100000000000004e202044555520a",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_not_ascii",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030012037573650100000000000000030003c2b567",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_33",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003003205636f756e740100000000000000030021757575757575757575757575757575757575757575757575757575757575757575",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "action_empty",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003000f000100000000000004e20203455552",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "action_not_utf8",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003000402c0af00",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "empty_value",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030000",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "form_missing",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003000403706179",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "form_2",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300120370617902000000000001e8480203455552",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "form_0_with_an_amount",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300120370617900000000000001e8480203455552",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "only_the_number",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003000d0370617901000000000001e848",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "number_and_decimals",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be010003000e0370617901000000000001e84802",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "unit_cut",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300110370617901000000000001e84802034555",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "extra_byte",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300130370617901000000000001e848020345555200",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "no_amount_extra_byte",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0100030006037061790000",
+   "accept": false,
+   "rule": "item_value"
+  },
+  {
+   "name": "twice",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be0200030012037061790100000000000000010203455552000300120370617901000000000001e8480203455552",
+   "accept": false,
+   "rule": "amount_twice"
+  },
+  {
+   "name": "twice_one_without_amount",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be02000300050370617900000300120370617901000000000001e8480203455552",
+   "accept": false,
+   "rule": "amount_twice"
+  },
+  {
+   "name": "twice_the_same",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be02000300120370617901000000000001e8480203455552000300120370617901000000000001e8480203455552",
+   "accept": false,
+   "rule": "items_order"
+  }
+ ],
+ "records": [
+  {
+   "name": "amount_in_euros",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "certificates": [],
+   "record": "07000b636d743a6c6f616e2d34321b617070726f757665cc8120e28094206c696d697420726169736564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2266336631313338323735636431363763646437663263366562396164623162636638393362353136613263653865353562346438626662666637313432303461222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d568d24efd4442df252c55be79871780cf80e5d96023a69f41a139b6b9f05a59080404dd8a70c4891963fc2cf30b012778403e882666905d7ddf5af35456271033e6169643a7075626b65793a656432353531393a3371322d37774141414141414141414141414141414141414141414141414141414141414141414141414103010a6167656e742d7269736b02703107617070726f76650c77697468696e206c696d6974013fedc28f5c28f5c301f350895acb597dcc8a039060a9ce12f0c9c6504f51c2bfc25034f04c4c786675030b6167656e742d6c6567616c027031000f4772c3b6c39f65207072c3bc66656e0000040e6167656e742d747265617375727902703107617070726f766500013ff000000000000002556465636973696f6e2d636572743a7368613235363a30336436366464303838333563316361336631323863636561636431663331616339343136333039366232306634343561653834323835626330383332643732166f706171756520636f6d6d69746d656e742077697265084b016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be020001000f046a697261085041592d3434313100000300120370617901000000000001e8480203455552",
+   "accept": true,
+   "result": {
+    "digest_version": 8,
+    "commitment_digest": "f3f1138275cd167cdd7f2c6eb9adb1bcf893b516a2ce8e55b4d8bfbff714204a",
+    "items": [
+     {
+      "type": 1,
+      "kind": "reference",
+      "system": "jira",
+      "id": "PAY-4411",
+      "hash": null
+     },
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": {
+       "number": "125000",
+       "decimals": 2,
+       "unit": "EUR",
+       "money": true
+      }
+     }
+    ],
+    "requester": null,
+    "content_state_before_parts": "complete"
+   }
+  },
+  {
+   "name": "amount_in_days",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "certificates": [],
+   "record": "07000b636d743a6c6f616e2d34321b617070726f757665cc8120e28094206c696d697420726169736564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2261623036633931363062653730333734613566333932313963376333653135303566346166633730346566373531326666373432613135356636316132623239222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d7994751d87dfd4aa5d1cd1c934b94840c82646e034fe3f55efe98fca6dc399d80b73a6ea88890d78000a53b3c6275037865c98ee079d8298eb9053ece388e1083e6169643a7075626b65793a656432353531393a3371322d37774141414141414141414141414141414141414141414141414141414141414141414141414103010a6167656e742d7269736b02703107617070726f76650c77697468696e206c696d6974013fedc28f5c28f5c301f350895acb597dcc8a039060a9ce12f0c9c6504f51c2bfc25034f04c4c786675030b6167656e742d6c6567616c027031000f4772c3b6c39f65207072c3bc66656e0000040e6167656e742d747265617375727902703107617070726f766500013ff000000000000002556465636973696f6e2d636572743a7368613235363a30336436366464303838333563316361336631323863636561636431663331616339343136333039366232306634343561653834323835626330383332643732166f706171756520636f6d6d69746d656e7420776972650854016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be020001000f046a697261085041592d34343131000003001b0b6772616e745f6c6561766501000000000000000f010464617973",
+   "accept": true,
+   "result": {
+    "digest_version": 8,
+    "commitment_digest": "ab06c9160be70374a5f39219c7c3e1505f4afc704ef7512ff742a155f61a2b29",
+    "items": [
+     {
+      "type": 1,
+      "kind": "reference",
+      "system": "jira",
+      "id": "PAY-4411",
+      "hash": null
+     },
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "grant_leave",
+      "amount": {
+       "number": "15",
+       "decimals": 1,
+       "unit": "days",
+       "money": false
+      }
+     }
+    ],
+    "requester": null,
+    "content_state_before_parts": "complete"
+   }
+  },
+  {
+   "name": "no_amount",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "certificates": [],
+   "record": "07000b636d743a6c6f616e2d34321b617070726f757665cc8120e28094206c696d697420726169736564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2238663531366331353230623938616433353637636339323530343063323763346665326563366566393335663836363934396461616337323762353634396666222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d1eecde69c98dcc20a861a8d395da02af869667b8cb2d1c6cd5c118e32b71663101e617fba7539b68de0d55b90c5da8fa0657230f5af79d36ec3051249eadc9073e6169643a7075626b65793a656432353531393a3371322d37774141414141414141414141414141414141414141414141414141414141414141414141414103010a6167656e742d7269736b02703107617070726f76650c77697468696e206c696d6974013fedc28f5c28f5c301f350895acb597dcc8a039060a9ce12f0c9c6504f51c2bfc25034f04c4c786675030b6167656e742d6c6567616c027031000f4772c3b6c39f65207072c3bc66656e0000040e6167656e742d747265617375727902703107617070726f766500013ff000000000000002556465636973696f6e2d636572743a7368613235363a30336436366464303838333563316361336631323863636561636431663331616339343136333039366232306634343561653834323835626330383332643732166f706171756520636f6d6d69746d656e742077697265083e016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be020001000f046a697261085041592d3434313100000300050370617900",
+   "accept": true,
+   "result": {
+    "digest_version": 8,
+    "commitment_digest": "8f516c1520b98ad3567cc925040c27c4fe2ec6ef935f866949daac727b5649ff",
+    "items": [
+     {
+      "type": 1,
+      "kind": "reference",
+      "system": "jira",
+      "id": "PAY-4411",
+      "hash": null
+     },
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": null
+     }
+    ],
+    "requester": null,
+    "content_state_before_parts": "complete"
+   }
+  },
+  {
+   "name": "amount_zero",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "certificates": [],
+   "record": "07000b636d743a6c6f616e2d34321b617070726f757665cc8120e28094206c696d697420726169736564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2237616266633732313963633432303235646561396161346563646337396134306339623238336238323230346564333732393139636562333935396663623164222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227defe8163165c7b2bd6ae7768cfd3bd162fb786dfe868294eddedec6788c112d3f5d581c1f817b19dc3c59dca9aac0455ced12cb7adaecff19325cca46d2ba7b023e6169643a7075626b65793a656432353531393a3371322d37774141414141414141414141414141414141414141414141414141414141414141414141414103010a6167656e742d7269736b02703107617070726f76650c77697468696e206c696d6974013fedc28f5c28f5c301f350895acb597dcc8a039060a9ce12f0c9c6504f51c2bfc25034f04c4c786675030b6167656e742d6c6567616c027031000f4772c3b6c39f65207072c3bc66656e0000040e6167656e742d747265617375727902703107617070726f766500013ff000000000000002556465636973696f6e2d636572743a7368613235363a30336436366464303838333563316361336631323863636561636431663331616339343136333039366232306634343561653834323835626330383332643732166f706171756520636f6d6d69746d656e742077697265084b016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be020001000f046a697261085041592d343431310000030012037061790100000000000000000203455552",
+   "accept": true,
+   "result": {
+    "digest_version": 8,
+    "commitment_digest": "7abfc7219cc42025dea9aa4ecdc79a40c9b283b82204ed372919ceb3959fcb1d",
+    "items": [
+     {
+      "type": 1,
+      "kind": "reference",
+      "system": "jira",
+      "id": "PAY-4411",
+      "hash": null
+     },
+     {
+      "type": 3,
+      "kind": "decided_amount",
+      "action": "pay",
+      "amount": {
+       "number": "0",
+       "decimals": 2,
+       "unit": "EUR",
+       "money": true
+      }
+     }
+    ],
+    "requester": null,
+    "content_state_before_parts": "complete"
+   }
+  },
+  {
+   "name": "amount_changed_after_the_seal",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "certificates": [],
+   "record": "07000b636d743a6c6f616e2d34321b617070726f757665cc8120e28094206c696d697420726169736564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2266336631313338323735636431363763646437663263366562396164623162636638393362353136613263653865353562346438626662666637313432303461222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d568d24efd4442df252c55be79871780cf80e5d96023a69f41a139b6b9f05a59080404dd8a70c4891963fc2cf30b012778403e882666905d7ddf5af35456271033e6169643a7075626b65793a656432353531393a3371322d37774141414141414141414141414141414141414141414141414141414141414141414141414103010a6167656e742d7269736b02703107617070726f76650c77697468696e206c696d6974013fedc28f5c28f5c301f350895acb597dcc8a039060a9ce12f0c9c6504f51c2bfc25034f04c4c786675030b6167656e742d6c6567616c027031000f4772c3b6c39f65207072c3bc66656e0000040e6167656e742d747265617375727902703107617070726f766500013ff000000000000002556465636973696f6e2d636572743a7368613235363a30336436366464303838333563316361336631323863636561636431663331616339343136333039366232306634343561653834323835626330383332643732166f706171756520636f6d6d69746d656e742077697265084b016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be020001000f046a697261085041592d343431310000030012037061790100000000000e1d480203455552",
+   "accept": false,
+   "rule": "digest_mismatch"
+  },
+  {
+   "name": "no_amount_made_of_zero",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "certificates": [],
+   "record": "07000b636d743a6c6f616e2d34321b617070726f757665cc8120e28094206c696d697420726169736564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2237616266633732313963633432303235646561396161346563646337396134306339623238336238323230346564333732393139636562333935396663623164222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227defe8163165c7b2bd6ae7768cfd3bd162fb786dfe868294eddedec6788c112d3f5d581c1f817b19dc3c59dca9aac0455ced12cb7adaecff19325cca46d2ba7b023e6169643a7075626b65793a656432353531393a3371322d37774141414141414141414141414141414141414141414141414141414141414141414141414103010a6167656e742d7269736b02703107617070726f76650c77697468696e206c696d6974013fedc28f5c28f5c301f350895acb597dcc8a039060a9ce12f0c9c6504f51c2bfc25034f04c4c786675030b6167656e742d6c6567616c027031000f4772c3b6c39f65207072c3bc66656e0000040e6167656e742d747265617375727902703107617070726f766500013ff000000000000002556465636973696f6e2d636572743a7368613235363a30336436366464303838333563316361336631323863636561636431663331616339343136333039366232306634343561653834323835626330383332643732166f706171756520636f6d6d69746d656e742077697265083e016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be020001000f046a697261085041592d3434313100000300050370617900",
+   "accept": false,
+   "rule": "digest_mismatch"
+  },
+  {
+   "name": "amount_malformed",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "certificates": [],
+   "record": "07000b636d743a6c6f616e2d34321b617070726f757665cc8120e28094206c696d697420726169736564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2265333234333161343331663137646635323462613431326264356631313561393939613130666435363464636533316336333435643464343430393535363164222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d3221c0a513340cace478d38be988cf3d67e85cf554b710786d0cd15987f476073f69810f79f02c06a1463bbf9708ab16acb87913a7ce2badabc779f24afb74033e6169643a7075626b65793a656432353531393a3371322d37774141414141414141414141414141414141414141414141414141414141414141414141414103010a6167656e742d7269736b02703107617070726f76650c77697468696e206c696d6974013fedc28f5c28f5c301f350895acb597dcc8a039060a9ce12f0c9c6504f51c2bfc25034f04c4c786675030b6167656e742d6c6567616c027031000f4772c3b6c39f65207072c3bc66656e0000040e6167656e742d747265617375727902703107617070726f766500013ff000000000000002556465636973696f6e2d636572743a7368613235363a30336436366464303838333563316361336631323863636561636431663331616339343136333039366232306634343561653834323835626330383332643732166f706171756520636f6d6d69746d656e742077697265084b016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be020001000f046a697261085041592d343431310000030012037061790100000000001312d00303455552",
+   "accept": false,
+   "rule": "item_value"
+  }
+ ]
+}

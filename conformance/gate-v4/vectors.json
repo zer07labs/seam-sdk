@@ -1,0 +1,1087 @@
+{
+ "about": "Examples for README.md in this folder. Written by generate.py; do not edit. Bytes are lowercase hex. All keys are test values: never use them.",
+ "bodies": [
+  {
+   "why": "the model did not answer",
+   "name": "no_answer_in_time",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "seal_kind": 7,
+    "reason": 1,
+    "outage_since_ms": 1795999400000,
+    "given_up_at_ms": 1795999999000,
+    "settings_confirmed_at_ms": 1795999980000,
+    "terms_rev": 41,
+    "settings_digest": "73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "expired_answer_digest": null,
+    "domain": "refund",
+    "gate_digest": "c9b561fcaec64c9ad5b91158956abae44b93b0c484e57e3b49cc95861c4859fb"
+   }
+  },
+  {
+   "why": "another reason for no answer",
+   "name": "reason_2",
+   "body": "040702000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "seal_kind": 7,
+    "reason": 2,
+    "outage_since_ms": 1795999400000,
+    "given_up_at_ms": 1795999999000,
+    "settings_confirmed_at_ms": 1795999980000,
+    "terms_rev": 41,
+    "settings_digest": "73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "expired_answer_digest": null,
+    "domain": "refund",
+    "gate_digest": "5ee7703a4d5bddb2962ca2e60517007682268d0efb31bde6ba189d5fad2c8bb2"
+   }
+  },
+  {
+   "why": "another reason for no answer",
+   "name": "reason_3",
+   "body": "040703000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "seal_kind": 7,
+    "reason": 3,
+    "outage_since_ms": 1795999400000,
+    "given_up_at_ms": 1795999999000,
+    "settings_confirmed_at_ms": 1795999980000,
+    "terms_rev": 41,
+    "settings_digest": "73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "expired_answer_digest": null,
+    "domain": "refund",
+    "gate_digest": "cff9071abf1ba86a2d7d26ef9e0198bf327b6d98b86a5737f181b68bb62cac13"
+   }
+  },
+  {
+   "why": "another reason for no answer",
+   "name": "reason_5",
+   "body": "040705000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "seal_kind": 7,
+    "reason": 5,
+    "outage_since_ms": 1795999400000,
+    "given_up_at_ms": 1795999999000,
+    "settings_confirmed_at_ms": 1795999980000,
+    "terms_rev": 41,
+    "settings_digest": "73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "expired_answer_digest": null,
+    "domain": "refund",
+    "gate_digest": "f163f07403dd1a8d95ec312603fd842cc447f599ec0ae31f8495991d35a06b74"
+   }
+  },
+  {
+   "why": "another reason for no answer",
+   "name": "reason_11",
+   "body": "04070b000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "seal_kind": 7,
+    "reason": 11,
+    "outage_since_ms": 1795999400000,
+    "given_up_at_ms": 1795999999000,
+    "settings_confirmed_at_ms": 1795999980000,
+    "terms_rev": 41,
+    "settings_digest": "73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "expired_answer_digest": null,
+    "domain": "refund",
+    "gate_digest": "fe2e72185a9da743f5d629c99f6fa8dd763f44fb615ffd6e4413e95493a6a327"
+   }
+  },
+  {
+   "why": "another reason for no answer",
+   "name": "reason_12",
+   "body": "04070c000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "seal_kind": 7,
+    "reason": 12,
+    "outage_since_ms": 1795999400000,
+    "given_up_at_ms": 1795999999000,
+    "settings_confirmed_at_ms": 1795999980000,
+    "terms_rev": 41,
+    "settings_digest": "73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "expired_answer_digest": null,
+    "domain": "refund",
+    "gate_digest": "7929b9481ec39a6a4f341c7288f7c8b6aabcc278d595100ed5e7bca3cce07e24"
+   }
+  },
+  {
+   "why": "the hash of an answer that ran out",
+   "name": "the_model_had_answered_before",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1ee9555184346cf42bc9ef6619d764c88f4c193f8fabbbffc0cceacfa44a9dd3506726566756e64",
+   "accept": true,
+   "result": {
+    "seal_kind": 7,
+    "reason": 1,
+    "outage_since_ms": 1795999400000,
+    "given_up_at_ms": 1795999999000,
+    "settings_confirmed_at_ms": 1795999980000,
+    "terms_rev": 41,
+    "settings_digest": "73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "expired_answer_digest": "ee9555184346cf42bc9ef6619d764c88f4c193f8fabbbffc0cceacfa44a9dd35",
+    "domain": "refund",
+    "gate_digest": "45e6e8dc8cd095d993ca5ca0b76e4bcfac68c13fc5a1a4085b5ad222abaee7b3"
+   }
+  },
+  {
+   "why": "numbers use all 64 bits",
+   "name": "largest_numbers",
+   "body": "040701000001a229e80040ffffffffffffffffffffffffffffffffffffffffffffffff73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "seal_kind": 7,
+    "reason": 1,
+    "outage_since_ms": 1795999400000,
+    "given_up_at_ms": 18446744073709551615,
+    "settings_confirmed_at_ms": 18446744073709551615,
+    "terms_rev": 18446744073709551615,
+    "settings_digest": "73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "expired_answer_digest": null,
+    "domain": "refund",
+    "gate_digest": "74afc88d847dd28382ee8cee7e41957f57c6782193620b1e6479ee75126faa7d"
+   }
+  },
+  {
+   "why": "one try, one failure: the same millisecond",
+   "name": "given_up_at_the_first_failure",
+   "body": "040701000001a229e80040000001a229e80040000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "seal_kind": 7,
+    "reason": 1,
+    "outage_since_ms": 1795999400000,
+    "given_up_at_ms": 1795999400000,
+    "settings_confirmed_at_ms": 1795999980000,
+    "terms_rev": 41,
+    "settings_digest": "73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "expired_answer_digest": null,
+    "domain": "refund",
+    "gate_digest": "3052615355f5dcf926b9b63370cdbd9dd194812af09ae109934596c62c33655c"
+   }
+  },
+  {
+   "why": "the earliest good moment",
+   "name": "settings_confirmed_1_ms_after",
+   "body": "040701000001a229e80040000001a229f12418000001a229e80041000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "seal_kind": 7,
+    "reason": 1,
+    "outage_since_ms": 1795999400000,
+    "given_up_at_ms": 1795999999000,
+    "settings_confirmed_at_ms": 1795999400001,
+    "terms_rev": 41,
+    "settings_digest": "73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "expired_answer_digest": null,
+    "domain": "refund",
+    "gate_digest": "28a9219208b05da55f79bb0082c200995b9280806ac39a349591ca6ea3ad3a18"
+   }
+  },
+  {
+   "why": "the other two times have no order",
+   "name": "confirmed_after_the_last_try",
+   "body": "040701000001a229e80040000001a229f12418000001a229f12800000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "seal_kind": 7,
+    "reason": 1,
+    "outage_since_ms": 1795999400000,
+    "given_up_at_ms": 1795999999000,
+    "settings_confirmed_at_ms": 1796000000000,
+    "terms_rev": 41,
+    "settings_digest": "73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "expired_answer_digest": null,
+    "domain": "refund",
+    "gate_digest": "ebd08312ac5158d8a709b03bdf850f8d6ee1bd96e16e464d42fc63a6e902f719"
+   }
+  },
+  {
+   "why": "the longest domain, with every kind of character",
+   "name": "domain_128_bytes",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000080417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d417a30392e5f3a2d",
+   "accept": true,
+   "result": {
+    "seal_kind": 7,
+    "reason": 1,
+    "outage_since_ms": 1795999400000,
+    "given_up_at_ms": 1795999999000,
+    "settings_confirmed_at_ms": 1795999980000,
+    "terms_rev": 41,
+    "settings_digest": "73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "expired_answer_digest": null,
+    "domain": "Az09._:-Az09._:-Az09._:-Az09._:-Az09._:-Az09._:-Az09._:-Az09._:-Az09._:-Az09._:-Az09._:-Az09._:-Az09._:-Az09._:-Az09._:-Az09._:-",
+    "gate_digest": "5d814d0fcd7f269688f6cd2291227c43a91e74e9ae3ba443ac2993d923ac53bc"
+   }
+  },
+  {
+   "why": "no byte at all",
+   "name": "empty",
+   "body": "",
+   "accept": false,
+   "rule": "cut_off"
+  },
+  {
+   "why": "the same fields under another number",
+   "name": "version_2",
+   "body": "020701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "gate_body_version"
+  },
+  {
+   "why": "the same fields under another number",
+   "name": "version_3",
+   "body": "030701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "gate_body_version"
+  },
+  {
+   "why": "the same fields under another number",
+   "name": "version_5",
+   "body": "050701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "gate_body_version"
+  },
+  {
+   "why": "an older body with the new number",
+   "name": "answered_v2_that_says_4",
+   "body": "0401000000000000032001000001a1fdfa45f6ff7365616d206f7061717565206761746520626c6f636b20666978747572652076317cfbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538afbb3266dbb83d5d86956917b2b97bc27a4828412938855f34d8a7c02b48e538a",
+   "accept": false,
+   "rule": "gate_body_version"
+  },
+  {
+   "why": "the older outage body with the new number",
+   "name": "no_answer_v2_that_says_4",
+   "body": "0402000000000000032002000001a1fdfa45f601000001a1fdfa4916",
+   "accept": false,
+   "rule": "gate_body_version"
+  },
+  {
+   "why": "kind 6 of version 3 with the new number",
+   "name": "answered_v3_that_says_4",
+   "body": "0401000000000000032001000001a229f129f4060002d202000011111111111111111111111111111111a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1002222222222222222222222222222222222222222222222222222222222222222010200000133333333333333333333333333333333333333333333333333333333333333334444444444444444444444444444444444444444444444444444444444444444",
+   "accept": false,
+   "rule": "gate_body_version"
+  },
+  {
+   "why": "version 4 is for kind 7 alone",
+   "name": "kind_0",
+   "body": "040001000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "seal_kind"
+  },
+  {
+   "why": "version 4 is for kind 7 alone",
+   "name": "kind_3",
+   "body": "040301000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "seal_kind"
+  },
+  {
+   "why": "version 4 is for kind 7 alone",
+   "name": "kind_6",
+   "body": "040601000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "seal_kind"
+  },
+  {
+   "why": "version 4 is for kind 7 alone",
+   "name": "kind_8",
+   "body": "040801000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "seal_kind"
+  },
+  {
+   "why": "no reason",
+   "name": "reason_0_unknown",
+   "body": "040700000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "reason"
+  },
+  {
+   "why": "a number that nobody uses",
+   "name": "reason_4_unknown",
+   "body": "040704000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "reason"
+  },
+  {
+   "why": "a login token that could not be made is no outage",
+   "name": "reason_6_unknown",
+   "body": "040706000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "reason"
+  },
+  {
+   "why": "a wrong clock is no outage",
+   "name": "reason_7_unknown",
+   "body": "040707000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "reason"
+  },
+  {
+   "why": "an answer in the wrong window is no outage",
+   "name": "reason_8_unknown",
+   "body": "040708000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "reason"
+  },
+  {
+   "why": "a late answer is no outage",
+   "name": "reason_10_unknown",
+   "body": "04070a000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "reason"
+  },
+  {
+   "why": "a reason from later",
+   "name": "reason_13_unknown",
+   "body": "04070d000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "reason"
+  },
+  {
+   "why": "the last try ended before the first failure",
+   "name": "given_up_before_the_outage",
+   "body": "040701000001a229e80040000001a229e8003f000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "time_order"
+  },
+  {
+   "why": "the same millisecond does not show `after`",
+   "name": "settings_confirmed_in_the_same_ms",
+   "body": "040701000001a229e80040000001a229f12418000001a229e80040000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "time_order"
+  },
+  {
+   "why": "a pause had no chance to arrive",
+   "name": "settings_confirmed_before",
+   "body": "040701000001a229e80040000001a229f12418000001a229e8003f000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "time_order"
+  },
+  {
+   "why": "the settings are not named",
+   "name": "settings_digest_zeros",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e000000000000000290000000000000000000000000000000000000000000000000000000000000000a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "digest_missing"
+  },
+  {
+   "why": "the case is not named",
+   "name": "case_digest_zeros",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e4180000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "digest_missing"
+  },
+  {
+   "why": "the domain is not named",
+   "name": "domain_empty",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000000",
+   "accept": false,
+   "rule": "domain"
+  },
+  {
+   "why": "one byte over the limit",
+   "name": "domain_129_bytes",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000081787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878",
+   "accept": false,
+   "rule": "domain"
+  },
+  {
+   "why": "a character that no domain has",
+   "name": "domain_with_a_space",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a100000000000000000000000000000000000000000000000000000000000000000b726566756e642063617365",
+   "accept": false,
+   "rule": "domain"
+  },
+  {
+   "why": "a character that no domain has",
+   "name": "domain_not_ascii",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000007726566756e64ff",
+   "accept": false,
+   "rule": "domain"
+  },
+  {
+   "why": "a byte after the end",
+   "name": "one_byte_more",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e6400",
+   "accept": false,
+   "rule": "bytes_left_over"
+  },
+  {
+   "why": "kind 7 has no answer of the model",
+   "name": "with_an_answer_block",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e6402d202000011111111111111111111111111111111a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1002222222222222222222222222222222222222222222222222222222222222222010200000133333333333333333333333333333333333333333333333333333333333333334444444444444444444444444444444444444444444444444444444444444444",
+   "accept": false,
+   "rule": "bytes_left_over"
+  },
+  {
+   "why": "one field is missing",
+   "name": "without_reason",
+   "body": "0407000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "reason"
+  },
+  {
+   "why": "one field is missing",
+   "name": "without_outage_since_ms",
+   "body": "040701000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "time_order"
+  },
+  {
+   "why": "one field is missing",
+   "name": "without_given_up_at_ms",
+   "body": "040701000001a229e80040000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "time_order"
+  },
+  {
+   "why": "one field is missing",
+   "name": "without_settings_confirmed_at_ms",
+   "body": "040701000001a229e80040000001a229f12418000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "time_order"
+  },
+  {
+   "why": "one field is missing",
+   "name": "without_terms_rev",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e073536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "cut_off"
+  },
+  {
+   "why": "one field is missing",
+   "name": "without_settings_digest",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e00000000000000029a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "cut_off"
+  },
+  {
+   "why": "one field is missing",
+   "name": "without_case_digest",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "cut_off"
+  },
+  {
+   "why": "one field is missing",
+   "name": "without_expired_answer_digest",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a106726566756e64",
+   "accept": false,
+   "rule": "cut_off"
+  },
+  {
+   "why": "one field is missing",
+   "name": "without_domain",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a10000000000000000000000000000000000000000000000000000000000000000",
+   "accept": false,
+   "rule": "cut_off"
+  },
+  {
+   "why": "the last byte is gone",
+   "name": "cut_by_one_byte",
+   "body": "040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e",
+   "accept": false,
+   "rule": "cut_off"
+  }
+ ],
+ "person": [
+  {
+   "why": "the person's own signature",
+   "name": "signed",
+   "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "action": "loan.declined",
+   "entry": {
+    "participant": "reviewer",
+    "reason": "income too low",
+    "method": "pop",
+    "principal": "aid:pubkey:ed25519:IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc",
+    "content_digest": "2dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93",
+    "issued_at_ms": 1795999990000,
+    "expires_at_ms": 1796000600000,
+    "signature": "535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e",
+    "signer_certificate": "",
+    "tenant": "acme",
+    "namespace": "default",
+    "session_id": "019b0c4e-8f00-7abc-8def-0123456789ab",
+    "opened_at_millis": 1795999940000,
+    "issuer": "aid:pubkey:ed25519:uNEyOotsIKSxAh_tkgQ605ROUAvELIjJarKH6_gLZek",
+    "audience": "seam-runtime",
+    "accepted_at_ms": 1796000000000
+   },
+   "accept": true,
+   "result": {
+    "content": "2dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93",
+    "signed": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d653e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a494264396672630800000072657669657765722dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93000001a229f100f0000001a229fa4fc00e000000696e636f6d6520746f6f206c6f77"
+   }
+  },
+  {
+   "why": "a reason may be empty",
+   "name": "signed_without_a_reason",
+   "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "action": "loan.declined",
+   "entry": {
+    "participant": "reviewer",
+    "reason": "",
+    "method": "pop",
+    "principal": "aid:pubkey:ed25519:IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc",
+    "content_digest": "2dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93",
+    "issued_at_ms": 1795999990000,
+    "expires_at_ms": 1796000600000,
+    "signature": "4bcc4ff59801521df69179c29cdca0567d9de68a905f81972a021ba22ff3ca66d13c857565dbae0d93069a77ef138e6e658a3bbe02cf842e9c4c5d98b73a910a",
+    "signer_certificate": "",
+    "tenant": "acme",
+    "namespace": "default",
+    "session_id": "019b0c4e-8f00-7abc-8def-0123456789ab",
+    "opened_at_millis": 1795999940000,
+    "issuer": "aid:pubkey:ed25519:uNEyOotsIKSxAh_tkgQ605ROUAvELIjJarKH6_gLZek",
+    "audience": "seam-runtime",
+    "accepted_at_ms": 1796000000000
+   },
+   "accept": true,
+   "result": {
+    "content": "2dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93",
+    "signed": "170000007365616d2d706572736f6e2d6465636973696f6e2d76313e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d653e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a494264396672630800000072657669657765722dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93000001a229f100f0000001a229fa4fc000000000"
+   }
+  },
+  {
+   "why": "the body has another case than the one the person saw",
+   "name": "another_case",
+   "case_digest": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "action": "loan.declined",
+   "entry": {
+    "participant": "reviewer",
+    "reason": "income too low",
+    "method": "pop",
+    "principal": "aid:pubkey:ed25519:IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc",
+    "content_digest": "2dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93",
+    "issued_at_ms": 1795999990000,
+    "expires_at_ms": 1796000600000,
+    "signature": "535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e",
+    "signer_certificate": "",
+    "tenant": "acme",
+    "namespace": "default",
+    "session_id": "019b0c4e-8f00-7abc-8def-0123456789ab",
+    "opened_at_millis": 1795999940000,
+    "issuer": "aid:pubkey:ed25519:uNEyOotsIKSxAh_tkgQ605ROUAvELIjJarKH6_gLZek",
+    "audience": "seam-runtime",
+    "accepted_at_ms": 1796000000000
+   },
+   "accept": false,
+   "rule": "person_decision_content_mismatch"
+  },
+  {
+   "why": "the person chose something else",
+   "name": "another_action",
+   "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "action": "loan.approved",
+   "entry": {
+    "participant": "reviewer",
+    "reason": "income too low",
+    "method": "pop",
+    "principal": "aid:pubkey:ed25519:IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc",
+    "content_digest": "2dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93",
+    "issued_at_ms": 1795999990000,
+    "expires_at_ms": 1796000600000,
+    "signature": "535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e",
+    "signer_certificate": "",
+    "tenant": "acme",
+    "namespace": "default",
+    "session_id": "019b0c4e-8f00-7abc-8def-0123456789ab",
+    "opened_at_millis": 1795999940000,
+    "issuer": "aid:pubkey:ed25519:uNEyOotsIKSxAh_tkgQ605ROUAvELIjJarKH6_gLZek",
+    "audience": "seam-runtime",
+    "accepted_at_ms": 1796000000000
+   },
+   "accept": false,
+   "rule": "person_decision_content_mismatch"
+  },
+  {
+   "why": "a decision moved to another record",
+   "name": "another_decision",
+   "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ac",
+   "action": "loan.declined",
+   "entry": {
+    "participant": "reviewer",
+    "reason": "income too low",
+    "method": "pop",
+    "principal": "aid:pubkey:ed25519:IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc",
+    "content_digest": "2dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93",
+    "issued_at_ms": 1795999990000,
+    "expires_at_ms": 1796000600000,
+    "signature": "535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e",
+    "signer_certificate": "",
+    "tenant": "acme",
+    "namespace": "default",
+    "session_id": "019b0c4e-8f00-7abc-8def-0123456789ab",
+    "opened_at_millis": 1795999940000,
+    "issuer": "aid:pubkey:ed25519:uNEyOotsIKSxAh_tkgQ605ROUAvELIjJarKH6_gLZek",
+    "audience": "seam-runtime",
+    "accepted_at_ms": 1796000000000
+   },
+   "accept": false,
+   "rule": "person_decision_content_mismatch"
+  },
+  {
+   "why": "the reason was changed later",
+   "name": "another_reason",
+   "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "action": "loan.declined",
+   "entry": {
+    "participant": "reviewer",
+    "reason": "income far too low",
+    "method": "pop",
+    "principal": "aid:pubkey:ed25519:IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc",
+    "content_digest": "2dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93",
+    "issued_at_ms": 1795999990000,
+    "expires_at_ms": 1796000600000,
+    "signature": "535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e",
+    "signer_certificate": "",
+    "tenant": "acme",
+    "namespace": "default",
+    "session_id": "019b0c4e-8f00-7abc-8def-0123456789ab",
+    "opened_at_millis": 1795999940000,
+    "issuer": "aid:pubkey:ed25519:uNEyOotsIKSxAh_tkgQ605ROUAvELIjJarKH6_gLZek",
+    "audience": "seam-runtime",
+    "accepted_at_ms": 1796000000000
+   },
+   "accept": false,
+   "rule": "person_decision_signature"
+  },
+  {
+   "why": "somebody else is named",
+   "name": "another_person",
+   "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "action": "loan.declined",
+   "entry": {
+    "participant": "someone-else",
+    "reason": "income too low",
+    "method": "pop",
+    "principal": "aid:pubkey:ed25519:IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc",
+    "content_digest": "2dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93",
+    "issued_at_ms": 1795999990000,
+    "expires_at_ms": 1796000600000,
+    "signature": "535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e",
+    "signer_certificate": "",
+    "tenant": "acme",
+    "namespace": "default",
+    "session_id": "019b0c4e-8f00-7abc-8def-0123456789ab",
+    "opened_at_millis": 1795999940000,
+    "issuer": "aid:pubkey:ed25519:uNEyOotsIKSxAh_tkgQ605ROUAvELIjJarKH6_gLZek",
+    "audience": "seam-runtime",
+    "accepted_at_ms": 1796000000000
+   },
+   "accept": false,
+   "rule": "person_decision_signature"
+  },
+  {
+   "why": "the signature is of another key",
+   "name": "another_key",
+   "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "action": "loan.declined",
+   "entry": {
+    "participant": "reviewer",
+    "reason": "income too low",
+    "method": "pop",
+    "principal": "aid:pubkey:ed25519:IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc",
+    "content_digest": "2dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93",
+    "issued_at_ms": 1795999990000,
+    "expires_at_ms": 1796000600000,
+    "signature": "8517416a6cfd8fbe252a4c555be97938657f712a6c28303e65b27b28b088b3084431f3f5f8ae0d4154b9cc1788aebdf51cf36596f7bd5934b4807037d7842d03",
+    "signer_certificate": "",
+    "tenant": "acme",
+    "namespace": "default",
+    "session_id": "019b0c4e-8f00-7abc-8def-0123456789ab",
+    "opened_at_millis": 1795999940000,
+    "issuer": "aid:pubkey:ed25519:uNEyOotsIKSxAh_tkgQ605ROUAvELIjJarKH6_gLZek",
+    "audience": "seam-runtime",
+    "accepted_at_ms": 1796000000000
+   },
+   "accept": false,
+   "rule": "person_decision_signature"
+  }
+ ],
+ "headers": [
+  {
+   "why": "the event has an id, and the case is named",
+   "name": "event_and_case",
+   "header": "0300004fd1000001a229f128001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961631100000061636d652f666c6f775f312f64656b2d3100000000000156828f3a4033be555be269f67548d54031b7d5b73291cbc1c269c1de1ebc2dfa77a76acc01360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+   "accept": true,
+   "result": {
+    "waiting_case_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
+   }
+  },
+  {
+   "why": "the event has no id: the tag comes from the case",
+   "name": "case_alone",
+   "header": "0300004fd1000001a229f128001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961631100000061636d652f666c6f775f312f64656b2d3100000000000156828f3acafb8a1f9c1a4dfbb54b1bac4b3cbc03a847a094ae67e59fc7a98be4a8656c6001360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+   "accept": true,
+   "result": {
+    "waiting_case_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
+   }
+  },
+  {
+   "why": "two people could decide it twice",
+   "name": "no_tag",
+   "header": "0300004fd1000001a229f128001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961631100000061636d652f666c6f775f312f64656b2d3100000000000000",
+   "accept": false,
+   "rule": "outage_without_tag"
+  },
+  {
+   "why": "a person's decision decides",
+   "name": "role_about",
+   "header": "0300004fd1000001a229f128001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961631100000061636d652f666c6f775f312f64656b2d3100000000000256828f3a4033be555be269f67548d54031b7d5b73291cbc1c269c1de1ebc2dfa77a76acc01360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+   "accept": false,
+   "rule": "outage_role"
+  },
+  {
+   "why": "a person decides only a waiting case",
+   "name": "no_case",
+   "header": "0300004fd1000001a229f128001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961631100000061636d652f666c6f775f312f64656b2d3100000000000156828f3a4033be555be269f67548d54031b7d5b73291cbc1c269c1de1ebc2dfa77a76acc00",
+   "accept": false,
+   "rule": "outage_without_case"
+  }
+ ],
+ "records": [
+  {
+   "why": "a person decided, and the model was out",
+   "name": "decided",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2231613637663434303563393633656631613531613834383035636632386263383062323133353837613961316635353331663166326536333531386437643066222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d63c2a541d902c85e946edb0a4c89807ff1fffc42954aba77d788f03df9d1d4d07594754d0505b3fe87243b2fa364e61ef013956eec300b3eee1d8d563edcc7043e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "digest_version": 8,
+    "commitment_digest": "1a67f4405c963ef1a51a84805cf28bc80b213587a9a1f5531f1f2e63518d7d0f",
+    "seal_kind": 7,
+    "action": "loan.declined",
+    "participant": "reviewer",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+   }
+  },
+  {
+   "why": "the reason is empty",
+   "name": "decided_without_a_reason",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2236313961653533613261383162303261383938336630623435353134393037613334363532666165623239643430653939326639626534636161353063626239222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d54b7a96fd18241acf788e7e6c482763126c69ac1a88fc5aab7fbf63945a844c548796c6338bac8850a9d6aef2a14d692ff4b27ae3586ceeac7c060ac60d4d5023e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e6564000000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a2010000400000004bcc4ff59801521df69179c29cdca0567d9de68a905f81972a021ba22ff3ca66d13c857565dbae0d93069a77ef138e6e658a3bbe02cf842e9c4c5d98b73a910a000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "digest_version": 8,
+    "commitment_digest": "619ae53a2a81b02a8983f0b45514907a34652faeb29d40e992f9be4caa50cbb9",
+    "seal_kind": 7,
+    "action": "loan.declined",
+    "participant": "reviewer",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+   }
+  },
+  {
+   "why": "the last moment of the signature's window",
+   "name": "decided_late",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2230636436653633643337663762613464336333313836313134346434313033303964343930653233656639656437623739636631633163636333303139663036222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d464575406ed775256a05bd27d56b48cb31c6a6b016594140e7ddeb8d2e98f1b470ffa99f3e1f6f9f2f2027985f4e417616b7cc43695ac57e8f6f1f16227885063e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d930028f129a20100000028f129a201000040000000c0361bb31ae00f0a15fd7c481b48ce5d676c88bf401c177828224daf4adc3adfe36efa83c848e4438a7843f47ffd187af8c16033efe467d75fddd8e571969a02000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "digest_version": 8,
+    "commitment_digest": "0cd6e63d37f7ba4d3c31861144d410309d490e23ef9ed7b79cf1c1ccc3019f06",
+    "seal_kind": 7,
+    "action": "loan.declined",
+    "participant": "reviewer",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+   }
+  },
+  {
+   "why": "an objection stands in the record too",
+   "name": "decided_beside_a_vote",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2262646566393035623032303639643233613335396365313063383635316564393432623939376533613165393737366433373437303764623430633831306238222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d7e39a7f6e95b5981ebffd5dc5a2f1dbcf87219b698c4f1821ba6adb50dc2a1d8df70809caf130b46540e9b2ab7c90dde22bfd8adc4dccd77fe9576058f872b0c3e6169643a7075626b65793a656432353531393a3371322d37774141414141414141414141414141414141414141414141414141414141414141414141414102030b6167656e742d6c6567616c027031000f4772c3b6c39f65207072c3bc66656e000006087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000100000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "digest_version": 8,
+    "commitment_digest": "bdef905b02069d23a359ce10c8651ed942b997e3a1e9776d374707db40c810b8",
+    "seal_kind": 7,
+    "action": "loan.declined",
+    "participant": "reviewer",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+   }
+  },
+  {
+   "why": "the person's entry is not the last one",
+   "name": "decided_before_an_objection",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2265393662393963653532373830303233663639623065623837323163376165373537383966666263326432326264363765323735396434663766373064336166222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d9082dd62b04bc71f0f01ad82ec5bc72b3fa38153460eb97175488429b7f445566188cfade78b92b8ecdbb76c9bfbcd22eff04d36b2fede23ed25c381b0caa7033e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410206087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000030b6167656e742d6c6567616c027031000f4772c3b6c39f65207072c3bc66656e0000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": true,
+   "result": {
+    "digest_version": 8,
+    "commitment_digest": "e96b99ce52780023f69b0eb8721c7ae75789ffbc2d22bd67e2759d4f7f70d3af",
+    "seal_kind": 7,
+    "action": "loan.declined",
+    "participant": "reviewer",
+    "case_digest": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+   }
+  },
+  {
+   "why": "kind 7 without a person's decision",
+   "name": "no_person",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2239393638626663393938623031633135316563633939636433316130653935653338393361396461643234313232353631633334396661326237356538666337222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d67619646a4f2c760b72aae724187f8e2714d38739c7ea09561d8e4e865f54e11fe672099aedfce777bac9ee8f1fd17a831252b8ef64e2b7433ca264e288daa0f3e6169643a7075626b65793a656432353531393a3371322d37774141414141414141414141414141414141414141414141414141414141414141414141414100166f706171756520636f6d6d69746d656e742077697265058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "route_without_person"
+  },
+  {
+   "why": "only votes",
+   "name": "a_vote_is_no_decision",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2233383665306230636264663730373432323262643265343534356263323039663230316335346139663964326138346461396539313834396161393636356562222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d49e2283973bbab3cd13befdcc24fa6d88af4482270f93737899335604ea4a40194fc0fe9fe78760de84dc6e2e012925b1e16b9bb5d671c2284e2f306c511f0053e6169643a7075626b65793a656432353531393a3371322d37774141414141414141414141414141414141414141414141414141414141414141414141414103010a6167656e742d7269736b02703107617070726f76650c77697468696e206c696d6974013fedc28f5c28f5c301f350895acb597dcc8a039060a9ce12f0c9c6504f51c2bfc25034f04c4c786675030b6167656e742d6c6567616c027031000f4772c3b6c39f65207072c3bc66656e0000040e6167656e742d747265617375727902703107617070726f766500013ff000000000000002556465636973696f6e2d636572743a7368613235363a30336436366464303838333563316361336631323863636561636431663331616339343136333039366232306634343561653834323835626330383332643732166f706171756520636f6d6d69746d656e742077697265058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "route_without_person"
+  },
+  {
+   "why": "one decision, not two",
+   "name": "two_persons",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2261643063383836346665356266616362653238313437646630633338346530376534653535383238386363623235303766626164336166663061346264383466222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d2f550c1b4014d5b78b161135bc72b3f4bd6cea47378ec1871e740e1a2bf164bcc24b459f37a629334abdc46680525e8d8c152b7b0cba54fc7caa2254207543043e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410206087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f77000006087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503d005020000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a20100000100000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "person_decisions_too_many"
+  },
+  {
+   "why": "a decision for nothing",
+   "name": "empty_action",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d343200156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2262356233646461626233333838653365356230383962343763656565346136626339346632616265376632666563393530616137313237666132366131626432222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d2898e7cb080b281af2e4be8e3faa4123f42511bc462f7f2f1e39e7363dd732837274b2303045879f4a8bab7f6ee4dd508109a50be408d17e380d8f4ea73c96063e6169643a7075626b65793a656432353531393a3371322d377741414141414141414141414141414141414141414141414141414141414141414141414141010608726576696577657200000e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a4942643966726320000000c59ce682237e06e853772a7d5675085d3c261399c3d05e305913f75432f3f394f000f129a2010000c04ffa29a20100004000000071e8ebb92308e14569166a7175ea2a74af7844aa7f821ab3126611f722a8a44c44778fe9e3e623b6c21102b9abdefaf0febc4b1af8d1f1e788197d500e479c01000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "seal_empty_action"
+  },
+  {
+   "why": "the caller names no decision id",
+   "name": "bad_decision_id",
+   "decision_id": "cmt:1",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2231613637663434303563393633656631613531613834383035636632386263383062323133353837613961316635353331663166326536333531386437643066222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d63c2a541d902c85e946edb0a4c89807ff1fffc42954aba77d788f03df9d1d4d07594754d0505b3fe87243b2fa364e61ef013956eec300b3eee1d8d563edcc7043e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "seal_person_decided_unchecked"
+  },
+  {
+   "why": "the runtime sealed another case than the person signed",
+   "name": "another_case",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2231383737616366303130363663323531336439353734353062313462623438303737616336306665383764316532343663373835383433303366383931646232222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d2dd7141235783f54a9d6bd4daaedf843e2c2496970824d552bf033e758eec1ff1b8f971e70f03e6d980c63684d54aefd8447afc80d5785d7fcce94b9fde7ef0e3e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "person_decision_content_mismatch"
+  },
+  {
+   "why": "a signature for another decision",
+   "name": "another_decision",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2233303666343735643638363064366234393066306166643235366365386261666139626462316563386335653063386361333738633034663963643735626138222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d394422934b817005becd063e5193b31175ffce92a8bd38345b5a67b6e0e8fa677f4680cea782b881c7b145649f850aec2aff73318d9083943cfae873c4004d0d3e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a4942643966726320000000c59362a0852c17b3c6e1ef1398589c2ebcbae2e4bd31948fa851745500c32976f000f129a2010000c04ffa29a20100004000000018a9978e004dec89f56de23f337f03bcf270a77f90682a74a08670dac5432a1ad23523ab4bcf57318156076bc1a5c522d616105a5f4862228b1b96f0fa0c8e0b000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396163a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "person_decision_content_mismatch"
+  },
+  {
+   "why": "the voter record names another customer",
+   "name": "another_tenant",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2236373838366561643739383463663438333763306137356331643431656637613764356436373961366236336562306534356130383736626134646633626433222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d8abe854892de82509ff583025f82e3e533ed27b85d08ffdc77981870fadb77122e8b55a72895d54107bedb793380e089fa725b2ccb394b6f7d52ef0e4b94e3013e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503eb02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e00000000050000006f746865720700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "person_decision_content_mismatch"
+  },
+  {
+   "why": "the record's action is not the person's",
+   "name": "another_action",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e617070726f766564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2231653534623263383661393430393966316466326461383139393234393831323335363134386338393161636630666465376436396261333563363930346539222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d3c3ce6b08b0787acbbec21a4e5c428a04fdf8affffebab93809f590fb9a5867c5d90d3059c312665975ee3d6a3dbedfe114eb5a69d391a5d1a712a208898890f3e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "person_decision_malformed"
+  },
+  {
+   "why": "the control plane's word is not enough",
+   "name": "not_signed_by_the_person",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2235343364616665326439336635643634313432323931353264353038346436333635663739366562616562356662656166346537353130646633313233373763222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227dfba2c349e30d325afc52e19169f28ce6e16225479347e093cc2348b3757b0c8f39d6c61dc78a3616591b8fe581346fbb0eb72ef9229097d2960082c2a01fbb003e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503f00201000000000000000900000063705f7369676e65643e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "person_decision_malformed"
+  },
+  {
+   "why": "accepted after the end of the window",
+   "name": "signed_too_late",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2266353066366337653266613535666338373934623037323965323366616563393064336663356639616463346466663939346535313366363333336330343335222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d5ddb866f195afd4d5665577e958703f02ec58972aeb400575674fbc0ec5ad7fd728dd26b44d8ab8f6c164332143baeb79ec675bc3955b387f402ca2771c4720d3e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000ff27f129a201000040000000718622e0055df31dc7c8cfa9d176844ab28a474195ce7d1c9dc956db6377d5e0b38106984c5029b9a4f0b39808d8391e775e6963a6fbd2323e6f7121c42e1b05000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "person_decision_window"
+  },
+  {
+   "why": "the reason was changed",
+   "name": "another_reason",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2230306335636336393936663261373632376430343835636261326130643863613162633433643335323264303733646439653837303063346636653733313338222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d919041a0c569b70f5950c530f64865101ff4936e7d5e1046b27880cf016677b4c2b9efcba854f1e718a0ef5d9be59bc58670c23009dd178855f867e4adbdad0b3e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e6564076368616e6765640000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "person_decision_signature"
+  },
+  {
+   "why": "signed with another key",
+   "name": "another_key",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2264376438326363313536383865626634303138303630306462633531333233376166386663383064333236303433633335623362363136396363386531353136222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d5abde204708e7643d9947ae99a0becce9b0fe3de11a63af5af3dd473a6876d1b820be6a49d283d99b60f18bdefecc3aafcae09ae59c7de3adbbfa64e8325d7053e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a2010000400000008517416a6cfd8fbe252a4c555be97938657f712a6c28303e65b27b28b088b3084431f3f5f8ae0d4154b9cc1788aebdf51cf36596f7bd5934b4807037d7842d03000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "person_decision_signature"
+  },
+  {
+   "why": "the reason for the outage was changed",
+   "name": "body_changed_after_the_seal",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2231613637663434303563393633656631613531613834383035636632386263383062323133353837613961316635353331663166326536333531386437643066222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d63c2a541d902c85e946edb0a4c89807ff1fffc42954aba77d788f03df9d1d4d07594754d0505b3fe87243b2fa364e61ef013956eec300b3eee1d8d563edcc7043e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040702000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "digest_mismatch"
+  },
+  {
+   "why": "only digest v8 allows this body",
+   "name": "under_digest_v7",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2231613637663434303563393633656631613531613834383035636632386263383062323133353837613961316635353331663166326536333531386437643066222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7637222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d379ed8906cb2e42be27db63796dd174ac338fe2f772c526eb45d1294f3498e3ae29995d04819e15733372c85c786f315bc1c41103988a33633e1a99c7b63e5033e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "gate_body_version"
+  },
+  {
+   "why": "the signature covers it",
+   "name": "terms_rev_changed_after_the_seal",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2231613637663434303563393633656631613531613834383035636632386263383062323133353837613961316635353331663166326536333531386437643066222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d63c2a541d902c85e946edb0a4c89807ff1fffc42954aba77d788f03df9d1d4d07594754d0505b3fe87243b2fa364e61ef013956eec300b3eee1d8d563edcc7043e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002a73536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "digest_mismatch"
+  },
+  {
+   "why": "version 2 without an answer, with a 4 in front",
+   "name": "older_body_with_the_new_number",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2235613431643964636131666161633430323034666430393232373937383834323934376234346265306366336631343363376230613736383132353263303762222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227df0d628ff0b88076609da12d47d17fc1dac7056e6903ff6038d9d206ac81a6c58acdcfb37a3dc58a343a43cca63077b7317a9d64e5b92e4ccf7e0120f3870b2033e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000051c0402000000000000032002000001a1fdfa45f601000001a1fdfa4916",
+   "accept": false,
+   "rule": "record_trailer_body"
+  },
+  {
+   "why": "a late answer is no outage",
+   "name": "reason_outside_the_list",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2238343135303237616433623630626530313833636261623230393130373335343632656333343764616630363339326664353639623736613864313432666137222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227dc2f5e3532e04b2b06735cf28a7b1da24b21bcdec99a54262c32bb3e3efc290b2020e3bbc3f94dfaa5122035646a5b54869edb296ef97340e4a9188172dc4a60a3e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a0104070a000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "record_trailer_body"
+  },
+  {
+   "why": "version 4 is for kind 7 alone",
+   "name": "kind_6_in_version_4",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2231363233343862653637653261356262633339346663656337333732653764646233393231353163353635613938346235643630353736353161373731346631222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d1c759e76b6355e330dbf27bc072c203b4755cbff0b9029890246cc134807f1bf8507a3fbb8747d822d21aa639884825ad698b7ebb8ffc721e7295192636706023e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058a01040601000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "record_trailer_body"
+  },
+  {
+   "why": "kind 7 with an answer of the model",
+   "name": "kind_7_in_version_3",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2266356330643134333036303132633338656463303038393264616261313430333830636532376230316264633930643365376161363362636639306432666237222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227dae71d026038f08ece642d128328d6d158a3d81a36b709367a51841bf1ed81c0e3c4738e0b61a91a6cebef3230e4d383db092de4c969add366c0cc48743626c063e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a201000005b0010301000000000000032001000001a229f129f4070002d202000011111111111111111111111111111111a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1002222222222222222222222222222222222222222222222222222222222222222010200000133333333333333333333333333333333333333333333333333333333333333334444444444444444444444444444444444444444444444444444444444444444",
+   "accept": false,
+   "rule": "record_trailer_body"
+  },
+  {
+   "why": "an answer after the last field",
+   "name": "kind_7_with_an_answer_block",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2266356239396231393330663533376633646437663334333430613666636231383261663461383831323762646664306564383931626234303433626663613737222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227db07854b7202d9920ee6c1e00bfdca342ced40d4d9d49c7a32c37736837d472ad74623cc1c260b4c578598c90930b93be05be84edf120b3bdce7cff3a04c7670f3e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a201000005a502040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e6402d202000011111111111111111111111111111111a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1002222222222222222222222222222222222222222222222222222222222222222010200000133333333333333333333333333333333333333333333333333333333333333334444444444444444444444444444444444444444444444444444444444444444",
+   "accept": false,
+   "rule": "record_trailer_body"
+  },
+  {
+   "why": "one field is missing",
+   "name": "without_the_case_digest",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2237366562633137356639346163333762383463663539376636626131363635363430623965616666643564323034623132333639326236336537643261653365222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d6c3a4feae116414d15fee79719de68d76e68ac75b050a456505b5d9b5e65c4ac625122ffa4a581cc38afa289742e0dbd452cd3899f73c6d3fbac3c34bc7be90b3e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000056a040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418000000000000000000000000000000000000000000000000000000000000000006726566756e64",
+   "accept": false,
+   "rule": "record_trailer_body"
+  },
+  {
+   "why": "the last byte is gone",
+   "name": "body_cut_off",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2264363132343634643532376632396435386534633763353230653065313236613335313337363137383563643666343963653638633336373563663730386533222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d677f67e8f7fe3476030f52dca40fc9f1608519b571c1d7882fb05f3e2f7c0cf1b731ddcfed66e73468cc472793641e8b5c2ca2cfef77e35437de164f33de05083e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058901040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e",
+   "accept": false,
+   "rule": "record_trailer_body"
+  },
+  {
+   "why": "kind 6 stands on the model's answer, and there is none that can be read",
+   "name": "kind_6_without_an_answer",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2266623737353732313466353466393463333761323764633564623262313230393365396138666430353839373862613633306435643766623630643233663161222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227ddf71e49fa7e63356021e1f6c440fbe5b5f85c4dc2c191dd7ccbd64945b0a8c4e25d9fe71fbf95f3b20bcd2933d5c73e69da93480ae4ceab7fdceac19a4e7b5093e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000051f0301000000000000032001000001a229f129f40600026e6f20616e73776572",
+   "accept": false,
+   "rule": "seal_person_decided_unchecked"
+  },
+  {
+   "why": "a byte after the end",
+   "name": "body_one_byte_more",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2232623065393466313033336331373066356365336133666539653630353063663631353936376535343930643131306163313739393037316561373461663466222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d241bfcf7249e157ef17eee93ea624b68c56257532f016358a924df743a55808c87c22d2c13d9e82715ea111729e981d83dabbb4f14b5bfa213321111dab4d6063e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000058b01040701000001a229e80040000001a229f12418000001a229f0d9e0000000000000002973536e57206a1474fc9f3fefce9a0c00ef1d0e3565b1524c318d232827e8e418a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1000000000000000000000000000000000000000000000000000000000000000006726566756e6400",
+   "accept": false,
+   "rule": "record_trailer_body"
+  },
+  {
+   "why": "an outage in version 2 names no person",
+   "name": "no_answer_v2_with_a_person",
+   "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+   "signing_key": "b8d1323a8b6c20a4b1021fed92043ad3944e500bc42c88c96ab287ebf80b65e9",
+   "record": "07000b636d743a6c6f616e2d34320d6c6f616e2e6465636c696e6564156d6163702e6d6f64652e6465636973696f6e2e763115616974702d70696e6e65642d68616e647368616b650007547275737465640109732d6c6f616e2d34315cb60e345397305f74359b612017c5d826e0cad8689889b8f7f9eafb88c265f401010082047b22617564223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22657870223a343932303832353630302c22657874223a7b22636f6d2e7a657230376c6162732e7365616d223a7b22636f6d6d69746d656e745f646967657374223a2236653839383030363437373837333837626432343133303663303431336462646465383931383139333832386538323764326164646665663964313962393035222c22636f6d6d69746d656e745f6469676573745f646f6d61696e223a227365616d2d636f6d6d69746d656e742d6469676573743a7638222c2274797065223a227365616d3a636f6d6d69746d656e74227d7d2c226772616e7473223a5b22616974702e6174746573746174696f6e225d2c22696174223a313736373232353630302c22697373223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c226a7469223a2230303030303030302d303030302d343030302d383030302d303030303030303030303038222c22737562223a226169643a7075626b65793a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b222c22766572223a22616974702f302e33227d12d5df617aff875c8a7e09d68f3d49ad95994667e5333861310c7b92429d8e0b3b13adf1949cf0c9d439544765566f2d67e03da5e56136b051f968db19cdbd013e6169643a7075626b65793a656432353531393a3371322d3777414141414141414141414141414141414141414141414141414141414141414141414141410106087265766965776572000d6c6f616e2e6465636c696e65640e696e636f6d6520746f6f206c6f770000166f706171756520636f6d6d69746d656e74207769726503ea02010000000000000003000000706f703e0000006169643a7075626b65793a656432353531393a49424c4c6b4d7067364f585932765a75496e4c53497a344568745658364d5a685165324a49426439667263200000002dc3d93ee0d48eef556dd953452122205296857abfe8a9391889794b1ee64d93f000f129a2010000c04ffa29a201000040000000535b78eda1548a02ce187ea948e47a444a4e4d7c432f1647de713c00f2e8b2c59cc99fd8a48be72f7406f7c830aba8582219c58bc860db54e45aa90a36b35f0e000000000400000061636d650700000064656661756c742400000030313962306334652d386630302d376162632d386465662d303132333435363738396162a03df029a20100003e0000006169643a7075626b65793a656432353531393a754e45794f6f7473494b537841685f746b6751363035524f554176454c496a4a61724b48365f674c5a656b0c0000007365616d2d72756e74696d650028f129a2010000051c0202000000000000032002000001a1fdfa45f601000001a1fdfa4916",
+   "accept": false,
+   "rule": "person_decision_without_route"
+  }
+ ]
+}

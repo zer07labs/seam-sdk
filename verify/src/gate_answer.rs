@@ -400,6 +400,8 @@ pub fn check_seal_kind(
                 return Err(E::PersonDecidedWithUnitRef);
             }
         }
+        // Kind 7 has no answer to compare with: `crate::person` reads it.
+        (SealKind::PersonDecidedInOutage, _) => return Err(E::PersonDecidedNotEscalate),
         (SealKind::Answer, false) if answer.instruction == InstructionKind::Escalate => {
             return Err(E::AnswerOnEscalate)
         }

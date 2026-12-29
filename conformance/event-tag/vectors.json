@@ -1,0 +1,998 @@
+{
+ "about": "Examples for README.md in this folder. Written by generate.py; do not edit. Bytes are lowercase hex. The key is a test value: never use it.",
+ "tags": {
+  "key": "20dcb99691f21a2dcd79011f129fe0b22e232e8169847f0e040ca4e147071c3c",
+  "key_id": "56828f3a",
+  "examples": [
+   {
+    "name": "event",
+    "why": "the plain case",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "accept": true
+   },
+   {
+    "name": "another_event",
+    "why": "one digit differs",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88232"
+    },
+    "tag": "56828f3aaab6da092a86f8424bd3bf8d2d9a7dc79606ddfe304c3a9c032b947308aad5fe",
+    "accept": true
+   },
+   {
+    "name": "another_point",
+    "why": "the same event at another decision point is another event",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "fraud-check",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3a8b2ee42de6ee5cbc17849cb379e2c4076c157c3f895ea4b33eaf3dcbbdd8a512",
+    "accept": true
+   },
+   {
+    "name": "no_point",
+    "why": "the flow names no decision point",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3a4033be555be269f67548d54031b7d5b73291cbc1c269c1de1ebc2dfa77a76acc",
+    "accept": true
+   },
+   {
+    "name": "point_not_ascii",
+    "why": "a decision point in another script",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "退款",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3aba5618cb5dbda549ffaed7a0aec6be71e951fbe105997a138dd56b2d2926ddbd",
+    "accept": true
+   },
+   {
+    "name": "event_id_not_ascii",
+    "why": "an event id in another script",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "注文-88231"
+    },
+    "tag": "56828f3a72db016f3e2dbb45b31e2cc7d4f96f4a43bd4a7ac3f11194a68195642095bb37",
+    "accept": true
+   },
+   {
+    "name": "another_flow",
+    "why": "the same event id in another flow is another event",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_2",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3aa5dc5613b1cc465bd2813f65a607ff71bbc158f3a1b1901f6e626d30290f7acd",
+    "accept": true
+   },
+   {
+    "name": "another_tenant",
+    "why": "the tenant is in the tag as well as in the key",
+    "given": {
+     "tenant": "acme2",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3a5bae15e98461ec93ce30081eeda700961b0e46490dafb68fcc337cad84c85062",
+    "accept": true
+   },
+   {
+    "name": "moved_border",
+    "why": "the same letters, cut elsewhere: the lengths keep them apart",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limitr",
+     "event_id": "efund-88231"
+    },
+    "tag": "56828f3a69c96e73f950acaccfa49481e32122557c17ead4e71287d6d481319291698963",
+    "accept": true
+   },
+   {
+    "name": "event_id_with_spaces",
+    "why": "nothing is trimmed",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": " refund-88231 "
+    },
+    "tag": "56828f3ae76bb38a94fb2a69336077288573e2e638c5c6dbc725013cb9ce2d524310a5da",
+    "accept": true
+   },
+   {
+    "name": "event_id_capital",
+    "why": "nothing is made small",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "Refund-88231"
+    },
+    "tag": "56828f3a43b80d7b8ccffbe15be5e9efb699c6c394cbc55a193a915ddb39af0a044f3fb0",
+    "accept": true
+   },
+   {
+    "name": "accent_as_one_letter",
+    "why": "nothing is normalised",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "café-1"
+    },
+    "tag": "56828f3a41aa099319d3e0b95f2e4207ec8f4c7bb348cb0f97c069a33949b7b0ca238900",
+    "accept": true
+   },
+   {
+    "name": "accent_as_two",
+    "why": "so this is another event",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "café-1"
+    },
+    "tag": "56828f3a327886145b2bbdd2cea0fcedbe236974fe39eb1343a5b60d97655b7f35bd0b92",
+    "accept": true
+   },
+   {
+    "name": "event_id_256_bytes",
+    "why": "the longest one, counted in bytes",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    },
+    "tag": "56828f3a572c239baf278ccbf3a7bf8ba13d6596acf3b4a662733892cd4602cc020505bf",
+    "accept": true
+   },
+   {
+    "name": "second_visit",
+    "why": "the workflow decides the same object again, rightly: the visit number is in the event id",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231/2"
+    },
+    "tag": "56828f3a259e87bec929ff5740744c722211d21ea4873923d0fe188adffdab5253ebecfc",
+    "accept": true
+   },
+   {
+    "name": "undo",
+    "why": "its event id names the decision that it undoes",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "undo:dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
+    },
+    "tag": "56828f3afc63f4f608f451b6b02a879a67e8bd59670bf21697e4cf7302185e7d2bf389eb",
+    "accept": true
+   },
+   {
+    "name": "second_undo",
+    "why": "a second undo of the same decision has the same tag, and is refused when it is sealed",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "undo:dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
+    },
+    "tag": "56828f3afc63f4f608f451b6b02a879a67e8bd59670bf21697e4cf7302185e7d2bf389eb",
+    "accept": true
+   },
+   {
+    "name": "undo_of_another_decision",
+    "why": "decided anew, and undone again",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "undo:dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ac"
+    },
+    "tag": "56828f3ab18ec440911c8c2df6dd053e3c4b1a33ed336f2fe7d103b6e2861f9073c4d36c",
+    "accept": true
+   },
+   {
+    "name": "adoption",
+    "why": "what, which version, which visit",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "rules",
+     "event_id": "adopt:refund-rules:3:1"
+    },
+    "tag": "56828f3af458ee7d851fc1522e425332e2dcf3d88a02e34b5e1cad827ef2180f68a9fde3",
+    "accept": true
+   },
+   {
+    "name": "adoption_second_visit",
+    "why": "back to version 2, and then 3 again",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "rules",
+     "event_id": "adopt:refund-rules:3:2"
+    },
+    "tag": "56828f3a3ee7962a8a0843f4c57afa04a3c9b1f8200239a249f1a98d01ebb887a0fae9b8",
+    "accept": true
+   },
+   {
+    "name": "case",
+    "why": "a waiting case with no event id: the tag comes from its first question",
+    "given": {
+     "waiting_case_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
+    },
+    "tag": "56828f3acafb8a1f9c1a4dfbb54b1bac4b3cbc03a847a094ae67e59fc7a98be4a8656c60",
+    "accept": true
+   },
+   {
+    "name": "event_named_like_a_case",
+    "why": "an event id that looks like a decision id has another tag than that case",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
+    },
+    "tag": "56828f3a4fe48ad19b9bf6149f72096817fb7017b33d0f645a55f5d2dfd0ac208aa49ebd",
+    "accept": true
+   },
+   {
+    "name": "event_id_empty",
+    "why": "an empty id is an error, not `no event`",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": ""
+    },
+    "tag": "56828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "accept": false,
+    "rule": "event_id_empty"
+   },
+   {
+    "name": "event_id_257_bytes",
+    "why": "one byte over the limit",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    "tag": "56828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "accept": false,
+    "rule": "text_too_long"
+   },
+   {
+    "name": "decision_point_257_bytes",
+    "why": "one byte over the limit",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "accept": false,
+    "rule": "text_too_long"
+   },
+   {
+    "name": "tenant_with_a_colon",
+    "why": "no decision id can have this tenant",
+    "given": {
+     "tenant": "ac:me",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "accept": false,
+    "rule": "tenant"
+   },
+   {
+    "name": "tenant_83_bytes",
+    "why": "the longest one: with a flow of one letter the decision id has 128 bytes",
+    "given": {
+     "tenant": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "flow": "f",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3a9a4a8e1dfa44db348abedc33ac56d94ed35c945de8b0408e26fcda67f01b23ac",
+    "accept": true
+   },
+   {
+    "name": "flow_83_bytes",
+    "why": "the same the other way round",
+    "given": {
+     "tenant": "a",
+     "flow": "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3a007d78af65d4a4630018a8ebcb5286df802a0a5df3868583e96ba565988c4427",
+    "accept": true
+   },
+   {
+    "name": "tenant_and_flow_85_bytes",
+    "why": "no decision id has room for both",
+    "given": {
+     "tenant": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "flow": "f2",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "accept": false,
+    "rule": "text_too_long"
+   },
+   {
+    "name": "flow_empty",
+    "why": "every decision id has a flow",
+    "given": {
+     "tenant": "acme",
+     "flow": "",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "accept": false,
+    "rule": "flow"
+   },
+   {
+    "name": "case_is_no_decision_id",
+    "why": "X must be a decision id",
+    "given": {
+     "waiting_case_id": "case-17"
+    },
+    "tag": "56828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "accept": false,
+    "rule": "waiting_case_id"
+   },
+   {
+    "name": "wrong_order_event_first",
+    "why": "the event id goes last",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3a1cabfdcd06190b930dc7869f801b93f2bb05cf69f7d4e45f1d75d054ce8004fb",
+    "accept": false,
+    "rule": "tag_differs"
+   },
+   {
+    "name": "wrong_order_flow_first",
+    "why": "the tenant goes before the flow",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3aa502553160f1501d7e930ff8afd34c905b28f23ed1696a21e32ded5bbc5ecae1",
+    "accept": false,
+    "rule": "tag_differs"
+   },
+   {
+    "name": "wrong_order_point_last",
+    "why": "the decision point goes before the event id",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3a318e1bcddb4202c6a2a8c51f613e8f2d529e801e294fcba7d3b4efdd92db4f0f",
+    "accept": false,
+    "rule": "tag_differs"
+   },
+   {
+    "name": "point_left_out",
+    "why": "an empty decision point is written, a named one is never left out",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3a0611e74624b461f5ce40a3d4baea881e1c7bb7341799fe83b5d48ba85f6df4ab",
+    "accept": false,
+    "rule": "tag_differs"
+   },
+   {
+    "name": "without_lengths",
+    "why": "each part has its length in front",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3a18e60ce1b6ccdc21eb6b7a60853d3c9b7eba93b99df9de6dbe515382666e7951",
+    "accept": false,
+    "rule": "tag_differs"
+   },
+   {
+    "name": "lengths_big_endian",
+    "why": "the lengths are little-endian",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3aa0f373f3c39d6c1cd3a8f65fd1eb1396eeed6dc6a0a693f3dcbb7ed1bbdd030b",
+    "accept": false,
+    "rule": "tag_differs"
+   },
+   {
+    "name": "label_of_a_person",
+    "why": "a subject tag is something else",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3ace4e21bf22d88cdeb95a91d91ef64266d07a98150d3deb75a78c97a43d295824",
+    "accept": false,
+    "rule": "tag_differs"
+   },
+   {
+    "name": "another_key",
+    "why": "made with another key, and it says so",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "2659d2fbcc317cc11366d90b82e1b35477d2288fa7094285d5a33b08a00b74df240ea086",
+    "accept": false,
+    "rule": "tag_differs"
+   },
+   {
+    "name": "another_key_id",
+    "why": "the right tag under a wrong key id",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "00000001c4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "accept": false,
+    "rule": "tag_differs"
+   },
+   {
+    "name": "one_bit",
+    "why": "the last bit differs",
+    "given": {
+     "tenant": "acme",
+     "flow": "flow_1",
+     "decision_point": "refund-limit",
+     "event_id": "refund-88231"
+    },
+    "tag": "56828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335f",
+    "accept": false,
+    "rule": "tag_differs"
+   },
+   {
+    "name": "case_tag_as_an_event",
+    "why": "the tag of a case under the label of events",
+    "given": {
+     "waiting_case_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
+    },
+    "tag": "56828f3ac61eb2bda77c542f58f6f1a9777bc362c04698fc5bb3181a8fb7d103de175cbe",
+    "accept": false,
+    "rule": "tag_differs"
+   }
+  ]
+ },
+ "headers": [
+  {
+   "why": "a decision that names no event: version 3 all the same",
+   "name": "no_event",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000000",
+   "accept": true,
+   "result": {
+    "id_day": 20433,
+    "admitted_at_ms": 1765000000000,
+    "facts_digest": "1639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde",
+    "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+    "key_ref": "acme/flow_1/dek-1",
+    "subject_tags": [
+     "56828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a",
+     "56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db"
+    ],
+    "trust_tag": null,
+    "body_aad": "7365616d2e7265636f72642d626f64792e7631011639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000000",
+    "event_tag": null,
+    "event_tag_key_id": null,
+    "event_tag_role": null,
+    "waiting_case_id": null
+   }
+  },
+  {
+   "why": "the record that decides the event",
+   "name": "decides",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+   "accept": true,
+   "result": {
+    "id_day": 20433,
+    "admitted_at_ms": 1765000000000,
+    "facts_digest": "1639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde",
+    "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+    "key_ref": "acme/flow_1/dek-1",
+    "subject_tags": [
+     "56828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a",
+     "56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db"
+    ],
+    "trust_tag": null,
+    "body_aad": "7365616d2e7265636f72642d626f64792e7631011639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+    "event_tag": "c4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "event_tag_key_id": "56828f3a",
+    "event_tag_role": 1,
+    "waiting_case_id": null
+   }
+  },
+  {
+   "why": "a later record about it, with the same tag",
+   "name": "about",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961631100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000256828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+   "accept": true,
+   "result": {
+    "id_day": 20433,
+    "admitted_at_ms": 1765000000000,
+    "facts_digest": "1639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde",
+    "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ac",
+    "key_ref": "acme/flow_1/dek-1",
+    "subject_tags": [
+     "56828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a",
+     "56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db"
+    ],
+    "trust_tag": null,
+    "body_aad": "7365616d2e7265636f72642d626f64792e7631011639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961631100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000256828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+    "event_tag": "c4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "event_tag_key_id": "56828f3a",
+    "event_tag_role": 2,
+    "waiting_case_id": null
+   }
+  },
+  {
+   "why": "the event has an id, and a person decided after a later question",
+   "name": "decides_a_waiting_case",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961631100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e01360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+   "accept": true,
+   "result": {
+    "id_day": 20433,
+    "admitted_at_ms": 1765000000000,
+    "facts_digest": "1639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde",
+    "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ac",
+    "key_ref": "acme/flow_1/dek-1",
+    "subject_tags": [
+     "56828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a",
+     "56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db"
+    ],
+    "trust_tag": null,
+    "body_aad": "7365616d2e7265636f72642d626f64792e7631011639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961631100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e01360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+    "event_tag": "c4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "event_tag_key_id": "56828f3a",
+    "event_tag_role": 1,
+    "waiting_case_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
+   }
+  },
+  {
+   "why": "the tag comes from X",
+   "name": "case_without_an_event_id",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961631100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3acafb8a1f9c1a4dfbb54b1bac4b3cbc03a847a094ae67e59fc7a98be4a8656c6001360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+   "accept": true,
+   "result": {
+    "id_day": 20433,
+    "admitted_at_ms": 1765000000000,
+    "facts_digest": "1639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde",
+    "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ac",
+    "key_ref": "acme/flow_1/dek-1",
+    "subject_tags": [
+     "56828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a",
+     "56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db"
+    ],
+    "trust_tag": null,
+    "body_aad": "7365616d2e7265636f72642d626f64792e7631011639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961631100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3acafb8a1f9c1a4dfbb54b1bac4b3cbc03a847a094ae67e59fc7a98be4a8656c6001360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+    "event_tag": "cafb8a1f9c1a4dfbb54b1bac4b3cbc03a847a094ae67e59fc7a98be4a8656c60",
+    "event_tag_key_id": "56828f3a",
+    "event_tag_role": 1,
+    "waiting_case_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
+   }
+  },
+  {
+   "why": "X is the record's own id",
+   "name": "the_first_question_itself",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3acafb8a1f9c1a4dfbb54b1bac4b3cbc03a847a094ae67e59fc7a98be4a8656c6001360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+   "accept": true,
+   "result": {
+    "id_day": 20433,
+    "admitted_at_ms": 1765000000000,
+    "facts_digest": "1639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde",
+    "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+    "key_ref": "acme/flow_1/dek-1",
+    "subject_tags": [
+     "56828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a",
+     "56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db"
+    ],
+    "trust_tag": null,
+    "body_aad": "7365616d2e7265636f72642d626f64792e7631011639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3acafb8a1f9c1a4dfbb54b1bac4b3cbc03a847a094ae67e59fc7a98be4a8656c6001360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+    "event_tag": "cafb8a1f9c1a4dfbb54b1bac4b3cbc03a847a094ae67e59fc7a98be4a8656c60",
+    "event_tag_key_id": "56828f3a",
+    "event_tag_role": 1,
+    "waiting_case_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
+   }
+  },
+  {
+   "why": "a session about the case ended without a decision",
+   "name": "session_expired",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961631100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000256828f3acafb8a1f9c1a4dfbb54b1bac4b3cbc03a847a094ae67e59fc7a98be4a8656c6001360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+   "accept": true,
+   "result": {
+    "id_day": 20433,
+    "admitted_at_ms": 1765000000000,
+    "facts_digest": "1639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde",
+    "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ac",
+    "key_ref": "acme/flow_1/dek-1",
+    "subject_tags": [
+     "56828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a",
+     "56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db"
+    ],
+    "trust_tag": null,
+    "body_aad": "7365616d2e7265636f72642d626f64792e7631011639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961631100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000256828f3acafb8a1f9c1a4dfbb54b1bac4b3cbc03a847a094ae67e59fc7a98be4a8656c6001360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+    "event_tag": "cafb8a1f9c1a4dfbb54b1bac4b3cbc03a847a094ae67e59fc7a98be4a8656c60",
+    "event_tag_key_id": "56828f3a",
+    "event_tag_role": 2,
+    "waiting_case_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
+   }
+  },
+  {
+   "why": "the new parts do not lean on the tags of people",
+   "name": "no_subject_tags",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d3100000000000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+   "accept": true,
+   "result": {
+    "id_day": 20433,
+    "admitted_at_ms": 1765000000000,
+    "facts_digest": "1639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde",
+    "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+    "key_ref": "acme/flow_1/dek-1",
+    "subject_tags": [],
+    "trust_tag": null,
+    "body_aad": "7365616d2e7265636f72642d626f64792e7631011639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d3100000000000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+    "event_tag": "c4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "event_tag_key_id": "56828f3a",
+    "event_tag_role": 1,
+    "waiting_case_id": null
+   }
+  },
+  {
+   "why": "after a trust of two bytes",
+   "name": "trust_by_index",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db02010156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+   "accept": true,
+   "result": {
+    "id_day": 20433,
+    "admitted_at_ms": 1765000000000,
+    "facts_digest": "1639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde",
+    "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+    "key_ref": "acme/flow_1/dek-1",
+    "subject_tags": [
+     "56828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a",
+     "56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db"
+    ],
+    "trust_tag": "56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db",
+    "body_aad": "7365616d2e7265636f72642d626f64792e7631011639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db02010156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+    "event_tag": "c4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "event_tag_key_id": "56828f3a",
+    "event_tag_role": 1,
+    "waiting_case_id": null
+   }
+  },
+  {
+   "why": "after a trust of 37 bytes",
+   "name": "trust_literal",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db0100000001c7e4277edc3eab044429d62d79065be55fbe44c064a18688e9ae2c3885cef65b0156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+   "accept": true,
+   "result": {
+    "id_day": 20433,
+    "admitted_at_ms": 1765000000000,
+    "facts_digest": "1639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde",
+    "decision_id": "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab",
+    "key_ref": "acme/flow_1/dek-1",
+    "subject_tags": [
+     "56828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a",
+     "56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db"
+    ],
+    "trust_tag": "00000001c7e4277edc3eab044429d62d79065be55fbe44c064a18688e9ae2c3885cef65b",
+    "body_aad": "7365616d2e7265636f72642d626f64792e7631011639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db0100000001c7e4277edc3eab044429d62d79065be55fbe44c064a18688e9ae2c3885cef65b0156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+    "event_tag": "c4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "event_tag_key_id": "56828f3a",
+    "event_tag_role": 1,
+    "waiting_case_id": null
+   }
+  },
+  {
+   "why": "a sandbox has a log of its own, and the tag is the same",
+   "name": "sandbox",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde370000006465633a61636d653a666c6f775f313a73373a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e01370000006465633a61636d653a666c6f775f313a73373a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+   "accept": true,
+   "result": {
+    "id_day": 20433,
+    "admitted_at_ms": 1765000000000,
+    "facts_digest": "1639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde",
+    "decision_id": "dec:acme:flow_1:s7:019b0c4e-8f00-7abc-8def-0123456789ab",
+    "key_ref": "acme/flow_1/dek-1",
+    "subject_tags": [
+     "56828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a",
+     "56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db"
+    ],
+    "trust_tag": null,
+    "body_aad": "7365616d2e7265636f72642d626f64792e7631011639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde370000006465633a61636d653a666c6f775f313a73373a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e01370000006465633a61636d653a666c6f775f313a73373a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+    "event_tag": "c4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+    "event_tag_key_id": "56828f3a",
+    "event_tag_role": 1,
+    "waiting_case_id": "dec:acme:flow_1:s7:019b0c4e-8f00-7abc-8def-0123456789ab"
+   }
+  },
+  {
+   "why": "no byte at all",
+   "name": "empty",
+   "header": "",
+   "accept": false,
+   "rule": "header_truncated"
+  },
+  {
+   "why": "a good version 2, for a reader of version 3",
+   "name": "version_2",
+   "header": "0200004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db00",
+   "accept": false,
+   "rule": "header_version"
+  },
+  {
+   "why": "it ends where version 2 ends",
+   "name": "version_2_that_says_3",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db00",
+   "accept": false,
+   "rule": "header_version"
+  },
+  {
+   "why": "the new parts under the old number",
+   "name": "version_2_with_the_new_parts",
+   "header": "0200004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+   "accept": false,
+   "rule": "header_version"
+  },
+  {
+   "why": "a version from later",
+   "name": "version_4",
+   "header": "0400004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+   "accept": false,
+   "rule": "header_version"
+  },
+  {
+   "why": "a role from later",
+   "name": "role_3",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000356828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+   "accept": false,
+   "rule": "header_event_role"
+  },
+  {
+   "why": "the role is there, the tag is not",
+   "name": "role_without_a_tag",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db0001",
+   "accept": false,
+   "rule": "header_truncated"
+  },
+  {
+   "why": "the case byte is taken for the last byte of the tag",
+   "name": "tag_35_bytes",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e3300",
+   "accept": false,
+   "rule": "header_truncated"
+  },
+  {
+   "why": "it ends after the tag",
+   "name": "case_byte_missing",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e",
+   "accept": false,
+   "rule": "header_truncated"
+  },
+  {
+   "why": "the byte is 0 or 1",
+   "name": "case_byte_2",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e02360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+   "accept": false,
+   "rule": "header_case"
+  },
+  {
+   "why": "no case is the byte 0, not an empty text",
+   "name": "case_empty",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e0100000000",
+   "accept": false,
+   "rule": "header_case"
+  },
+  {
+   "why": "X is a decision id",
+   "name": "case_is_no_decision_id",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e0107000000636173652d3137",
+   "accept": false,
+   "rule": "header_case"
+  },
+  {
+   "why": "X is a decision id",
+   "name": "case_not_utf8",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e01050000006465633aff",
+   "accept": false,
+   "rule": "header_case"
+  },
+  {
+   "why": "a case never leaves its tenant",
+   "name": "case_of_another_tenant",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e01370000006465633a6f746865723a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+   "accept": false,
+   "rule": "header_case"
+  },
+  {
+   "why": "nor its flow",
+   "name": "case_of_another_flow",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e01360000006465633a61636d653a666c6f775f323a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+   "accept": false,
+   "rule": "header_case"
+  },
+  {
+   "why": "nor its log",
+   "name": "case_of_a_sandbox_in_live",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e01370000006465633a61636d653a666c6f775f313a73373a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+   "accept": false,
+   "rule": "header_case"
+  },
+  {
+   "why": "a waiting case that could be decided twice",
+   "name": "case_without_a_tag",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000001360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d303132333435363738396162",
+   "accept": false,
+   "rule": "header_case_without_tag"
+  },
+  {
+   "why": "the last byte is gone",
+   "name": "case_cut_off",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e01360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961",
+   "accept": false,
+   "rule": "header_truncated"
+  },
+  {
+   "why": "a byte after the end",
+   "name": "one_byte_more",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e0000",
+   "accept": false,
+   "rule": "header_trailing"
+  },
+  {
+   "why": "the rules of version 2 still hold",
+   "name": "id_day_wrong",
+   "header": "03000000010000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+   "accept": false,
+   "rule": "header_id_day"
+  },
+  {
+   "why": "the rules of version 2 still hold",
+   "name": "tags_not_sorted",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db56828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a000156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+   "accept": false,
+   "rule": "header_tag_order"
+  },
+  {
+   "why": "the rules of version 2 still hold",
+   "name": "trust_index_too_big",
+   "header": "0300004fd10000019af232b2001639e79981c5b372c83e1badcb217119d8d427f07888b63b8201818e947e5bde360000006465633a61636d653a666c6f775f313a6c3a30313962306334652d386630302d376162632d386465662d3031323334353637383961621100000061636d652f666c6f775f312f64656b2d310000000256828f3a8d05d35c70a38767d9ad488060513dacf5cfdf47dc7a66b09fc1104bed50ad6a56828f3af6644d93fdf39798d5d44f15ca714aab71c456730ee33929cf958c8070f877db02020156828f3ac4d74b1c86119b83143b93edf3966fe67473fb66d686a1f74fd8b817970e335e00",
+   "accept": false,
+   "rule": "header_trust_tag"
+  }
+ ],
+ "roles": [
+  {
+   "record": "no_gate",
+   "role": 1
+  },
+  {
+   "record": "kind_1",
+   "role": 1
+  },
+  {
+   "record": "kind_2",
+   "role": 1
+  },
+  {
+   "record": "kind_3",
+   "role": 2
+  },
+  {
+   "record": "kind_4",
+   "role": 2
+  },
+  {
+   "record": "kind_5",
+   "role": 2
+  },
+  {
+   "record": "kind_6",
+   "role": 1
+  },
+  {
+   "record": "kind_7",
+   "role": 1
+  },
+  {
+   "record": "session_expired",
+   "role": 2
+  },
+  {
+   "record": "session_cancelled",
+   "role": 2
+  },
+  {
+   "record": "undo_decided",
+   "role": 1
+  },
+  {
+   "record": "undo_noted",
+   "role": 2
+  },
+  {
+   "record": "adoption_decided",
+   "role": 1
+  },
+  {
+   "record": "adoption_noted",
+   "role": 2
+  },
+  {
+   "record": "retry_after_a_refusal_without_a_record",
+   "role": 1
+  },
+  {
+   "record": "retry_after_a_lost_answer",
+   "role": null
+  },
+  {
+   "record": "message",
+   "role": null
+  }
+ ]
+}

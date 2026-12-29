@@ -3,6 +3,7 @@ package com.zer07labs.seam
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import java.math.BigDecimal
 import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -43,7 +44,7 @@ enum class ContentState(val wire: String) {
  * does not know them, each once and rising; [hash] is the items hash that the v8 digest seals.
  */
 class SealedItems private constructor(val items: List<Item>, val criticalTypes: List<Long>, val hash: ByteArray) {
-    /** One item. [kind] is `held`, `reference`, `decision`, `must_refuse`, `customer_box` or `unknown`. */
+    /** One item. [kind] is `held`, `reference`, `decision`, `decided_amount`, `must_refuse`, `customer_box` or `unknown`. */
     sealed interface Item {
         val type: Int
         val kind: String
@@ -84,6 +85,29 @@ class SealedItems private constructor(val items: List<Item>, val criticalTypes: 
         override val kind: String get() = "decision"
     }
 
+    /**
+     * What the caller stated the amount of the decision to be. [action] says what the amount is of; it is not
+     * compared with the action of the record. [amount] is `null` for "no amount", which is not 0.
+     */
+    class DecidedAmount(val action: String, val amount: Amount?) : Item {
+        override val type: Int get() = DECIDED_AMOUNT
+        override val kind: String get() = "decided_amount"
+    }
+
+    /**
+     * [number] / 10^[decimals] of [unit]. A direction is part of the action, so [number] is never negative.
+     * As text it has all its decimals: `1250.00 EUR`.
+     */
+    data class Amount(val number: Long, val decimals: Int, val unit: String) {
+        /** Whether the unit is a currency (three capitals). */
+        val money: Boolean get() = CURRENCY_FORM.matches(unit)
+
+        override fun toString(): String = BigDecimal.valueOf(number, decimals).toPlainString() + " " + unit
+    }
+
+    /** The decided amount, `null` when the record states none. */
+    val decidedAmount: DecidedAmount? get() = items.firstNotNullOfOrNull { it as? DecidedAmount }
+
     /** An item whose type has no meaning here; its bytes are kept as they are. */
     class Other(override val type: Int, val value: ByteArray) : Item {
         override val kind: String
@@ -122,6 +146,7 @@ class SealedItems private constructor(val items: List<Item>, val criticalTypes: 
     companion object {
         const val REFERENCE = 1
         const val DECISION = 2
+        const val DECIDED_AMOUNT = 3
         const val HELD = 0x8001
 
         private const val MAX_BODY = 4096
@@ -129,10 +154,36 @@ class SealedItems private constructor(val items: List<Item>, val criticalTypes: 
         private val HASH_DOMAIN = "seam-items:v1".toByteArray(Charsets.US_ASCII)
         private val PROOF_DOMAIN = "seam.part.v1".toByteArray(Charsets.US_ASCII)
 
+        private val CURRENCY_FORM = Regex("[A-Z]{3}")
+        private val UNIT_FORM = Regex("[a-z][a-z0-9_]{0,31}")
+
+        // ISO 4217 list one, published 2026-09-17. The table only grows, and the decimals of a code never change.
+        private val CURRENCIES: Map<String, Int> = mapOf(
+            0 to "BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF",
+            2 to "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BMD BND BOB BOV BRL BSD " +
+                "BTN BWP BYN BZD CAD CDF CHE CHF CHW CNY COP COU CRC CUP CVE CZK DKK DOP " +
+                "DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GTQ GYD HKD HNL HTG HUF " +
+                "IDR ILS INR IRR JMD KES KGS KHR KPW KYD KZT LAK LBP LKR LRD LSL MAD MDL " +
+                "MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MXV MYR MZN NAD NGN NIO NOK NPR " +
+                "NZD PAB PEN PGK PHP PKR PLN QAR RON RSD RUB SAR SBD SCR SDG SEK SGD SHP " +
+                "SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TOP TRY TTD TWD TZS UAH USD " +
+                "USN UYU UZS VED VES WST XAD XCD XCG YER ZAR ZMW ZWG",
+            3 to "BHD IQD JOD KWD LYD OMR TND",
+            4 to "CLF UYW",
+        ).flatMap { (decimals, codes) -> codes.split(" ").map { it to decimals } }.toMap()
+
+        /** The decimals of a currency; `null` for a code that is not in this SDK's table. */
+        @JvmStatic
+        fun currencyDecimals(code: String): Int? = CURRENCIES[code]
+
         /** The items hash of a record without items. */
         internal val NONE_HASH: ByteArray = bodyHash(HASH_DOMAIN, ByteArray(0))
 
-        /** Decodes an items body strictly. Throws [CommitmentRefusal]; an unknown item is not a refusal here. */
+        /**
+         * Decodes an items body strictly. Throws [CommitmentRefusal]; an unknown item is not a refusal here.
+         * At most one item is a decided amount (`amount_twice`). `amount_currency_unknown` says nothing against
+         * the record: its currency may be younger than this SDK. Show it as "not verified", never as forged.
+         */
         @JvmStatic
         fun decode(body: ByteArray): SealedItems {
             if (body.size > MAX_BODY) throw CommitmentRefusal("items_too_long")
@@ -152,6 +203,13 @@ class SealedItems private constructor(val items: List<Item>, val criticalTypes: 
                 item
             }
             r.done("items_trailing")
+            val amounts = items.filterIsInstance<DecidedAmount>()
+            if (amounts.size > 1) throw CommitmentRefusal("amount_twice")
+            // Last, so that it is only said of a body without any other fault.
+            val amount = amounts.firstOrNull()?.amount
+            if (amount != null && amount.money && currencyDecimals(amount.unit) == null) {
+                throw CommitmentRefusal("amount_currency_unknown")
+            }
             val critical = items.map { it.type.toLong() }.filter { it >= 0x8000 }.distinct()
             return SealedItems(items, critical, bodyHash(HASH_DOMAIN, body))
         }
@@ -174,10 +232,28 @@ class SealedItems private constructor(val items: List<Item>, val criticalTypes: 
                     if (relation == 0) throw CommitmentRefusal("item_value")
                     Decision(relation, name(r), optionalHash(r))
                 }
+                DECIDED_AMOUNT -> DecidedAmount(name(r), optionalAmount(r))
                 else -> return Other(type, value)
             }
             r.done("item_value")
             return item
+        }
+
+        private fun optionalAmount(r: Reader): Amount? {
+            when (r.u8()) {
+                0 -> return null
+                1 -> Unit
+                else -> throw CommitmentRefusal("item_value")
+            }
+            val a = Amount(r.be64().toLong(), r.u8(), name(r))
+            // One form of each value. A currency that is not in the table is refused last, by decode.
+            val good = if (a.money) {
+                currencyDecimals(a.unit).let { it == null || it == a.decimals }
+            } else {
+                UNIT_FORM.matches(a.unit) && (a.decimals == 0 || a.number % 10 != 0L)
+            }
+            if (!good || a.number < 0 || a.decimals > 18) throw CommitmentRefusal("item_value")
+            return a
         }
 
         private fun name(r: Reader): String {
