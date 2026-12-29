@@ -231,8 +231,8 @@ export interface RunDecisionOptions extends UnaryCallOptions, GateRequestOptions
  * generated `pb.DecisionItem` or its plain form, e.g. `{ value: { case: "reference", value: { system: "crm", id: "42" } } }`.
  * The runtime checks the items, not this SDK.
  *
- * **The decided amount** is the item `{ case: "decidedAmount", value: { action: "refund", number: 125000n, decimals: 2,
- * unit: "EUR" } }` (1250.00 EUR). Leave `number`, `decimals` and `unit` out together for "no amount", which is not 0. A
+ * **The decided amount** is the item `{ value: { case: "decidedAmount", value: { action: "refund", number: 125000n,
+ * decimals: 2, unit: "EUR" } } }` (1250.00 EUR). Leave `number`, `decimals` and `unit` out together for "no amount", which is not 0. A
  * runtime that does not take an amount yet refuses the whole request with `INVALID_ARGUMENT`
  * `decided_amount_not_served`; nothing is decided then. */
 export type DecisionItemInit = MessageInitShape<typeof DecisionItemSchema>;
