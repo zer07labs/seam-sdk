@@ -596,7 +596,7 @@ Pinned by the hub-vendored vectors in `../conformance/v7/` (`tests/record_v7_vec
 `tests/stage_b_vectors.rs`, not shipped in the crate package) and by unit tests in `src/record_v7.rs` and
 `src/stage_b.rs`, which ship.
 
-### 5. One sealed record — `commitment <FILE> --issuer <AID> [--decision <DEC>] [--namespace <NS>] [--json]` (0.19.0)
+### 5. One sealed record — `commitment <FILE> --issuer <AID> [--decision <DEC>] [--namespace <NS>] [--stamp <FILE>] [--json]` (0.19.0)
 
 One record, from the issuer AID alone. `<FILE>` is either seamd's REST proof
 (`GET /v1/decisions/{id}/proof`, snake_case fields) or `{"record_export":{...}}`, the single-record export
@@ -615,7 +615,23 @@ re-checked, and option selection checked when there is one.
   (`person::check_person_route`) uses the runtime's rule names and order. `--namespace` also requires the
   record's namespace, and a mismatch is `person_decision_content_mismatch`. A `person_decision` record's
   `issuer` must be the pinned AID's exact spelling, as the runtime compares it (votes compare the key).
-- **`--json`** prints `verified`, `input` (`proof`|`record_export`), `route` (`person_decided` or `null`),
+- **A person's decision while the model was out (seal kind 7, `person_decided_in_outage`).** The Gate body is v4
+  (`0x04`, under digest v8 only). The person's entry is checked in the same way, over the body's own case digest.
+  The record proves that this person chose this action for this case. That the model was out is the server's
+  statement, shown under `outage`, and nothing here proves it. An export's header must name the event and the
+  waiting case (`outage_without_tag`, `outage_role`, `outage_without_case`); a proof has no header, and the
+  output says "case and event: not available".
+- **The decided amount** (`decided_amount`) is printed as the caller stated it. A currency that this build does not
+  know is `amount_currency_unknown`, "not verified", exit 4: a newer build may read it.
+- **What no signature of the record covers** is marked so: the event tag and the waiting case of an export's header
+  (`event`, `waiting_case_id`), and the option that served the case (`allocation`, `"signed":false`). An event tag
+  and a unit tag can be checked only by the holder of the customer's key (`"tag_checked":false`).
+- **`--stamp <FILE>`** (also for `bundle`) takes the exact bytes of a rights stamp and says in `stamp` whether the
+  decision names them: `sealed_here`, `not_in_record`, `not_shown`, `none`, or `look_elsewhere` for a decision
+  without a selection, whose contexts only the seal event covers. The stamp itself is not checked, and no answer
+  changes whether the record is verified. A file that is no stamp is `not_a_stamp`, exit 1.
+- **`--json`** prints `verified`, `input` (`proof`|`record_export`), `route` (`person_decided`,
+  `person_decided_in_outage` or `null`),
   `gate_v2` (`bound_not_inspected`: the Gate body is bound by the digest, and only its seal kind and unit
   reference are read), `decision_id`, `sealed_at_ms` and the counts. A failure prints
   `{"verified":false,"error":"<rule>: ..."}` and exits 2.
