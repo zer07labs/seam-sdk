@@ -22,7 +22,7 @@ than trusting a summary here.
   this build does not know is exit 4, "not verified", never a failure.
 - **A person who decided while the model was out** (route `person_decided_in_outage`): the person's decision is rebuilt and
   its signature checked. That the model was out is shown as the server's statement (`outage`), because nobody else can prove it.
-- **The event, the waiting case and the option** of an exported record (`event`, `waiting_case_id`, `allocation`). No
+- **The event, the waiting case and the option** of an exported record (`event`, `waiting_case`, `allocation`). No
   signature of the record covers them, and the output says so. An event tag can be checked only with the customer's key.
 - **`--stamp <FILE>`** for `commitment` and `bundle`: whether the decision names exactly these bytes among its `contexts`.
 - For library users this is a breaking change: `GateSealBody`, `SealKind`, `PersonRoute`, `ProofError`, `BundleError`,

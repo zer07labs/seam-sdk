@@ -16,18 +16,20 @@ const GATE = load("gate-v4/vectors.json");
 const PROOFS = load("v8/proof_cases.json");
 
 const bin = (h: string): Uint8Array => new Uint8Array(Buffer.from(h, "hex"));
+/** The same bytes as a caller may have them: a Node Buffer that starts in the middle of a larger one. */
+const inBuffer = (h: string): Uint8Array => Buffer.concat([Buffer.alloc(9, 0xa5), Buffer.from(h, "hex")]).subarray(9);
 const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
 /** A result as the examples write it: bytes as hex. `big` is how they write a 64-bit number. */
 const plain = (v: unknown, big: (n: bigint) => unknown): unknown =>
   JSON.parse(JSON.stringify(v, (_k, x) => (x instanceof Uint8Array ? hex(x) : typeof x === "bigint" ? big(x) : x)));
 
-function replay(section: string, cases: Row[], count: number, big: (n: bigint) => unknown, run: (c: Row) => unknown): void {
-  test(`${section}: ${count} cases`, () => {
+function replay(section: string, cases: Row[], count: number, big: (n: bigint) => unknown, run: (c: Row, bin: (h: string) => Uint8Array) => unknown): void {
+  for (const [form, bytes] of [["", bin], [", in a Buffer", inBuffer]] as const) test(`${section}: ${count} cases${form}`, () => {
     assert.equal(cases.length, count);
     for (const c of cases) {
       let got: unknown;
       try {
-        got = { result: plain(run(c), big) };
+        got = { result: plain(run(c, bytes), big) };
       } catch (e) {
         if (!(e instanceof seam.CommitmentRefusedError)) throw e;
         got = { rule: e.rule };
@@ -38,7 +40,7 @@ function replay(section: string, cases: Row[], count: number, big: (n: bigint) =
   });
 }
 
-replay("amount items", AMOUNT.items, 65, String, (c) => seam.decodeItemsBody(bin(c.body)));
+replay("amount items", AMOUNT.items, 65, String, (c, bin) => seam.decodeItemsBody(bin(c.body)));
 
 test("the currency table is the examples'", () => {
   assert.equal(Object.keys(AMOUNT.currencies).length, 165);
@@ -46,7 +48,7 @@ test("the currency table is the examples'", () => {
   assert.equal(seam.currencyDecimals("XTS"), null);
 });
 
-replay("Gate body v4", GATE.bodies, 51, Number, (c) => {
+replay("Gate body v4", GATE.bodies, 51, Number, (c, bin) => {
   const { status: _, ...body } = seam.decodeGateBodyV4(bin(c.body));
   return { seal_kind: 7, ...body, gate_digest: seam.gateSealDigest(bin(c.body)) };
 });
@@ -72,7 +74,7 @@ test("the name of a document: 5 cases", () => {
   for (const c of STAMP.context_hash) assert.equal(seam.contextName(bin(c.content)), c.ctx_ref, c.name);
 });
 
-replay("stamp state", STAMP.stamp_state, 21, Number, (c) =>
+replay("stamp state", STAMP.stamp_state, 21, Number, (c, bin) =>
   seam.stampState(c.contexts, c.envelope === null ? null : bin(c.envelope)),
 );
 

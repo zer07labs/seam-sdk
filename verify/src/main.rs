@@ -1112,7 +1112,7 @@ fn cmd_commitment(
              \"voters_verified\":{},\"explanation_digest\":\"{}\",\"governing_doc_sha256\":{},\
              \"selection\":{},\"env\":{},\"decision_id\":{},\"sealed_at_ms\":{},\"gate_v2\":{},\
              \"route\":{},\"content_state\":{},\"requester_not_shown\":{},\"decided_amount\":{},\"outage\":{},\
-             \"event\":{},\"waiting_case_id\":{},\"allocation\":{},{},\"answer\":{}}}",
+             \"event\":{},\"waiting_case\":{},\"allocation\":{},{},\"answer\":{}}}",
             q(r.input.word()),
             q(&c.id),
             q(&c.committer),
@@ -1141,11 +1141,14 @@ fn cmd_commitment(
                 || "null".to_owned(),
                 |(role, tag)| {
                     serde_json::json!({"role": role.as_str(), "tag": tag.to_string(),
-                        "tag_checked": false})
+                        "tag_checked": false, "signed": false})
                     .to_string()
                 }
             ),
-            opt(r.waiting_case_id.as_ref().map(ToString::to_string).as_deref()),
+            r.waiting_case_id.as_ref().map_or_else(
+                || "null".to_owned(),
+                |id| serde_json::json!({"id": id.to_string(), "signed": false}).to_string()
+            ),
             allocation_json(r.allocation.as_ref()),
             stamp_json(r.contexts.as_deref(), stamp),
             r.answer,

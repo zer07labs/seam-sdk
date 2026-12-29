@@ -113,7 +113,8 @@ class Reader {
   }
   take(n: number): Uint8Array {
     if (n > this.left) refuse(this.#rule);
-    return this.#body.slice(this.#at, (this.#at += n));
+    // A copy with its own memory: `slice` of a Node Buffer is a view into the caller's.
+    return new Uint8Array(this.#body.subarray(this.#at, (this.#at += n)));
   }
   uint(bytes: 1 | 2 | 4): number {
     return this.take(bytes).reduce((n, b) => n * 256 + b, 0);
