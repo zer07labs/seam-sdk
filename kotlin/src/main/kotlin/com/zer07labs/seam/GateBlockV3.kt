@@ -147,7 +147,7 @@ object GateBlockV3 {
 
     /**
      * The answer facts a Gate seal body carries: its block is tag `0x02` with a compact answer that walks.
-     * `null` for an unavailable seal, a v4 body, any other tag, or an unreadable answer (seam-runtime `facts_of`).
+     * `null` for an unavailable seal, a v4 body, any other tag, or an unreadable answer.
      */
     fun answerFactsOf(gate: GateSealBody): GateAnswerFacts? =
         if (gate.v4 != null) null else try {
