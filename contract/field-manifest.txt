@@ -554,6 +554,7 @@ ReportOutcomeRequest/label
 ReportOutcomeRequest/label_class
 ReportOutcomeRequest/metrics
 ReportOutcomeRequest/observed_at_millis
+ReportOutcomeRequest/result
 ReportOutcomeRequest/reward
 ReportOutcomeRequest/source_event_id
 ReportOutcomeRequest/verified_by
@@ -753,6 +754,10 @@ LabelProvenance#LABEL_PROVENANCE_ACTION_CONDITIONAL
 LabelProvenance#LABEL_PROVENANCE_DECIDER_CHOICE
 LabelProvenance#LABEL_PROVENANCE_GROUND_TRUTH
 LabelProvenance#LABEL_PROVENANCE_UNSPECIFIED
+OutcomeResult#OUTCOME_RESULT_NOT_GIVEN
+OutcomeResult#OUTCOME_RESULT_RIGHT
+OutcomeResult#OUTCOME_RESULT_UNSPECIFIED
+OutcomeResult#OUTCOME_RESULT_WRONG
 Proof#PROOF_NONE
 Proof#PROOF_UNSPECIFIED
 RequesterKind#REQUESTER_KIND_HUMAN

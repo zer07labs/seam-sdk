@@ -1602,7 +1602,7 @@ class SeamClient:
     def report_outcome(
         self,
         decision_id: str,
-        correct: bool,
+        correct: Optional[bool],
         verified_by: Optional[str] = None,
         *,
         idempotency_key: str,
@@ -1628,6 +1628,11 @@ class SeamClient:
         identity (for example your review or ticket id), never from a fresh random value per attempt,
         which would turn every retry into a second report. It is stored durably and never erased, so keep
         personal data out of it.
+
+        ``correct`` is ``True`` (the decision was right), ``False`` (it was wrong) or ``None`` (nobody said). ``None``
+        needs a ``label``, ``label_class``, ``reward`` or ``metrics``, because without one the report says nothing. Send
+        ``None`` only while :meth:`server_wire_features` lists :data:`~seam_sdk.WIRE_FEATURE_OUTCOME_RESULT`: an
+        older runtime records it as wrong.
 
         ``reward``, ``metrics`` and ``observed_at`` (Branchpoint BP-2 / OI-R1) are optional and
         **gated by the runtime**: send them only while :meth:`server_wire_features` lists
@@ -1677,6 +1682,7 @@ class SeamClient:
         )
         _set_outcome_fields(req, reward, metrics, observed_at)
         _set_label_fields(req, label, label_class, source_event_id, decision_context)
+        _set_result(req, correct)
         if verified_by is not None:
             req.verified_by = verified_by
         # Refresh-once (#275): ReportOutcome is idempotent on its signed ``idempotency_key`` and exempt
@@ -2123,6 +2129,25 @@ def _set_outcome_fields(
         req.metrics.update(m)
     if t is not None:
         req.observed_at_millis = t
+
+
+def _set_result(req: "pb.ReportOutcomeRequest", correct: Optional[bool]) -> None:
+    """Say right, wrong or not given: ``correct=False`` alone is the same bytes as no answer. Called last,
+    because "not given" needs one of the other fields. Shared by the sync and async clients."""
+    if correct is not None:
+        req.result = pb.OUTCOME_RESULT_RIGHT if req.correct else pb.OUTCOME_RESULT_WRONG
+        return
+    if not (
+        req.HasField("label")
+        or req.HasField("label_class")
+        or req.HasField("reward")
+        or req.metrics
+    ):
+        raise ValueError(
+            "correct=None says nothing without a label, label_class, reward or metrics; "
+            "the runtime refuses it with INVALID_ARGUMENT"
+        )
+    req.result = pb.OUTCOME_RESULT_NOT_GIVEN
 
 
 def _set_label_fields(

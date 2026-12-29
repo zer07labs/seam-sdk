@@ -7,6 +7,7 @@
 // that needs the sealed record (`observedAt` within `[sealed_at, now + 300 s]`) stays server-side.
 
 import { Code, ConnectError } from "@connectrpc/connect";
+import { OutcomeResult } from "../gen/seam/api/v1/seam_pb.js";
 import { InvalidArgumentError, SeamRpcError, toSeamError } from "./errors.js";
 
 /** Enrolment accepts a `kind` (runtime 0.71.0+). seam-runtime `docs/specs/wire-features.md`. */
@@ -15,6 +16,8 @@ export const WIRE_FEATURE_ENROLL_KIND = "enroll.kind";
 export const WIRE_FEATURE_OUTCOME_REWARD_METRICS = "outcome.reward_metrics";
 /** `ReportOutcome` accepts `observedAt` (runtime BP-2c). */
 export const WIRE_FEATURE_OUTCOME_OBSERVED_AT = "outcome.observed_at";
+/** `ReportOutcome` tells "wrong" from "not given" (`correct: null`). */
+export const WIRE_FEATURE_OUTCOME_RESULT = "outcome.result";
 /**
  * This replica consumes the `cert_ref` feature flag (runtime 0.91.0): typed
  * `decision-cert:sha256:<hex>` evaluation refs, and `DecisionSealed.certificate`.
@@ -75,6 +78,18 @@ function observedAtMillis(t: unknown): bigint {
   }
   if (ms < 0n || ms > U64_MAX) refuse("observedAt must not be before the Unix epoch (ms must fit a u64)");
   return ms;
+}
+
+/** @internal Say right, wrong or not given: `correct: false` alone is the same bytes as no answer. */
+export function checkOutcomeResult(correct: boolean | null, f: OutcomeFieldsInit): { correct: boolean; result: OutcomeResult } {
+  if (correct === null) {
+    if (f.reward === undefined && f.metrics === undefined) {
+      refuse("correct: null says nothing without a reward or metrics; the runtime refuses it with INVALID_ARGUMENT");
+    }
+    return { correct: false, result: OutcomeResult.NOT_GIVEN };
+  }
+  if (typeof correct !== "boolean") refuse(`correct must be true, false or null, got ${typeof correct}`);
+  return { correct, result: correct ? OutcomeResult.RIGHT : OutcomeResult.WRONG };
 }
 
 /** Validate the BP-2 fields the way the runtime does, returning only the set ones. An empty `metrics`

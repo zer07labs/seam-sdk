@@ -14,6 +14,7 @@ import {
   SeamClient,
   WIRE_FEATURE_ENROLL_KIND,
   WIRE_FEATURE_OUTCOME_OBSERVED_AT,
+  WIRE_FEATURE_OUTCOME_RESULT,
   WIRE_FEATURE_OUTCOME_REWARD_METRICS,
 } from "../src/index.js";
 
@@ -22,6 +23,8 @@ const GOLDEN_PRE_BP2 = "0a086465633a743a733110011a02716122097265766965772d3737";
 // + reward=0.5 | metrics={"latency_ms": 12} | observed_at_millis=1700000000123 (python GOLDEN_FULL).
 const GOLDEN_FULL =
   GOLDEN_PRE_BP2 + "29000000000000e03f" + "32150a0a6c6174656e63795f6d73110000000000002840" + "38fbd095ffbc31";
+// The result (RIGHT) is the last field of every report.
+const RIGHT = "6001";
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 
@@ -68,14 +71,14 @@ const report = (c: SeamClient, extra: Record<string, unknown> = {}) =>
 test("omitting every new argument is byte-identical to the previous release", async () => {
   const { client, inputs } = clientRecording();
   assert.equal(await report(client), true);
-  assert.equal(wire(inputs[0]!), GOLDEN_PRE_BP2);
+  assert.equal(wire(inputs[0]!), GOLDEN_PRE_BP2 + RIGHT);
   for (const k of ["reward", "metrics", "observedAtMillis"]) assert.equal(k in inputs[0]!, false);
 });
 
 test("the fields ride on the wire, byte-identical to the Python SDK", async () => {
   const { client, inputs } = clientRecording();
   await report(client, { reward: 0.5, metrics: { latency_ms: 12 }, observedAt: 1_700_000_000_123 });
-  assert.equal(wire(inputs[0]!), GOLDEN_FULL);
+  assert.equal(wire(inputs[0]!), GOLDEN_FULL + RIGHT);
   // Every accepted observedAt form lands on the same u64.
   await report(client, { observedAt: 1_700_000_000_123n });
   await report(client, { observedAt: new Date(1_700_000_000_123) });
@@ -102,7 +105,7 @@ test("an empty metrics object is absent (the v1 digest)", async () => {
   const { client, inputs } = clientRecording();
   await report(client, { metrics: {} });
   assert.equal("metrics" in inputs[0]!, false);
-  assert.equal(wire(inputs[0]!), GOLDEN_PRE_BP2);
+  assert.equal(wire(inputs[0]!), GOLDEN_PRE_BP2 + RIGHT);
 });
 
 test("metric key bounds are the runtime's", async () => {
@@ -195,4 +198,23 @@ test("the feature names are the runtime's vocabulary", () => {
   assert.equal(WIRE_FEATURE_OUTCOME_OBSERVED_AT, "outcome.observed_at");
   assert.equal(WIRE_FEATURE_OUTCOME_REWARD_METRICS, "outcome.reward_metrics");
   assert.equal(OUTCOME_METRICS_MAX, 16);
+});
+
+test("right, wrong and not given are three answers", async () => {
+  const { client, inputs } = clientRecording();
+  const send = (correct: boolean | null, extra: object = {}) =>
+    client.reportOutcome("dec:t:s1", correct, { idempotencyKey: "k", ...extra });
+  await send(true);
+  await send(false);
+  await send(null, { reward: 0 });
+  await send(null, { metrics: { a: 1 } });
+  assert.deepEqual(
+    inputs.map((i) => [i.correct, i.result]),
+    [[true, 1], [false, 2], [false, 3], [false, 3]],
+  );
+  // Nobody said, and nothing else either: refused before the call. So is an answer that is none of the three.
+  for (const extra of [{}, { metrics: {} }]) await assert.rejects(send(null, extra), /says nothing/);
+  await assert.rejects(send(undefined as never, { reward: 1 }), InvalidArgumentError);
+  assert.equal(inputs.length, 4);
+  assert.equal(WIRE_FEATURE_OUTCOME_RESULT, "outcome.result");
 });

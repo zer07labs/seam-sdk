@@ -19,7 +19,8 @@ from seam_sdk import SeamClient
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 from seam_sdk.aio import SeamClient as AioSeamClient
 
-# Hand-derived (not produced by protobuf): 0a 08 "dec:t:s1" | 10 01 | 1a 02 "qa" | 22 09 "review-77".
+# Hand-derived (not produced by protobuf): 0a 08 "dec:t:s1" | 10 01 | 1a 02 "qa" | 22 09 "review-77"; the result
+# (60 01, RIGHT) is the last field of every report.
 # A call omitting every BP-2 argument must keep producing exactly these bytes (AC4).
 GOLDEN_PRE_BP2 = "0a086465633a743a733110011a02716122097265766965772d3737"
 # The same request plus reward=0.5 (29 | f64le), metrics={"latency_ms": 12.0} (32 15 | entry) and
@@ -30,6 +31,7 @@ GOLDEN_FULL = (
     + "32150a0a6c6174656e63795f6d73110000000000002840"
     + "38fbd095ffbc31"
 )
+RIGHT = "6001"
 
 
 class _Coord:
@@ -73,7 +75,7 @@ def test_omitting_every_new_argument_is_byte_identical_to_the_previous_release(
 ) -> None:
     seen: list = []
     assert _report(_clients(seen)[which]) is True
-    assert seen[0].SerializeToString().hex() == GOLDEN_PRE_BP2
+    assert seen[0].SerializeToString().hex() == GOLDEN_PRE_BP2 + RIGHT
 
 
 @BOTH
@@ -86,7 +88,7 @@ def test_the_fields_ride_on_the_wire(which: int) -> None:
         observed_at=1_700_000_000_123,
     )
     (req,) = seen
-    assert req.SerializeToString(deterministic=True).hex() == GOLDEN_FULL
+    assert req.SerializeToString(deterministic=True).hex() == GOLDEN_FULL + RIGHT
     assert req.HasField("reward") and req.reward == 0.5
     assert dict(req.metrics) == {"latency_ms": 12.0}
     assert req.HasField("observed_at_millis")
@@ -112,7 +114,7 @@ def test_empty_metrics_is_absent(which: int) -> None:
     """`metrics={}` is the v1 digest on the runtime: it must be the pre-BP-2 bytes, not an empty map."""
     seen: list = []
     _report(_clients(seen)[which], metrics={})
-    assert seen[0].SerializeToString().hex() == GOLDEN_PRE_BP2
+    assert seen[0].SerializeToString().hex() == GOLDEN_PRE_BP2 + RIGHT
 
 
 @BOTH
@@ -261,3 +263,36 @@ def test_the_feature_names_are_the_runtimes_vocabulary() -> None:
     assert seam_sdk.WIRE_FEATURE_OUTCOME_OBSERVED_AT == "outcome.observed_at"
     assert seam_sdk.WIRE_FEATURE_OUTCOME_REWARD_METRICS == "outcome.reward_metrics"
     assert seam_sdk.OUTCOME_METRICS_MAX == 16
+
+
+@pytest.mark.parametrize("i", [0, 1])
+def test_right_wrong_and_not_given_are_three_answers(i):
+    seen: list = []
+    c = _clients(seen)[i]
+    _run(c.report_outcome("dec:t:s1", True, idempotency_key="k-1"))
+    _run(c.report_outcome("dec:t:s1", False, idempotency_key="k-2"))
+    _run(c.report_outcome("dec:t:s1", None, idempotency_key="k-3", reward=0.0))
+    _run(c.report_outcome("dec:t:s1", None, idempotency_key="k-4", metrics={"a": 1.0}))
+    _run(
+        c.report_outcome(
+            "dec:t:s1",
+            None,
+            idempotency_key="k-5",
+            label="x",
+            label_class="LABEL_CLASS_SETTLED",
+        )
+    )
+    _run(
+        c.report_outcome(
+            "dec:t:s1", None, idempotency_key="k-6", label_class="LABEL_CLASS_EXECUTION"
+        )
+    )
+    assert [(r.correct, r.result) for r in seen] == [(True, 1), (False, 2)] + [
+        (False, 3)
+    ] * 4
+    # Nobody said, and nothing else either: refused before the call.
+    for extra in ({}, {"metrics": {}}, {"source_event_id": "e-1"}):
+        with pytest.raises(ValueError, match="says nothing"):
+            _run(c.report_outcome("dec:t:s1", None, idempotency_key="k-7", **extra))
+    assert len(seen) == 6
+    assert seam_sdk.WIRE_FEATURE_OUTCOME_RESULT == "outcome.result"

@@ -16,6 +16,16 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — an outcome says right, wrong or not given
+
+- **`report_outcome` / `reportOutcome`** take `None` / `null` as `correct`: nobody said. It needs a `reward`, `metrics` or, in
+  Python, a label or `label_class`. Send it only while the runtime lists `outcome.result` (`WIRE_FEATURE_OUTCOME_RESULT`):
+  an older runtime records it as wrong. `True` and `False` mean the same as before, also with an older runtime.
+- **Update the SDK before the runtime if you report wrong outcomes.** An older SDK sends only `correct = false`, and the
+  runtime that lists `outcome.result` cannot tell that from no answer: it refuses the report, or counts it as not given.
+- **Go, Java, Kotlin and callers of the generated types** set `result` themselves: `false` alone no longer means wrong.
+- In TypeScript a `correct` that is not `true`, `false` or `null` is refused before the call.
+
 ### `seam-verify` 0.21.0 — it reads what a decision can newly record
 
 - **The decided amount** (`decided_amount` in `--json`): the action and the amount as the caller stated them. A currency

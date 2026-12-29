@@ -28,6 +28,8 @@ WIRE_FEATURE_OUTCOME_REWARD_METRICS = "outcome.reward_metrics"
 """``ReportOutcome`` accepts ``reward`` and ``metrics`` (runtime BP-2c)."""
 WIRE_FEATURE_OUTCOME_OBSERVED_AT = "outcome.observed_at"
 """``ReportOutcome`` accepts ``observed_at`` (runtime BP-2c)."""
+WIRE_FEATURE_OUTCOME_RESULT = "outcome.result"
+"""``ReportOutcome`` tells "wrong" from "not given" (``correct=None``)."""
 WIRE_FEATURE_CERT_REF = "feature_flag.cert_ref"
 """This replica consumes the ``cert_ref`` feature flag (runtime 0.91.0): typed
 ``decision-cert:sha256:<hex>`` evaluation refs, and ``DecisionSealed.certificate``."""
