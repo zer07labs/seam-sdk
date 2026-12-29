@@ -342,6 +342,7 @@ fn verify_export(
         selection,
         content_state: state,
         requester_not_shown: false,
+        decided_amount: decided_amount(&rec),
         answer: state.answer(true),
         commitment: rec.commitment,
     })
