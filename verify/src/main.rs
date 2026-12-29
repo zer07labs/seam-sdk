@@ -51,8 +51,8 @@ fn usage() -> ! {
              seam-verify chain <FILE> [--issuer <AID>] [--from-anchor <FILE>]\n                             \
              [--expect-anchor <FILE>] [--allow-uncovered] [--json]\n    \
              seam-verify erasure-cert <FILE> --issuer <AID> [--json]\n    \
-             seam-verify bundle <DIR> --issuer <AID> [--json]\n    \
-             seam-verify commitment <FILE> --issuer <AID> [--decision <ID>] [--namespace <NS>] [--json]\n\
+             seam-verify bundle <DIR> --issuer <AID> [--stamp <FILE>] [--json]\n    \
+             seam-verify commitment <FILE> --issuer <AID> [--decision <ID>] [--namespace <NS>] [--stamp <FILE>] [--json]\n\
          \n\
          chain <FILE>\n    \
              Verify the seam-event.v1 hash chain from the stream ALONE. One event per line: the JSON\n    \
@@ -156,7 +156,9 @@ fn usage() -> ! {
                        (seal_person_decided_unchecked without one). An export's header names its\n                      \
                        decision; a different ID is refused.\n    \
              --namespace <NS>  The namespace a person's decision must name (else\n                      \
-                       person_decision_content_mismatch).\n\
+                       person_decision_content_mismatch).\n    \
+             --stamp <FILE>  (also for `bundle`) The exact bytes of a rights stamp: says whether the decision\n                      \
+                       names them among its contexts. The stamp itself is not checked.\n\
          \n\
          EXIT CODES:\n    \
              0  verified and complete     1  usage/IO error     2  VERIFICATION FAILED\n    \
@@ -250,6 +252,29 @@ fn amount_json(d: Option<&seam_verify::record_v8::DecidedAmount>) -> String {
             serde_json::json!({"action": d.action, "amount": amount}).to_string()
         },
     )
+}
+
+/// The contexts and the answer about a shown stamp, for `--json`.
+fn stamp_json(names: Option<&[String]>, state: seam_verify::stamp::StampState) -> String {
+    format!(
+        "\"contexts\":{},\"stamp\":{}",
+        serde_json::json!(names),
+        q(state.as_str())
+    )
+}
+
+fn print_stamp(label: &str, state: seam_verify::stamp::StampState) {
+    use seam_verify::stamp::StampState as S;
+    let what = match state {
+        S::LookElsewhere => "not listed in this form; the seal event of the chain covers them",
+        S::SealedHere => {
+            "the decision names exactly the shown stamp; whether it gives the right is not checked"
+        }
+        S::NotInRecord => "the shown stamp is not one of them",
+        S::NotShown => "sealed by name; show a stamp with --stamp to compare",
+        S::None => "none, so no stamp",
+    };
+    println!("{label}{what} ({})", state.as_str());
 }
 
 /// What the server states of an outage in which a person decided, for `--json`.
@@ -908,7 +933,13 @@ fn cmd_cert(path: &str, issuer: &str, json: bool) -> ExitCode {
     }
 }
 
-fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
+/// The bytes of `--stamp`, for the commands that take it.
+fn read_stamp(path: Option<&str>) -> Result<Option<Vec<u8>>, String> {
+    path.map(|p| std::fs::read(p).map_err(|e| format!("{p}: {e}")))
+        .transpose()
+}
+
+fn cmd_bundle(dir: &str, issuer: &str, shown: Option<&[u8]>, json: bool) -> ExitCode {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -926,6 +957,10 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
             unknown_currency(&e.to_string(), json)
         }
         Ok(r) => {
+            let stamp = match seam_verify::stamp::stamp_state(r.contexts.as_deref(), shown) {
+                Ok(s) => s,
+                Err(e) => return io_error(&format!("--stamp: {e}"), json),
+            };
             if json {
                 let checks: Vec<&str> = r.checks.iter().map(String::as_str).collect();
                 let withheld: Vec<String> = r
@@ -937,7 +972,7 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     "{{\"verified\":{},\"format\":{},\"decision_id\":{},\"tenant\":{},\
                      \"events\":{},\"links\":{},\"attestations\":{},\"covering_attestations\":{},\
                      \"base_len\":{},\"head\":\"{}\",\"tct\":{},\"voters_verified\":{},\"selection\":{},\
-                     \"content_state\":{},\"requester_not_shown\":{},\"decided_amount\":{},\"outage\":{},\"answer\":{},\"checks\":{},\
+                     \"content_state\":{},\"requester_not_shown\":{},\"decided_amount\":{},\"outage\":{},{},\"answer\":{},\"checks\":{},\
                      \"withheld\":[{}]}}",
                     // v8 SPEC §10: "erased" is not "verified"; as a boolean it is false.
                     r.content_state != Some(seam_verify::record_v8::ContentState::Erased),
@@ -971,6 +1006,7 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     r.requester_not_shown,
                     amount_json(r.decided_amount.as_ref()),
                     outage_json(r.outage.as_ref()),
+                    stamp_json(r.contexts.as_deref(), stamp),
                     r.answer,
                     q_arr(&checks),
                     withheld.join(","),
@@ -1006,6 +1042,9 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                 }
                 print_amount("  amount    : ", r.decided_amount.as_ref());
                 print_outage("  outage    : ", r.outage.as_ref());
+                if r.voters_verified.is_some() {
+                    print_stamp("  contexts  : ", stamp);
+                }
                 for c in &r.checks {
                     println!("  - {c}");
                 }
@@ -1041,6 +1080,7 @@ fn cmd_commitment(
     issuer: &str,
     decision: Option<&str>,
     namespace: Option<&str>,
+    shown: Option<&[u8]>,
     json: bool,
 ) -> ExitCode {
     use seam_verify::proof::{verify_commitment_document, ProofError};
@@ -1059,6 +1099,10 @@ fn cmd_commitment(
         Err(ProofError::UnknownItem(m)) => return unknown_item(&m, json),
         Err(ProofError::UnknownCurrency(m)) => return unknown_currency(&m, json),
     };
+    let stamp = match seam_verify::stamp::stamp_state(r.contexts.as_deref(), shown) {
+        Ok(s) => s,
+        Err(e) => return io_error(&format!("--stamp: {e}"), json),
+    };
     let c = &r.commitment;
     let outage = r.gate_v2.as_ref().and_then(|g| g.v4());
     let opt = |s: Option<&str>| s.map_or_else(|| "null".to_owned(), q);
@@ -1068,7 +1112,7 @@ fn cmd_commitment(
              \"voters_verified\":{},\"explanation_digest\":\"{}\",\"governing_doc_sha256\":{},\
              \"selection\":{},\"env\":{},\"decision_id\":{},\"sealed_at_ms\":{},\"gate_v2\":{},\
              \"route\":{},\"content_state\":{},\"requester_not_shown\":{},\"decided_amount\":{},\"outage\":{},\
-             \"event\":{},\"waiting_case_id\":{},\"allocation\":{},\"answer\":{}}}",
+             \"event\":{},\"waiting_case_id\":{},\"allocation\":{},{},\"answer\":{}}}",
             q(r.input.word()),
             q(&c.id),
             q(&c.committer),
@@ -1103,6 +1147,7 @@ fn cmd_commitment(
             ),
             opt(r.waiting_case_id.as_ref().map(ToString::to_string).as_deref()),
             allocation_json(r.allocation.as_ref()),
+            stamp_json(r.contexts.as_deref(), stamp),
             r.answer,
         );
     } else {
@@ -1153,6 +1198,7 @@ fn cmd_commitment(
         }
         print_content("  content     : ", r.content_state, r.requester_not_shown);
         print_amount("  amount      : ", r.decided_amount.as_ref());
+        print_stamp("  contexts    : ", stamp);
         println!("  explanation : {} entr(y/ies)", c.explanation.len());
         println!(
             "  voters      : {} record(s) verified (one key, one voter; distinct keys, not distinct \
@@ -1195,6 +1241,8 @@ fn main() -> ExitCode {
     // `commitment` only: the decision the record is bound to, and the namespace a person's decision names.
     let mut decision: Option<String> = None;
     let mut namespace: Option<String> = None;
+    // `commitment` and `bundle`: a rights stamp to compare with the contexts the decision names.
+    let mut stamp: Option<String> = None;
 
     let mut it = argv[1..].iter();
     while let Some(a) = it.next() {
@@ -1239,11 +1287,11 @@ fn main() -> ExitCode {
                     usage();
                 }
             },
-            "--decision" | "--namespace" => {
-                let slot = if a == "--decision" {
-                    &mut decision
-                } else {
-                    &mut namespace
+            "--decision" | "--namespace" | "--stamp" => {
+                let slot = match a.as_str() {
+                    "--decision" => &mut decision,
+                    "--namespace" => &mut namespace,
+                    _ => &mut stamp,
                 };
                 match it.next() {
                     Some(v) if slot.is_none() => *slot = Some(v.clone()),
@@ -1277,6 +1325,14 @@ fn main() -> ExitCode {
         }
     }
 
+    if !matches!(cmd, "commitment" | "bundle") && stamp.is_some() {
+        eprintln!("seam-verify: --stamp is a flag of commitment and bundle");
+        usage();
+    }
+    let stamp = match read_stamp(stamp.as_deref()) {
+        Ok(s) => s,
+        Err(e) => return io_error(&e, json),
+    };
     if cmd != "commitment" && (decision.is_some() || namespace.is_some()) {
         eprintln!("seam-verify: --decision / --namespace are commitment-only flags");
         usage();
@@ -1373,7 +1429,7 @@ fn main() -> ExitCode {
                 eprintln!("seam-verify: bundle requires a DIR and exactly one --issuer <AID>");
                 usage();
             };
-            cmd_bundle(&p, i, json)
+            cmd_bundle(&p, i, stamp.as_deref(), json)
         }
         "commitment" => {
             if from_anchor.is_some() || expect_anchor.is_some() || allow_uncovered {
@@ -1386,7 +1442,14 @@ fn main() -> ExitCode {
                 eprintln!("seam-verify: commitment requires a FILE and exactly one --issuer <AID>");
                 usage();
             };
-            cmd_commitment(&p, i, decision.as_deref(), namespace.as_deref(), json)
+            cmd_commitment(
+                &p,
+                i,
+                decision.as_deref(),
+                namespace.as_deref(),
+                stamp.as_deref(),
+                json,
+            )
         }
         o => {
             eprintln!("seam-verify: unknown command '{o}'");

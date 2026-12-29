@@ -36,6 +36,7 @@ use seam_verify::record_v8::{
     json_items_and_requester, parse_secrets, requester_hash, ContentState, DigestV8, Item,
     ItemValue, Items, JsonBytes, PartOutcome, ReadAs, Requester, SealedDigest,
 };
+use seam_verify::stamp::{context_digest, context_name, stamp_state};
 use serde_json::{json, Value};
 
 const NOW: u64 = 1_790_000_000;
@@ -1091,6 +1092,58 @@ fn gate_v4_records_cases() {
             "seal_kind": gate.seal_kind().map(|k| k.byte()), "action": rec.commitment.action,
             "participant": person.map(|e| &e.participant),
             "case_digest": gate.v4().map(|g| hex(&g.case_digest))}),
+        )
+    });
+}
+
+const STAMPS: &str = "v8/stamp-vectors.json";
+
+#[test]
+fn context_names_and_their_digest() {
+    let names = of(STAMPS, "context_hash");
+    assert_eq!(names.len(), 5);
+    for c in &names {
+        assert_eq!(context_name(&bytes(c, "content")), text(c, "ctx_ref"));
+    }
+    let digests = of(STAMPS, "context_digest");
+    assert_eq!(digests.len(), 7);
+    for c in &digests {
+        let contexts: Vec<_> = c["contexts"].as_array().unwrap().iter().collect();
+        let contexts: Vec<_> = contexts
+            .iter()
+            .map(|x| {
+                (
+                    text(x, "ctx_ref"),
+                    text(x, "fidelity"),
+                    text(x, "classification"),
+                )
+            })
+            .collect();
+        assert_eq!(hex(&context_digest(&contexts)), text(c, "context_digest"));
+    }
+}
+
+#[test]
+fn stamp_state_cases() {
+    replay(&of(STAMPS, "stamp_state"), 21, 15, &[], |c| {
+        let names: Option<Vec<String>> = serde_json::from_value(c["contexts"].clone()).unwrap();
+        let state = stamp_state(names.as_deref(), opt_bytes(c, "envelope").as_deref())?;
+        Ok(json!(state.as_str()))
+    });
+}
+
+#[test]
+fn stamp_records_cases() {
+    let names = &[
+        ("digest_mismatch", "commitment_digest_mismatch"),
+        ("record_trailer_body", "record_v7_trailer_body"),
+    ];
+    replay(&of(STAMPS, "stamp_records"), 8, 6, names, |c| {
+        let (_, digest, rec) = read_record(c)?;
+        let contexts = rec.selection.as_ref().map(|s| s.context_names());
+        let stamp = stamp_state(contexts.as_deref(), opt_bytes(c, "envelope").as_deref())?;
+        Ok(
+            json!({"commitment_digest": hex(&digest), "contexts": contexts, "stamp": stamp.as_str()}),
         )
     });
 }

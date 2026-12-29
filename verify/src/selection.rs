@@ -61,6 +61,13 @@ pub struct SelectionBlock {
     pub winner_proposal_id: String,
 }
 
+impl SelectionBlock {
+    /// The names of the sealed contexts, in sealed order.
+    pub fn context_names(&self) -> Vec<String> {
+        self.context.iter().map(|c| c.ctx_ref.clone()).collect()
+    }
+}
+
 fn put_f(b: &mut Vec<u8>, x: &[u8]) {
     b.extend_from_slice(&(x.len() as u64).to_be_bytes());
     b.extend_from_slice(x);

@@ -114,6 +114,9 @@ pub struct ProofReport {
     /// The action that was decided and its amount, as the caller stated them; `None` when the record states
     /// none, or this form does not show it.
     pub decided_amount: Option<DecidedAmount>,
+    /// The names of the contexts, in the order of the selection that seals them; `None` when the decision has
+    /// no selection: then only the seal event covers them ([`crate::stamp`]).
+    pub contexts: Option<Vec<String>>,
     /// Which option served the case, as the server recorded it; no signature covers it. Only an export has it.
     pub allocation: Option<AllocationV2>,
     /// The event and the waiting case of an export's clear header. No signature of the record covers them,
@@ -352,6 +355,7 @@ fn verify_export(
         content_state: state,
         requester_not_shown: false,
         decided_amount: decided_amount(&rec),
+        contexts: rec.selection.as_ref().map(SelectionBlock::context_names),
         allocation: rec.allocation.clone(),
         event: v.event,
         waiting_case_id: v.waiting_case_id,
@@ -963,6 +967,7 @@ fn verify_public_form(
     };
     let rec = RecordV7::of_projection(commitment, gate_v2, gate_governing_run).with_shown(shown);
     let gate = rec.gate_v2.as_ref().map(|(g, _)| g);
+    let contexts = selection.as_ref().map(SelectionBlock::context_names);
     let (statement, bound, sealed_at_ms, checked) = match *seal {
         Seal::Pinned {
             pinned,
@@ -1015,6 +1020,7 @@ fn verify_public_form(
         content_state,
         requester_not_shown,
         decided_amount: decided_amount(&rec),
+        contexts,
         allocation: None,
         event: None,
         waiting_case_id: None,

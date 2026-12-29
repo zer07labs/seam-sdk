@@ -133,6 +133,7 @@ pub mod record_v7;
 pub mod record_v8;
 pub mod selection;
 pub mod stage_b;
+pub mod stamp;
 pub mod verify;
 pub mod voter;
 pub mod wire;

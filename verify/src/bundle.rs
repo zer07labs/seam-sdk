@@ -121,6 +121,9 @@ pub struct BundleReport {
     /// The action that was decided and its amount, as the caller stated them; `None` when there is none, or
     /// this bundle does not show it.
     pub decided_amount: Option<DecidedAmount>,
+    /// The names of the contexts, in the order of the selection that seals them; `None` when the decision has
+    /// no selection: then only the seal event covers them ([`crate::stamp`]).
+    pub contexts: Option<Vec<String>>,
     /// What the server states of an outage in which a person decided without the model (seal kind 7).
     pub outage: Option<crate::gate_v4::GateBodyV4>,
     /// The Commitment verified and its content is complete: the one value to act on.
@@ -1124,6 +1127,7 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
     let mut content = None;
     let mut decided_amount = None;
     let mut outage = None;
+    let mut contexts = None;
     if has("commitment.json") {
         let raw = parse_json(
             &read_member(dir, "commitment.json", 4)?,
@@ -1265,6 +1269,7 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
         // Option selection (selection-rule.v1 §5 steps 6-9), after the TCT bound field 9 and every
         // voter record re-verified. No block: "not a selection decision", never reported as passed.
         if let Some((block, _)) = block {
+            contexts = Some(block.context_names());
             let v = selection::verify_selection(&block, &c.explanation, &c.action)
                 .map_err(|e| failed(4, format!("commitment.json: option selection: {e}")))?;
             checks.push(format!(
@@ -1391,6 +1396,7 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
         requester_not_shown: content.is_some_and(|(_, hidden)| hidden),
         decided_amount,
         outage,
+        contexts,
         // Every refusal has returned by now, so a Commitment that is here is verified.
         answer: content.is_some_and(|(state, _)| state.answer(true)),
         checks,
