@@ -953,7 +953,9 @@ QUOTED = [
         # e34dd8a, untagged; an outcome report carries its label, class and source event).
         # Then 0.242.3,<0.243 -> 0.242.4,<0.243 on 2026-12-23 by seam-adapters#346 (f4ce327, untagged; 0.242.4
         # is the first SDK that verifies record format v8).
-        "seam-sdk>=0.242.4,<0.243",
+        # Then 0.242.4,<0.243 -> 0.243.0,<0.244 on 2026-12-29 by seam-adapters#357 (9bb9eba, untagged; an outcome
+        # reported right after its decision is tried again, and one key counts as one voter).
+        "seam-sdk>=0.243.0,<0.244",
     ),
     (
         "COMPATIBILITY.md",
