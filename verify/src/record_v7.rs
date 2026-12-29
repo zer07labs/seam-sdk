@@ -34,6 +34,7 @@ use crate::person::{check_person_route, PersonRoute, PersonRouteError, PERSON_DE
 use crate::stage_b::DecisionIdV2;
 use crate::voter::{verify_commitment_voters_with_person, VoterError};
 
+use crate::allocation::{decode_allocation_v2, AllocationV2, ALLOCATION_V2};
 use crate::commitment::{
     check_seals_record, commitment_digest_under, decode_commitment_trailers, decode_governing_body,
     explanation_digest, select_from_ext, sole_seam_statement, tct_jti,
@@ -44,6 +45,7 @@ use crate::commitment::{
 use crate::gate::{GateBlock, GATE_BODY_V1, GATE_BODY_V2, GATE_TRAILER};
 use crate::gate_answer::{check_record_seal_kind, facts_of, SealKindError};
 use crate::gate_v3::{GateSealBody, SealKind, GATE_BODY_V3};
+use crate::gate_v4::GATE_BODY_V4;
 use crate::record_v8::{
     check_secret_positions, commitment_digest_v8, parse_secrets, Bound, ContentState, DigestV8,
     Items, Requester, SealedDigest, Secret, Shown, ITEMS_TRAILER, RECORD_BYTES_MAX,
@@ -199,6 +201,8 @@ pub struct RecordV7 {
     pub requester: Option<Requester>,
     /// What digest v8 binds of the three above. A public form that does not show them still says it.
     pub(crate) bound: Bound,
+    /// An allocation body v2 (`0x02`): recorded beside the decision, bound by no digest. `None` for a v1 one.
+    pub allocation: Option<AllocationV2>,
     /// Every trailer in its v6 byte form, in order (`marker ‖ …`, the `0x05`/`0x06` bodies `u32le`
     /// framed): the trailer run the v6 record carried.
     pub v6_trailers: Vec<u8>,
@@ -500,12 +504,15 @@ fn get_seal_attestation(b: &[u8], p: &mut usize) -> Option<()> {
     (collective == (reason == "commit")).then_some(())
 }
 
-/// `0x02` allocation: `0x02 ‖ u32le(len) ‖ body v1`, strict and exact.
-fn get_allocation(b: &[u8], p: &mut usize) -> Option<()> {
+/// `0x02` allocation: `0x02 ‖ u32le(len) ‖ body`, strict and exact; body v2 is read, v1 only checked.
+fn get_allocation(b: &[u8], p: &mut usize) -> Option<Option<AllocationV2>> {
     if take_byte(b, p)? != 0x02 {
         return None;
     }
     let body = u32le_get(b, p)?;
+    if body.first() == Some(&ALLOCATION_V2) {
+        return decode_allocation_v2(body).ok().map(Some);
+    }
     let mut q = 0;
     if take_byte(body, &mut q)? != 0x01 {
         return None;
@@ -525,7 +532,7 @@ fn get_allocation(b: &[u8], p: &mut usize) -> Option<()> {
     for _ in 0..2 {
         u32le_str(body, &mut q)?;
     }
-    (q == body.len()).then_some(())
+    (q == body.len()).then_some(None)
 }
 
 fn get_voter_record(b: &[u8], p: &mut usize) -> Option<VoterVerification> {
@@ -650,6 +657,7 @@ impl RecordV7 {
             env: None,
             governing_v2: true,
             gate_v1: None,
+            allocation: None,
             gate_v2,
             items: None,
             secrets: None,
@@ -827,6 +835,7 @@ impl RecordV7 {
 
         let mut selection = None;
         let mut gate_v1 = None;
+        let mut allocation = None;
         let mut gate_v2 = None;
         let mut governing: Option<GoverningBody> = None;
         let mut v6_trailers = Vec::new();
@@ -860,7 +869,7 @@ impl RecordV7 {
             let tb = || E::TrailerBody;
             match marker {
                 0x01 => get_seal_attestation(&v6, &mut q).ok_or_else(tb)?,
-                0x02 => get_allocation(&v6, &mut q).ok_or_else(tb)?,
+                0x02 => allocation = get_allocation(&v6, &mut q).ok_or_else(tb)?,
                 0x03 => get_voter_trailer(&v6, &mut q, &mut explanation).ok_or_else(tb)?,
                 0x04 => selection = Some(get_selection(&v6, &mut q).ok_or_else(tb)?),
                 GATE_TRAILER => {
@@ -870,7 +879,7 @@ impl RecordV7 {
                             let g = crate::gate::decode_gate_body(body).map_err(|_| tb())?;
                             gate_v1 = Some((g, body.to_vec()));
                         }
-                        Some(&GATE_BODY_V2) | Some(&GATE_BODY_V3) => {
+                        Some(&(GATE_BODY_V2 | GATE_BODY_V3 | GATE_BODY_V4)) => {
                             let g = GateSealBody::decode(body).map_err(|_| tb())?;
                             gate_v2 = Some((g, body.to_vec()));
                         }
@@ -937,6 +946,7 @@ impl RecordV7 {
             items,
             secrets,
             requester,
+            allocation,
             v6_trailers,
             gate_governing_run,
         })
@@ -1103,6 +1113,12 @@ pub fn commitment_digest_v7_record(
         return Err(CommitmentRefusal::new(
             "v7_refuses_gate_body_v1",
             "a v7 commitment carries a Gate body v1",
+        ));
+    }
+    if rec.gate_v2.as_ref().is_some_and(|(g, _)| g.v4().is_some()) {
+        return Err(CommitmentRefusal::new(
+            "gate_body_version",
+            "a v7 commitment carries a Gate body v4",
         ));
     }
     if rec.commitment.governing_doc_sha256.is_some() && !rec.governing_v2 {

@@ -143,12 +143,12 @@ fn usage() -> ! {
              Verify ONE sealed record against the pinned issuer AID. FILE is seamd's REST proof JSON\n    \
              (GET /v1/decisions/{{id}}/proof) or a single-record export\n    \
              {{\"record_export\":{{version,entry,seal_key_cert,inclusion}}}}. The TCT's statement selects\n    \
-             the commitment digest (v5/v6/v7; a v7 record binds its Gate body v2/v3 and chain env).\n    \
-             Then the reader rule for a person's decision (a person_decided seal, Gate body v3 kind 6,\n    \
+             the commitment digest (v5/v6/v7; a v7 record binds its Gate body v2/v3 and chain env, v8 also v4).\n    \
+             Then the reader rule for a person's decision (a person_decided seal, Gate body v3 kind 6 or v4 kind 7,\n    \
              and its one person_decision entry rebuilt from the record), every voter record under the\n    \
              bound decision's session, and option selection. --json prints `gate_v2`\n    \
-             (\"bound_not_inspected\" when a Gate body is sealed) and `route` (\"person_decided\" or\n    \
-             null); a failure's `error` leads with its rule name.\n\
+             (\"bound_not_inspected\" when a Gate body is sealed) and `route` (\"person_decided\",\n    \
+             \"person_decided_in_outage\" when the server states that the model was out, or null); a failure's `error` leads with its rule name.\n\
          \n    \
              --decision <ID>  The decision the record is bound to. A proof names none of its own: ID\n                      \
                        binds only when the verified TCT's jti names it, and is REFUSED otherwise. A\n                      \
@@ -248,6 +248,54 @@ fn amount_json(d: Option<&seam_verify::record_v8::DecidedAmount>) -> String {
                     "unit": a.unit, "money": a.money()})
             });
             serde_json::json!({"action": d.action, "amount": amount}).to_string()
+        },
+    )
+}
+
+/// What the server states of an outage in which a person decided, for `--json`.
+fn outage_json(o: Option<&seam_verify::gate_v4::GateBodyV4>) -> String {
+    o.map_or_else(
+        || "null".to_owned(),
+        |o| {
+            serde_json::json!({
+                "stated_by": "server", "reason": o.reason, "reason_text": o.reason_words(),
+                "outage_since_ms": o.outage_since_ms, "given_up_at_ms": o.given_up_at_ms,
+                "settings_confirmed_at_ms": o.settings_confirmed_at_ms, "terms_rev": o.terms_rev,
+                "settings_digest": verify::hex(&o.settings_digest),
+                "case_digest": verify::hex(&o.case_digest),
+                "expired_answer_digest": o.expired_answer_digest.map(|d| verify::hex(&d)),
+                "domain": o.domain,
+            })
+            .to_string()
+        },
+    )
+}
+
+fn print_outage(label: &str, o: Option<&seam_verify::gate_v4::GateBodyV4>) {
+    if let Some(o) = o {
+        println!(
+            "{label}the server states that the model was out ({}) since {} ms; this is not checked",
+            o.reason_words(),
+            o.outage_since_ms
+        );
+    }
+}
+
+fn allocation_json(a: Option<&seam_verify::allocation::AllocationV2>) -> String {
+    a.map_or_else(
+        || "null".to_owned(),
+        |a| {
+            let (kind, rules) = a.case_kind.clone().unzip();
+            let (experiment, snapshot) = a.test.clone().unzip();
+            serde_json::json!({
+                "signed": false, "mode": a.mode, "option": a.option,
+                "option_version": a.option_version, "share_bp": a.share_bp,
+                "decision_point": a.decision_point, "case_kind": kind,
+                "case_kind_rules_version": rules,
+                "unit_tag": a.unit.as_ref().map(|u| verify::hex(&u.tag)),
+                "experiment_id": experiment, "snapshot_id": snapshot,
+            })
+            .to_string()
         },
     )
 }
@@ -889,7 +937,7 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     "{{\"verified\":{},\"format\":{},\"decision_id\":{},\"tenant\":{},\
                      \"events\":{},\"links\":{},\"attestations\":{},\"covering_attestations\":{},\
                      \"base_len\":{},\"head\":\"{}\",\"tct\":{},\"voters_verified\":{},\"selection\":{},\
-                     \"content_state\":{},\"requester_not_shown\":{},\"decided_amount\":{},\"answer\":{},\"checks\":{},\
+                     \"content_state\":{},\"requester_not_shown\":{},\"decided_amount\":{},\"outage\":{},\"answer\":{},\"checks\":{},\
                      \"withheld\":[{}]}}",
                     // v8 SPEC §10: "erased" is not "verified"; as a boolean it is false.
                     r.content_state != Some(seam_verify::record_v8::ContentState::Erased),
@@ -922,6 +970,7 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                         .map_or_else(|| "null".to_owned(), |s| q(s.as_str())),
                     r.requester_not_shown,
                     amount_json(r.decided_amount.as_ref()),
+                    outage_json(r.outage.as_ref()),
                     r.answer,
                     q_arr(&checks),
                     withheld.join(","),
@@ -956,6 +1005,7 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     print_content("  content   : ", state, r.requester_not_shown);
                 }
                 print_amount("  amount    : ", r.decided_amount.as_ref());
+                print_outage("  outage    : ", r.outage.as_ref());
                 for c in &r.checks {
                     println!("  - {c}");
                 }
@@ -1010,13 +1060,15 @@ fn cmd_commitment(
         Err(ProofError::UnknownCurrency(m)) => return unknown_currency(&m, json),
     };
     let c = &r.commitment;
+    let outage = r.gate_v2.as_ref().and_then(|g| g.v4());
     let opt = |s: Option<&str>| s.map_or_else(|| "null".to_owned(), q);
     if json {
         println!(
             "{{\"verified\":true,\"input\":{},\"id\":{},\"committer\":{},\"explanation_entries\":{},\
              \"voters_verified\":{},\"explanation_digest\":\"{}\",\"governing_doc_sha256\":{},\
              \"selection\":{},\"env\":{},\"decision_id\":{},\"sealed_at_ms\":{},\"gate_v2\":{},\
-             \"route\":{},\"content_state\":{},\"requester_not_shown\":{},\"decided_amount\":{},\"answer\":{}}}",
+             \"route\":{},\"content_state\":{},\"requester_not_shown\":{},\"decided_amount\":{},\"outage\":{},\
+             \"event\":{},\"waiting_case_id\":{},\"allocation\":{},\"answer\":{}}}",
             q(r.input.word()),
             q(&c.id),
             q(&c.committer),
@@ -1040,6 +1092,17 @@ fn cmd_commitment(
             q(r.content_state.as_str()),
             r.requester_not_shown,
             amount_json(r.decided_amount.as_ref()),
+            outage_json(outage),
+            r.event.as_ref().map_or_else(
+                || "null".to_owned(),
+                |(role, tag)| {
+                    serde_json::json!({"role": role.as_str(), "tag": tag.to_string(),
+                        "tag_checked": false})
+                    .to_string()
+                }
+            ),
+            opt(r.waiting_case_id.as_ref().map(ToString::to_string).as_deref()),
+            allocation_json(r.allocation.as_ref()),
             r.answer,
         );
     } else {
@@ -1064,10 +1127,28 @@ fn cmd_commitment(
                 g.seal_kind().map_or("unavailable", |k| k.as_str())
             );
         }
-        if r.route.word().is_some() {
+        if let Some(word) = r.route.word() {
             println!(
-                "  route       : person_decided — a person's signed decision on the routed case, rebuilt \
-                 from the record for this decision"
+                "  route       : {word} — a person's signed decision on the case, rebuilt from the record \
+                 for this decision"
+            );
+        }
+        print_outage("  outage      : ", outage);
+        if let Some((role, tag)) = &r.event {
+            println!(
+                "  event       : {} {tag} — the tag can be checked only with the customer's key",
+                role.as_str()
+            );
+        }
+        if let Some(case) = &r.waiting_case_id {
+            println!("  case        : {case} — named by the header, not signed");
+        } else if outage.is_some() {
+            println!("  case        : case and event: not available");
+        }
+        if let Some(a) = &r.allocation {
+            println!(
+                "  option      : {:?} version {:?}, {} — recorded, not signed",
+                a.option, a.option_version, a.mode
             );
         }
         print_content("  content     : ", r.content_state, r.requester_not_shown);

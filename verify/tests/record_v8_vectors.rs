@@ -11,11 +11,18 @@ use std::collections::BTreeMap;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use seam_verify::allocation::decode_allocation_v2;
 use seam_verify::bundle::check_part_names_and_withheld;
 use seam_verify::commitment::{
     select_commitment_version_in_ext, Commitment, CommitmentDigestVersion, ExplanationEntry,
 };
+use seam_verify::gate::gate_digest_v2;
+use seam_verify::gate_v4::decode_gate_body_v4;
 use seam_verify::parts::{open_part, HeldItem};
+use seam_verify::person::{
+    person_decision_content, person_decision_signature_ok, person_decision_signed,
+    PersonDecisionSigner,
+};
 use seam_verify::proof::{
     replay_public_form_without_binding, replay_public_json_without_binding,
     verify_commitment_document, verify_commitment_protobuf, ProofError, ProofReport,
@@ -980,4 +987,110 @@ fn the_constants_and_limits_are_the_vectors() {
         (Some(1), Some(42))
     );
     assert_eq!([own(1, 42), own(0, 42), own(1, 41)], [true, false, false]);
+}
+
+fn of(name: &str, part: &str) -> Vec<Value> {
+    file(name)[part].as_array().unwrap().clone()
+}
+
+#[test]
+fn allocation_v2_cases() {
+    replay(
+        &of("allocation-v2/vectors.json", "bodies"),
+        48,
+        13,
+        &[],
+        |c| {
+            let a = decode_allocation_v2(&bytes(c, "body"))?;
+            let (kind, rules) = a.case_kind.unzip();
+            let (experiment, snapshot) = a.test.unzip();
+            let unit = a.unit.as_ref();
+            Ok(
+                json!({"mode": a.mode, "option": a.option, "option_version": a.option_version,
+            "share_bp": a.share_bp, "decision_point": a.decision_point, "case_kind": kind,
+            "case_kind_rules_version": rules, "no_unit": unit.is_none(),
+            "unit_tag": unit.map(|u| hex(&u.tag)), "bucket_version": unit.map(|u| u.bucket_version),
+            "unit_key_id": unit.map(|u| hex(&u.key_id)), "experiment_id": experiment,
+            "snapshot_id": snapshot}),
+            )
+        },
+    );
+}
+
+const GATE_V4: &str = "gate-v4/vectors.json";
+
+#[test]
+fn gate_v4_body_cases() {
+    replay(&of(GATE_V4, "bodies"), 51, 12, &[], |c| {
+        let raw = bytes(c, "body");
+        let g = decode_gate_body_v4(&raw).map_err(|e| e.rule())?;
+        Ok(
+            json!({"seal_kind": 7, "reason": g.reason, "outage_since_ms": g.outage_since_ms,
+            "given_up_at_ms": g.given_up_at_ms, "settings_confirmed_at_ms": g.settings_confirmed_at_ms,
+            "terms_rev": g.terms_rev, "settings_digest": hex(&g.settings_digest),
+            "case_digest": hex(&g.case_digest),
+            "expired_answer_digest": g.expired_answer_digest.map(|d| hex(&d)), "domain": g.domain,
+            "gate_digest": hex(&gate_digest_v2(&raw))}),
+        )
+    });
+}
+
+#[test]
+fn gate_v4_person_cases() {
+    replay(&of(GATE_V4, "person"), 8, 2, &[], |c| {
+        let e = &c["entry"];
+        let ms = |k: &str| e[k].as_u64().unwrap();
+        let content = person_decision_content(
+            text(e, "tenant"),
+            text(e, "namespace"),
+            text(c, "decision_id"),
+            &key32(c, "case_digest"),
+            text(c, "action"),
+        );
+        if hex(&content) != text(e, "content_digest") {
+            return Err("person_decision_content_mismatch".into());
+        }
+        let signer = PersonDecisionSigner {
+            issuer: text(e, "issuer"),
+            audience: text(e, "audience"),
+            voter_aid: text(e, "principal"),
+            participant: text(e, "participant"),
+            issued_at_ms: ms("issued_at_ms"),
+            expires_at_ms: ms("expires_at_ms"),
+            reason: text(e, "reason"),
+        };
+        let signed = person_decision_signed(&signer, &content);
+        if !person_decision_signature_ok(signer.voter_aid, &signed, &bytes(e, "signature")) {
+            return Err("person_decision_signature".into());
+        }
+        Ok(json!({"content": hex(&content), "signed": hex(&signed)}))
+    });
+}
+
+#[test]
+fn gate_v4_records_cases() {
+    let names = &[
+        ("digest_mismatch", "commitment_digest_mismatch"),
+        ("record_trailer_body", "record_v7_trailer_body"),
+        ("person_decision_malformed", "UnsupportedMethod"),
+        ("person_decision_window", "Malformed"),
+        ("person_decision_signature", "BadSignature"),
+    ];
+    replay(&of(GATE_V4, "records"), 31, 5, names, |c| {
+        let (version, digest, rec) = replay_record_without_binding(
+            &bytes(c, "record"),
+            &[] as &[(Vec<u8>, Vec<u8>)],
+            text(c, "decision_id"),
+            &key32(c, "signing_key"),
+        )?;
+        let (gate, _) = rec.gate_v2.as_ref().ok_or("no gate")?;
+        let person = rec.commitment.explanation.iter();
+        let person = person.filter(|e| e.kind == "person_decision").last();
+        Ok(
+            json!({"digest_version": version_number(version), "commitment_digest": hex(&digest),
+            "seal_kind": gate.seal_kind().map(|k| k.byte()), "action": rec.commitment.action,
+            "participant": person.map(|e| &e.participant),
+            "case_digest": gate.v4().map(|g| hex(&g.case_digest))}),
+        )
+    });
 }

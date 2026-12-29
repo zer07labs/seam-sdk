@@ -121,6 +121,8 @@ pub struct BundleReport {
     /// The action that was decided and its amount, as the caller stated them; `None` when there is none, or
     /// this bundle does not show it.
     pub decided_amount: Option<DecidedAmount>,
+    /// What the server states of an outage in which a person decided without the model (seal kind 7).
+    pub outage: Option<crate::gate_v4::GateBodyV4>,
     /// The Commitment verified and its content is complete: the one value to act on.
     pub answer: bool,
     /// The checks that passed, in order, as one human-readable line each.
@@ -1121,6 +1123,7 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
     let mut selection_outcome = None;
     let mut content = None;
     let mut decided_amount = None;
+    let mut outage = None;
     if has("commitment.json") {
         let raw = parse_json(
             &read_member(dir, "commitment.json", 4)?,
@@ -1235,6 +1238,15 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
                 st.commitment_digest
             }
         };
+        outage = gate.and_then(GateSealBody::v4).cloned();
+        if outage.is_some() {
+            checks.push(
+                "route: person_decided_in_outage, a person's signed decision on the case, rebuilt from the \
+                 record for this decision; that the model was out is the server's statement"
+                    .into(),
+            );
+            checks.push("case and event: not available in a bundle".into());
+        }
         if route == crate::person::PersonRoute::PersonDecided {
             checks.push(
                 "route: person_decided, a person's signed decision on the routed case, rebuilt from the \
@@ -1378,6 +1390,7 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
             .or_else(|| erased_by_manifest(&withheld).then_some(ContentState::Erased)),
         requester_not_shown: content.is_some_and(|(_, hidden)| hidden),
         decided_amount,
+        outage,
         // Every refusal has returned by now, so a Commitment that is here is verified.
         answer: content.is_some_and(|(state, _)| state.answer(true)),
         checks,

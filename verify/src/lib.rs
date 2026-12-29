@@ -115,6 +115,7 @@
 //! ```
 #![forbid(unsafe_code)]
 
+pub mod allocation;
 pub mod bundle;
 pub mod chain_key;
 pub mod commitment;
@@ -122,6 +123,7 @@ mod entry;
 pub mod gate;
 pub mod gate_answer;
 pub mod gate_v3;
+pub mod gate_v4;
 pub mod manifest;
 pub mod merkle;
 pub mod parts;

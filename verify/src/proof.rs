@@ -23,6 +23,7 @@
 //! Nothing inside a Gate block is verified beyond what those rules read (decision-api's signature and anchor
 //! are not checked): the JSON `gate_v2` word is `bound_not_inspected`, as the runtime's.
 
+use crate::allocation::AllocationV2;
 use crate::commitment::{
     explanation_digest, parse_no_duplicate_keys, select_from_ext, served_commitment_trailers,
     verify_tct_envelope, Commitment, CommitmentDigestVersion, ExplanationEntry, VoterVerification,
@@ -38,7 +39,9 @@ use crate::record_v8::{
     JsonBytes, PartOutcome, ReadAs, Shown, ShownItems, ShownRequester, AMOUNT_CURRENCY_UNKNOWN,
 };
 use crate::selection::{encode_body, selection_digest, SelectionBlock};
-use crate::stage_b::{verify_record_entry_v7, DecisionIdV2, RecordEntryV7Refusal};
+use crate::stage_b::{
+    verify_record_entry_v7, DecisionIdV2, ErasureTag, EventRole, RecordEntryV7Refusal,
+};
 use crate::voter::ContentContext;
 use crate::wire::{CommitmentPb, ExplanationEntryPb};
 use prost::Message;
@@ -94,7 +97,7 @@ pub struct ProofReport {
     pub commitment_digest: [u8; 32],
     pub explanation_digest: [u8; 32],
     pub env: Option<String>,
-    /// The sealed Gate body (v2 or v3), bound by the TCT; its answer is read only by the route rule.
+    /// The sealed Gate body (v2, v3 or v4), bound by the TCT; its answer is read only by the route rule.
     pub gate_v2: Option<GateSealBody>,
     /// The decision the record is bound to (a TCT `jti` named it, or the export's header), if any.
     pub decision_id: Option<String>,
@@ -111,6 +114,12 @@ pub struct ProofReport {
     /// The action that was decided and its amount, as the caller stated them; `None` when the record states
     /// none, or this form does not show it.
     pub decided_amount: Option<DecidedAmount>,
+    /// Which option served the case, as the server recorded it; no signature covers it. Only an export has it.
+    pub allocation: Option<AllocationV2>,
+    /// The event and the waiting case of an export's clear header. No signature of the record covers them,
+    /// and only the holder of the customer's key can check the tag.
+    pub event: Option<(EventRole, ErasureTag)>,
+    pub waiting_case_id: Option<DecisionIdV2>,
     /// Whether the record may be answered from: it is verified, and its content is complete.
     pub answer: bool,
 }
@@ -343,6 +352,9 @@ fn verify_export(
         content_state: state,
         requester_not_shown: false,
         decided_amount: decided_amount(&rec),
+        allocation: rec.allocation.clone(),
+        event: v.event,
+        waiting_case_id: v.waiting_case_id,
         answer: state.answer(true),
         commitment: rec.commitment,
     })
@@ -1003,6 +1015,9 @@ fn verify_public_form(
         content_state,
         requester_not_shown,
         decided_amount: decided_amount(&rec),
+        allocation: None,
+        event: None,
+        waiting_case_id: None,
         answer: content_state.answer(true),
         commitment: rec.commitment,
     })

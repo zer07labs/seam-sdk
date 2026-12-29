@@ -550,10 +550,16 @@ fn critical_types_body(types: &[u32]) -> Result<Vec<u8>, CommitmentRefusal> {
 /// `seam-commitment-digest:v8`: the thirteen slots of v7 under its own domain (a Gate body is optional),
 /// then `F(items digest) ‖ F(critical types) ‖ F(requester digest)`.
 pub fn commitment_digest_v8(d: &DigestV8) -> Result<DigestV8Out, CommitmentRefusal> {
-    if !matches!(d.gate_body.map(<[u8]>::first), None | Some(Some(2 | 3))) {
+    let bindable = |body: &[u8]| match body.first() {
+        Some(2 | 3) => true,
+        // An older body with the new number in front is no body v4.
+        Some(4) => crate::gate_v4::decode_gate_body_v4(body).is_ok(),
+        _ => false,
+    };
+    if !d.gate_body.is_none_or(bindable) {
         return refuse(
             "gate_body_version",
-            "digest v8 binds a Gate body v2 or v3 only",
+            "digest v8 binds a Gate body v2, v3 or v4 only",
         );
     }
     let gate = d.gate_body.map(crate::gate::gate_digest_v2);

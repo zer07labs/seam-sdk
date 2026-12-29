@@ -783,6 +783,12 @@ pub enum PayloadError {
     ControlBodyField,
     /// A certificate entry's request id is not `cert:` and the request id its body names.
     CertificateRequestId,
+    /// Version 3: the event's role byte is not 0 (no event), 1 or 2.
+    HeaderEventRole,
+    /// Version 3: the waiting case is not a decision id of the record's own tenant, flow and placement.
+    HeaderCase,
+    /// Version 3: a waiting case without the tag of its event.
+    HeaderCaseWithoutTag,
 }
 
 impl PayloadError {
@@ -805,6 +811,9 @@ impl PayloadError {
             Self::WrongChain => "wrong_chain",
             Self::ControlBodyField => "control_body_field",
             Self::CertificateRequestId => "certificate_request_id",
+            Self::HeaderEventRole => "header_event_role",
+            Self::HeaderCase => "header_case",
+            Self::HeaderCaseWithoutTag => "header_case_without_tag",
         }
     }
 }
@@ -916,7 +925,9 @@ impl fmt::Display for ErasureTag {
 
 /// The Record payload versions this build decodes: 1 (the frozen vectors) and 2 (every seal since
 /// seam-runtime's slim entry).
-const RECORD_VERSIONS: &[u8] = &[PAYLOAD_VERSION_V1, PAYLOAD_VERSION_V2];
+const RECORD_VERSIONS: &[u8] = &[PAYLOAD_VERSION_V1, PAYLOAD_VERSION_V2, RECORD_VERSION_V3];
+/// A Record payload whose header says which event it is about, and which waiting case it decides.
+const RECORD_VERSION_V3: u8 = 3;
 
 /// Run a Record decode. A payload labelled 2 that fails, but reads whole under label 1, is refused as
 /// [`PayloadError::Version`] (version 1 bytes with the wrong label), never as whatever the version 2 read
@@ -927,22 +938,65 @@ fn version_refusal<T>(
 ) -> Result<T, PayloadError> {
     match decode(bytes) {
         Err(e) if bytes.first() == Some(&PAYLOAD_VERSION_V2) => {
-            let mut v1 = bytes.to_vec();
-            v1[0] = PAYLOAD_VERSION_V1;
-            Err(if decode(&v1).is_ok() {
-                PayloadError::Version
-            } else {
-                e
-            })
+            let mut other = bytes.to_vec();
+            let mut reads_as = |version| {
+                other[0] = version;
+                decode(&other).is_ok()
+            };
+            Err(
+                if reads_as(PAYLOAD_VERSION_V1) || reads_as(RECORD_VERSION_V3) {
+                    PayloadError::Version
+                } else {
+                    e
+                },
+            )
         }
         other => other,
     }
 }
 
-/// The clear Record header, version 1 or 2: `version ‖ be32 id_day ‖ be64 admitted_at_ms ‖
+/// What a record is to the event its header names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventRole {
+    /// 1: this record decides the event.
+    Decides,
+    /// 2: a later record about it.
+    About,
+}
+
+impl EventRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Decides => "decides",
+            Self::About => "about",
+        }
+    }
+}
+
+/// Why a header may not stand before a record of a person's decision in an outage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutageHeaderError {
+    WithoutTag,
+    Role,
+    WithoutCase,
+}
+
+impl OutageHeaderError {
+    pub fn rule(self) -> &'static str {
+        match self {
+            Self::WithoutTag => "outage_without_tag",
+            Self::Role => "outage_role",
+            Self::WithoutCase => "outage_without_case",
+        }
+    }
+}
+
+/// The clear Record header, version 1, 2 or 3: `version ‖ be32 id_day ‖ be64 admitted_at_ms ‖
 /// (v2: facts_digest[32]) ‖ P(decision_id) ‖ P(key_ref) ‖ be32 n ‖ n × tag ‖ trust tag`. The trust tag is
 /// `00`, `01 ‖ tag`, or in version 2 `02 ‖ u8 index` into the subject tags. A version 2 header must use the
-/// index for one of its first 256 subject tags, so each header has one encoding.
+/// index for one of its first 256 subject tags, so each header has one encoding. Version 3 is version 2, then
+/// `event (00 | role ‖ tag) ‖ case (00 | 01 ‖ P(decision id))`. Only the holder of the customer's key can
+/// check a tag, also the event's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordHeaderV1 {
     /// The decision id (v2).
@@ -957,9 +1011,23 @@ pub struct RecordHeaderV1 {
     pub subject_tags: Vec<ErasureTag>,
     /// The trust-basis tag.
     pub trust_basis_tag: Option<ErasureTag>,
+    /// The event the record is about, as a tag under the customer's key (version 3).
+    pub event: Option<(EventRole, ErasureTag)>,
+    /// The waiting case that the record decides (version 3).
+    pub waiting_case_id: Option<DecisionIdV2>,
 }
 
 impl RecordHeaderV1 {
+    /// The waiting case, when this header may stand before a record of a person's decision in an outage.
+    pub fn outage_case(&self) -> Result<&DecisionIdV2, OutageHeaderError> {
+        match (&self.event, &self.waiting_case_id) {
+            (None, _) => Err(OutageHeaderError::WithoutTag),
+            (Some((EventRole::About, _)), _) => Err(OutageHeaderError::Role),
+            (_, None) => Err(OutageHeaderError::WithoutCase),
+            (_, Some(case)) => Ok(case),
+        }
+    }
+
     /// The id day the header carries (the session's).
     pub fn id_day(&self) -> u32 {
         self.decision_id.session().id_day()
@@ -975,11 +1043,8 @@ impl RecordHeaderV1 {
     fn read(version: u8, r: &mut Reader<'_>) -> Result<Self, PayloadError> {
         let id_day = r.be32()?;
         let admitted_at_ms = r.be64()?;
-        let facts_digest = if version == PAYLOAD_VERSION_V2 {
-            Some(r.fixed()?)
-        } else {
-            None
-        };
+        let v2_on = version != PAYLOAD_VERSION_V1;
+        let facts_digest = if v2_on { Some(r.fixed()?) } else { None };
         let decision_id = DecisionIdV2::parse(r.text()?).map_err(|_| PayloadError::DecisionId)?;
         if decision_id.session().id_day() != id_day {
             return Err(PayloadError::IdDay);
@@ -1004,18 +1069,23 @@ impl RecordHeaderV1 {
             0 => None,
             1 => {
                 let t = ErasureTag::read(r)?;
-                if version == PAYLOAD_VERSION_V2 && subject_tags.iter().take(256).any(|s| *s == t) {
+                if v2_on && subject_tags.iter().take(256).any(|s| *s == t) {
                     return Err(PayloadError::TagPresence);
                 }
                 Some(t)
             }
-            2 if version == PAYLOAD_VERSION_V2 => Some(
+            2 if v2_on => Some(
                 subject_tags
                     .get(usize::from(r.u8()?))
                     .copied()
                     .ok_or(PayloadError::TagPresence)?,
             ),
             _ => return Err(PayloadError::TagPresence),
+        };
+        let (event, waiting_case_id) = if version == RECORD_VERSION_V3 {
+            Self::read_event_and_case(&decision_id, r)?
+        } else {
+            (None, None)
         };
         Ok(Self {
             decision_id,
@@ -1024,7 +1094,49 @@ impl RecordHeaderV1 {
             key_ref: key_ref.to_owned(),
             subject_tags,
             trust_basis_tag,
+            event,
+            waiting_case_id,
         })
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn read_event_and_case(
+        own: &DecisionIdV2,
+        r: &mut Reader<'_>,
+    ) -> Result<(Option<(EventRole, ErasureTag)>, Option<DecisionIdV2>), PayloadError> {
+        if r.remaining() == 0 {
+            // It ends where version 2 ends.
+            return Err(PayloadError::Version);
+        }
+        let role = match r.u8()? {
+            0 => None,
+            1 => Some(EventRole::Decides),
+            2 => Some(EventRole::About),
+            _ => return Err(PayloadError::HeaderEventRole),
+        };
+        let event = match role {
+            Some(role) => Some((role, ErasureTag::read(r)?)),
+            None => None,
+        };
+        let case = match r.u8()? {
+            0 => None,
+            1 => {
+                let id = std::str::from_utf8(r.frame()?)
+                    .ok()
+                    .and_then(|s| DecisionIdV2::parse(s).ok())
+                    .filter(|x| {
+                        x.tenant() == own.tenant()
+                            && x.flow_id() == own.flow_id()
+                            && x.placement() == own.placement()
+                    });
+                Some(id.ok_or(PayloadError::HeaderCase)?)
+            }
+            _ => return Err(PayloadError::HeaderCase),
+        };
+        if case.is_some() && event.is_none() {
+            return Err(PayloadError::HeaderCaseWithoutTag);
+        }
+        Ok((event, case))
     }
 
     /// Decode a header standing alone.
@@ -1048,16 +1160,17 @@ impl RecordHeaderV1 {
     }
 }
 
-/// The additional data that encrypts a record's body under its version 2 header: everything from
-/// `facts_digest` on. `None` for bytes that are no version 2 header; the rest of it is not checked here
+/// The additional data that encrypts a record's body under its version 2 or 3 header: everything from
+/// `facts_digest` on. `None` for bytes that are no such header; the rest of it is not checked here
 /// ([`RecordHeaderV1::decode`] does that).
 pub fn record_body_aad(header: &[u8]) -> Option<Vec<u8>> {
     // The version byte, `id_day` and `admitted_at_ms` stay outside.
     let bound = header.get(13..)?;
-    (header[0] == PAYLOAD_VERSION_V2).then(|| [&b"seam.record-body.v1\x01"[..], bound].concat())
+    matches!(header[0], PAYLOAD_VERSION_V2 | RECORD_VERSION_V3)
+        .then(|| [&b"seam.record-body.v1\x01"[..], bound].concat())
 }
 
-/// The Record entry payload, version 1 or 2: the header, then `P(body)` (a record format v7, in clear).
+/// The Record entry payload, version 1, 2 or 3: the header, then `P(body)` (a record format v7, in clear).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordV1 {
     /// The clear header.
@@ -1486,6 +1599,8 @@ pub enum RecordEntryV7Refusal {
     PersonVoter(crate::voter::VoterFailure),
     /// The Gate body's seal kind disagrees with its answer, `unit_ref` or action (its own rule name).
     SealKind(crate::gate_answer::SealKindError),
+    /// A person's decision in an outage behind a header that does not name its event and waiting case.
+    OutageHeader(OutageHeaderError),
 }
 
 impl RecordEntryV7Refusal {
@@ -1501,6 +1616,7 @@ impl RecordEntryV7Refusal {
             Self::PersonRoute(e) => e.rule(),
             Self::PersonVoter(_) => "person_decision_voter_record",
             Self::SealKind(e) => e.rule(),
+            Self::OutageHeader(e) => e.rule(),
         }
     }
 }
@@ -1523,6 +1639,10 @@ pub struct VerifiedRecordEntryV7 {
     pub sealed_at_ms: u64,
     /// The header's admission millisecond. **Not authenticated offline**: the chain link covers it.
     pub admitted_at_ms: u64,
+    /// The event and the waiting case as the clear header names them. **Not authenticated offline**, like
+    /// the admission time.
+    pub event: Option<(EventRole, ErasureTag)>,
+    pub waiting_case_id: Option<DecisionIdV2>,
 }
 
 /// Verify one exported record from the pinned issuer AID alone, as the runtime's
@@ -1583,11 +1703,23 @@ pub fn verify_record_entry_v7(
             RecordPersonRefusal::SealKind(e) => RecordEntryV7Refusal::SealKind(e),
         }
     })?;
+    if record
+        .gate_v2
+        .as_ref()
+        .is_some_and(|(g, _)| g.v4().is_some())
+    {
+        entry
+            .header
+            .outage_case()
+            .map_err(RecordEntryV7Refusal::OutageHeader)?;
+    }
     Ok(VerifiedRecordEntryV7 {
         record,
         decision_id,
         sealed_at_ms,
         admitted_at_ms: entry.header.admitted_at_ms,
+        event: entry.header.event,
+        waiting_case_id: entry.header.waiting_case_id,
     })
 }
 
