@@ -71,6 +71,12 @@ public final class PersonDecision {
   /** The route a valid seal kind 6 reports. */
   public static final String ROUTE_PERSON_DECIDED = "person_decided";
 
+  /**
+   * The route a valid seal kind 7 reports. The person's choice is proven; that the model was out is the
+   * server's statement.
+   */
+  public static final String ROUTE_PERSON_DECIDED_IN_OUTAGE = GateBlockV4.PERSON_DECIDED_IN_OUTAGE;
+
   private static final int SIG_LEN = 64;
   private static final String P256_PREFIX = "aid:pubkey:p256:";
   private static final String[] ED25519_PREFIXES = {"aid:pubkey:ed25519:", "aid:pubkey:"};
@@ -347,13 +353,14 @@ public final class PersonDecision {
   /**
    * person-decision.v1's reader rule over a record (seam-runtime {@code
    * person_reader::check_person_route}, same rules, same order). Returns {@link
-   * #ROUTE_PERSON_DECIDED} for a valid kind 6, {@code null} for any other record; throws {@link
+   * #ROUTE_PERSON_DECIDED} for a valid kind 6, {@link #ROUTE_PERSON_DECIDED_IN_OUTAGE} for a valid kind 7
+   * (the same rule, over the body's own case digest), {@code null} for any other record; throws {@link
    * PersonRouteRefused} naming the first rule broken.
    *
    * <p>{@code gate} is the record's Gate seal body ({@code null} for an ungated record). {@code action}
    * and {@code explanation} are the sealed commitment's. {@code decisionId} is the decision id the
    * record is BOUND to (a verified TCT's {@code jti} names it), never {@code Commitment.id}; {@code
-   * null} when there is none, and then every kind 6 is {@code seal_person_decided_unchecked}.
+   * null} when there is none, and then every kind 6 or 7 is {@code seal_person_decided_unchecked}.
    *
    * <p>SDK addition: with {@code namespace} (the caller's expected namespace, may be {@code null}),
    * the entry's record must name it, else {@code person_decision_content_mismatch}: a record header
@@ -377,7 +384,7 @@ public final class PersonDecision {
       }
     }
     String kind = gate == null ? null : gate.sealKind();
-    if (!GateBlockV3.PERSON_DECIDED.equals(kind)) {
+    if (gate == null || !gate.personSealed()) {
       if (!entries.isEmpty()) throw new PersonRouteRefused("person_decision_without_route");
       // An answered `answer` seal over a route. A block this reader cannot read is left to the
       // readers that already bind it (the TCT binds its bytes).
@@ -400,16 +407,20 @@ public final class PersonDecision {
     if (bound == null || bound.form() != 2) {
       throw new PersonRouteRefused("seal_person_decided_unchecked");
     }
-    GateAnswerFacts facts = factsOf(gate);
-    if (facts == null) throw new PersonRouteRefused("seal_person_decided_unchecked");
     String decisionText = bound.toString();
-    try {
-      GateBlockV3.checkSealKind(
-          GateBlockV3.PERSON_DECIDED, decisionText, gate.unitRef(), act, facts);
-    } catch (PersonRouteRefused e) {
-      throw e;
-    } catch (CommitmentRefusal e) {
-      throw new PersonRouteRefused(e.rule());
+    byte[] caseDigest;
+    if (gate.v4() != null) {
+      if (act.isEmpty()) throw new PersonRouteRefused("seal_empty_action");
+      caseDigest = gate.v4().caseDigest();
+    } else {
+      GateAnswerFacts facts = factsOf(gate);
+      if (facts == null) throw new PersonRouteRefused("seal_person_decided_unchecked");
+      try {
+        GateBlockV3.checkSealKind(kind, decisionText, gate.unitRef(), act, facts);
+      } catch (CommitmentRefusal e) {
+        throw new PersonRouteRefused(e.rule());
+      }
+      caseDigest = facts.inputsHash();
     }
     if (entries.isEmpty()) throw new PersonRouteRefused("route_without_person");
     if (entries.size() > 1) throw new PersonRouteRefused("person_decisions_too_many");
@@ -433,7 +444,7 @@ public final class PersonDecision {
     }
     byte[] content;
     try {
-      content = content(r.tenant(), r.namespace(), decisionText, facts.inputsHash(), act);
+      content = content(r.tenant(), r.namespace(), decisionText, caseDigest, act);
     } catch (IllegalArgumentException noUtf8) {
       // A field with no UTF-8 form (a lone surrogate) has no content to match.
       throw new PersonRouteRefused("person_decision_content_mismatch");
@@ -441,6 +452,6 @@ public final class PersonDecision {
     if (r.contentDigest() == null || !MessageDigest.isEqual(r.contentDigest(), content)) {
       throw new PersonRouteRefused("person_decision_content_mismatch");
     }
-    return ROUTE_PERSON_DECIDED;
+    return kind;
   }
 }

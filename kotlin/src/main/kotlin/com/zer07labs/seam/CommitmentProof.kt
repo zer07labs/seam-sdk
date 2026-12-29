@@ -104,7 +104,7 @@ object CommitmentProof {
         if (tct.digest != expected) throw CommitmentProofRefused("commitment_digest_mismatch")
         bind(tct)
         val content = SeamCrypto.checkContent(tct.version, c, issuerAid, decisionId, namespace = namespace)
-        val person = if (content.route == "person_decided") entries.first { it.kind == PersonDecision.KIND } else null
+        val person = if (content.route != null) entries.first { it.kind == PersonDecision.KIND } else null
         return CommitmentProofReport(
             verified = true,
             decisionId = decisionId,
@@ -116,6 +116,9 @@ object CommitmentProof {
             personAction = person?.value,
             contentState = c.items?.contentState ?: ContentState.COMPLETE,
             requesterNotShown = c.requester != null && c.requester.raw == null,
+            decidedAmount = c.items?.raw?.let { SealedItems.decode(it).decidedAmount },
+            outage = content.gate?.v4,
+            contexts = c.selection?.context?.map { it.ctxRef },
         )
     }
 
@@ -326,10 +329,16 @@ object CommitmentProof {
  * What a verified commitment proof says. [decisionId] is the id the caller asked about, now shown to be the
  * token's own, or `null` when none was given. [digestVersion] is `v5`, `v6`, `v7` or `v8`. [sealKind] is the Gate
  * seal kind of a v7 or v8 record, `null` under v5/v6, without a Gate block or when the Gate was unavailable. [votersVerified] counts the voter records
- * checked. [participant] and [personAction] are the person and their choice when [route] is `person_decided`.
+ * checked. [participant] and [personAction] are the person and their choice when there is a [route]:
+ * `person_decided`, or `person_decided_in_outage` for a decision made while the model was out.
  *
  * [contentState] says whether the record has content this proof does not show; [requesterNotShown] whether it names a
  * requester this proof does not show. Read a record as an answer only when [answer] is true.
+ *
+ * [decidedAmount] is the amount the caller stated, from the items shown. [outage] is what the server states of an
+ * outage of the model: its own statement, which nothing here proves. [contexts] are the names of the documents sent
+ * with the decision ([RightsStamp.compare]), `null` for a decision without a selection, whose contexts only the seal
+ * event covers.
  */
 data class CommitmentProofReport(
     val verified: Boolean,
@@ -342,6 +351,9 @@ data class CommitmentProofReport(
     val personAction: String?,
     val contentState: ContentState,
     val requesterNotShown: Boolean,
+    val decidedAmount: SealedItems.DecidedAmount?,
+    val outage: GateBodyV4?,
+    val contexts: List<String>?,
 ) {
     /** The record verifies and nothing of its content is left unshown. */
     val answer: Boolean get() = verified && contentState == ContentState.COMPLETE

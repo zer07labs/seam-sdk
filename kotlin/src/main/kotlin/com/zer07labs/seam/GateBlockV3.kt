@@ -114,21 +114,25 @@ object GateBlockV3 {
     }
 
     /**
-     * Decode a record's Gate seal body by its first byte: `0x02` a v2 body, `0x03` a v3 body. An empty body
-     * or any other first byte is `gate_seal_body_unknown_version` (`seam_types::gate_v3::GateSealBody::decode`).
+     * Decode a record's Gate seal body by its first byte: `0x02` a v2 body, `0x03` a v3 body, `0x04` a v4
+     * body. An empty body, any other first byte, or an older body with a `0x04` in front is `gate_seal_body_unknown_version` (`seam_types::gate_v3::GateSealBody::decode`).
      */
     fun decodeGateSealBody(body: ByteArray): GateSealBody {
         val raw = body.copyOf()
         return when (if (raw.isEmpty()) -1 else raw[0].toInt() and 0xFF) {
-            GateBlockV2.GATE_BODY_V2 -> GateSealBody(2, GateBlockV2.decodeGateBodyV2(raw), null, raw)
-            GATE_BODY_V3 -> GateSealBody(3, null, decodeGateBodyV3(raw), raw)
+            GateBlockV2.GATE_BODY_V2 -> GateSealBody(2, GateBlockV2.decodeGateBodyV2(raw), null, null, raw)
+            GATE_BODY_V3 -> GateSealBody(3, null, decodeGateBodyV3(raw), null, raw)
+            GateBlockV4.GATE_BODY_V4 -> {
+                if (raw.size > 1 && raw[1].toInt() in 1..2) throw refused("gate_seal_body_unknown_version")
+                GateSealBody(4, null, null, GateBlockV4.decodeGateBodyV4(raw), raw)
+            }
             else -> throw refused("gate_seal_body_unknown_version")
         }
     }
 
     /**
-     * `seam-gate-digest:v2` (32 raw bytes) over a whole v2 or v3 body, strictly decoded first: the domain
-     * string is unchanged by v3, and the version byte is inside the hashed body.
+     * `seam-gate-digest:v2` (32 raw bytes) over a whole v2, v3 or v4 body, strictly decoded first: the domain
+     * string is the same for each, and the version byte is inside the hashed body.
      */
     fun gateSealDigest(body: ByteArray): ByteArray = decodeGateSealBody(body).digest
 
@@ -142,10 +146,10 @@ object GateBlockV3 {
 
     /**
      * The answer facts a Gate seal body carries: its block is tag `0x02` with a compact answer that walks.
-     * `null` for an unavailable seal, any other tag, or an unreadable answer (seam-runtime `facts_of`).
+     * `null` for an unavailable seal, a v4 body, any other tag, or an unreadable answer (seam-runtime `facts_of`).
      */
     fun answerFactsOf(gate: GateSealBody): GateAnswerFacts? =
-        try {
+        if (gate.v4 != null) null else try {
             GateBlockV2.compactAnswerFacts(GateBlockV2.sealableAnswer(gate.asV2Shape()))
         } catch (e: CommitmentRefusal) {
             null
@@ -184,6 +188,8 @@ object GateBlockV3 {
     ) {
         val empty = sealedAction.isEmpty()
         when {
+            // Sealed in an outage: there is no answer to check against.
+            kind == GateBlockV4.PERSON_DECIDED_IN_OUTAGE -> throw refused("seal_person_decided_not_escalate")
             kind == "person_decided" -> {
                 if (empty) throw refused("seal_empty_action")
                 if (answer.instruction != "escalate") throw refused("seal_person_decided_not_escalate")
@@ -244,13 +250,14 @@ data class GateBodyV3(
 }
 
 /**
- * The Gate body a v7 record seals: [version] 2 ([v2] set) or 3 ([v3] set). [raw] is the exact body bytes (the
- * `seam-gate-digest:v2` input).
+ * The Gate body a v7 or v8 record seals: [version] 2 ([v2] set), 3 ([v3] set) or, under v8 only, 4 ([v4] set).
+ * [raw] is the exact body bytes (the `seam-gate-digest:v2` input).
  */
 class GateSealBody internal constructor(
     val version: Int,
     val v2: GateBodyV2?,
     val v3: GateBodyV3?,
+    val v4: GateBodyV4?,
     raw: ByteArray,
 ) {
     private val bytes = raw.copyOf()
@@ -258,19 +265,30 @@ class GateSealBody internal constructor(
     /** The exact body bytes. */
     val raw: ByteArray get() = bytes.copyOf()
 
-    /** `answer` for an answered v2 body, `null` for an unavailable one, else the v3 kind. */
-    val sealKind: String? get() = v3?.sealKind ?: if (v2?.status == "answered") "answer" else null
+    /**
+     * `answer` for an answered v2 body, `null` for an unavailable one, the v3 kind, or `person_decided_in_outage` for
+     * a v4 body.
+     */
+    val sealKind: String?
+        get() = when {
+            v4 != null -> GateBlockV4.PERSON_DECIDED_IN_OUTAGE
+            v3 != null -> v3.sealKind
+            else -> if (v2?.status == "answered") "answer" else null
+        }
 
-    /** The v3 `unit_ref`, `null` on a v2 body. */
+    /** Whether a person decided, with the model's answer (kind 6) or in an outage (kind 7). */
+    internal val personSealed: Boolean get() = v4 != null || v3?.sealKind == "person_decided"
+
+    /** The v3 `unit_ref`, `null` on a v2 or v4 body. */
     val unitRef: String? get() = v3?.unitRef
 
-    /** Whether the body carries an answered block (every v3 body does). */
+    /** Whether the body carries an answered block (every v3 body does, no v4 body does). */
     val answered: Boolean get() = v3 != null || v2?.status == "answered"
 
     /** `seam-gate-digest:v2` over [raw] (32 raw bytes). */
     val digest: ByteArray get() = GateBlockV3.digestV2(bytes)
 
-    /** The body in v2's shape, so the v2 tag rule ([GateBlockV2.sealableAnswer]) reads either version. */
+    /** The body in v2's shape, so the v2 tag rule ([GateBlockV2.sealableAnswer]) reads either version. Not for a v4 body. */
     internal fun asV2Shape(): GateBodyV2 =
         v2 ?: v3!!.let { GateBodyV2("answered", it.timeoutMs, it.onOutage, it.requestedAtMs, it.tag, it.payload) }
 }

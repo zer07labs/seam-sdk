@@ -2,6 +2,7 @@ package com.zer07labs.seam;
 
 import com.zer07labs.seam.GateBlockV2.GateAnswerFacts;
 import com.zer07labs.seam.GateBlockV2.GateBodyV2;
+import com.zer07labs.seam.GateBlockV4.GateBodyV4;
 import com.zer07labs.seam.SeamCrypto.CommitmentRefusal;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -185,10 +186,12 @@ public final class GateBlockV3 {
   }
 
   /**
-   * The Gate body a v7 record seals: {@code version} 2 ({@code v2} set) or 3 ({@code v3} set). {@code
-   * raw} is the exact body bytes (the {@code seam-gate-digest:v2} input).
+   * The Gate body a v7 or v8 record seals: {@code version} 2 ({@code v2} set), 3 ({@code v3} set) or,
+   * under v8 only, 4 ({@code v4} set). {@code raw} is the exact body bytes (the {@code
+   * seam-gate-digest:v2} input).
    */
-  public record GateSealBody(int version, GateBodyV2 v2, GateBodyV3 v3, byte[] raw) {
+  public record GateSealBody(
+      int version, GateBodyV2 v2, GateBodyV3 v3, GateBodyV4 v4, byte[] raw) {
     public GateSealBody {
       raw = raw.clone();
     }
@@ -198,20 +201,29 @@ public final class GateBlockV3 {
       return raw.clone();
     }
 
-    /** {@code answer} for an answered v2 body, {@code null} for an unavailable one, else the v3 kind. */
+    /**
+     * {@code answer} for an answered v2 body, {@code null} for an unavailable one, the v3 kind, or {@code
+     * person_decided_in_outage} for a v4 body.
+     */
     public String sealKind() {
+      if (v4 != null) return GateBlockV4.PERSON_DECIDED_IN_OUTAGE;
       if (v3 != null) return v3.sealKind();
       return answered() ? "answer" : null;
     }
 
-    /** The v3 {@code unit_ref}; {@code null} on a v2 body or when the seal names none. */
+    /** Whether a person decided, with the model's answer (kind 6) or in an outage (kind 7). */
+    boolean personSealed() {
+      return v4 != null || PERSON_DECIDED.equals(sealKind());
+    }
+
+    /** The v3 {@code unit_ref}; {@code null} on a v2 or v4 body or when the seal names none. */
     public String unitRef() {
       return v3 != null ? v3.unitRef() : null;
     }
 
-    /** Whether the body carries an answer block (every v3 body does). */
+    /** Whether the body carries an answer block (every v3 body does, no v4 body does). */
     public boolean answered() {
-      return v3 != null || "answered".equals(v2.status());
+      return v3 != null || (v2 != null && "answered".equals(v2.status()));
     }
 
     /** {@code seam-gate-digest:v2} over {@link #raw} (32 raw bytes). */
@@ -221,11 +233,13 @@ public final class GateBlockV3 {
 
     /**
      * The compact answer of the block (the runtime boundary's tag rule, {@link
-     * GateBlockV2#sealableAnswer}), for either version.
+     * GateBlockV2#sealableAnswer}), for a v2 or v3 body. A v4 body has none ({@code
+     * gate_block_not_answered}).
      *
      * @throws CommitmentRefusal as {@link GateBlockV2#sealableAnswer} does.
      */
     public byte[] sealableAnswer() {
+      if (v4 != null) throw refused("gate_block_not_answered");
       if (v3 != null) {
         return GateBlockV2.sealableAnswer(
             new GateBodyV2(
@@ -256,7 +270,8 @@ public final class GateBlockV3 {
 
   /**
    * Decode a record's Gate seal body by its first byte: {@code 0x02} a v2 body, {@code 0x03} a v3
-   * body. An empty body or any other first byte is {@code gate_seal_body_unknown_version} ({@code
+   * body, {@code 0x04} a v4 body. An empty body, any other first byte, or an older body with a {@code
+   * 0x04} in front is {@code gate_seal_body_unknown_version} ({@code
    * seam_types::gate_v3::GateSealBody::decode}).
    *
    * @throws CommitmentRefusal on any refusal.
@@ -264,17 +279,22 @@ public final class GateBlockV3 {
   public static GateSealBody decodeGateSealBody(byte[] body) {
     Objects.requireNonNull(body, "body");
     if (body.length > 0 && body[0] == GateBlockV2.GATE_BODY_V2) {
-      return new GateSealBody(2, GateBlockV2.decodeGateBodyV2(body), null, body);
+      return new GateSealBody(2, GateBlockV2.decodeGateBodyV2(body), null, null, body);
     }
     if (body.length > 0 && body[0] == GATE_BODY_V3) {
-      return new GateSealBody(3, null, decodeGateBodyV3(body), body);
+      return new GateSealBody(3, null, decodeGateBodyV3(body), null, body);
+    }
+    if (body.length > 0
+        && body[0] == GateBlockV4.GATE_BODY_V4
+        && !(body.length > 1 && (body[1] == 1 || body[1] == 2))) {
+      return new GateSealBody(4, null, null, GateBlockV4.decodeGateBodyV4(body), body);
     }
     throw refused("gate_seal_body_unknown_version");
   }
 
   /**
-   * {@code seam-gate-digest:v2} (32 raw bytes) over a whole v2 or v3 body, strictly decoded first:
-   * the domain string is unchanged by v3, and the version byte is inside the hashed body.
+   * {@code seam-gate-digest:v2} (32 raw bytes) over a whole v2, v3 or v4 body, strictly decoded
+   * first: the domain string is the same for each, and the version byte is inside the hashed body.
    *
    * @throws CommitmentRefusal on any decode refusal.
    */
@@ -327,6 +347,10 @@ public final class GateBlockV3 {
   public static void checkSealKind(
       String kind, String recordId, String unitRef, String sealedAction, GateAnswerFacts answer) {
     boolean empty = sealedAction == null || sealedAction.isEmpty();
+    if (GateBlockV4.PERSON_DECIDED_IN_OUTAGE.equals(kind)) {
+      // Sealed in an outage: there is no answer to check against.
+      throw refused("seal_person_decided_not_escalate");
+    }
     if (PERSON_DECIDED.equals(kind)) {
       if (empty) throw refused("seal_empty_action");
       if (!"escalate".equals(answer.instruction())) {
