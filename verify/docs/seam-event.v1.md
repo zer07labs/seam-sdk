@@ -1,4 +1,10 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ db9f844a8 on runtime main (refreshed 2026-12-29).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 5a30ce0e0 on runtime main (refreshed 2026-12-29).
+     The event tag (`DecisionSealed` tags 22-24) and `waiting_case_id` (`GateSeal` tag 15). No release sets them yet.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 2cee44853 on runtime main (refreshed 2026-12-29).
+     Six new fields of `LearningDecision` (tags 15-20), text only for seam-verify, which does not decode that event's fields.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ db9f844a8 on runtime main (refreshed 2026-12-29).
      seam-runtime#3209 merged: the runtime's internal verifier answers NOT KNOWN (exit 4) for a chained event whose kind
      or action it has no preimage for, and names the event; any fault beside it stays exit 2. Text only for seam-verify:
      it answers the same since #597 (no generated-type or wire change).
@@ -1142,6 +1148,13 @@ LearningDecision {                         // payload at SeamEvent tag 14
   outcome_owner_class:   string?  // BP-7 (tag 14), stamped at seal from the governing config; a value
                                   // from the `reporter_class` closed set (`outcome_connector`);
                                   // produced from 0.74.0 (OI-R1)
+  // RT-N2-20 (tags 15-20) — allocation body version 2; nothing emits them yet, see below.
+  option_version:          string?  // (tag 15) the version of the option; the option is `algorithm_arm`
+  decision_point:          string?  // (tag 16)
+  case_kind:               string?  // (tag 17)
+  case_kind_rules_version: string?  // (tag 18)
+  no_unit:                 bool?    // (tag 19) true: in no comparison
+  bucket_version:          uint32?  // (tag 20) the version of the hash behind `unit_tag`
 }
 
 LearningOutcome {                          // payload at SeamEvent tag 15
@@ -1218,6 +1231,13 @@ event of each kind with every new field set (JSON and protobuf). Ownership:
   empty) when there is no section, no matching point, a `caller`-owned point (no class), two or more
   `namespace` points on the namespace (ambiguity stamps nothing), or the seal is an interactive session
   (BP-7 matches `RunDecision` only; BP-16 deferred). Rows emitted before a republish are immutable.
+- **`LearningDecision` tags 15-20 — RT-N2-20, read only for now.** Set on the **policy** row of a decision whose
+  record holds allocation body version 2 (`zer07labs/seam` `contract/allocation-v2`); no release writes that body
+  yet. `allocation_mode` is then `none`, `split` or `router`, and `algorithm_arm` is the option. The row has
+  **one** share: `allocation_propensity` (tag 13) = the body's share / 10000, and `propensity` (tag 9) is absent.
+  With `router` both are absent: the share is not known. `no_unit` is always present on such a row; when it is
+  true, `unit_tag` and `bucket_version` are absent. `experiment_id`, and the `@{arm}` end of `algorithm_id`, are there
+  only for `split`. `intended_action` is absent.
 - **`metrics` is a protobuf map.** Map entries carry no order on the wire, so the runtime fixes one:
   both of its encoders (the outbox's `SeamEvent::to_bytes` and the gRPC `StreamEvents` path) write
   entries in **ascending key order**, and a re-encode of the same event is byte-identical. In
@@ -2066,6 +2086,9 @@ DecisionSealed {
   …                                        // tags 1-19 as above
   gate: GateSeal?                          // tag 20 — what the Gate sealed
   subject_commitments: repeated string     // tag 21 — the case's subjects, keyed commitments (empty, G3)
+  event_tag:           string?             // tag 22 — 64 lowercase hex: the keyed tag of the business event, never its id
+  event_tag_key_id:    string?             // tag 23 — 8 lowercase hex: the key of the tag
+  event_tag_role:      int32?              // tag 24 — 1 this record decides the event, 2 it is about the event
 }
 GateSeal {
   seal_status:    int32                    // tag 1 — as seam.api.v1 SealStatus: 0 UNSPECIFIED, 1 ANSWER, 2 GATE_UNAVAILABLE,
@@ -2084,8 +2107,13 @@ GateSeal {
   domain:         string?                  // tag 12 — the flow's Gate binding domain
   ask_id:         string?                  // tag 13 — the ask (ask_id_v1) the seal answered
   prereg_digest:  string?                  // tag 14 — sha256:<64 hex>, the answer's preregistration digest
+  waiting_case_id: string?                 // tag 15 — the decision id of the first question about a case that waited for a person
 }
 ```
+
+**The event tag (tags 22-24, and `waiting_case_id`) is contract only: no release sets it yet.** The values come from the
+record's clear header version 3 (`zer07labs/seam` `contract/event-tag`). Tags 22 to 24 are set together, or absent when the
+record names no event and no case. The log's chain covers them; the decision's signature does not.
 
 **Per-field source and presence.** Every value comes from what the runtime verified and sealed: the parked,
 re-verified v2 answer and the session's ask record. The runtime never parses decision-api's opaque block from
