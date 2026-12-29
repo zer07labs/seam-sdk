@@ -130,7 +130,12 @@ fn every_v8_proof_gets_the_result_every_language_gives_it() {
                 | ProofError::UnknownItem(m)
                 | ProofError::UnknownCurrency(m),
             ) => {
-                assert_eq!(rule_of(&m), case["expect"].as_str().unwrap(), "{name}: {m}");
+                // This crate says the page's word for a Gate body of another version; the clients keep their older one.
+                let rule = match rule_of(&m) {
+                    "gate_body_version" => "gate_seal_body_unknown_version",
+                    other => other,
+                };
+                assert_eq!(rule, case["expect"].as_str().unwrap(), "{name}: {m}");
                 continue;
             }
         };
