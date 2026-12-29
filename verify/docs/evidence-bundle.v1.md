@@ -1,4 +1,7 @@
-<!-- Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ ba59a903c on runtime main (refreshed 2026-12-22).
+<!-- Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ 482b97db3 on runtime main (refreshed 2026-12-29).
+     A v7 or v8 bundle's `gate_v2` can hold a Gate body v4. seam-verify already reads it.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ ba59a903c on runtime main (refreshed 2026-12-22).
      seam-runtime#2997 (the sealed entry v8) merged: the bundle format is now `seam-evidence-bundle.v3`; `commitment.json`
      can carry `items`, `requester` and `explanation_digest`, and `withheld` follows fixed rules. A v1 or v2 bundle is
      refused. seam-verify already reads v3 (`verify/src/bundle.rs` FORMAT).
@@ -185,7 +188,7 @@ convenience.
   "governing_doc_sha256": "<64 hex>" | null,
   "selection": "<hex>" | null,
   "gate": "<hex>",       // only when the record carries a Gate block (v6)
-  "gate_v2": "<hex>",    // only for a gated (v7) seal: its Gate body v2/v3
+  "gate_v2": "<hex>",    // only for a gated (v7) seal: its Gate body v2/v3/v4
   "env": "live" | "sandbox",  // only when the digest binds an env (v6 field 12, v7 and v8 the chain's)
   "items": { "digest": "<64 hex>", "critical_types": [32769] },  // only a v8 record that has items
   "requester": { "digest": "<64 hex>" },                         // only a v8 record that has a requester
@@ -194,7 +197,7 @@ convenience.
 ```
 
 `gate`, `gate_v2` and `env` (#2364) are present only when the record's digest binds them. `gate` is the v6 Gate
-block, `gate_v2` the exact Gate body v2 or v3 the v7 or v8 record stores in its chain entry, both lowercase hex. For a v7 or v8
+block, `gate_v2` the exact Gate body v2 or v3 (v8 also v4) the v7 or v8 record stores in its chain entry, both lowercase hex. For a v7 or v8
 record `env` is the env of the chain the record sits on, which must be the placement env of the manifest's
 `decision_id`: a verifier refuses another env. A verifier lifts them with the TCT through the one shared
 projection (`seam_trust_aitp::project_commitment`) and refuses `gate` beside `gate_v2`, a v7 TCT without
