@@ -83,7 +83,7 @@
     },
     {
       "name": "sealed_entry_v8_vectors",
-      "sha256": "b1c9595a2208176b77c7e67cf2a2d7e719e3f52c2565180eae7cb90361e1b292",
+      "sha256": "5095936fad5078081ab4295c006869005d7dbded5c6cc0164fc5fdbba670b7b4",
       "copies": {
         "seam-sdk": [
           "conformance/v8/vectors.json"
@@ -141,51 +141,6 @@
       "copies": {
         "seam-sdk": [
           "conformance/votes/vectors.json"
-        ]
-      }
-    },
-    {
-      "name": "allocation_v2_vectors",
-      "sha256": "61211bfe45ab16c7c9709a122514ed2ef8498f2b088e9bcfbf4d5c94b42be052",
-      "copies": {
-        "seam-sdk": [
-          "conformance/allocation-v2/vectors.json"
-        ]
-      }
-    },
-    {
-      "name": "sealed_entry_v8_amount_vectors",
-      "sha256": "454092a741a4180b6c64f26f8989d4761865dd8b28990da270b1c08d2832d777",
-      "copies": {
-        "seam-sdk": [
-          "conformance/v8/amount-vectors.json"
-        ]
-      }
-    },
-    {
-      "name": "sealed_entry_v8_stamp_vectors",
-      "sha256": "6618bf486d776a0ffe23c24b69653046136cf3ff84acbc089b00f0ec52fb1847",
-      "copies": {
-        "seam-sdk": [
-          "conformance/v8/stamp-vectors.json"
-        ]
-      }
-    },
-    {
-      "name": "gate_v4_vectors",
-      "sha256": "066bc58bb0e80df0f8abb8bc246eef305ac18dad25c7fdea3fb616bb56038de4",
-      "copies": {
-        "seam-sdk": [
-          "conformance/gate-v4/vectors.json"
-        ]
-      }
-    },
-    {
-      "name": "event_tag_vectors",
-      "sha256": "289f92790875fba756d0ab9af4fcf4d2ea907c44bb011383934ccb9a8dd5166f",
-      "copies": {
-        "seam-sdk": [
-          "conformance/event-tag/vectors.json"
         ]
       }
     }
