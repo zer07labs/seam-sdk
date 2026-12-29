@@ -320,7 +320,10 @@ fn write_bundle(tag: &str, case: &Case) -> PathBuf {
     }
     let withheld: Vec<Value> = ["items", "requester"]
         .iter()
-        .filter(|name| case.commitment.get(name).is_some())
+        .filter(|name| {
+            let part = case.commitment.get(name);
+            part.is_some_and(|p| p.get("raw").is_none())
+        })
         .map(|name| json!({"item": name, "reason": "only its digest is shown"}))
         .collect();
     let manifest = json!({
