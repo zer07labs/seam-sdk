@@ -28,6 +28,21 @@ than trusting a summary here.
 - For library users this is a breaking change: `GateSealBody`, `SealKind`, `PersonRoute`, `ProofError`, `BundleError`,
   `PayloadError` and `RecordEntryV7Refusal` have new variants, and `on_outage()` and `requested_at_ms()` give an `Option`.
 
+### Added — Python, TypeScript, Go, Java and Kotlin read what a decision can newly record
+
+- **The report of a verified proof has three new parts:** the decided amount as the caller stated it, what the server
+  states of an outage of the model, and the names of the documents sent with the decision (`contexts`).
+- **A person who decided while the model was out** verifies with the route `person_decided_in_outage`, a word of its own.
+  The person's choice is proven; that the model was out is the server's statement. Code that tests for `person_decided`
+  does not take the new route by accident.
+- **`amount_currency_unknown`** refuses a record whose currency is younger than this SDK. It says nothing against the
+  record: show it as "not verified", never as forged.
+- **`stamp_state` / `stampState` / `CompareStamp` / `RightsStamp.compare`** say whether a decision names exactly the bytes of
+  a rights stamp. They never say that the stamp gives the right.
+- **Breaking for some callers:** a Go `CommitmentProofReport` can no longer be compared with `==`, because it holds a
+  list. In Java the records `CommitmentProofReport` and `GateSealBody` have new members, and `SealedItems.Item` permits one
+  more type; the Kotlin classes and the sealed interface changed in the same way.
+
 ## 0.244.0 — 2026-12-29
 
 ### `seam-verify` 0.20.0 — the voter rules of 0.243.0
