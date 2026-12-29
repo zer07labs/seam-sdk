@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.243.0 — 2026-12-29
+
 ### Changed — one key is one voter, in every reader
 
 - **Votes signed with a P-256 key verify** in Python, TypeScript, Go, Java, Kotlin and `seam-verify`, by the check that
