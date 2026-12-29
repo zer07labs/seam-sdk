@@ -16,6 +16,18 @@ than trusting a summary here.
 
 ## Unreleased
 
+### `seam-verify` — it reads what a decision can newly record
+
+- **The decided amount** (`decided_amount` in `--json`): the action and the amount as the caller stated them. A currency
+  this build does not know is exit 4, "not verified", never a failure.
+- **A person who decided while the model was out** (route `person_decided_in_outage`): the person's decision is rebuilt and
+  its signature checked. That the model was out is shown as the server's statement (`outage`), because nobody else can prove it.
+- **The event, the waiting case and the option** of an exported record (`event`, `waiting_case_id`, `allocation`). No
+  signature of the record covers them, and the output says so. An event tag can be checked only with the customer's key.
+- **`--stamp <FILE>`** for `commitment` and `bundle`: whether the decision names exactly these bytes among its `contexts`.
+- For library users this is a breaking change: `GateSealBody`, `SealKind`, `PersonRoute`, `ProofError`, `BundleError`,
+  `PayloadError` and `RecordEntryV7Refusal` have new variants, and `on_outage()` and `requested_at_ms()` give an `Option`.
+
 ## 0.244.0 — 2026-12-29
 
 ### `seam-verify` 0.20.0 — the voter rules of 0.243.0

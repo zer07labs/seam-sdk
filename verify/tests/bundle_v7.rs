@@ -968,8 +968,10 @@ fn a_decision_in_an_outage_is_shown_as_the_servers_statement() {
     body.extend_from_slice(&[0; 32]);
     body.extend_from_slice(b"\x06refund");
     base.commitment["gate_v2"] = hex(&body).into();
-    // No items at all: the content is complete.
-    let c = v8_of(base, &[], Some(&[]));
+    let doc = read_json("../conformance/v8/amount-vectors.json");
+    let items = doc["items"].as_array().unwrap();
+    let euros = items.iter().find(|c| c["name"] == "euros").unwrap();
+    let c = v8_of(base, &[], Some(&unhex(euros["body"].as_str().unwrap())));
     let runs = cli("cli-outage", &c, &rest_proof("valid", &c));
     for (i, (code, out)) in runs.into_iter().enumerate() {
         assert_eq!(code, 0, "run {i}: {out}");
