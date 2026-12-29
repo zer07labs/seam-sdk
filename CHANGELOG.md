@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.244.0 — 2026-12-29
+
 ### `seam-verify` 0.20.0 — the voter rules of 0.243.0
 
 Only the version of `seam-verify` changes here; its code came with #597. 0.20.0 is the first published build with it:
