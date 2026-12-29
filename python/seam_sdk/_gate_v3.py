@@ -1,4 +1,4 @@
-"""The Gate body v3 (``seal_kind`` and ``unit_ref``), the v2/v3 seal-body dispatch, and the seal-kind
+"""The Gate body v3 (``seal_kind`` and ``unit_ref``), the v2/v3/v4 seal-body dispatch, and the seal-kind
 cross-check (decision lifecycle L1-rt-P2 P5a/P5b; person-decision-runtime T2/T3: readers only).
 
 Specs (seam-runtime): ``docs/specs/seam-gate-block.v3.md`` (layout, refusals, cross-checks) and
@@ -32,6 +32,7 @@ from ._gate_v2 import (
     GateBodyV2,
     decode_gate_body_v2,
 )
+from ._gate_v4 import GATE_BODY_V4, GateBodyV4, decode_gate_body_v4
 from . import crypto as _crypto
 from .ids import DecisionIdV2, InvalidDecisionIdError, parse_decision_id
 
@@ -59,6 +60,9 @@ SEAL_KINDS = {
 }
 #: ``seam.api.v1`` ``SealStatus`` → its word, ``GATE_UNAVAILABLE`` (2) included (``DecisionSealed.gate``).
 SEAL_STATUS_WORDS = {**SEAL_KINDS, 2: "gate_unavailable"}
+
+#: The seal kind of a v4 body (wire byte 7): a person decided while the model was out.
+PERSON_DECIDED_IN_OUTAGE = "person_decided_in_outage"
 
 _ON_OUTAGE = {1: "refuse_seal", 2: "seal_gate_unavailable", 3: "escalate"}
 # A decision id is at most this many bytes (decision-api's attempt_id cap).
@@ -163,16 +167,19 @@ def decode_gate_body_v3(body: bytes) -> GateBodyV3:
 
 @dataclass(frozen=True)
 class GateSealBody:
-    """The Gate body a v7 record seals: ``version`` 2 (``body`` a :class:`~seam_sdk.GateBodyV2`) or 3
-    (a :class:`GateBodyV3`). ``raw`` is the exact body bytes (the ``seam-gate-digest:v2`` input)."""
+    """The Gate body a v7 or v8 record seals: ``version`` 2 (``body`` a :class:`~seam_sdk.GateBodyV2`), 3
+    (a :class:`GateBodyV3`) or, under v8 only, 4 (a :class:`~seam_sdk.GateBodyV4`). ``raw`` is the exact body bytes (the ``seam-gate-digest:v2`` input)."""
 
     version: int
-    body: Union[GateBodyV2, GateBodyV3]
+    body: Union[GateBodyV2, GateBodyV3, GateBodyV4]
     raw: bytes
 
     @property
     def seal_kind(self) -> Optional[str]:
-        """``answer`` for an answered v2 body, ``None`` for an unavailable one, else the v3 kind."""
+        """``answer`` for an answered v2 body, ``None`` for an unavailable one, the v3 kind, or
+        ``person_decided_in_outage`` for a v4 body."""
+        if isinstance(self.body, GateBodyV4):
+            return PERSON_DECIDED_IN_OUTAGE
         if isinstance(self.body, GateBodyV3):
             return self.body.seal_kind
         return "answer" if self.body.status == "answered" else None
@@ -198,20 +205,22 @@ def _digest_v2(b: bytes) -> bytes:
 
 
 def decode_gate_seal_body(body: bytes) -> GateSealBody:
-    """Decode a record's Gate seal body by its first byte: ``0x02`` a v2 body, ``0x03`` a v3 body.
-    An empty body or any other first byte is ``gate_seal_body_unknown_version``
-    (``seam_types::gate_v3::GateSealBody::decode``). Raises :class:`~seam_sdk.GateBlockRefused`."""
+    """Decode a record's Gate seal body by its first byte: ``0x02`` a v2 body, ``0x03`` a v3 body, ``0x04`` a
+    v4 body. An empty body, any other first byte, or an older body with a ``0x04`` in front is
+    ``gate_seal_body_unknown_version`` (``seam_types::gate_v3::GateSealBody::decode``). Raises :class:`~seam_sdk.GateBlockRefused`."""
     b = bytes(body)
     if b[:1] == bytes([GATE_BODY_V2]):
         return GateSealBody(2, decode_gate_body_v2(b), b)
     if b[:1] == bytes([GATE_BODY_V3]):
         return GateSealBody(3, decode_gate_body_v3(b), b)
+    if b[:1] == bytes([GATE_BODY_V4]) and b[1:2] not in (b"\x01", b"\x02"):
+        return GateSealBody(4, decode_gate_body_v4(b), b)
     raise GateBlockRefused("gate_seal_body_unknown_version")
 
 
 def gate_seal_digest(body: bytes) -> bytes:
-    """``seam-gate-digest:v2`` (32 raw bytes) over a whole v2 or v3 body, strictly decoded first: the
-    domain string is unchanged by v3, and the version byte is inside the hashed body."""
+    """``seam-gate-digest:v2`` (32 raw bytes) over a whole v2, v3 or v4 body, strictly decoded first: the
+    domain string is the same for each, and the version byte is inside the hashed body."""
     return decode_gate_seal_body(body).digest
 
 
@@ -246,6 +255,10 @@ def check_seal_kind(
 
     ``record_id`` is the decision id the record is bound to (canonical v2 text). Raises
     :class:`~seam_sdk.GateBlockRefused`."""
+    if (
+        kind == PERSON_DECIDED_IN_OUTAGE
+    ):  # sealed in an outage: there is no answer to check against
+        raise GateBlockRefused("seal_person_decided_not_escalate")
     empty = sealed_action == ""
     if kind == "person_decided":
         if empty:
@@ -290,5 +303,5 @@ def _read_for_crypto(body: bytes) -> tuple[bytes, Optional[str]]:
 
 
 # `crypto.py` stays loadable as a single file, so it cannot import this module: register the strict
-# Gate body v2/v3 reader its v7 digest and v7 projection use (see `crypto._gate_seal_reader`).
+# Gate body reader its v7 and v8 digests and projections use (see `crypto._gate_seal_reader`).
 _crypto._GATE_SEAL_READER = _read_for_crypto

@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -139,7 +140,7 @@ func TestCommitmentProofEveryRecordReadsAsTheRuntimeReadsIt(t *testing.T) {
 				if !errors.As(err, &r) {
 					t.Fatalf("got %+v, %v, want a refusal", rep, err)
 				}
-				if rep != (CommitmentProofReport{}) {
+				if !reflect.DeepEqual(rep, CommitmentProofReport{}) {
 					t.Errorf("a refused proof has a report: %+v", rep)
 				}
 				rules := c.Expect.RuleAnyOf
@@ -186,7 +187,7 @@ func TestCommitmentProofReportsThePerson(t *testing.T) {
 		SealKind: SealKindPersonDecided, VotersVerified: 1,
 		Participant: entry["participant"].(string), PersonAction: entry["value"].(string),
 	}
-	if rep != want || rep.PersonAction != proof["action"] {
+	if !reflect.DeepEqual(rep, want) || rep.PersonAction != proof["action"] {
 		t.Fatalf("got %+v, want %+v", rep, want)
 	}
 }

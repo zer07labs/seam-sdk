@@ -24,6 +24,9 @@ export * from "./crypto.js";
 export * from "./gate_v2.js";
 // person-decision.v1 (Gate seal kind 6): the Gate body v3, the seal-kind cross-check and the reader rule.
 export * from "./gate_v3.js";
+// A person's decision in an outage of the model (seal kind 7), and the documents a decision names.
+export * from "./gate_v4.js";
+export * from "./stamp.js";
 export * from "./person_decision.js";
 export {
   CommitmentProofRefusedError,
@@ -36,14 +39,19 @@ export {
   ITEM_TYPE_HELD,
   REQUESTER_HASH_NONE,
   checkPartProof,
+  currencyDecimals,
+  decidedAmountOf,
   decodeItemsBody,
   decodeRequesterBody,
   decodeSecretsBody,
+  formatAmount,
   isCompleteContent,
   itemsHash,
   partProof,
   requesterHash,
+  type Amount,
   type ContentState,
+  type DecidedAmount,
   type HeldItem,
   type Item,
   type ItemSecret,

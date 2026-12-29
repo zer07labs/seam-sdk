@@ -160,17 +160,22 @@ func DecodeGateBodyV3(body []byte) (GateBodyV3, error) {
 	return g, nil
 }
 
-// GateSealBody is the Gate body a v7 record seals: Version 2 (V2 set) or 3 (V3 set). Raw is the exact body
-// bytes (the seam-gate-digest:v2 input).
+// GateSealBody is the Gate body a v7 or v8 record seals: Version 2 (V2 set), 3 (V3 set) or, under v8 only, 4
+// (V4 set). Raw is the exact body bytes (the seam-gate-digest:v2 input).
 type GateSealBody struct {
 	Version int
 	V2      *GateBodyV2
 	V3      *GateBodyV3
+	V4      *GateBodyV4
 	Raw     []byte
 }
 
-// SealKind is "answer" for an answered v2 body, "" for an unavailable one, else the v3 kind.
+// SealKind is "answer" for an answered v2 body, "" for an unavailable one, the v3 kind, or
+// "person_decided_in_outage" for a v4 body.
 func (g GateSealBody) SealKind() string {
+	if g.V4 != nil {
+		return SealKindPersonDecidedInOutage
+	}
 	if g.V3 != nil {
 		return g.V3.SealKind
 	}
@@ -180,7 +185,13 @@ func (g GateSealBody) SealKind() string {
 	return ""
 }
 
-// UnitRef is the v3 body's unit_ref (nil for a v2 body or none).
+// personSealed reports whether a person decided, with the model's answer (kind 6) or in an outage (kind 7).
+func (g GateSealBody) personSealed() bool {
+	kind := g.SealKind()
+	return kind == SealKindPersonDecided || kind == SealKindPersonDecidedInOutage
+}
+
+// UnitRef is the v3 body's unit_ref (nil for a v2 or v4 body, or none).
 func (g GateSealBody) UnitRef() *string {
 	if g.V3 != nil {
 		return g.V3.UnitRef
@@ -220,8 +231,9 @@ func (g GateSealBody) AnswerFacts() (f GateAnswerFacts, ok bool) {
 	return f, err == nil
 }
 
-// DecodeGateSealBody decodes a record's Gate seal body by its first byte: 0x02 a v2 body, 0x03 a v3 body.
-// An empty body or any other first byte is gate_seal_body_unknown_version
+// DecodeGateSealBody decodes a record's Gate seal body by its first byte: 0x02 a v2 body, 0x03 a v3 body,
+// 0x04 a v4 body. An empty body, any other first byte, or an older body with a 0x04 in front is
+// gate_seal_body_unknown_version
 // (seam_types::gate_v3::GateSealBody::decode). Returns a *Refusal.
 func DecodeGateSealBody(body []byte) (GateSealBody, error) {
 	raw := append([]byte(nil), body...)
@@ -239,13 +251,22 @@ func DecodeGateSealBody(body []byte) (GateSealBody, error) {
 				return GateSealBody{}, err
 			}
 			return GateSealBody{Version: 3, V3: &g, Raw: raw}, nil
+		case GateBodyV4Version:
+			if len(raw) > 1 && (raw[1] == 1 || raw[1] == 2) {
+				break
+			}
+			g, err := DecodeGateBodyV4(raw)
+			if err != nil {
+				return GateSealBody{}, err
+			}
+			return GateSealBody{Version: 4, V4: &g, Raw: raw}, nil
 		}
 	}
 	return GateSealBody{}, refuse("gate_seal_body_unknown_version")
 }
 
-// GateSealDigest is seam-gate-digest:v2 over a whole v2 or v3 body, strictly decoded first: the domain
-// string is unchanged by v3, and the version byte is inside the hashed body.
+// GateSealDigest is seam-gate-digest:v2 over a whole v2, v3 or v4 body, strictly decoded first: the domain
+// string is the same for each, and the version byte is inside the hashed body.
 func GateSealDigest(body []byte) ([32]byte, error) {
 	g, err := DecodeGateSealBody(body)
 	if err != nil {
@@ -272,6 +293,8 @@ func GateSealDigest(body []byte) ([32]byte, error) {
 func CheckSealKind(kind string, recordID ids.DecisionID, unitRef *string, sealedAction string, answer GateAnswerFacts) error {
 	empty := sealedAction == ""
 	switch {
+	case kind == SealKindPersonDecidedInOutage: // sealed in an outage: there is no answer to check against
+		return refuse("seal_person_decided_not_escalate")
 	case kind == SealKindPersonDecided:
 		if empty {
 			return refuse("seal_empty_action")

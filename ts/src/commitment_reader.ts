@@ -49,7 +49,7 @@ import {
   type VerifyTctOptions,
 } from "./crypto.js";
 import { factsOf } from "./gate_facts.js";
-import { checkSealKind, decodeGateSealBody, gateSealDigest, type GateSealBody } from "./gate_v3.js";
+import { checkSealKind, decodeGateSealBody, gateSealDigest, isPersonSealKind, type GateSealBody } from "./gate_v3.js";
 import { criticalTypes, ITEMS_HASH_NONE, requiredHash } from "./items.js";
 import { InvalidDecisionIdError, parseDecisionId, type DecisionIdV2 } from "./ids.js";
 import { checkPersonRoute, type PersonRoute } from "./person_decision.js";
@@ -328,7 +328,8 @@ function v7Projected(c: Commitment, personReader: boolean): Commitment {
   if (present(c.gate_body)) refuse(present(c.gate_v2) ? "gate_v1_and_v2" : "v7_refuses_gate_body_v1");
   if (!present(c.gate_v2)) return refuse("v7_gate_v2_missing");
   const raw = digestBytes(c.gate_v2, "gate_v2");
-  if (decodeGateSealBody(raw).seal_kind === "person_decided" && !personReader) refuse("seal_person_decided_unchecked");
+  v7GateVersion(raw);
+  if (isPersonSealKind(decodeGateSealBody(raw).seal_kind) && !personReader) refuse("seal_person_decided_unchecked");
   if (!present(c.env)) return refuse("v7_env_missing");
   envOfString(c.env);
   return { ...c, gate_v2: raw };
@@ -347,13 +348,20 @@ function v8Projected(c: Commitment, personReader: boolean): Commitment {
   }
   const raw = digestBytes(c.gate_v2, "gate_v2");
   v8GateVersion(raw);
-  if (decodeGateSealBody(raw).seal_kind === "person_decided" && !personReader) refuse("seal_person_decided_unchecked");
+  if (isPersonSealKind(decodeGateSealBody(raw).seal_kind) && !personReader) refuse("seal_person_decided_unchecked");
   return { ...c, gate_v2: raw };
 }
 
-/** A Gate body that is there has version 2 or 3. An empty one is not "no Gate". */
+/** A Gate body that is there has version 2, 3 or 4; an older body with a 4 in front is none of them. An empty
+ * one is not "no Gate". */
 function v8GateVersion(raw: Uint8Array): void {
-  if (raw[0] !== 0x02 && raw[0] !== 0x03) refuse("gate_body_version");
+  const old = raw[0] === 0x04 && (raw[1] === 1 || raw[1] === 2);
+  if (raw[0] === undefined || raw[0] < 0x02 || raw[0] > 0x04 || old) refuse("gate_body_version");
+}
+
+/** A Gate body v4 is sealed under v8 only. */
+function v7GateVersion(raw: Uint8Array): void {
+  if (raw[0] === 0x04) refuse("gate_seal_body_unknown_version");
 }
 
 /** `seam-commitment-digest:v7` (hex). See {@link seamCommitmentDigestV7}. */
@@ -400,6 +408,7 @@ export function digestInput(version: "v7" | "v8", c: Commitment): DigestInput {
     const raw = digestBytes(c.gate_v2, "gate_v2");
     if (version === "v8") v8GateVersion(raw);
     else if (raw[0] === 0x01) refuse("v7_refuses_gate_body_v1");
+    else v7GateVersion(raw);
     gate = gateSealDigest(raw);
   }
   if (version === "v8" && commitmentExplanationDigest(c).length !== 32) refuse("digest_length", "explanation_digest");
@@ -599,7 +608,7 @@ export function checkContent(
   if (voters !== null) refuse(voters);
   const gate =
     ROWS[version].gateV2AndEnv && present(c.gate_v2) ? decodeGateSealBody(digestBytes(c.gate_v2, "gate_v2")) : null;
-  if (gate !== null && bound !== null && gate.seal_kind !== null && gate.seal_kind !== "person_decided") {
+  if (gate !== null && bound !== null && gate.seal_kind !== null && !isPersonSealKind(gate.seal_kind)) {
     const facts = factsOf(gate);
     if (facts !== null) checkSealKind(gate.seal_kind, bound, gate.unit_ref, c.action, facts);
   }

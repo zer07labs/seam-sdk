@@ -41,8 +41,14 @@ type CommitmentProofOptions struct {
 // CommitmentProofReport is a verified proof. DecisionID is the decision the record is bound to ("" when the
 // caller gave none). Answer is whether the record can be read as an answer: it verified and its ContentState is
 // ContentComplete. A record verifies without that when it has content the proof does not show. RequesterNotShown is
-// whether it names a requester the proof does not show. Route is PersonRouteDecided for a valid seal kind 6 and ""
-// otherwise; Participant and PersonAction are then the person's. SealKind is the Gate seal kind of a v7 or v8 record ("" when it has none).
+// whether it names a requester the proof does not show. Route is PersonRouteDecided for a valid seal kind 6,
+// PersonRouteDecidedInOutage for a valid seal kind 7 and "" otherwise; with a route, Participant and PersonAction
+// are the person's. SealKind is the Gate seal kind of a v7 or v8 record ("" when it has none).
+//
+// DecidedAmount is the amount the caller stated, from the items shown. Outage is what the server states of an
+// outage of the model (seal kind 7): its own statement, which nothing here proves. Contexts are the names of the
+// documents sent with the decision (CompareStamp), nil for a decision without a selection, whose contexts only
+// the seal event covers.
 type CommitmentProofReport struct {
 	Verified          bool
 	Answer            bool
@@ -55,6 +61,9 @@ type CommitmentProofReport struct {
 	VotersVerified    int
 	Participant       string
 	PersonAction      string
+	DecidedAmount     *DecidedAmount
+	Outage            *GateBodyV4
+	Contexts          []string
 }
 
 // VerifyCommitmentProof verifies seamd's REST commitment proof (`{"commitment": {...}, "issuer_aid": ...}`, or
@@ -147,13 +156,26 @@ func reportProof(version CommitmentVersion, c Commitment, issuerAID, bound strin
 		if err != nil {
 			return none, proofRule(err, "commitment_unreadable")
 		}
-		report.SealKind = gate.SealKind()
+		report.SealKind, report.Outage = gate.SealKind(), gate.V4
+	}
+	if c.Items != nil && c.Items.Raw != nil {
+		items, err := DecodeItems(c.Items.Raw)
+		if err != nil {
+			return none, proofRule(err, "commitment_unreadable")
+		}
+		report.DecidedAmount = items.DecidedAmount()
+	}
+	if c.Selection != nil {
+		report.Contexts = []string{}
+		for _, x := range c.Selection.Context {
+			report.Contexts = append(report.Contexts, x.CtxRef)
+		}
 	}
 	for _, e := range c.Explanation {
 		if e.VoterVerification != nil {
 			report.VotersVerified++
 		}
-		if route == PersonRouteDecided && e.Kind == PersonDecisionKind {
+		if route != "" && e.Kind == PersonDecisionKind {
 			report.Participant, report.PersonAction = e.Participant, e.Value
 		}
 	}

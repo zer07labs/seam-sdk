@@ -25,11 +25,18 @@ from typing import Any, NamedTuple, Optional
 
 from . import crypto as _crypto
 from ._gate_v3 import check_seal_kind, decode_gate_seal_body
-from ._items import check_content_fields, read_content_objects
+from ._gate_v4 import GateBodyV4
+from ._items import (
+    DecidedAmount,
+    check_content_fields,
+    decode_items,
+    read_content_objects,
+)
 from ._person_decision import PersonRouteRefused, _facts_of, check_person_route
 from .crypto import (
     COMMITMENT_EXT_KEY,
     PERSON_DECISION_KIND,
+    PERSON_SEAL_KINDS,
     CommitmentRefused,
     _commitment_explanation_digest,
     _commitment_voters_failure,
@@ -69,13 +76,19 @@ class CommitmentProofRefused(CommitmentRefused):
 @dataclass(frozen=True)
 class CommitmentProofReport:
     """A verified proof. ``decision_id`` is the decision the record is bound to (``None`` when the
-    caller gave none). ``route`` is ``"person_decided"`` for a valid seal kind 6 and ``None`` otherwise;
-    then ``participant`` / ``person_action`` are the person's (``None`` otherwise). ``seal_kind`` is the
+    caller gave none). ``route`` is ``"person_decided"`` for a valid seal kind 6,
+    ``"person_decided_in_outage"`` for a valid seal kind 7 and ``None`` otherwise; with a route,
+    ``participant`` / ``person_action`` are the person's (``None`` otherwise). ``seal_kind`` is the
     Gate seal kind of a v7 or v8 record (``None`` when ungated or unavailable).
 
     ``content_state`` says whether everything the decision was made on is in the proof: ``"complete"`` or
     ``"not_shown"``. ``requester_not_shown`` is ``True`` when a requester is signed but its body was left
-    out. A v5, v6 or v7 record has neither field and is complete."""
+    out. A v5, v6 or v7 record has neither field and is complete.
+
+    ``decided_amount`` is the amount the caller stated, from the items shown. ``outage`` is what the server
+    states of an outage of the model (seal kind 7): its own statement, which nothing here proves.
+    ``contexts`` are the names of the documents sent with the decision (:func:`seam_sdk.stamp_state`), or
+    ``None`` for a decision without a selection, whose contexts only the seal event covers."""
 
     verified: bool
     decision_id: Optional[str]
@@ -87,6 +100,9 @@ class CommitmentProofReport:
     requester_not_shown: bool
     participant: Optional[str] = None
     person_action: Optional[str] = None
+    decided_amount: Optional[DecidedAmount] = None
+    outage: Optional[GateBodyV4] = None
+    contexts: Optional[tuple[str, ...]] = None
 
     @property
     def answer(self) -> bool:
@@ -364,8 +380,8 @@ def _check_content(
     if _COMMITMENT_VERSIONS[version].gate_sealed and c.get("gate_v2") is not None:
         gate = decode_gate_seal_body(c["gate_v2"])
         kind = gate.seal_kind
-        # Kind 6 is cross-checked inside the reader rule; the others here, when the block reads.
-        if bound is not None and kind not in (None, "person_decided"):
+        # Kinds 6 and 7 are checked inside the reader rule; the others here, when the block reads.
+        if bound is not None and kind is not None and kind not in PERSON_SEAL_KINDS:
             facts = _facts_of(gate)
             if facts is not None:
                 try:
@@ -578,10 +594,11 @@ def _report(
     version = signed.version
     gate, route = _check_content(version, c, issuer_aid, bound, namespace=namespace)
 
+    shown, selection = (c.get("items") or {}).get("raw"), c.get("selection")
     entries = c["explanation"]
     voters = sum(1 for e in entries if e.get("voter_verification") is not None)
     person = None
-    if route == "person_decided":
+    if route is not None:
         person = next(e for e in entries if e["kind"] == PERSON_DECISION_KIND)
     return CommitmentProofReport(
         verified=True,
@@ -594,4 +611,9 @@ def _report(
         requester_not_shown=signed.requester_not_shown,
         participant=None if person is None else person["participant"],
         person_action=None if person is None else person["value"],
+        decided_amount=None if shown is None else decode_items(shown).decided_amount,
+        outage=gate.body if route == "person_decided_in_outage" else None,
+        contexts=None
+        if selection is None
+        else tuple(x["ctx_ref"] for x in selection["context"]),
     )

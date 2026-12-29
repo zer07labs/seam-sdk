@@ -24,7 +24,13 @@ import {
   type VoterPopProof,
 } from "./crypto.js";
 import { factsOf } from "./gate_facts.js";
-import { checkSealKind, decodeGateSealBody, type GateSealBody } from "./gate_v3.js";
+import {
+  checkSealKind,
+  decodeGateSealBody,
+  isPersonSealKind,
+  type GateSealBody,
+  type PersonSealKind,
+} from "./gate_v3.js";
 import { InvalidDecisionIdError, formatDecisionId, parseDecisionId, type DecisionIdV2 } from "./ids.js";
 
 // ── the sign helper ──────────────────────────────────────────────────────────────────────────────────
@@ -183,8 +189,9 @@ export class PersonRouteRefusedError extends CommitmentRefusedError {
   }
 }
 
-/** The route of a record: `"person_decided"` for a valid kind 6, `null` for any other record. */
-export type PersonRoute = "person_decided" | null;
+/** The route of a record: `"person_decided"` for a valid kind 6, `"person_decided_in_outage"` for a valid kind
+ * 7, `null` for any other record. */
+export type PersonRoute = PersonSealKind | null;
 
 /** The part of a sealed commitment the reader rule reads: the action and the explanation entries (kind
  * words, snake_case, as {@link ExplanationEntryInput}). */
@@ -243,6 +250,10 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
  * rules, same order). Returns `"person_decided"` for a valid kind 6, `null` for any other record; throws
  * {@link PersonRouteRefusedError} naming the first rule broken.
  *
+ * A record sealed in an outage of the model (seal kind 7, a Gate body v4) has the same rule, over the body's own
+ * `case_digest`, and returns `"person_decided_in_outage"`. The person's choice is proven; that the model was out
+ * is the server's statement.
+ *
  * `gateBody` is the record's Gate seal body (v2/v3 bytes as a `Uint8Array`, `ArrayBuffer` or `number[]`, or
  * a decoded {@link GateSealBody}, re-decoded from its `raw`; `null` for an ungated record). Undecodable bytes
  * throw {@link GateBlockRefusedError}; any other value throws `TypeError`, never reads as ungated. `commitment` is the sealed
@@ -267,7 +278,7 @@ export function checkPersonRoute(
   const action = commitment.action;
   const entries = (commitment.explanation ?? []).filter((e) => e.kind === PERSON_DECISION_KIND);
   const kind = gate === null ? null : gate.seal_kind;
-  if (kind !== "person_decided") {
+  if (gate === null || !isPersonSealKind(kind)) {
     if (entries.length > 0) throw new PersonRouteRefusedError("person_decision_without_route");
     // An answered `answer` seal over a route. A block this reader cannot read is left to the readers that
     // already bind it (the TCT binds its bytes).
@@ -287,14 +298,21 @@ export function checkPersonRoute(
     }
   }
   if (bound === null) throw new PersonRouteRefusedError("seal_person_decided_unchecked");
-  const facts = factsOf(gate!);
-  if (facts === null) throw new PersonRouteRefusedError("seal_person_decided_unchecked");
   const decisionText = formatDecisionId(bound);
-  try {
-    checkSealKind("person_decided", decisionText, gate!.unit_ref, action, facts);
-  } catch (e) {
-    if (e instanceof CommitmentRefusedError) throw new PersonRouteRefusedError(e.rule);
-    throw e;
+  let caseDigest: Uint8Array;
+  if ("case_digest" in gate.body) {
+    caseDigest = gate.body.case_digest;
+    if (action === "") throw new PersonRouteRefusedError("seal_empty_action");
+  } else {
+    const facts = factsOf(gate);
+    if (facts === null) throw new PersonRouteRefusedError("seal_person_decided_unchecked");
+    caseDigest = facts.inputs_hash;
+    try {
+      checkSealKind("person_decided", decisionText, gate.unit_ref, action, facts);
+    } catch (e) {
+      if (e instanceof CommitmentRefusedError) throw new PersonRouteRefusedError(e.rule);
+      throw e;
+    }
   }
   if (entries.length === 0) throw new PersonRouteRefusedError("route_without_person");
   if (entries.length > 1) throw new PersonRouteRefusedError("person_decisions_too_many");
@@ -310,7 +328,7 @@ export function checkPersonRoute(
     throw new PersonRouteRefusedError("person_decision_malformed");
   let content: Uint8Array | null;
   try {
-    content = personDecisionContent(r.tenant, r.namespace, decisionText, facts.inputs_hash, action);
+    content = personDecisionContent(r.tenant, r.namespace, decisionText, caseDigest, action);
   } catch {
     content = null;
   }
@@ -326,5 +344,5 @@ export function checkPersonRoute(
     (opts.namespace !== undefined && opts.namespace !== null && r.namespace !== opts.namespace)
   )
     throw new PersonRouteRefusedError("person_decision_content_mismatch");
-  return "person_decided";
+  return kind;
 }

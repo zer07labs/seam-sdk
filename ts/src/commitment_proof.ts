@@ -21,7 +21,8 @@ import {
   type VoterVerificationInput,
 } from "./crypto.js";
 import type { SealKind } from "./gate_v3.js";
-import { checkPublicItems, checkPublicRequester, isCompleteContent, readPublicObjects, type ContentState } from "./items.js";
+import type { GateBodyV4 } from "./gate_v4.js";
+import { checkPublicItems, checkPublicRequester, isCompleteContent, readPublicObjects, type ContentState, type DecidedAmount } from "./items.js";
 import type { PersonRoute } from "./person_decision.js";
 
 /** A commitment proof that does not hold. `rule` names the first check that failed. */
@@ -49,7 +50,8 @@ export interface CommitmentProofReport {
   verified: true;
   /** The decision id the token names, or `null` when the caller gave none. */
   decisionId: string | null;
-  /** `"person_decided"` when a named person decided after a route, else `null`. */
+  /** `"person_decided"` when a named person decided after a route, `"person_decided_in_outage"` when they
+   * decided while the model was out, else `null`. */
   route: PersonRoute;
   digestVersion: CommitmentDigestVersion;
   /** How much of the record's content this proof shows. Always `complete` before v8. */
@@ -65,6 +67,14 @@ export interface CommitmentProofReport {
   /** The person who decided, and what they decided. `null` without a person's decision. */
   participant: string | null;
   personAction: string | null;
+  /** The amount the caller stated, from the items shown; `null` when there is none, or they are not shown. */
+  decidedAmount: DecidedAmount | null;
+  /** What the server states of an outage of the model (`person_decided_in_outage`): its own statement, which
+   * nothing here proves. */
+  outage: GateBodyV4 | null;
+  /** The names of the documents sent with the decision ({@link stampState}); `null` for a decision without a
+   * selection, whose contexts only the seal event covers. */
+  contexts: string[] | null;
 }
 
 const U32_MAX = 4294967295n;
@@ -299,13 +309,13 @@ export function readSigned(issuerAid: string, proof: unknown, opts: CommitmentPr
     const version = selectFromStatementObject(statement);
     if (version !== "v8") {
       if (Object.hasOwn(root, "items") || Object.hasOwn(root, "requester")) refuse("public_field_needs_v8");
-      return [version, tctCommitmentDigest(version, c, true), { contentState: "complete", requesterNotShown: false }] as const;
+      return [version, tctCommitmentDigest(version, c, true), { contentState: "complete", requesterNotShown: false, decidedAmount: null }] as const;
     }
     const objects = readPublicObjects("rest", root);
-    const { content_state, ...items } = checkPublicItems(objects.items);
+    const { content_state, decided_amount, ...items } = checkPublicItems(objects.items);
     const { not_shown, requester_hash } = checkPublicRequester(objects.requester);
     const digest = tctCommitmentDigest(version, { ...c, ...items, requester_hash }, true);
-    return [version, digest, { contentState: content_state, requesterNotShown: not_shown }] as const;
+    return [version, digest, { contentState: content_state, requesterNotShown: not_shown, decidedAmount: decided_amount }] as const;
   });
   if (statement.commitment_digest !== digest) throw new CommitmentProofRefusedError("commitment_digest_mismatch");
   bind(decisionId);
@@ -323,7 +333,7 @@ export function checkProof(
   const { c, decisionId, digestVersion, shown } = readSigned(issuerAid, proof, opts, readToken);
   const { gate, route } = checkContent(digestVersion, c, issuerAid, decisionId, { namespace: opts.namespace });
   const entries = c.explanation ?? [];
-  const person = route !== "person_decided" ? undefined : entries.find((e) => e.kind === PERSON_DECISION_KIND);
+  const person = route === null ? undefined : entries.find((e) => e.kind === PERSON_DECISION_KIND);
   return {
     verified: true,
     decisionId,
@@ -335,6 +345,8 @@ export function checkProof(
     votersVerified: entries.filter((e) => !absent(e.voter_verification)).length,
     participant: person?.participant ?? null,
     personAction: person?.value ?? null,
+    outage: gate !== null && "case_digest" in gate.body ? gate.body : null,
+    contexts: c.selection ? c.selection.context.map((x) => x.ctx_ref) : null,
   };
 }
 

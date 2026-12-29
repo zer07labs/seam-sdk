@@ -1,4 +1,4 @@
-// The Gate body v3 (`seal_kind` and `unit_ref`), the v2/v3 seal-body dispatch, and the seal-kind
+// The Gate body v3 (`seal_kind` and `unit_ref`), the v2/v3/v4 seal-body dispatch, and the seal-kind
 // cross-check (decision lifecycle L1-rt-P2 P5a/P5b; person-decision-runtime T2/T3: readers only).
 //
 // Specs (seam-runtime): `docs/specs/seam-gate-block.v3.md` (layout, refusals, cross-checks) and
@@ -25,13 +25,20 @@ import {
   type GateBodyV2,
   type GateV2OnOutage,
 } from "./gate_v2.js";
+import { GATE_BODY_V4, decodeGateBodyV4, type GateBodyV4 } from "./gate_v4.js";
 import { InvalidDecisionIdError, formatDecisionId, parseDecisionId, type DecisionIdV2 } from "./ids.js";
 
 /** The version byte leading a Gate body v3 (inside the hashed body). */
 export const GATE_BODY_V3 = 0x03;
 
-/** A v3 seal kind word. */
-export type SealKind = "answer" | "explore_refused" | "explore_prepared" | "gate_disagrees" | "person_decided";
+/** A seal kind word. `person_decided_in_outage` (wire byte 7) is only in a Gate body v4, never in a v3 one. */
+export type SealKind =
+  | "answer"
+  | "explore_refused"
+  | "explore_prepared"
+  | "gate_disagrees"
+  | "person_decided"
+  | "person_decided_in_outage";
 
 /** The seal kinds a v3 body may carry, by wire byte (= `seam.api.v1` `SealStatus` number). */
 export const SEAL_KINDS: Readonly<Record<number, SealKind>> = Object.freeze({
@@ -46,6 +53,11 @@ export const SEAL_STATUS_WORDS: Readonly<Record<number, SealKind | "gate_unavail
   ...SEAL_KINDS,
   2: "gate_unavailable",
 });
+
+/** The seal kinds of a person's decision: 6, and 7 in an outage of the model. */
+export type PersonSealKind = Extract<SealKind, `person_decided${string}`>;
+export const isPersonSealKind = (kind: string | null): kind is PersonSealKind =>
+  kind === "person_decided" || kind === "person_decided_in_outage";
 
 const ON_OUTAGE: Record<number, GateV2OnOutage> = { 1: "refuse_seal", 2: "seal_gate_unavailable", 3: "escalate" };
 // A decision id is at most this many bytes (decision-api's attempt_id cap).
@@ -156,13 +168,14 @@ function digestV2(b: Uint8Array): Uint8Array {
   return sha256(pre);
 }
 
-/** The Gate body a v7 record seals: `version` 2 (`body` a {@link GateBodyV2}) or 3 (a {@link GateBodyV3}).
+/** The Gate body a v7 or v8 record seals: `version` 2 (`body` a {@link GateBodyV2}), 3 (a {@link GateBodyV3})
+ * or, under v8 only, 4 (a {@link GateBodyV4}, whose `seal_kind` is `person_decided_in_outage`).
  * `raw` is the exact body bytes (the `seam-gate-digest:v2` input). `seal_kind` is `answer` for an
  * answered v2 body, `null` for an unavailable one, else the v3 kind; `unit_ref` is v3's (`null` on v2);
  * `digest` is `seam-gate-digest:v2` over `raw` (32 raw bytes). */
 export interface GateSealBody {
-  version: 2 | 3;
-  body: GateBodyV2 | GateBodyV3;
+  version: 2 | 3 | 4;
+  body: GateBodyV2 | GateBodyV3 | GateBodyV4;
   raw: Uint8Array;
   seal_kind: SealKind | null;
   unit_ref: string | null;
@@ -170,8 +183,8 @@ export interface GateSealBody {
   digest: Uint8Array;
 }
 
-/** Decode a record's Gate seal body by its first byte: `0x02` a v2 body, `0x03` a v3 body. An empty body
- * or any other first byte is `gate_seal_body_unknown_version` (`seam_types::gate_v3::GateSealBody::decode`).
+/** Decode a record's Gate seal body by its first byte: `0x02` a v2 body, `0x03` a v3 body, `0x04` a v4
+ * body. An empty body, any other first byte, or an older body with a `0x04` in front is `gate_seal_body_unknown_version` (`seam_types::gate_v3::GateSealBody::decode`).
  * Throws {@link GateBlockRefusedError}. */
 export function decodeGateSealBody(body: Uint8Array): GateSealBody {
   const raw = Uint8Array.from(asBytes(body, "gate_body"));
@@ -200,11 +213,22 @@ export function decodeGateSealBody(body: Uint8Array): GateSealBody {
       digest: digestV2(raw),
     };
   }
+  if (raw[0] === GATE_BODY_V4 && raw[1] !== 1 && raw[1] !== 2) {
+    return {
+      version: 4,
+      body: decodeGateBodyV4(raw),
+      raw,
+      seal_kind: "person_decided_in_outage",
+      unit_ref: null,
+      answered: false,
+      digest: digestV2(raw),
+    };
+  }
   return refuse("gate_seal_body_unknown_version");
 }
 
-/** `seam-gate-digest:v2` (32 raw bytes) over a whole v2 or v3 body, strictly decoded first: the domain
- * string is unchanged by v3, and the version byte is inside the hashed body. */
+/** `seam-gate-digest:v2` (32 raw bytes) over a whole v2, v3 or v4 body, strictly decoded first: the
+ * domain string is the same for each, and the version byte is inside the hashed body. */
 export function gateSealDigest(body: Uint8Array): Uint8Array {
   return decodeGateSealBody(body).digest;
 }
@@ -242,6 +266,8 @@ export function checkSealKind(
   sealedAction: string,
   answer: GateAnswerFacts,
 ): void {
+  // A record sealed in an outage has no answer to check against.
+  if (kind === "person_decided_in_outage") refuse("seal_person_decided_not_escalate");
   const empty = sealedAction === "";
   if (kind === "person_decided") {
     if (empty) refuse("seal_empty_action");
