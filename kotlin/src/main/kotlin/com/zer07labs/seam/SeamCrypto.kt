@@ -1713,7 +1713,9 @@ object SeamCrypto {
 
     /** `seam-gate-digest:v2` over a strictly decoded Gate body v2 or v3; a body v1 is not one. */
     private fun gateV2Digest(version: CommitmentVersion, body: ByteArray): ByteArray {
-        if (version == CommitmentVersion.V8 && (body.isEmpty() || body[0].toInt() !in 2..4)) {
+        // A v4 body never has 1 or 2 as its second byte: that is an older body with a new number in front.
+        val renumbered = body.size > 1 && body[0].toInt() == GateBlockV4.GATE_BODY_V4 && body[1].toInt() in 1..2
+        if (version == CommitmentVersion.V8 && (body.isEmpty() || body[0].toInt() !in 2..4 || renumbered)) {
             throw CommitmentRefusal("gate_body_version")
         }
         if (body.isNotEmpty() && body[0] == 0x01.toByte()) throw CommitmentRefusal("v7_refuses_gate_body_v1")

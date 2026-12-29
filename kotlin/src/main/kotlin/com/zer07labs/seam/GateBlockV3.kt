@@ -115,7 +115,8 @@ object GateBlockV3 {
 
     /**
      * Decode a record's Gate seal body by its first byte: `0x02` a v2 body, `0x03` a v3 body, `0x04` a v4
-     * body. An empty body, any other first byte, or an older body with a `0x04` in front is `gate_seal_body_unknown_version` (`seam_types::gate_v3::GateSealBody::decode`).
+     * body. An empty body, any other first byte, or an older body with a `0x04` in front is
+     * `gate_seal_body_unknown_version` (`seam_types::gate_v3::GateSealBody::decode`).
      */
     fun decodeGateSealBody(body: ByteArray): GateSealBody {
         val raw = body.copyOf()

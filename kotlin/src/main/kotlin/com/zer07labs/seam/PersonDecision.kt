@@ -207,7 +207,8 @@ object PersonDecision {
     /**
      * person-decision.v1's reader rule over a record (seam-runtime `person_reader::check_person_route`, same
      * rules, same order). Returns `"person_decided"` for a valid kind 6, `"person_decided_in_outage"` for a valid
-     * kind 7 (the same rule, over the body's own case digest), `null` for any other record; throws [PersonRouteRefusal] naming the first rule broken.
+     * kind 7 (the same rule, over the body's own case digest), `null` for any other record; throws
+     * [PersonRouteRefusal] naming the first rule broken.
      *
      * [gate] is the record's Gate seal body (`null` for an ungated record). [action] / [explanation] are the
      * sealed commitment's. [decisionId] is the decision id the record is BOUND to (a verified TCT's `jti`
@@ -233,7 +234,7 @@ object PersonDecision {
             if (entries.isNotEmpty()) throw PersonRouteRefusal("person_decision_without_route")
             // An answered `answer` seal over a route. A block this reader cannot read is left to the readers
             // that already bind it (the TCT binds its bytes).
-            if (kind == "answer" && gate != null) {
+            if (gate != null && kind == "answer") {
                 val f = GateBlockV3.answerFactsOf(gate)
                 if (f != null && f.instruction == "escalate") throw PersonRouteRefusal("seal_answer_on_escalate")
             }
