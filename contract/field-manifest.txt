@@ -191,11 +191,15 @@ Allocation/allocation_propensity
 Allocation/bucket_version
 Allocation/budget_bp
 Allocation/budget_epoch
+Allocation/case_kind
+Allocation/case_kind_rules_version
 Allocation/commitment_kid
 Allocation/decision_point
 Allocation/experiment_id
 Allocation/intended_action
 Allocation/mode
+Allocation/no_unit
+Allocation/option_version
 Allocation/served_action
 Allocation/snapshot_id
 Allocation/unit_digest

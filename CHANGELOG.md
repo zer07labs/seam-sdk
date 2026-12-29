@@ -30,6 +30,13 @@ than trusting a summary here.
 - For library users this is a breaking change: `GateSealBody`, `SealKind`, `PersonRoute`, `ProofError`, `BundleError`,
   `PayloadError` and `RecordEntryV7Refusal` have new variants, and `on_outage()` and `requested_at_ms()` give an `Option`.
 
+### Added — Python and TypeScript read which option a decision used
+
+- **`allocation_of` / `allocationOf`** give the version of the option, the kind of case, the version of its rules, and
+  whether the caller named no unit. **Breaking:** the share (`allocation_propensity` / `allocationPropensity`) is `None` /
+  `undefined` with mode `router`, because it is not known. The runtime sends 0 there.
+- **Only in the generated types:** the same fields of the event `LearningDecision`.
+
 ### Added — Python, TypeScript, Go, Java and Kotlin read what a decision can newly record
 
 - **The report of a verified proof has three new parts:** the decided amount as the caller stated it, what the server

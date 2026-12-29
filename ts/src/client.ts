@@ -741,18 +741,19 @@ const ALLOCATION_AVAILABILITY_NAMES: Record<
   [AllocationAvailability.UNAVAILABLE]: "UNAVAILABLE",
 };
 
-/** The sealed experiment allocation of one decision — field for field the v1 body of the
- * commitment's Allocation trailer, as the runtime read it. Reached only through
- * {@link allocationOf}, and only under `"RECORDED"`.
+/** The sealed experiment allocation of one decision — field for field the wire message, as the runtime
+ * read it from the commitment's Allocation trailer. Reached only through {@link allocationOf}, and only
+ * under `"RECORDED"`. A record holds body version 1 or 2; what its version does not have reads as `""`,
+ * `0` or `false`. `optionVersion` is never empty under version 2.
  *
  * Fields are `readonly`, for the reason the Python twin is a frozen dataclass. Every field is the
  * raw proto3 scalar, presence-less on the wire: a field a later runtime phase fills reads as `""`
- * or `0` until then, never `undefined`.
+ * or `0` until then. Only `allocationPropensity` can be `undefined`.
  *
  * Declared on both sides: this name and the generated `pb.Allocation` are different types, and at
  * the package root this one is what you get; see the dual-declaration note in `index.ts`. */
 export interface Allocation {
-  /** `"split"` or `"holdout"` today. A raw string, not a union: the proto declares no enum. */
+  /** `"split"`, `"holdout"`, `"none"` or `"router"` today. A raw string, not a union: the proto declares no enum. */
   readonly mode: string;
   readonly experimentId: string;
   /** The arm id; empty for a holdout. */
@@ -762,8 +763,9 @@ export interface Allocation {
   /** The action actually served (equal to `intendedAction` for a split). */
   readonly servedAction: string;
   /** The ALLOCATION probability of this arm, in [0, 1] — never the within-variant action
-   * propensity. Passed through exactly as decoded (no clamping, no rounding). */
-  readonly allocationPropensity: number;
+   * propensity. Passed through exactly as decoded (no clamping, no rounding). `undefined` with mode
+   * `"router"`: the share is not known. That is not 0. */
+  readonly allocationPropensity: number | undefined;
   /** The exploration budget in basis points, at most 10000 (0 for a split). */
   readonly budgetBp: number;
   /** A uint64, so a `bigint`: a `number` would lose precision above 2^53. */
@@ -780,6 +782,14 @@ export interface Allocation {
   readonly commitmentKid: string;
   /** The decision point; empty until the point is recorded. */
   readonly decisionPoint: string;
+  /** The version of the option that was used (`variantId` is the option). */
+  readonly optionVersion: string;
+  /** The kind of case; empty when the flow has no rules for it. */
+  readonly caseKind: string;
+  /** The version of the rules that gave `caseKind`. */
+  readonly caseKindRulesVersion: string;
+  /** The caller named no unit, so the decision is in no comparison. */
+  readonly noUnit: boolean;
 }
 
 /** Whether a record's sealed experiment allocation could be read, and if so what it says — read
@@ -863,7 +873,7 @@ export function allocationOf(
       variantId: a.variantId,
       intendedAction: a.intendedAction,
       servedAction: a.servedAction,
-      allocationPropensity: a.allocationPropensity,
+      allocationPropensity: a.mode === "router" ? undefined : a.allocationPropensity,
       budgetBp: a.budgetBp,
       budgetEpoch: a.budgetEpoch,
       snapshotId: a.snapshotId,
@@ -872,6 +882,10 @@ export function allocationOf(
       bucketVersion: a.bucketVersion,
       commitmentKid: a.commitmentKid,
       decisionPoint: a.decisionPoint,
+      optionVersion: a.optionVersion,
+      caseKind: a.caseKind,
+      caseKindRulesVersion: a.caseKindRulesVersion,
+      noUnit: a.noUnit,
     },
   };
 }
