@@ -37,6 +37,7 @@ use seam_verify::record_v8::{
     ItemValue, Items, JsonBytes, PartOutcome, ReadAs, Requester, SealedDigest,
 };
 use seam_verify::stamp::{context_digest, context_name, stamp_state};
+use seam_verify::took_part::{TookPart, TookPartError};
 use serde_json::{json, Value};
 
 const NOW: u64 = 1_790_000_000;
@@ -1093,6 +1094,40 @@ fn gate_v4_records_cases() {
             "participant": person.map(|e| &e.participant),
             "case_digest": gate.v4().map(|g| hex(&g.case_digest))}),
         )
+    });
+}
+
+const TOOK_PART: &str = "v8/took-part-vectors.json";
+
+fn took_part_json(t: &TookPart) -> Value {
+    json!({"participants": t.participants, "senders": t.senders().collect::<Vec<_>>(),
+        "schema_version": t.schema_version, "non_promotable": t.non_promotable,
+        "policy_rules_digest": t.policy_rules_digest.map(|d| hex(&d))})
+}
+
+#[test]
+fn took_part_cases() {
+    replay(&of(TOOK_PART, "took_part"), 14, 5, &[], |c| {
+        TookPart::decode(&bytes(c, "body"))
+            .map(|t| took_part_json(&t))
+            .map_err(|e| match e {
+                TookPartError::Version => "record_trailer_unknown".into(),
+                TookPartError::Malformed => "record_trailer_body".into(),
+            })
+    });
+}
+
+#[test]
+fn took_part_records_cases() {
+    let names = &[
+        ("record_trailer_order", "record_v7_trailer_order"),
+        ("record_trailer_body", "record_v7_trailer_body"),
+    ];
+    replay(&of(TOOK_PART, "took_part_records"), 10, 6, names, |c| {
+        let mut out = read_whole(c)?;
+        let (_, _, rec) = read_record(c)?;
+        out["took_part"] = rec.took_part.as_ref().map_or(Value::Null, took_part_json);
+        Ok(out)
     });
 }
 

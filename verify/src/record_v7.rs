@@ -49,9 +49,10 @@ use crate::gate_v4::GATE_BODY_V4;
 use crate::record_v8::{
     check_secret_positions, commitment_digest_v8, parse_secrets, Bound, ContentState, DigestV8,
     Items, Requester, SealedDigest, Secret, Shown, ITEMS_TRAILER, RECORD_BYTES_MAX,
-    REQUESTER_TRAILER, SECRETS_TRAILER,
+    REQUESTER_TRAILER, SECRETS_TRAILER, TOOK_PART_TRAILER,
 };
 use crate::selection::SelectionBlock;
+use crate::took_part::{TookPart, TookPartError};
 
 /// The v7 commitment digest's domain tag, field 0. Defined in [`crate::commitment`] beside v5 and v6,
 /// so the domain strings live in one file.
@@ -199,7 +200,10 @@ pub struct RecordV7 {
     pub items: Option<Items>,
     pub secrets: Option<Vec<Secret>>,
     pub requester: Option<Requester>,
-    /// What digest v8 binds of the three above. A public form that does not show them still says it.
+    /// Who took part (`0x0B`), under v8 only as well, but **signed by nothing** ([`crate::took_part`]). `None` in
+    /// an export, which never has it, and in a record that did not keep it.
+    pub took_part: Option<TookPart>,
+    /// What digest v8 binds of the items and the requester. A public form that does not show them still says it.
     pub(crate) bound: Bound,
     /// An allocation body v2 (`0x02`): recorded beside the decision, bound by no digest. `None` for a v1 one.
     pub allocation: Option<AllocationV2>,
@@ -267,7 +271,7 @@ pub fn uvarint_get(b: &[u8], p: &mut usize) -> Option<u64> {
 }
 
 /// `uvarint(len) ‖ bytes`.
-fn v_bytes<'a>(b: &'a [u8], p: &mut usize) -> Option<&'a [u8]> {
+pub(crate) fn v_bytes<'a>(b: &'a [u8], p: &mut usize) -> Option<&'a [u8]> {
     let mut q = *p;
     let n = usize::try_from(uvarint_get(b, &mut q)?).ok()?;
     let end = q.checked_add(n)?;
@@ -662,6 +666,7 @@ impl RecordV7 {
             items: None,
             secrets: None,
             requester: None,
+            took_part: None,
             bound: Bound::of_record(None, None),
             v6_trailers: Vec::new(),
             gate_governing_run,
@@ -841,6 +846,7 @@ impl RecordV7 {
         let mut v6_trailers = Vec::new();
         let mut gate_governing_run = Vec::new();
         let (mut items, mut secrets, mut requester) = (None, None, None);
+        let mut took_part = None;
         let mut last = 0u8;
         while p < bytes.len() {
             let marker = bytes[p];
@@ -854,6 +860,7 @@ impl RecordV7 {
                 ITEMS_TRAILER => Some(&mut items),
                 SECRETS_TRAILER => Some(&mut secrets),
                 REQUESTER_TRAILER => Some(&mut requester),
+                TOOK_PART_TRAILER => Some(&mut took_part),
                 _ => None,
             };
             // These came with v8 and have no v6 byte form. "None" is written by leaving the trailer out.
@@ -910,6 +917,13 @@ impl RecordV7 {
             .map(Requester::parse)
             .transpose()
             .map_err(refused)?;
+        let took_part = took_part
+            .map(TookPart::decode)
+            .transpose()
+            .map_err(|e| match e {
+                TookPartError::Version => E::TrailerUnknown,
+                TookPartError::Malformed => E::TrailerBody,
+            })?;
         let env = governing
             .as_ref()
             .and_then(GoverningBody::env)
@@ -946,6 +960,7 @@ impl RecordV7 {
             items,
             secrets,
             requester,
+            took_part,
             allocation,
             v6_trailers,
             gate_governing_run,
@@ -1258,10 +1273,13 @@ fn check_v8_fields(rec: &RecordV7, version: CommitmentDigestVersion) -> Result<(
     match version {
         CommitmentDigestVersion::V8 => Ok(()),
         CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 | CommitmentDigestVersion::V7
-            if rec.items.is_some() || rec.secrets.is_some() || rec.requester.is_some() =>
+            if rec.items.is_some()
+                || rec.secrets.is_some()
+                || rec.requester.is_some()
+                || rec.took_part.is_some() =>
         {
             Err(
-                "items, secrets or a requester outside a v8 statement are refused \
+                "items, secrets, a requester or who took part outside a v8 statement are refused \
                  (record_field_needs_v8)"
                     .into(),
             )
@@ -1688,6 +1706,9 @@ mod tests {
         assert_eq!(RecordV7::decode(&b, &none), Err(RecordV7Error::TrailerBody));
         let mut b = ok.to_vec();
         b.extend_from_slice(&[0x0b, 0x00]);
+        assert_eq!(RecordV7::decode(&b, &none), Err(RecordV7Error::TrailerBody));
+        let mut b = ok.to_vec();
+        b.extend_from_slice(&[0x0c, 0x00]);
         assert_eq!(
             RecordV7::decode(&b, &none),
             Err(RecordV7Error::TrailerUnknown)
