@@ -29,6 +29,7 @@ import {
   BallotRequestSchema,
   CollectiveVerdict,
   CommitRequestSchema,
+  type DecisionItemSchema,
   EvaluationRequestSchema,
   PrepareDecisionRequestSchema,
   IssueChallengeRequestSchema,
@@ -222,7 +223,19 @@ export interface SeamClientOptions {
 }
 
 /** {@link UnaryCallOptions} plus the decision-lifecycle options (L0.5c, dark) for {@link SeamClient.runDecision}. */
-export interface RunDecisionOptions extends UnaryCallOptions, GateRequestOptions {}
+export interface RunDecisionOptions extends UnaryCallOptions, GateRequestOptions {
+  items?: readonly DecisionItemInit[];
+}
+
+/** One thing a decision is about, as {@link SeamClient.runDecision} and {@link SeamClient.openSession} send it: the
+ * generated `pb.DecisionItem` or its plain form, e.g. `{ value: { case: "reference", value: { system: "crm", id: "42" } } }`.
+ * The runtime checks the items, not this SDK.
+ *
+ * **The decided amount** is the item `{ value: { case: "decidedAmount", value: { action: "refund", number: 125000n,
+ * decimals: 2, unit: "EUR" } } }` (1250.00 EUR). Leave `number`, `decimals` and `unit` out together for "no amount", which is not 0. A
+ * runtime that does not take an amount yet refuses the whole request with `INVALID_ARGUMENT`
+ * `decided_amount_not_served`; nothing is decided then. */
+export type DecisionItemInit = MessageInitShape<typeof DecisionItemSchema>;
 
 /** {@link SeamClient.runDecisionResending}'s options: the caller's whole-call deadline, the resend policy,
  * and `runDecision`'s optional fields. There is no per-RPC `timeoutMs`: each wire call gets the time left. */
@@ -232,6 +245,7 @@ export interface RunDecisionResendingOptions extends GateRequestOptions {
   resend?: ResendWhenFull;
   features?: Record<string, string>;
   onBehalfOf?: string[];
+  items?: readonly DecisionItemInit[];
 }
 
 /** Options for {@link SeamClient.prepareDecision} (L0.5c, dark). */
@@ -1688,6 +1702,8 @@ export class SeamClient {
    * lifecycle refuses each with `INVALID_ARGUMENT` `GATE_LIFECYCLE_NOT_BUILT` ({@link isLifecycleNotBuilt},
    * {@link gateRefusalField}).
    *
+   * `opts.items` is what the decision is about ({@link DecisionItemInit}), sealed with it and covered by its signature.
+   *
    * A `VERSION_DRAINED` refusal (the version this decision was admitted under was drained before it sealed;
    * nothing sealed) is answered by ONE automatic reopen — a fresh challenge and the same request, which the
    * runtime admits on the current version. A second one throws typed ({@link isVersionDrained}).
@@ -1707,7 +1723,7 @@ export class SeamClient {
     // Before the handshake too: a refused Gate argument spends no challenge.
     const gate = gateFields(opts);
     const timeoutMs = call(opts).timeoutMs;
-    return this.runDecisionOnce(agent, sessionId, participants, voteMsgs, gate, features, onBehalfOf, () => timeoutMs);
+    return this.runDecisionOnce(agent, sessionId, participants, voteMsgs, gate, features, onBehalfOf, opts?.items, () => timeoutMs);
   }
 
   /** One decision attempt (with its one `VERSION_DRAINED` reopen). `rpcTimeoutMs()` is read before each
@@ -1720,6 +1736,7 @@ export class SeamClient {
     gate: ReturnType<typeof gateFields>,
     features: Record<string, string> | undefined,
     onBehalfOf: string[] | undefined,
+    items: readonly DecisionItemInit[] | undefined,
     rpcTimeoutMs: () => number,
   ) {
     return reopenOnceOnDrain(async () => {
@@ -1735,6 +1752,7 @@ export class SeamClient {
           // Phase 0b: end-user data subjects. The engine never reads them; the kernel folds each into
           // the sealed record's participation as an inert `subject:<i>` declaration (GDPR-erasure join).
           onBehalfOf: onBehalfOf ?? [],
+          items: [...(items ?? [])],
         },
         { timeoutMs: rpcTimeoutMs() },
       );
@@ -1810,6 +1828,7 @@ export class SeamClient {
           gate,
           opts.features,
           opts.onBehalfOf,
+          opts.items,
           deadline.rpcTimeoutMs,
         );
       } catch (e) {
@@ -1846,6 +1865,8 @@ export class SeamClient {
        * (RT4, runtime 0.95.0). Optional; sent with kind `REQUESTER_KIND_HUMAN`. An id the runtime would
        * refuse throws a `RangeError` before any RPC, without echoing it. */
       requester?: string;
+      /** What the decision is about ({@link DecisionItemInit}). Fixed at the open. */
+      items?: readonly DecisionItemInit[];
       credential?: Agent;
       timeoutMs?: number;
     },
@@ -1862,6 +1883,7 @@ export class SeamClient {
         limits: opts.limits,
         onBehalfOf: opts.onBehalfOf ?? [],
         requester,
+        items: [...(opts.items ?? [])],
       };
       return this.signedOnce(
         opts.credential,

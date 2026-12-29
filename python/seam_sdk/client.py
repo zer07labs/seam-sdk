@@ -832,6 +832,7 @@ class SeamClient:
         *,
         features: Optional[Mapping[str, str]] = None,
         on_behalf_of: Sequence[str] = (),
+        items: Sequence[pb.DecisionItem] = (),
         gate_case: Optional[GateCase] = None,
         unit: Optional[GateUnit] = None,
         prepare_id: Optional[str] = None,
@@ -868,6 +869,14 @@ class SeamClient:
         the challenge. A runtime that does not implement the lifecycle refuses each with ``INVALID_ARGUMENT``
         ``GATE_LIFECYCLE_NOT_BUILT`` (:func:`seam_sdk.is_lifecycle_not_built`, :func:`seam_sdk.gate_refusal_field`).
 
+        ``items`` is what the decision is about: links to other systems or decisions, or the caller's own data
+        (``pb.DecisionItem``), sealed with the decision and covered by its signature. The runtime checks them,
+        not this SDK. **The decided amount** is the item ``pb.DecisionItem(decided_amount=pb.DecidedAmount(
+        action="refund", number=125000, decimals=2, unit="EUR"))`` (1250.00 EUR). Leave ``number``,
+        ``decimals`` and ``unit`` out together for "no amount", which is not 0. A runtime that does not take an
+        amount yet refuses the whole request with ``INVALID_ARGUMENT`` ``decided_amount_not_served``; nothing
+        is decided then.
+
         A ``VERSION_DRAINED`` refusal (the version this decision was admitted under was drained before it
         sealed; nothing sealed) is answered by ONE automatic reopen — a fresh challenge and the same
         request, which the runtime admits on the current version. A second one propagates typed
@@ -877,6 +886,7 @@ class SeamClient:
             session_id
         )  # before the challenge: a refused id spends no nonce
         votes_pb = _vote_messages(votes)
+        items = tuple(items)  # kept for a second attempt
         gate = gate_fields(
             gate_case=gate_case,
             unit=unit,
@@ -892,6 +902,7 @@ class SeamClient:
             votes_pb,
             features,
             on_behalf_of,
+            items,
             gate,
             lambda: timeout,
         )
@@ -904,6 +915,7 @@ class SeamClient:
         votes_pb,
         features,
         on_behalf_of,
+        items,
         gate,
         rpc_timeout: Callable[[], float],
     ) -> pb.DecisionResponse:
@@ -917,6 +929,7 @@ class SeamClient:
                 votes=votes_pb,
                 presentation=self._presentation(agent, rpc_timeout()),
                 on_behalf_of=list(on_behalf_of),
+                items=items,
             )
             if features:
                 req.features.update(features)
@@ -960,6 +973,7 @@ class SeamClient:
         resend: Optional[ResendWhenFull] = None,
         features: Optional[Mapping[str, str]] = None,
         on_behalf_of: Sequence[str] = (),
+        items: Sequence[pb.DecisionItem] = (),
         gate_case: Optional[GateCase] = None,
         unit: Optional[GateUnit] = None,
         prepare_id: Optional[str] = None,
@@ -978,6 +992,7 @@ class SeamClient:
         deadline = _Deadline(deadline_s, policy.clock)
         validate_session_id(session_id)
         votes_pb = _vote_messages(votes)
+        items = tuple(items)  # kept for a second attempt
         gate = gate_fields(
             gate_case=gate_case,
             unit=unit,
@@ -996,6 +1011,7 @@ class SeamClient:
                     votes_pb,
                     features,
                     on_behalf_of,
+                    items,
                     gate,
                     deadline.rpc_timeout,
                 )
@@ -1025,6 +1041,7 @@ class SeamClient:
         mode: str = "",
         on_behalf_of: Sequence[str] = (),
         requester: Optional[str] = None,
+        items: Sequence[pb.DecisionItem] = (),
         credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.SessionStep:
@@ -1036,7 +1053,8 @@ class SeamClient:
         per-request identity (#508), defaulting to the bound agent (#202) — see :meth:`get_decision`. ``requester`` is the
         human principal the session was opened for, as the control plane's pseudonymous ``p_…`` id (RT4,
         runtime 0.95.0); it is optional, sent with kind ``REQUESTER_KIND_HUMAN``, and an id the runtime
-        would refuse raises ``ValueError`` before any RPC, without echoing it. ``session_id`` must be a
+        would refuse raises ``ValueError`` before any RPC, without echoing it. ``items`` is as in
+        :meth:`run_decision`, fixed at the open. ``session_id`` must be a
         UUIDv7 (:func:`seam_sdk.new_session_id`); any other form raises
         :class:`~seam_sdk.InvalidSessionIdError` before any RPC, so it spends no admission challenge.
 
@@ -1047,6 +1065,7 @@ class SeamClient:
             session_id
         )  # before the challenge: a refused id spends no nonce
         requester_msg = requester_pb(requester)
+        items = tuple(items)  # kept for a second attempt
 
         def attempt() -> pb.SessionStep:
             req = pb.OpenSessionRequest(
@@ -1055,6 +1074,7 @@ class SeamClient:
                 mode=mode,
                 presentation=self._presentation(agent, timeout),
                 on_behalf_of=list(on_behalf_of),
+                items=items,
             )
             if limits is not None:
                 req.limits.CopyFrom(limits.to_pb())

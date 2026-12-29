@@ -322,7 +322,12 @@ ContextInput/fidelity
 ContextRef/content_ref
 CustomerData/type
 CustomerData/value
+DecidedAmount/action
+DecidedAmount/decimals
+DecidedAmount/number
+DecidedAmount/unit
 DecisionItem/customer_data
+DecisionItem/decided_amount
 DecisionItem/decision
 DecisionItem/held_content
 DecisionItem/reference

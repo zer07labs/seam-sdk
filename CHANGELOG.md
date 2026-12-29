@@ -16,7 +16,7 @@ than trusting a summary here.
 
 ## Unreleased
 
-### `seam-verify` — it reads what a decision can newly record
+### `seam-verify` 0.21.0 — it reads what a decision can newly record
 
 - **The decided amount** (`decided_amount` in `--json`): the action and the amount as the caller stated them. A currency
   this build does not know is exit 4, "not verified", never a failure.
@@ -29,6 +29,12 @@ than trusting a summary here.
 - **`--stamp <FILE>`** for `commitment` and `bundle`: whether the decision names exactly these bytes among its `contexts`.
 - For library users this is a breaking change: `GateSealBody`, `SealKind`, `PersonRoute`, `ProofError`, `BundleError`,
   `PayloadError` and `RecordEntryV7Refusal` have new variants, and `on_outage()` and `requested_at_ms()` give an `Option`.
+
+### Added — Python and TypeScript send what a decision is about
+
+- **`items`** on `run_decision` / `runDecision`, `run_decision_resending` / `runDecisionResending` and `open_session` /
+  `openSession`: references, other decisions, the caller's own data and the decided amount. The runtime checks them. A
+  runtime that does not take an amount yet refuses the request with `decided_amount_not_served`; nothing is decided then.
 
 ### Added — Python and TypeScript read which option a decision used
 
