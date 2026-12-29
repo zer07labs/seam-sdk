@@ -34,7 +34,13 @@ use serde_json::{json, Value};
 const NOW: u64 = 1_790_000_000;
 
 fn vectors() -> Value {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance/v8/vectors.json");
+    file("v8/vectors.json")
+}
+
+fn file(name: &str) -> Value {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../conformance")
+        .join(name);
     serde_json::from_str(
         &std::fs::read_to_string(&p)
             .unwrap_or_else(|e| panic!("{}: {e} — this test refuses to skip", p.display())),
@@ -44,6 +50,13 @@ fn vectors() -> Value {
 
 fn section(name: &str) -> Vec<Value> {
     vectors()[name].as_array().unwrap().clone()
+}
+
+fn amounts(name: &str) -> Vec<Value> {
+    file("v8/amount-vectors.json")[name]
+        .as_array()
+        .unwrap()
+        .clone()
 }
 
 fn hex(b: &[u8]) -> String {
@@ -147,6 +160,12 @@ fn item_json(i: &Item) -> Value {
             "decision",
             json!({"relation": relation, "id": id, "hash": hash.map(|h| hex(&h))}),
         ),
+        ItemValue::DecidedAmount(d) => (
+            "decided_amount",
+            json!({"action": d.action, "amount": d.amount.as_ref().map(|a|
+                json!({"number": a.number.to_string(), "decimals": a.decimals, "unit": a.unit,
+                    "money": a.money()}))}),
+        ),
         ItemValue::CustomerBox(x) => ("customer_box", json!({"value": hex(x)})),
         ItemValue::Held(h) => (
             "held",
@@ -166,15 +185,29 @@ fn items_json(items: &Items) -> Vec<Value> {
     items.list().iter().map(item_json).collect()
 }
 
+fn read_items(c: &Value) -> Result<Value, String> {
+    let i = Items::parse(&bytes(c, "body")).map_err(|e| e.to_string())?;
+    Ok(
+        json!({"items": items_json(&i), "unknown_item": i.unknown_item(),
+        "items_hash": hex(&i.hash()), "critical_types": i.critical_types()}),
+    )
+}
+
 #[test]
 fn items_cases() {
-    replay(&section("items"), 77, 40, &[], |c| {
-        let i = Items::parse(&bytes(c, "body")).map_err(|e| e.to_string())?;
-        Ok(
-            json!({"items": items_json(&i), "unknown_item": i.unknown_item(),
-            "items_hash": hex(&i.hash()), "critical_types": i.critical_types()}),
-        )
-    });
+    replay(&section("items"), 77, 40, &[], read_items);
+}
+
+#[test]
+fn amount_items_cases() {
+    replay(&amounts("items"), 65, 24, &[], read_items);
+    let table = file("v8/amount-vectors.json")["currencies"].clone();
+    let table = table.as_object().unwrap();
+    assert_eq!(table.len(), 165);
+    for (code, decimals) in table {
+        let ours = record_v8::currency_decimals(code).map(u64::from);
+        assert_eq!(ours, decimals.as_u64(), "{code}");
+    }
 }
 
 #[test]
@@ -387,27 +420,34 @@ const RECORD_NAMES: &[(&str, &str)] = &[
     ("person_decision_signature", "BadSignature"),
 ];
 
-#[test]
-fn records_cases() {
-    replay(&section("records"), 190, 26, RECORD_NAMES, |c| {
-        let read = read_record(c);
-        if c["name"] == NOT_ASKED {
-            return not_asked(c, read.map(|_| ()));
-        }
-        let (version, digest, rec) = read?;
-        let before = match content_state(Some(&rec), ReadAs::Exported, |_, _| PartOutcome::NotTried)
-        {
-            // Parts have to be fetched first; a part over the limits needs no fetch.
-            ContentState::NotAvailableNow | ContentState::Missing => Value::Null,
-            s => json!(s.as_str()),
-        };
-        Ok(
-            json!({"digest_version": version_number(version), "commitment_digest": hex(&digest),
+fn read_whole(c: &Value) -> Result<Value, String> {
+    let read = read_record(c);
+    if c["name"] == NOT_ASKED {
+        return not_asked(c, read.map(|_| ()));
+    }
+    let (version, digest, rec) = read?;
+    let before = match content_state(Some(&rec), ReadAs::Exported, |_, _| PartOutcome::NotTried) {
+        // Parts have to be fetched first; a part over the limits needs no fetch.
+        ContentState::NotAvailableNow | ContentState::Missing => Value::Null,
+        s => json!(s.as_str()),
+    };
+    Ok(
+        json!({"digest_version": version_number(version), "commitment_digest": hex(&digest),
             "items": rec.items.as_ref().map(items_json).unwrap_or_default(),
             "requester": rec.requester.as_ref().map(|r| json!({"kind": r.kind, "id": r.id})),
             "content_state_before_parts": before}),
-        )
-    });
+    )
+}
+
+#[test]
+fn records_cases() {
+    replay(&section("records"), 190, 26, RECORD_NAMES, read_whole);
+}
+
+#[test]
+fn amount_records_cases() {
+    let names = &[("digest_mismatch", "commitment_digest_mismatch")];
+    replay(&amounts("records"), 7, 4, names, read_whole);
 }
 
 fn named_record(name: &str) -> Value {

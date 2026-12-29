@@ -730,8 +730,14 @@ fn a_statement_naming_another_version_is_refused() {
 const V8_BASE: &str = "gate_disagrees_route_null";
 
 fn v8_case(critical: &[u32]) -> Case {
+    v8_case_with(critical, None)
+}
+
+/// [`v8_case`], showing the items body `raw`.
+fn v8_case_with(critical: &[u32], raw: Option<&[u8]>) -> Case {
     let mut c = v7_case(V8_BASE);
-    let (items, requester) = ([0x11; 32], [0x22; 32]);
+    let items = raw.map_or([0x11; 32], seam_verify::record_v8::items_hash);
+    let requester = [0x22; 32];
     let commitment = parse_commitment(&c.commitment).unwrap();
     let gate = unhex(c.commitment["gate_v2"].as_str().unwrap());
     let out = commitment_digest_v8(&DigestV8 {
@@ -747,6 +753,9 @@ fn v8_case(critical: &[u32]) -> Case {
     })
     .unwrap();
     c.commitment["items"] = json!({"digest": hex(&items), "critical_types": critical});
+    if let Some(raw) = raw {
+        c.commitment["items"]["raw"] = json!(hex(raw));
+    }
     c.commitment["requester"] = json!({"digest": hex(&requester)});
     restate(&mut c, &out.digest, "seam-commitment-digest:v8");
     c.bound_digest = out.digest.to_vec();
@@ -791,6 +800,9 @@ fn rest_proof(name: &str, case: &Case) -> Value {
     if c.get("items").is_some() {
         p["items"] =
             json!({"digest": digest(&c["items"]), "critical_types": c["items"]["critical_types"]});
+        if let Some(raw) = c["items"]["raw"].as_str() {
+            p["items"]["raw"] = json!(unhex(raw));
+        }
     }
     if c.get("requester").is_some() {
         p["requester"] = json!({"digest": digest(&c["requester"])});
@@ -892,6 +904,41 @@ fn an_unknown_critical_item_prints_not_verified_unknown_item() {
     for (i, (code, out)) in runs.into_iter().enumerate() {
         assert_eq!(code, 2, "run {i}: {out}");
         assert!(!out.contains("unknown item"), "run {i}: {out}");
+    }
+}
+
+/// A decided amount is printed as the caller stated it. One in a currency this build does not know prints
+/// "not verified: this reader can't read the amount" with exit 4, never the banner of a failure.
+#[test]
+fn a_decided_amount_is_shown_and_an_unknown_currency_is_not_a_failure() {
+    let doc = read_json("../conformance/v8/amount-vectors.json");
+    let body = |name: &str| {
+        let all = doc["items"].as_array().unwrap();
+        unhex(
+            all.iter().find(|c| c["name"] == name).unwrap()["body"]
+                .as_str()
+                .unwrap(),
+        )
+    };
+    for (name, want, said) in [
+        ("euros", 0, ["1250.00 EUR", "\"number\":\"125000\""]),
+        ("no_amount", 0, ["no amount", "\"amount\":null"]),
+        (
+            "currency_for_tests",
+            4,
+            [
+                "not verified: this reader can't read the amount",
+                "amount_currency_unknown",
+            ],
+        ),
+    ] {
+        let c = v8_case_with(&[], Some(&body(name)));
+        let runs = cli(&format!("cli-{name}"), &c, &rest_proof(V8_BASE, &c));
+        for (i, (code, out)) in runs.into_iter().enumerate() {
+            assert_eq!(code, want, "{name}, run {i}: {out}");
+            assert!(out.contains(said[i % 2]), "{name}, run {i}: {out}");
+            assert!(!out.contains("FAILED"), "{name}, run {i}: {out}");
+        }
     }
 }
 

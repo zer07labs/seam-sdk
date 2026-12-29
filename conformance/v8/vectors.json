@@ -589,19 +589,19 @@
    }
   },
   {
-   "name": "unassigned_keep_0x0003",
-   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be01000300056c61746572",
+   "name": "unassigned_keep_0x3FFF",
+   "body": "016bcbcf21b1abe8ba3376d0c906463ea7877952c1d9d972dce4238eee624975be013fff00056c61746572",
    "accept": true,
    "result": {
     "items": [
      {
-      "type": 3,
+      "type": 16383,
       "kind": "unknown",
       "value": "6c61746572"
      }
     ],
     "unknown_item": false,
-    "items_hash": "4a50afbf156f5f71a4292fe9438af29703d988036f1076423880d3f310fadd61",
+    "items_hash": "1a9f958229c55edadf51d4e9b23190c15cdc82e88e360697f26cb053a14f7b64",
     "critical_types": []
    }
   },

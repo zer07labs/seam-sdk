@@ -161,7 +161,7 @@ fn usage() -> ! {
          EXIT CODES:\n    \
              0  verified and complete     1  usage/IO error     2  VERIFICATION FAILED\n    \
              3  not an answer (content not complete; a bundle erased or without commitment.json)\n    \
-             4  not verified: unknown item, or (chain --issuer) an event it cannot recompute"
+             4  not verified: unknown item or currency, or (chain --issuer) an event it cannot recompute"
     );
     std::process::exit(1);
 }
@@ -220,6 +220,46 @@ fn unknown_item(msg: &str, json: bool) -> ExitCode {
         eprintln!("\n{verdict}\n\n{msg}");
     }
     ExitCode::from(UNKNOWN_ITEM)
+}
+
+/// The same for an amount in a currency this build does not know (v8 SPEC §3.4).
+fn unknown_currency(msg: &str, json: bool) -> ExitCode {
+    let verdict = "not verified: this reader can't read the amount";
+    if json {
+        println!(
+            "{{\"verified\":false,\"answer\":false,\"verdict\":{},\"rule\":\"amount_currency_unknown\",\
+             \"error\":{}}}",
+            q(verdict),
+            q(msg)
+        );
+    } else {
+        eprintln!("\n{verdict}\n\n{msg}");
+    }
+    ExitCode::from(UNKNOWN_ITEM)
+}
+
+/// The decided amount for `--json`; the number is text, because many readers lose digits above 2^53.
+fn amount_json(d: Option<&seam_verify::record_v8::DecidedAmount>) -> String {
+    d.map_or_else(
+        || "null".to_owned(),
+        |d| {
+            let amount = d.amount.as_ref().map(|a| {
+                serde_json::json!({"number": a.number.to_string(), "decimals": a.decimals,
+                    "unit": a.unit, "money": a.money()})
+            });
+            serde_json::json!({"action": d.action, "amount": amount}).to_string()
+        },
+    )
+}
+
+fn print_amount(label: &str, d: Option<&seam_verify::record_v8::DecidedAmount>) {
+    if let Some(d) = d {
+        let amount = d
+            .amount
+            .as_ref()
+            .map_or_else(|| "no amount".to_owned(), ToString::to_string);
+        println!("{label}{amount}, for {:?} (as the caller stated)", d.action);
+    }
 }
 
 /// 0 for a yes; 3 for a verified record that is no answer (v8 SPEC §10).
@@ -834,6 +874,9 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
         ),
         // Not a failure: the record is authentic, and this build is too old for it.
         Err(e @ seam_verify::BundleError::UnknownItem(_)) => unknown_item(&e.to_string(), json),
+        Err(e @ seam_verify::BundleError::UnknownCurrency(_)) => {
+            unknown_currency(&e.to_string(), json)
+        }
         Ok(r) => {
             if json {
                 let checks: Vec<&str> = r.checks.iter().map(String::as_str).collect();
@@ -846,7 +889,7 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     "{{\"verified\":{},\"format\":{},\"decision_id\":{},\"tenant\":{},\
                      \"events\":{},\"links\":{},\"attestations\":{},\"covering_attestations\":{},\
                      \"base_len\":{},\"head\":\"{}\",\"tct\":{},\"voters_verified\":{},\"selection\":{},\
-                     \"content_state\":{},\"requester_not_shown\":{},\"answer\":{},\"checks\":{},\
+                     \"content_state\":{},\"requester_not_shown\":{},\"decided_amount\":{},\"answer\":{},\"checks\":{},\
                      \"withheld\":[{}]}}",
                     // v8 SPEC §10: "erased" is not "verified"; as a boolean it is false.
                     r.content_state != Some(seam_verify::record_v8::ContentState::Erased),
@@ -878,6 +921,7 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                     r.content_state
                         .map_or_else(|| "null".to_owned(), |s| q(s.as_str())),
                     r.requester_not_shown,
+                    amount_json(r.decided_amount.as_ref()),
                     r.answer,
                     q_arr(&checks),
                     withheld.join(","),
@@ -911,6 +955,7 @@ fn cmd_bundle(dir: &str, issuer: &str, json: bool) -> ExitCode {
                 if let Some(state) = r.content_state {
                     print_content("  content   : ", state, r.requester_not_shown);
                 }
+                print_amount("  amount    : ", r.decided_amount.as_ref());
                 for c in &r.checks {
                     println!("  - {c}");
                 }
@@ -962,6 +1007,7 @@ fn cmd_commitment(
         Err(ProofError::Usage(m)) => return io_error(&m, json),
         Err(ProofError::Failed(m)) => return fail(&m, json, "COMMITMENT FAILED VERIFICATION"),
         Err(ProofError::UnknownItem(m)) => return unknown_item(&m, json),
+        Err(ProofError::UnknownCurrency(m)) => return unknown_currency(&m, json),
     };
     let c = &r.commitment;
     let opt = |s: Option<&str>| s.map_or_else(|| "null".to_owned(), q);
@@ -970,7 +1016,7 @@ fn cmd_commitment(
             "{{\"verified\":true,\"input\":{},\"id\":{},\"committer\":{},\"explanation_entries\":{},\
              \"voters_verified\":{},\"explanation_digest\":\"{}\",\"governing_doc_sha256\":{},\
              \"selection\":{},\"env\":{},\"decision_id\":{},\"sealed_at_ms\":{},\"gate_v2\":{},\
-             \"route\":{},\"content_state\":{},\"requester_not_shown\":{},\"answer\":{}}}",
+             \"route\":{},\"content_state\":{},\"requester_not_shown\":{},\"decided_amount\":{},\"answer\":{}}}",
             q(r.input.word()),
             q(&c.id),
             q(&c.committer),
@@ -993,6 +1039,7 @@ fn cmd_commitment(
             opt(r.route.word()),
             q(r.content_state.as_str()),
             r.requester_not_shown,
+            amount_json(r.decided_amount.as_ref()),
             r.answer,
         );
     } else {
@@ -1024,6 +1071,7 @@ fn cmd_commitment(
             );
         }
         print_content("  content     : ", r.content_state, r.requester_not_shown);
+        print_amount("  amount      : ", r.decided_amount.as_ref());
         println!("  explanation : {} entr(y/ies)", c.explanation.len());
         println!(
             "  voters      : {} record(s) verified (one key, one voter; distinct keys, not distinct \

@@ -34,8 +34,8 @@ use crate::record_v7::{
     verify_record_v7_claims, RecordV7,
 };
 use crate::record_v8::{
-    content_state, json_items_and_requester, public_field_needs_v8, ContentState, JsonBytes,
-    PartOutcome, ReadAs, Shown, ShownItems, ShownRequester,
+    content_state, json_items_and_requester, public_field_needs_v8, ContentState, DecidedAmount,
+    JsonBytes, PartOutcome, ReadAs, Shown, ShownItems, ShownRequester, AMOUNT_CURRENCY_UNKNOWN,
 };
 use crate::selection::{encode_body, selection_digest, SelectionBlock};
 use crate::stage_b::{verify_record_entry_v7, DecisionIdV2, RecordEntryV7Refusal};
@@ -54,12 +54,17 @@ pub enum ProofError {
     /// A critical item this version does not know (rule `unknown_item`). The record is not shown to be
     /// false: a newer reader may take it. It is never answered from.
     UnknownItem(String),
+    /// The amount is in a currency this version does not know (rule `amount_currency_unknown`). Like an
+    /// unknown item: not verified, and not shown to be false.
+    UnknownCurrency(String),
 }
 
 impl std::fmt::Display for ProofError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Usage(m) | Self::Failed(m) | Self::UnknownItem(m) => f.write_str(m),
+            Self::Usage(m) | Self::Failed(m) | Self::UnknownItem(m) | Self::UnknownCurrency(m) => {
+                f.write_str(m)
+            }
         }
     }
 }
@@ -103,12 +108,20 @@ pub struct ProofReport {
     pub content_state: ContentState,
     /// There is a requester, and this form does not show it.
     pub requester_not_shown: bool,
+    /// The action that was decided and its amount, as the caller stated them; `None` when the record states
+    /// none, or this form does not show it.
+    pub decided_amount: Option<DecidedAmount>,
     /// Whether the record may be answered from: it is verified, and its content is complete.
     pub answer: bool,
 }
 
 fn failed(m: impl Into<String>) -> ProofError {
     ProofError::Failed(m.into())
+}
+
+/// The amount a record states, if it does and shows it.
+fn decided_amount(rec: &RecordV7) -> Option<DecidedAmount> {
+    rec.items.as_ref()?.decided_amount().cloned()
 }
 
 /// A refusal of the record checks, which name an unknown critical item in their text.
@@ -283,6 +296,7 @@ fn verify_export(
             failed(format!("{}: voter verification: {f:?}: {f}", e.code()))
         }
         RecordEntryV7Refusal::UnknownItem(ref m) => record_refused(e.code(), m),
+        _ if e.code() == AMOUNT_CURRENCY_UNKNOWN => ProofError::UnknownCurrency(e.to_string()),
         _ => failed(format!("{}: {e:?}", e.code())),
     })?;
     let decision_id = v.decision_id.to_string();
@@ -423,9 +437,10 @@ fn voter_verification_of(v: &Value) -> Result<VoterVerification, ProofError> {
 
 fn entry_of(i: usize, v: &Value) -> Result<ExplanationEntry, ProofError> {
     let at = |e: ProofError| match e {
-        ProofError::Usage(m) | ProofError::Failed(m) | ProofError::UnknownItem(m) => {
-            failed(format!("{m} (explanation[{i}])"))
-        }
+        ProofError::Usage(m)
+        | ProofError::Failed(m)
+        | ProofError::UnknownItem(m)
+        | ProofError::UnknownCurrency(m) => failed(format!("{m} (explanation[{i}])")),
     };
     let kind = v
         .get("kind")
@@ -849,7 +864,13 @@ fn verify_public_form(
     .version;
     let shown = match version {
         CommitmentDigestVersion::V8 => {
-            Shown::check(items.as_ref(), requester.as_ref()).map_err(|r| failed(r.to_string()))?
+            Shown::check(items.as_ref(), requester.as_ref()).map_err(|r| {
+                if r.rule == AMOUNT_CURRENCY_UNKNOWN {
+                    ProofError::UnknownCurrency(r.to_string())
+                } else {
+                    failed(r.to_string())
+                }
+            })?
         }
         CommitmentDigestVersion::V5 | CommitmentDigestVersion::V6 | CommitmentDigestVersion::V7 => {
             public_field_needs_v8(items.as_ref(), requester.as_ref())
@@ -980,6 +1001,7 @@ fn verify_public_form(
         selection,
         content_state,
         requester_not_shown,
+        decided_amount: decided_amount(&rec),
         answer: content_state.answer(true),
         commitment: rec.commitment,
     })

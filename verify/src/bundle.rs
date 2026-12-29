@@ -39,7 +39,7 @@ use crate::commitment::{
 use crate::gate_v3::GateSealBody;
 use crate::record_v7::{refused_for_unknown_item, verify_record_v7_sealed_for, RecordV7};
 use crate::record_v8::{
-    json_items_and_requester, public_field_needs_v8, ContentState, JsonBytes, Shown,
+    json_items_and_requester, public_field_needs_v8, ContentState, DecidedAmount, JsonBytes, Shown,
 };
 use crate::selection;
 use crate::stage_b::DecisionIdV2;
@@ -66,6 +66,9 @@ pub enum BundleError {
     /// The record is authentic and marks an item critical whose type this reader does not know. It is
     /// refused, but it is not false: a newer reader may take it.
     UnknownItem(String),
+    /// The amount is in a currency this reader does not know (`amount_currency_unknown`). Likewise not
+    /// verified, and not shown to be false.
+    UnknownCurrency(String),
 }
 
 impl std::fmt::Display for BundleError {
@@ -73,7 +76,9 @@ impl std::fmt::Display for BundleError {
         match self {
             BundleError::Usage(m) => write!(f, "{m}"),
             BundleError::Failed { step, message } => write!(f, "step {step}: {message}"),
-            BundleError::UnknownItem(m) => write!(f, "step 4: {m}"),
+            BundleError::UnknownItem(m) | BundleError::UnknownCurrency(m) => {
+                write!(f, "step 4: {m}")
+            }
         }
     }
 }
@@ -113,6 +118,9 @@ pub struct BundleReport {
     pub content_state: Option<ContentState>,
     /// The record seals a requester this bundle does not show.
     pub requester_not_shown: bool,
+    /// The action that was decided and its amount, as the caller stated them; `None` when there is none, or
+    /// this bundle does not show it.
+    pub decided_amount: Option<DecidedAmount>,
     /// The Commitment verified and its content is complete: the one value to act on.
     pub answer: bool,
     /// The checks that passed, in order, as one human-readable line each.
@@ -1112,6 +1120,7 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
     let mut voters_verified = None;
     let mut selection_outcome = None;
     let mut content = None;
+    let mut decided_amount = None;
     if has("commitment.json") {
         let raw = parse_json(
             &read_member(dir, "commitment.json", 4)?,
@@ -1126,7 +1135,13 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
             rec,
             statement,
             chain_env,
-        } = project(&raw, c, pinned, now_secs, &payload.decision_id).map_err(|e| failed(4, e))?;
+        } = project(&raw, c, pinned, now_secs, &payload.decision_id).map_err(|e| {
+            if e.ends_with("(amount_currency_unknown)") {
+                BundleError::UnknownCurrency(e)
+            } else {
+                failed(4, e)
+            }
+        })?;
         let c = &rec.commitment;
         let gate = rec.gate_v2.as_ref().map(|(g, _)| g);
         // #1687: every vote, ballot and objection carries a voter record addressed to the pinned
@@ -1228,6 +1243,7 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
             );
         }
         content = Some(rec.public_state());
+        decided_amount = rec.items.as_ref().and_then(|i| i.decided_amount()).cloned();
         if c.supersedes != payload.supersedes {
             return Err(failed(
                 4,
@@ -1361,6 +1377,7 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
             .map(|(state, _)| state)
             .or_else(|| erased_by_manifest(&withheld).then_some(ContentState::Erased)),
         requester_not_shown: content.is_some_and(|(_, hidden)| hidden),
+        decided_amount,
         // Every refusal has returned by now, so a Commitment that is here is verified.
         answer: content.is_some_and(|(state, _)| state.answer(true)),
         checks,

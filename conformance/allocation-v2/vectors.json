@@ -1,0 +1,571 @@
+{
+ "about": "Examples for README.md in this folder. Written by generate.py; do not edit. Bytes are lowercase hex. The key is a test value: never use it.",
+ "bodies": [
+  {
+   "name": "split",
+   "why": "a signed split gave this option to 5 % of the units",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": true,
+   "result": {
+    "mode": "split",
+    "option": "variant-b",
+    "option_version": "7",
+    "share_bp": 500,
+    "decision_point": "refund-limit",
+    "case_kind": "small",
+    "case_kind_rules_version": "rules-3",
+    "no_unit": false,
+    "unit_tag": "1f4325633abbe406540e2c951f5a30db",
+    "bucket_version": 2,
+    "unit_key_id": "42b4d28f",
+    "experiment_id": "01JBP9000000000000000000AB",
+    "snapshot_id": "snap-41"
+   }
+  },
+  {
+   "name": "split_share_1",
+   "why": "the smallest share",
+   "body": "02020900000076617269616e742d62010000003701000c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": true,
+   "result": {
+    "mode": "split",
+    "option": "variant-b",
+    "option_version": "7",
+    "share_bp": 1,
+    "decision_point": "refund-limit",
+    "case_kind": "small",
+    "case_kind_rules_version": "rules-3",
+    "no_unit": false,
+    "unit_tag": "1f4325633abbe406540e2c951f5a30db",
+    "bucket_version": 2,
+    "unit_key_id": "42b4d28f",
+    "experiment_id": "01JBP9000000000000000000AB",
+    "snapshot_id": "snap-41"
+   }
+  },
+  {
+   "name": "split_share_3333",
+   "why": "a share that no binary fraction can hold exactly",
+   "body": "02020900000076617269616e742d620100000037050d0c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": true,
+   "result": {
+    "mode": "split",
+    "option": "variant-b",
+    "option_version": "7",
+    "share_bp": 3333,
+    "decision_point": "refund-limit",
+    "case_kind": "small",
+    "case_kind_rules_version": "rules-3",
+    "no_unit": false,
+    "unit_tag": "1f4325633abbe406540e2c951f5a30db",
+    "bucket_version": 2,
+    "unit_key_id": "42b4d28f",
+    "experiment_id": "01JBP9000000000000000000AB",
+    "snapshot_id": "snap-41"
+   }
+  },
+  {
+   "name": "split_share_10000",
+   "why": "a split may give everything to one option; it is still a split",
+   "body": "02020900000076617269616e742d62010000003710270c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": true,
+   "result": {
+    "mode": "split",
+    "option": "variant-b",
+    "option_version": "7",
+    "share_bp": 10000,
+    "decision_point": "refund-limit",
+    "case_kind": "small",
+    "case_kind_rules_version": "rules-3",
+    "no_unit": false,
+    "unit_tag": "1f4325633abbe406540e2c951f5a30db",
+    "bucket_version": 2,
+    "unit_key_id": "42b4d28f",
+    "experiment_id": "01JBP9000000000000000000AB",
+    "snapshot_id": "snap-41"
+   }
+  },
+  {
+   "name": "split_without_a_kind",
+   "why": "the flow has no rules for kinds of cases",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d697400011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": true,
+   "result": {
+    "mode": "split",
+    "option": "variant-b",
+    "option_version": "7",
+    "share_bp": 500,
+    "decision_point": "refund-limit",
+    "case_kind": null,
+    "case_kind_rules_version": null,
+    "no_unit": false,
+    "unit_tag": "1f4325633abbe406540e2c951f5a30db",
+    "bucket_version": 2,
+    "unit_key_id": "42b4d28f",
+    "experiment_id": "01JBP9000000000000000000AB",
+    "snapshot_id": "snap-41"
+   }
+  },
+  {
+   "name": "no_split",
+   "why": "no test: the option in force, and the unit is known",
+   "body": "0201040000006d61696e010000003710270c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d3301cd99953c15ed10ee1293b1676c3249170242b4d28f",
+   "accept": true,
+   "result": {
+    "mode": "none",
+    "option": "main",
+    "option_version": "7",
+    "share_bp": 10000,
+    "decision_point": "refund-limit",
+    "case_kind": "small",
+    "case_kind_rules_version": "rules-3",
+    "no_unit": false,
+    "unit_tag": "cd99953c15ed10ee1293b1676c324917",
+    "bucket_version": 2,
+    "unit_key_id": "42b4d28f",
+    "experiment_id": null,
+    "snapshot_id": null
+   }
+  },
+  {
+   "name": "no_unit",
+   "why": "the caller named no unit: the option in force, said openly",
+   "body": "0201040000006d61696e010000003710270c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d3300",
+   "accept": true,
+   "result": {
+    "mode": "none",
+    "option": "main",
+    "option_version": "7",
+    "share_bp": 10000,
+    "decision_point": "refund-limit",
+    "case_kind": "small",
+    "case_kind_rules_version": "rules-3",
+    "no_unit": true,
+    "unit_tag": null,
+    "bucket_version": null,
+    "unit_key_id": null,
+    "experiment_id": null,
+    "snapshot_id": null
+   }
+  },
+  {
+   "name": "no_unit_shortest",
+   "why": "no kind, no decision point, one-letter names",
+   "body": "0201010000006101000000311027000000000000",
+   "accept": true,
+   "result": {
+    "mode": "none",
+    "option": "a",
+    "option_version": "1",
+    "share_bp": 10000,
+    "decision_point": "",
+    "case_kind": null,
+    "case_kind_rules_version": null,
+    "no_unit": true,
+    "unit_tag": null,
+    "bucket_version": null,
+    "unit_key_id": null,
+    "experiment_id": null,
+    "snapshot_id": null
+   }
+  },
+  {
+   "name": "router",
+   "why": "the learned router picked: all fields are there, and share 0 says that the share is not known",
+   "body": "02030900000076617269616e742d62010000003700000c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d3301cd99953c15ed10ee1293b1676c3249170242b4d28f",
+   "accept": true,
+   "result": {
+    "mode": "router",
+    "option": "variant-b",
+    "option_version": "7",
+    "share_bp": 0,
+    "decision_point": "refund-limit",
+    "case_kind": "small",
+    "case_kind_rules_version": "rules-3",
+    "no_unit": false,
+    "unit_tag": "cd99953c15ed10ee1293b1676c324917",
+    "bucket_version": 2,
+    "unit_key_id": "42b4d28f",
+    "experiment_id": null,
+    "snapshot_id": null
+   }
+  },
+  {
+   "name": "router_no_unit",
+   "why": "the same without a unit",
+   "body": "02030900000076617269616e742d62010000003700000c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d3300",
+   "accept": true,
+   "result": {
+    "mode": "router",
+    "option": "variant-b",
+    "option_version": "7",
+    "share_bp": 0,
+    "decision_point": "refund-limit",
+    "case_kind": "small",
+    "case_kind_rules_version": "rules-3",
+    "no_unit": true,
+    "unit_tag": null,
+    "bucket_version": null,
+    "unit_key_id": null,
+    "experiment_id": null,
+    "snapshot_id": null
+   }
+  },
+  {
+   "name": "text_256_bytes",
+   "why": "the longest text, counted in bytes and not in letters",
+   "body": "020100010000c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9010000003710270c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d3300",
+   "accept": true,
+   "result": {
+    "mode": "none",
+    "option": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+    "option_version": "7",
+    "share_bp": 10000,
+    "decision_point": "refund-limit",
+    "case_kind": "small",
+    "case_kind_rules_version": "rules-3",
+    "no_unit": true,
+    "unit_tag": null,
+    "bucket_version": null,
+    "unit_key_id": null,
+    "experiment_id": null,
+    "snapshot_id": null
+   }
+  },
+  {
+   "name": "not_normalised",
+   "why": "e and an accent as two characters stay two",
+   "body": "02010600000063616665cc81010000003710270c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d3300",
+   "accept": true,
+   "result": {
+    "mode": "none",
+    "option": "café",
+    "option_version": "7",
+    "share_bp": 10000,
+    "decision_point": "refund-limit",
+    "case_kind": "small",
+    "case_kind_rules_version": "rules-3",
+    "no_unit": true,
+    "unit_tag": null,
+    "bucket_version": null,
+    "unit_key_id": null,
+    "experiment_id": null,
+    "snapshot_id": null
+   }
+  },
+  {
+   "name": "bucket_version_255",
+   "why": "a reader does not judge the version of the hash",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30dbff42b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": true,
+   "result": {
+    "mode": "split",
+    "option": "variant-b",
+    "option_version": "7",
+    "share_bp": 500,
+    "decision_point": "refund-limit",
+    "case_kind": "small",
+    "case_kind_rules_version": "rules-3",
+    "no_unit": false,
+    "unit_tag": "1f4325633abbe406540e2c951f5a30db",
+    "bucket_version": 255,
+    "unit_key_id": "42b4d28f",
+    "experiment_id": "01JBP9000000000000000000AB",
+    "snapshot_id": "snap-41"
+   }
+  },
+  {
+   "name": "version_1",
+   "why": "version 1 has another form",
+   "body": "01020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "version"
+  },
+  {
+   "name": "version_3",
+   "why": "a version from later",
+   "body": "03020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "version"
+  },
+  {
+   "name": "old_body_with_the_new_number",
+   "why": "a body of version 1 that calls itself 2",
+   "body": "02070000006578706c6f7265050000006578702d310900000076617269616e742d620d0000006c6f616e2e617070726f7665640d0000006c6f616e2e617070726f7665649a9999999999a93f6400070000000000000006000000736e61702d3108000000756e69742d7461670b000000756e69742d64696765737401050000006b69642d31040000006c6f616e",
+   "accept": false,
+   "rule": "mode"
+  },
+  {
+   "name": "empty",
+   "why": "no byte at all",
+   "body": "",
+   "accept": false,
+   "rule": "cut_off"
+  },
+  {
+   "name": "mode_0",
+   "why": "there is no mode 0",
+   "body": "02000900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "mode"
+  },
+  {
+   "name": "mode_4",
+   "why": "a mode from later",
+   "body": "02040900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "mode"
+  },
+  {
+   "name": "share_0",
+   "why": "an option with share 0 cannot have been used",
+   "body": "02020900000076617269616e742d62010000003700000c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "share_range"
+  },
+  {
+   "name": "share_10001",
+   "why": "more than everything",
+   "body": "02020900000076617269616e742d62010000003711270c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "share_range"
+  },
+  {
+   "name": "share_big_endian",
+   "why": "500 written with the high byte first",
+   "body": "02020900000076617269616e742d62010000003701f40c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "share_range"
+  },
+  {
+   "name": "no_split_share_0",
+   "why": "without a split the share is known: all",
+   "body": "0201040000006d61696e010000003700000c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d3301cd99953c15ed10ee1293b1676c3249170242b4d28f",
+   "accept": false,
+   "rule": "share_range"
+  },
+  {
+   "name": "router_share_10000",
+   "why": "the router's share is not known, and 10000 would be false",
+   "body": "02030900000076617269616e742d62010000003710270c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d3301cd99953c15ed10ee1293b1676c3249170242b4d28f",
+   "accept": false,
+   "rule": "share_of_the_router"
+  },
+  {
+   "name": "router_share_5000",
+   "why": "an estimate is not a share",
+   "body": "02030900000076617269616e742d62010000003788130c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d3301cd99953c15ed10ee1293b1676c3249170242b4d28f",
+   "accept": false,
+   "rule": "share_of_the_router"
+  },
+  {
+   "name": "router_with_a_test",
+   "why": "the router is no test",
+   "body": "02030900000076617269616e742d62010000003700000c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d3301cd99953c15ed10ee1293b1676c3249170242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "bytes_left_over"
+  },
+  {
+   "name": "no_split_share_5000",
+   "why": "without a split there is no share but the whole",
+   "body": "0201040000006d61696e010000003788130c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d3301cd99953c15ed10ee1293b1676c3249170242b4d28f",
+   "accept": false,
+   "rule": "share_without_a_split"
+  },
+  {
+   "name": "no_unit_share_5000",
+   "why": "no unit, so no draw, so no share but the whole",
+   "body": "0201040000006d61696e010000003788130c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d3300",
+   "accept": false,
+   "rule": "share_without_a_split"
+  },
+  {
+   "name": "split_without_a_unit",
+   "why": "a decision with no unit is in no comparison",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33001a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "split_without_a_unit"
+  },
+  {
+   "name": "no_split_with_a_test",
+   "why": "a test is named, but the mode says there is none",
+   "body": "0201040000006d61696e010000003710270c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d3301cd99953c15ed10ee1293b1676c3249170242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "bytes_left_over"
+  },
+  {
+   "name": "split_without_a_test",
+   "why": "a split that names no test",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f",
+   "accept": false,
+   "rule": "cut_off"
+  },
+  {
+   "name": "option_empty",
+   "why": "which option was used is the point of the record",
+   "body": "0202000000000100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "text_empty"
+  },
+  {
+   "name": "option_version_empty",
+   "why": "an option without its version",
+   "body": "02020900000076617269616e742d6200000000f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "text_empty"
+  },
+  {
+   "name": "case_kind_empty",
+   "why": "no kind is the byte 0, not an empty text",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d697401000000000700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "text_empty"
+  },
+  {
+   "name": "case_kind_rules_version_empty",
+   "why": "a kind without the version of its rules",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c00000000011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "text_empty"
+  },
+  {
+   "name": "experiment_empty",
+   "why": "a split of a test with no id",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f0000000007000000736e61702d3431",
+   "accept": false,
+   "rule": "text_empty"
+  },
+  {
+   "name": "snapshot_empty",
+   "why": "a split from settings that are not named",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414200000000",
+   "accept": false,
+   "rule": "text_empty"
+  },
+  {
+   "name": "option_257_bytes",
+   "why": "one byte over the limit",
+   "body": "02020101000078787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878780100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "text_too_long"
+  },
+  {
+   "name": "decision_point_257_bytes",
+   "why": "may be empty, but not longer than the others",
+   "body": "02020900000076617269616e742d620100000037f4010101000078787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878780105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "text_too_long"
+  },
+  {
+   "name": "option_not_utf8",
+   "why": "a byte that is in no UTF-8 text",
+   "body": "02020900000076617269616e742dff0100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "text_not_utf8"
+  },
+  {
+   "name": "decision_point_not_utf8",
+   "why": "half of a surrogate pair",
+   "body": "02020900000076617269616e742d620100000037f40103000000eda0800105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "text_not_utf8"
+  },
+  {
+   "name": "kind_byte_2",
+   "why": "the byte is 0 or 1",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740205000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "case_kind_byte"
+  },
+  {
+   "name": "unit_byte_2",
+   "why": "the byte is 0 or 1",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33021f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "unit_byte"
+  },
+  {
+   "name": "bucket_version_0",
+   "why": "0 is no version",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0042b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "bucket_version"
+  },
+  {
+   "name": "length_too_big",
+   "why": "a length of 4 GiB: refuse it before taking memory",
+   "body": "0202ffffffff76617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d3431",
+   "accept": false,
+   "rule": "cut_off"
+  },
+  {
+   "name": "cut_by_one_byte",
+   "why": "the last byte is gone",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d34",
+   "accept": false,
+   "rule": "cut_off"
+  },
+  {
+   "name": "one_byte_more",
+   "why": "a byte after the end of a split",
+   "body": "02020900000076617269616e742d620100000037f4010c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d33011f4325633abbe406540e2c951f5a30db0242b4d28f1a00000030314a425039303030303030303030303030303030303030414207000000736e61702d343100",
+   "accept": false,
+   "rule": "bytes_left_over"
+  },
+  {
+   "name": "no_unit_one_byte_more",
+   "why": "a byte after the end without a split",
+   "body": "0201040000006d61696e010000003710270c000000726566756e642d6c696d69740105000000736d616c6c0700000072756c65732d330000",
+   "accept": false,
+   "rule": "bytes_left_over"
+  }
+ ],
+ "unit_tags": {
+  "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "unit_key_id": "42b4d28f",
+  "tags": [
+   {
+    "name": "a_split",
+    "tenant": "t-golden",
+    "experiment_id": "01JBP9000000000000000000AB",
+    "unit": "subj-a",
+    "unit_tag": "1f4325633abbe406540e2c951f5a30db"
+   },
+   {
+    "name": "no_test",
+    "tenant": "t-golden",
+    "experiment_id": "",
+    "unit": "subj-a",
+    "unit_tag": "cd99953c15ed10ee1293b1676c324917"
+   },
+   {
+    "name": "another_unit",
+    "tenant": "t-golden",
+    "experiment_id": "01JBP9000000000000000000AB",
+    "unit": "subj-b",
+    "unit_tag": "88ef0d78ac45f2ef77c3ac13dbafed93"
+   },
+   {
+    "name": "another_tenant",
+    "tenant": "t-other",
+    "experiment_id": "01JBP9000000000000000000AB",
+    "unit": "subj-a",
+    "unit_tag": "55f02ddb3db6cdad7b093261e746b64f"
+   },
+   {
+    "name": "accent_as_one_letter",
+    "tenant": "t-golden",
+    "experiment_id": "01JBP9000000000000000000AB",
+    "unit": "subj-é",
+    "unit_tag": "0e7374749c66191a5d5ee7015d8f16a0"
+   },
+   {
+    "name": "accent_as_two",
+    "tenant": "t-golden",
+    "experiment_id": "01JBP9000000000000000000AB",
+    "unit": "subj-é",
+    "unit_tag": "8c1299f46b898ebc2acf33e4c59abc76"
+   }
+  ]
+ }
+}
