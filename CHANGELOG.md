@@ -16,7 +16,7 @@ than trusting a summary here.
 
 ## Unreleased
 
-### `seam-verify` — it reads what a decision can newly record
+### `seam-verify` 0.21.0 — it reads what a decision can newly record
 
 - **The decided amount** (`decided_amount` in `--json`): the action and the amount as the caller stated them. A currency
   this build does not know is exit 4, "not verified", never a failure.
