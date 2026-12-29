@@ -648,7 +648,8 @@ check, boolean verdict, tamper/unknown/wrong-tenant ⇒ `False` never an excepti
 `verify_party_anchor`/`verifyPartyAnchor` take an optional `tenant`, scoping the lookup — omitted, it
 defaults to the untenanted partition), context binding
 (`register_context`, `resolve_context`), and advisory outcome reporting (`report_outcome`, Plan R —
-emits a `LEARNING_OUTCOME`, never mutates the sealed record).
+emits a `LEARNING_OUTCOME`, never mutates the sealed record). It says right (`True`), wrong (`False`) or not given
+(`None`, in TypeScript `null`); a report that says "not given" needs a reward, a metric or (Python) a label.
 
 **Context binding needs a credential (runtime 0.72.0+, B1 Phase 2).** `RegisterContext` and
 `ResolveContext` (`seam.api.v1.SeamContext`, also `POST /v1/context` and `POST /v1/context/resolve`) serve

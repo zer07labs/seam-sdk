@@ -738,6 +738,7 @@ def test_the_committed_manifest_enum_section_is_not_vacuous_and_covers_every_enu
             "Proof",  # R5b, runtime 0.153.0 (AuthorizeRecordView.proof)
             "LabelClass",  # L0.5c, runtime 0.165.0 (contract only, DECISIONS 2026-12-01)
             "LabelProvenance",  # L0.5c, runtime 0.165.0
+            "OutcomeResult",  # right, wrong or not given; sent by report_outcome
             "DecisionRelation",  # seam-runtime #3027 and the items before it (contract only, DEFERRED.md 2026-12-23)
             "HeldContentKind",  # seam-runtime #3027 and the items before it (contract only, DEFERRED.md 2026-12-23)
             "HeldContentMedia",  # seam-runtime #3027 and the items before it (contract only, DEFERRED.md 2026-12-23)

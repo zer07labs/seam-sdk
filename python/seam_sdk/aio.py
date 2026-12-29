@@ -48,6 +48,7 @@ from .client import (
     _decision_of,
     _set_label_fields,
     _set_outcome_fields,
+    _set_result,
     _now_ms,
     _submit_retry_doc,
     _vote_messages,
@@ -1245,7 +1246,7 @@ class SeamClient:
     async def report_outcome(
         self,
         decision_id: str,
-        correct: bool,
+        correct: Optional[bool],
         verified_by: Optional[str] = None,
         *,
         idempotency_key: str,
@@ -1260,7 +1261,7 @@ class SeamClient:
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> bool:
         """The async twin of :meth:`seam_sdk.SeamClient.report_outcome`; read its docstring for the
-        ``idempotency_key`` stability rule, which is the part that matters, for the gating of
+        ``idempotency_key`` stability rule, which is the part that matters, for ``correct=None``, for the gating of
         ``reward`` / ``metrics`` / ``observed_at`` (send them only while
         :meth:`server_wire_features` advertises them), and for the label fields ``label`` /
         ``label_class`` / ``source_event_id`` / ``decision_context`` (refused
@@ -1273,6 +1274,7 @@ class SeamClient:
         )
         _set_outcome_fields(req, reward, metrics, observed_at)
         _set_label_fields(req, label, label_class, source_event_id, decision_context)
+        _set_result(req, correct)
         if verified_by is not None:
             req.verified_by = verified_by
         # Refresh-once over the SAME ``req`` (#275) — see the sync twin.

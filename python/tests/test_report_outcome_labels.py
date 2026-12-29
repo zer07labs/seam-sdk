@@ -23,6 +23,8 @@ from seam_sdk.aio import SeamClient as AioSeamClient
 GOLDEN_NO_LABELS = "0a086465633a743a733110011a02716122097265766965772d3737"
 # Plus label="fraud" (42 05 | 8 LEN), label_class=SETTLED (48 01 | 9 VARINT),
 # source_event_id="chargeback-9" (52 0c | 10 LEN) and decision_context="ctx" (5a 03 | 11 LEN).
+# The result (RIGHT) is the last field of every report.
+RIGHT = "6001"
 GOLDEN_LABELLED = (
     GOLDEN_NO_LABELS
     + "4205"
@@ -74,7 +76,7 @@ BOTH = pytest.mark.parametrize("which", [0, 1], ids=["sync", "aio"])
 def test_omitting_every_label_argument_is_byte_identical_to_today(which: int) -> None:
     seen: list = []
     assert _report(_clients(seen)[which]) is True
-    assert seen[0].SerializeToString().hex() == GOLDEN_NO_LABELS
+    assert seen[0].SerializeToString().hex() == GOLDEN_NO_LABELS + RIGHT
 
 
 @BOTH
@@ -88,7 +90,7 @@ def test_explicit_none_is_byte_identical_to_today(which: int) -> None:
         decision_context=None,
     )
     (req,) = seen
-    assert req.SerializeToString().hex() == GOLDEN_NO_LABELS
+    assert req.SerializeToString().hex() == GOLDEN_NO_LABELS + RIGHT
     for f in ("label", "label_class", "source_event_id", "decision_context"):
         assert not req.HasField(f)
 
@@ -104,7 +106,7 @@ def test_the_fields_ride_on_the_wire(which: int) -> None:
         decision_context="ctx",
     )
     (req,) = seen
-    assert req.SerializeToString(deterministic=True).hex() == GOLDEN_LABELLED
+    assert req.SerializeToString(deterministic=True).hex() == GOLDEN_LABELLED + RIGHT
 
 
 @BOTH
@@ -121,7 +123,7 @@ def test_the_enum_name_and_the_number_send_the_same_bytes(which: int) -> None:
         )
     a, b = seen
     assert a.SerializeToString() == b.SerializeToString()
-    assert a.SerializeToString(deterministic=True).hex() == GOLDEN_LABELLED
+    assert a.SerializeToString(deterministic=True).hex() == GOLDEN_LABELLED + RIGHT
 
 
 @BOTH

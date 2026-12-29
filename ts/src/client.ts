@@ -66,7 +66,7 @@ import {
 import { type ChainHeadAttestation } from "../gen/seam/event/v1/seam_event_pb.js";
 import { tenantHeaderInterceptor } from "./tenant.js";
 import { type Clearance, checkClearance, withClearance } from "./clearance.js";
-import { type ObservedAt, checkOutcomeFields, outcomeSender } from "./outcome.js";
+import { type ObservedAt, checkOutcomeFields, checkOutcomeResult, outcomeSender } from "./outcome.js";
 import {
   aidFromPubkey,
   buildPresentation,
@@ -2458,6 +2458,10 @@ export class SeamClient {
    * and re-signs and resends the SAME request once (#275); a second rejection throws
    * `UnauthenticatedError`.
    *
+   * `correct` is `true` (the decision was right), `false` (it was wrong) or `null` (nobody said). `null` needs a
+   * `reward` or `metrics`, because without one the report says nothing. Send `null` only while
+   * {@link serverWireFeatures} lists {@link WIRE_FEATURE_OUTCOME_RESULT}: an older runtime records it as wrong.
+   *
    * `reward`, `metrics` and `observedAt` (Branchpoint BP-2 / OI-R1) are optional and **gated by the
    * runtime**: send them only while {@link serverWireFeatures} lists
    * {@link WIRE_FEATURE_OUTCOME_REWARD_METRICS} (`reward`/`metrics`) or
@@ -2478,7 +2482,7 @@ export class SeamClient {
    * same report with the same key is safe. */
   async reportOutcome(
     decisionId: string,
-    correct: boolean,
+    correct: boolean | null,
     opts: {
       idempotencyKey: string;
       verifiedBy?: string;
@@ -2487,13 +2491,15 @@ export class SeamClient {
       observedAt?: ObservedAt;
     } & CredentialedCallOptions,
   ): Promise<boolean> {
+    const idempotencyKey = checkIdempotencyKey(opts.idempotencyKey);
+    const fields = checkOutcomeFields(opts);
     const init = {
       decisionId,
-      correct,
+      ...checkOutcomeResult(correct, fields),
       verifiedBy: opts.verifiedBy,
-      idempotencyKey: checkIdempotencyKey(opts.idempotencyKey),
-      // Only the set ones: a caller passing none sends the same bytes as before.
-      ...checkOutcomeFields(opts),
+      idempotencyKey,
+      // Only the set ones: a field left out stays off the wire.
+      ...fields,
     };
     // Refresh-once over the SAME `init` (#275): idempotent on the signed key, exempt from the replay
     // guard, so a resend of a report that already landed is a no-op.
