@@ -1,4 +1,7 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 2cee44853 on runtime main (refreshed 2026-12-29).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 5a30ce0e0 on runtime main (refreshed 2026-12-29).
+     The event tag (`DecisionSealed` tags 22-24) and `waiting_case_id` (`GateSeal` tag 15). No release sets them yet.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 2cee44853 on runtime main (refreshed 2026-12-29).
      Six new fields of `LearningDecision` (tags 15-20), text only for seam-verify, which does not decode that event's fields.
      Prior pin, kept for history:
      Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ db9f844a8 on runtime main (refreshed 2026-12-29).
@@ -2083,6 +2086,9 @@ DecisionSealed {
   …                                        // tags 1-19 as above
   gate: GateSeal?                          // tag 20 — what the Gate sealed
   subject_commitments: repeated string     // tag 21 — the case's subjects, keyed commitments (empty, G3)
+  event_tag:           string?             // tag 22 — 64 lowercase hex: the keyed tag of the business event, never its id
+  event_tag_key_id:    string?             // tag 23 — 8 lowercase hex: the key of the tag
+  event_tag_role:      int32?              // tag 24 — 1 this record decides the event, 2 it is about the event
 }
 GateSeal {
   seal_status:    int32                    // tag 1 — as seam.api.v1 SealStatus: 0 UNSPECIFIED, 1 ANSWER, 2 GATE_UNAVAILABLE,
@@ -2101,8 +2107,13 @@ GateSeal {
   domain:         string?                  // tag 12 — the flow's Gate binding domain
   ask_id:         string?                  // tag 13 — the ask (ask_id_v1) the seal answered
   prereg_digest:  string?                  // tag 14 — sha256:<64 hex>, the answer's preregistration digest
+  waiting_case_id: string?                 // tag 15 — the decision id of the first question about a case that waited for a person
 }
 ```
+
+**The event tag (tags 22-24, and `waiting_case_id`) is contract only: no release sets it yet.** The values come from the
+record's clear header version 3 (`zer07labs/seam` `contract/event-tag`). Tags 22 to 24 are set together, or absent when the
+record names no event and no case. The log's chain covers them; the decision's signature does not.
 
 **Per-field source and presence.** Every value comes from what the runtime verified and sealed: the parked,
 re-verified v2 answer and the session's ask record. The runtime never parses decision-api's opaque block from

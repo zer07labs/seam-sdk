@@ -348,6 +348,7 @@ DecisionResponse/collective_outcome
 DecisionResponse/decided_value
 DecisionResponse/decision_context
 DecisionResponse/decision_id
+DecisionResponse/earlier_decision
 DecisionResponse/gate_outcome
 DecisionResponse/namespace
 DecisionResponse/outcome
@@ -509,6 +510,7 @@ PrepareDecisionRequest/unit
 PrepareDecisionResponse/answer
 PrepareDecisionResponse/decision_context
 PrepareDecisionResponse/decision_id
+PrepareDecisionResponse/earlier_decision
 PrepareDecisionResponse/execute_by_ms
 PrepareDecisionResponse/prepare_id
 PrepareDecisionResponse/seal_status
@@ -617,6 +619,7 @@ SessionStep/collective_outcome
 SessionStep/decided_value
 SessionStep/decision_context
 SessionStep/decision_id
+SessionStep/earlier_decision
 SessionStep/flow_ref
 SessionStep/gate_outcome
 SessionStep/last_step_held

@@ -35,7 +35,9 @@ than trusting a summary here.
 - **`allocation_of` / `allocationOf`** give the version of the option, the kind of case, the version of its rules, and
   whether the caller named no unit. **Breaking:** the share (`allocation_propensity` / `allocationPropensity`) is `None` /
   `undefined` with mode `router`, because it is not known. The runtime sends 0 there.
-- **Only in the generated types:** the same fields of the event `LearningDecision`.
+- **Only in the generated types:** the same fields of the event `LearningDecision`, the event tag and the waiting case of
+  the decision events, and `earlier_decision` in three answers. The runtime sets the event tag, the waiting case and
+  `earlier_decision` in no release yet.
 
 ### Added — Python, TypeScript, Go, Java and Kotlin read what a decision can newly record
 
