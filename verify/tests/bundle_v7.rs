@@ -802,7 +802,9 @@ fn rest_proof(name: &str, case: &Case) -> Value {
         .clone();
     let c = &case.commitment;
     p["signed_artifact"] = json!(c["signed_artifact"].as_str().unwrap().as_bytes());
-    p["gate_v2"] = json!(unhex(c["gate_v2"].as_str().unwrap()));
+    if let Some(gate) = c["gate_v2"].as_str() {
+        p["gate_v2"] = json!(unhex(gate));
+    }
     let digest = |x: &Value| json!(unhex(x["digest"].as_str().unwrap()));
     if c.get("items").is_some() {
         p["items"] =
