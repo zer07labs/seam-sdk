@@ -15,6 +15,7 @@ use crate::record_v7::{be64_frame, digest_slots, RecordV7};
 pub const ITEMS_TRAILER: u8 = 0x08;
 pub const SECRETS_TRAILER: u8 = 0x09;
 pub const REQUESTER_TRAILER: u8 = 0x0a;
+pub const TOOK_PART_TRAILER: u8 = 0x0b;
 
 /// The one critical item type this version knows: a held part.
 pub const HELD_PART: u16 = 0x8001;

@@ -134,6 +134,7 @@ pub mod record_v8;
 pub mod selection;
 pub mod stage_b;
 pub mod stamp;
+pub mod took_part;
 pub mod verify;
 pub mod voter;
 pub mod wire;
