@@ -83,9 +83,12 @@ fn every_case_gets_the_result_every_language_gives_it() {
                 rule == "verified" && r.route.word() == case["route"].as_str(),
                 format!("verified {:?}", r.route.word()),
             ),
-            Err(ProofError::Usage(m) | ProofError::Failed(m) | ProofError::UnknownItem(m)) => {
-                (rule != "verified" && rule_of(&m) == rule, m)
-            }
+            Err(
+                ProofError::Usage(m)
+                | ProofError::Failed(m)
+                | ProofError::UnknownItem(m)
+                | ProofError::UnknownCurrency(m),
+            ) => (rule != "verified" && rule_of(&m) == rule, m),
         };
         if !right {
             wrong.push(format!("{}: want {rule}, got {got}", case["name"]));
