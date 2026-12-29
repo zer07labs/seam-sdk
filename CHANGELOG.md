@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.245.0 — 2026-12-29
+
 ### `seam-verify` 0.21.0 — it reads what a decision can newly record
 
 - **The decided amount** (`decided_amount` in `--json`): the action and the amount as the caller stated them. A currency
