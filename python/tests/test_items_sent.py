@@ -1,0 +1,72 @@
+"""``items=``: what a decision is about, sent as given on every attempt."""
+
+from __future__ import annotations
+
+import pytest
+
+from seam_sdk import Agent
+from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
+
+from test_credential_wiring import SEED
+from test_resend_when_full import SID, Clock, _FullWire, _policy, h, overloaded  # noqa: F401
+
+ITEMS = [
+    pb.DecisionItem(reference=pb.ExternalReference(system="crm", id="42")),
+    pb.DecisionItem(
+        decided_amount=pb.DecidedAmount(
+            action="refund", number=125000, decimals=2, unit="EUR"
+        )
+    ),
+    # "no amount" and 0 are not the same: only the second sends a number.
+    pb.DecisionItem(decided_amount=pb.DecidedAmount(action="refund")),
+    pb.DecisionItem(
+        decided_amount=pb.DecidedAmount(
+            action="refund", number=0, decimals=2, unit="EUR"
+        )
+    ),
+]
+
+
+@pytest.mark.parametrize("call", ["run", "resend", "open"])
+def test_items_are_sent_as_given_on_every_attempt(h, call):  # noqa: F811
+    clock = Clock()
+    wire = _FullWire(clock)
+    wire.serve["OpenSession"] = pb.SessionStep(state="Open")
+    client = h.client(wire)
+    votes = [("a", "APPROVE")]
+    given = iter(
+        ITEMS
+    )  # an iterator can be read once; the second attempt needs them too
+    if call == "run":
+        h.run(client.run_decision(Agent(SEED), SID, ["a"], votes, items=given))
+    elif call == "resend":
+        wire.refuse["RunDecision"] = [overloaded()]
+        h.run(
+            client.run_decision_resending(
+                Agent(SEED),
+                SID,
+                ["a"],
+                votes,
+                deadline_s=5.0,
+                resend=_policy(h, clock),
+                items=given,
+            )
+        )
+    else:
+        h.run(client.open_session(Agent(SEED), SID, ["a"], items=given))
+    sent = [s[1] for s in wire.sent if s[0] in ("RunDecision", "OpenSession")]
+    assert len(sent) == (2 if call == "resend" else 1)
+    for req in sent:
+        assert list(req.items) == ITEMS
+        assert [i.decided_amount.HasField("number") for i in req.items[1:]] == [
+            True,
+            False,
+            True,
+        ]
+
+
+def test_without_items_none_are_sent(h):  # noqa: F811
+    wire = _FullWire(Clock())
+    client = h.client(wire)
+    h.run(client.run_decision(Agent(SEED), SID, ["a"], [("a", "APPROVE")]))
+    assert not wire.decisions()[0][1].items
