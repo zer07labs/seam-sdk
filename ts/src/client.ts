@@ -29,6 +29,7 @@ import {
   BallotRequestSchema,
   CollectiveVerdict,
   CommitRequestSchema,
+  type DecisionItemSchema,
   EvaluationRequestSchema,
   PrepareDecisionRequestSchema,
   IssueChallengeRequestSchema,
@@ -222,7 +223,19 @@ export interface SeamClientOptions {
 }
 
 /** {@link UnaryCallOptions} plus the decision-lifecycle options (L0.5c, dark) for {@link SeamClient.runDecision}. */
-export interface RunDecisionOptions extends UnaryCallOptions, GateRequestOptions {}
+export interface RunDecisionOptions extends UnaryCallOptions, GateRequestOptions {
+  items?: readonly DecisionItemInit[];
+}
+
+/** One thing a decision is about, as {@link SeamClient.runDecision} and {@link SeamClient.openSession} send it: the
+ * generated `pb.DecisionItem` or its plain form, e.g. `{ value: { case: "reference", value: { system: "crm", id: "42" } } }`.
+ * The runtime checks the items, not this SDK.
+ *
+ * **The decided amount** is the item `{ case: "decidedAmount", value: { action: "refund", number: 125000n, decimals: 2,
+ * unit: "EUR" } }` (1250.00 EUR). Leave `number`, `decimals` and `unit` out together for "no amount", which is not 0. A
+ * runtime that does not take an amount yet refuses the whole request with `INVALID_ARGUMENT`
+ * `decided_amount_not_served`; nothing is decided then. */
+export type DecisionItemInit = MessageInitShape<typeof DecisionItemSchema>;
 
 /** {@link SeamClient.runDecisionResending}'s options: the caller's whole-call deadline, the resend policy,
  * and `runDecision`'s optional fields. There is no per-RPC `timeoutMs`: each wire call gets the time left. */
@@ -232,6 +245,7 @@ export interface RunDecisionResendingOptions extends GateRequestOptions {
   resend?: ResendWhenFull;
   features?: Record<string, string>;
   onBehalfOf?: string[];
+  items?: readonly DecisionItemInit[];
 }
 
 /** Options for {@link SeamClient.prepareDecision} (L0.5c, dark). */
@@ -741,18 +755,19 @@ const ALLOCATION_AVAILABILITY_NAMES: Record<
   [AllocationAvailability.UNAVAILABLE]: "UNAVAILABLE",
 };
 
-/** The sealed experiment allocation of one decision — field for field the v1 body of the
- * commitment's Allocation trailer, as the runtime read it. Reached only through
- * {@link allocationOf}, and only under `"RECORDED"`.
+/** The sealed experiment allocation of one decision — field for field the wire message, as the runtime
+ * read it from the commitment's Allocation trailer. Reached only through {@link allocationOf}, and only
+ * under `"RECORDED"`. A record holds body version 1 or 2; what its version does not have reads as `""`,
+ * `0` or `false`. `optionVersion` is never empty under version 2.
  *
  * Fields are `readonly`, for the reason the Python twin is a frozen dataclass. Every field is the
  * raw proto3 scalar, presence-less on the wire: a field a later runtime phase fills reads as `""`
- * or `0` until then, never `undefined`.
+ * or `0` until then. Only `allocationPropensity` can be `undefined`.
  *
  * Declared on both sides: this name and the generated `pb.Allocation` are different types, and at
  * the package root this one is what you get; see the dual-declaration note in `index.ts`. */
 export interface Allocation {
-  /** `"split"` or `"holdout"` today. A raw string, not a union: the proto declares no enum. */
+  /** `"split"`, `"holdout"`, `"none"` or `"router"` today. A raw string, not a union: the proto declares no enum. */
   readonly mode: string;
   readonly experimentId: string;
   /** The arm id; empty for a holdout. */
@@ -762,8 +777,9 @@ export interface Allocation {
   /** The action actually served (equal to `intendedAction` for a split). */
   readonly servedAction: string;
   /** The ALLOCATION probability of this arm, in [0, 1] — never the within-variant action
-   * propensity. Passed through exactly as decoded (no clamping, no rounding). */
-  readonly allocationPropensity: number;
+   * propensity. Passed through exactly as decoded (no clamping, no rounding). `undefined` with mode
+   * `"router"`: the share is not known. That is not 0. */
+  readonly allocationPropensity: number | undefined;
   /** The exploration budget in basis points, at most 10000 (0 for a split). */
   readonly budgetBp: number;
   /** A uint64, so a `bigint`: a `number` would lose precision above 2^53. */
@@ -780,6 +796,14 @@ export interface Allocation {
   readonly commitmentKid: string;
   /** The decision point; empty until the point is recorded. */
   readonly decisionPoint: string;
+  /** The version of the option that was used (`variantId` is the option). */
+  readonly optionVersion: string;
+  /** The kind of case; empty when the flow has no rules for it. */
+  readonly caseKind: string;
+  /** The version of the rules that gave `caseKind`. */
+  readonly caseKindRulesVersion: string;
+  /** The caller named no unit, so the decision is in no comparison. */
+  readonly noUnit: boolean;
 }
 
 /** Whether a record's sealed experiment allocation could be read, and if so what it says — read
@@ -863,7 +887,7 @@ export function allocationOf(
       variantId: a.variantId,
       intendedAction: a.intendedAction,
       servedAction: a.servedAction,
-      allocationPropensity: a.allocationPropensity,
+      allocationPropensity: a.mode === "router" ? undefined : a.allocationPropensity,
       budgetBp: a.budgetBp,
       budgetEpoch: a.budgetEpoch,
       snapshotId: a.snapshotId,
@@ -872,6 +896,10 @@ export function allocationOf(
       bucketVersion: a.bucketVersion,
       commitmentKid: a.commitmentKid,
       decisionPoint: a.decisionPoint,
+      optionVersion: a.optionVersion,
+      caseKind: a.caseKind,
+      caseKindRulesVersion: a.caseKindRulesVersion,
+      noUnit: a.noUnit,
     },
   };
 }
@@ -1674,6 +1702,8 @@ export class SeamClient {
    * lifecycle refuses each with `INVALID_ARGUMENT` `GATE_LIFECYCLE_NOT_BUILT` ({@link isLifecycleNotBuilt},
    * {@link gateRefusalField}).
    *
+   * `opts.items` is what the decision is about ({@link DecisionItemInit}), sealed with it and covered by its signature.
+   *
    * A `VERSION_DRAINED` refusal (the version this decision was admitted under was drained before it sealed;
    * nothing sealed) is answered by ONE automatic reopen — a fresh challenge and the same request, which the
    * runtime admits on the current version. A second one throws typed ({@link isVersionDrained}).
@@ -1693,7 +1723,7 @@ export class SeamClient {
     // Before the handshake too: a refused Gate argument spends no challenge.
     const gate = gateFields(opts);
     const timeoutMs = call(opts).timeoutMs;
-    return this.runDecisionOnce(agent, sessionId, participants, voteMsgs, gate, features, onBehalfOf, () => timeoutMs);
+    return this.runDecisionOnce(agent, sessionId, participants, voteMsgs, gate, features, onBehalfOf, opts?.items, () => timeoutMs);
   }
 
   /** One decision attempt (with its one `VERSION_DRAINED` reopen). `rpcTimeoutMs()` is read before each
@@ -1706,6 +1736,7 @@ export class SeamClient {
     gate: ReturnType<typeof gateFields>,
     features: Record<string, string> | undefined,
     onBehalfOf: string[] | undefined,
+    items: readonly DecisionItemInit[] | undefined,
     rpcTimeoutMs: () => number,
   ) {
     return reopenOnceOnDrain(async () => {
@@ -1721,6 +1752,7 @@ export class SeamClient {
           // Phase 0b: end-user data subjects. The engine never reads them; the kernel folds each into
           // the sealed record's participation as an inert `subject:<i>` declaration (GDPR-erasure join).
           onBehalfOf: onBehalfOf ?? [],
+          items: [...(items ?? [])],
         },
         { timeoutMs: rpcTimeoutMs() },
       );
@@ -1796,6 +1828,7 @@ export class SeamClient {
           gate,
           opts.features,
           opts.onBehalfOf,
+          opts.items,
           deadline.rpcTimeoutMs,
         );
       } catch (e) {
@@ -1832,6 +1865,8 @@ export class SeamClient {
        * (RT4, runtime 0.95.0). Optional; sent with kind `REQUESTER_KIND_HUMAN`. An id the runtime would
        * refuse throws a `RangeError` before any RPC, without echoing it. */
       requester?: string;
+      /** What the decision is about ({@link DecisionItemInit}). Fixed at the open. */
+      items?: readonly DecisionItemInit[];
       credential?: Agent;
       timeoutMs?: number;
     },
@@ -1848,6 +1883,7 @@ export class SeamClient {
         limits: opts.limits,
         onBehalfOf: opts.onBehalfOf ?? [],
         requester,
+        items: [...(opts.items ?? [])],
       };
       return this.signedOnce(
         opts.credential,

@@ -170,6 +170,9 @@ DecisionSealed/ciphertext_digest
 DecisionSealed/classification
 DecisionSealed/context_digest
 DecisionSealed/decision_id
+DecisionSealed/event_tag
+DecisionSealed/event_tag_key_id
+DecisionSealed/event_tag_role
 DecisionSealed/gate
 DecisionSealed/governing_config
 DecisionSealed/mode
@@ -224,6 +227,7 @@ GateSeal/seal_status
 GateSeal/unit_digest
 GateSeal/unit_key_id
 GateSeal/unit_ref
+GateSeal/waiting_case_id
 GoverningConfig/tenant_snapshot_id
 HistoryReset/epoch
 HistoryReset/reason
@@ -232,11 +236,17 @@ LearningDecision/algorithm_arm
 LearningDecision/algorithm_id
 LearningDecision/allocation_mode
 LearningDecision/allocation_propensity
+LearningDecision/bucket_version
 LearningDecision/candidate
+LearningDecision/case_kind
+LearningDecision/case_kind_rules_version
+LearningDecision/decision_point
 LearningDecision/dimension
 LearningDecision/experiment_id
 LearningDecision/features
 LearningDecision/intended_action
+LearningDecision/no_unit
+LearningDecision/option_version
 LearningDecision/outcome_owner_class
 LearningDecision/policy_key
 LearningDecision/propensity

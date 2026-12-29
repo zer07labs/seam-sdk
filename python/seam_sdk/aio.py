@@ -543,6 +543,7 @@ class SeamClient:
         *,
         features: Optional[Mapping[str, str]] = None,
         on_behalf_of: Sequence[str] = (),
+        items: Sequence[pb.DecisionItem] = (),
         gate_case: Optional[GateCase] = None,
         unit: Optional[GateUnit] = None,
         prepare_id: Optional[str] = None,
@@ -559,6 +560,7 @@ class SeamClient:
             session_id
         )  # before the challenge: a refused id spends no nonce
         votes_pb = _vote_messages(votes)
+        items = tuple(items)  # kept for a second attempt
         gate = gate_fields(
             gate_case=gate_case,
             unit=unit,
@@ -574,6 +576,7 @@ class SeamClient:
             votes_pb,
             features,
             on_behalf_of,
+            items,
             gate,
             lambda: timeout,
         )
@@ -586,6 +589,7 @@ class SeamClient:
         votes_pb,
         features,
         on_behalf_of,
+        items,
         gate,
         rpc_timeout: Callable[[], float],
     ) -> pb.DecisionResponse:
@@ -598,6 +602,7 @@ class SeamClient:
                 votes=votes_pb,
                 presentation=await self._presentation(agent, rpc_timeout()),
                 on_behalf_of=list(on_behalf_of),
+                items=items,
             )
             if features:
                 req.features.update(features)
@@ -659,6 +664,7 @@ class SeamClient:
         resend: Optional[ResendWhenFull] = None,
         features: Optional[Mapping[str, str]] = None,
         on_behalf_of: Sequence[str] = (),
+        items: Sequence[pb.DecisionItem] = (),
         gate_case: Optional[GateCase] = None,
         unit: Optional[GateUnit] = None,
         prepare_id: Optional[str] = None,
@@ -673,6 +679,7 @@ class SeamClient:
         deadline = _Deadline(deadline_s, policy.clock)
         validate_session_id(session_id)
         votes_pb = _vote_messages(votes)
+        items = tuple(items)  # kept for a second attempt
         gate = gate_fields(
             gate_case=gate_case,
             unit=unit,
@@ -691,6 +698,7 @@ class SeamClient:
                     votes_pb,
                     features,
                     on_behalf_of,
+                    items,
                     gate,
                     deadline.rpc_timeout,
                 )
@@ -715,6 +723,7 @@ class SeamClient:
         mode: str = "",
         on_behalf_of: Sequence[str] = (),
         requester: Optional[str] = None,
+        items: Sequence[pb.DecisionItem] = (),
         credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.SessionStep:
@@ -722,6 +731,7 @@ class SeamClient:
             session_id
         )  # before the challenge: a refused id spends no nonce
         requester_msg = requester_pb(requester)
+        items = tuple(items)  # kept for a second attempt
 
         async def attempt() -> pb.SessionStep:
             req = pb.OpenSessionRequest(
@@ -730,6 +740,7 @@ class SeamClient:
                 mode=mode,
                 presentation=await self._presentation(agent, timeout),
                 on_behalf_of=list(on_behalf_of),
+                items=items,
             )
             if limits is not None:
                 req.limits.CopyFrom(limits.to_pb())

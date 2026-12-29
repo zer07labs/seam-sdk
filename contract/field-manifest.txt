@@ -191,11 +191,15 @@ Allocation/allocation_propensity
 Allocation/bucket_version
 Allocation/budget_bp
 Allocation/budget_epoch
+Allocation/case_kind
+Allocation/case_kind_rules_version
 Allocation/commitment_kid
 Allocation/decision_point
 Allocation/experiment_id
 Allocation/intended_action
 Allocation/mode
+Allocation/no_unit
+Allocation/option_version
 Allocation/served_action
 Allocation/snapshot_id
 Allocation/unit_digest
@@ -318,7 +322,12 @@ ContextInput/fidelity
 ContextRef/content_ref
 CustomerData/type
 CustomerData/value
+DecidedAmount/action
+DecidedAmount/decimals
+DecidedAmount/number
+DecidedAmount/unit
 DecisionItem/customer_data
+DecisionItem/decided_amount
 DecisionItem/decision
 DecisionItem/held_content
 DecisionItem/reference
@@ -344,6 +353,7 @@ DecisionResponse/collective_outcome
 DecisionResponse/decided_value
 DecisionResponse/decision_context
 DecisionResponse/decision_id
+DecisionResponse/earlier_decision
 DecisionResponse/gate_outcome
 DecisionResponse/namespace
 DecisionResponse/outcome
@@ -505,6 +515,7 @@ PrepareDecisionRequest/unit
 PrepareDecisionResponse/answer
 PrepareDecisionResponse/decision_context
 PrepareDecisionResponse/decision_id
+PrepareDecisionResponse/earlier_decision
 PrepareDecisionResponse/execute_by_ms
 PrepareDecisionResponse/prepare_id
 PrepareDecisionResponse/seal_status
@@ -613,6 +624,7 @@ SessionStep/collective_outcome
 SessionStep/decided_value
 SessionStep/decision_context
 SessionStep/decision_id
+SessionStep/earlier_decision
 SessionStep/flow_ref
 SessionStep/gate_outcome
 SessionStep/last_step_held

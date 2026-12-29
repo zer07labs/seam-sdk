@@ -18,6 +18,7 @@ import { DeadlineExceededError, ResourceExhaustedError } from "../src/errors.js"
 import * as sdk from "../src/index.js";
 import { refusal } from "./session_unavailable.js";
 import { sid } from "./_sids.js";
+import { OpenSessionRequestSchema, RunDecisionRequestSchema } from "../gen/seam/api/v1/seam_pb.js";
 
 const SEED = new Uint8Array(32).fill(7);
 const SID = sid("resend");
@@ -67,6 +68,8 @@ function wire(clock: Clock, latencyMs: number | Record<string, number> = 0) {
         out = { receiverAid: "aid:pubkey:ed25519:recv", nonce: `n${challenges}` };
       } else if (method.name === "RunDecision") {
         out = { decisionId: DEC };
+      } else if (method.name === "OpenSession") {
+        out = { state: "Open" };
       } else {
         throw new Error(`unexpected ${method.name}`);
       }
@@ -275,3 +278,44 @@ for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
     assert.equal(w.sent.length, 0);
   });
 }
+
+test("items are sent as given on every attempt of every call; without them none are sent", async () => {
+  const amount = (value: object) => ({ value: { case: "decidedAmount" as const, value: { action: "refund", ...value } } });
+  const items = [
+    { value: { case: "reference" as const, value: { system: "crm", id: "42" } } },
+    amount({ number: 125000n, decimals: 2, unit: "EUR" }),
+    // "no amount" and 0 are not the same: only the second sends a number.
+    amount({}),
+    amount({ number: 0n, decimals: 2, unit: "EUR" }),
+  ];
+  const clock = new Clock();
+  const w = wire(clock);
+  const client = new SeamClient(w.transport);
+  const agent = new Agent(SEED);
+  const votes: [string, string][] = [["a", "APPROVE"]];
+  await client.runDecision(agent, SID, ["a"], votes, undefined, undefined, { items });
+  w.refuse.RunDecision = [overloaded()];
+  await client.runDecisionResending(agent, SID, ["a"], votes, { deadlineMs: 5000, resend: policy(clock), items });
+  await client.openSession(agent, { sessionId: SID, participants: ["a"], items });
+
+  const runs = w.decisions().map((s) => create(RunDecisionRequestSchema, s.input));
+  assert.equal(runs.length, 3);
+  const opened = w.sent.find((s) => s.method === "OpenSession")!;
+  for (const req of [...runs, create(OpenSessionRequestSchema, opened.input)]) {
+    const read = req.items.map((i) => {
+      if (i.value.case === "reference") return `${i.value.value.system}/${i.value.value.id}`;
+      assert.equal(i.value.case, "decidedAmount");
+      const { action, number, decimals, unit } = i.value.value as sdk.pb.DecidedAmount;
+      return [action, number, decimals, unit];
+    });
+    assert.deepEqual(read, [
+      "crm/42",
+      ["refund", 125000n, 2, "EUR"],
+      ["refund", undefined, undefined, undefined],
+      ["refund", 0n, 2, "EUR"],
+    ]);
+  }
+
+  await client.runDecision(agent, SID, ["a"], votes);
+  assert.deepEqual(w.decisions().at(-1)!.input.items, []);
+});

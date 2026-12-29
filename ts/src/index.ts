@@ -135,7 +135,7 @@ export type { MgmtDpopProofInput } from "./dpop.js";
 // and return — and construct the ones they must pass in, via protobuf-es `create(Schema)`, e.g.
 // `create(AnchorSchema, { … })` for `verifyPartyAnchor`.
 //
-// TWELVE generated names are declared on BOTH sides — by a hand-written export here and by the
+// THIRTEEN generated names are declared on BOTH sides — by a hand-written export here and by the
 // generated surface — and at this root the hand-written declaration is the one you get. The
 // generated type stays reachable as `pb.X`. Listed one entry per NAME, so the count can be checked
 // against the list without decoding a grouping; `python/tests/test_shadowed_names_comment.py`
@@ -156,17 +156,19 @@ export type { MgmtDpopProofInput } from "./dpop.js";
 //   `pb.GateCase`           — the wire messages behind the checked request helpers of the decision
 //   `pb.GateUnit`             lifecycle (L0.5c, dark): the clients take the helpers and build the
 //   `pb.GateAnswer`           messages; `GateAnswer.fromMessage` checks a received `pb.GateAnswer`.
+//   `pb.DecidedAmount`      — the message that sends a decided amount inside `items`; the root-level one is
+//                             the amount read back from a proof.
 //
 // **Why they are `pb.`-only is worth stating precisely, because the obvious explanation is wrong.**
 // It is not that a star export beat another star export: this file never star-exports the generated
 // module. `export * as pb` exports exactly one name — `pb` — and contributes none of the module's
 // inner names at the root. Every generated name that DOES reach the root gets there through an
 // explicit list below — a deliberately small subset of what the two modules declare, with the
-// rest `pb.`/`ev.`-only and always so. These twelve are simply not on those lists, which is a
+// rest `pb.`/`ev.`-only and always so. These thirteen are simply not on those lists, which is a
 // different thing from being displaced. Ordering has nothing to do with it, and had
 // there been two competing star exports, ESM would have EXCLUDED the ambiguous name rather than
 // resolving it to the first. **The causality runs the other way from the intuition:** adding one of
-// these twelve to the explicit `export type { … }` list would not "un-hide" it — it would make the
+// these thirteen to the explicit `export type { … }` list would not "un-hide" it — it would make the
 // GENERATED type win the root name and silently displace the hand-written one.
 //
 // The middle five differ from the first three in a way worth knowing before reaching for `pb.`: the
