@@ -1085,7 +1085,7 @@ fn gate_v4_records_cases() {
         )?;
         let (gate, _) = rec.gate_v2.as_ref().ok_or("no gate")?;
         let person = rec.commitment.explanation.iter();
-        let person = person.filter(|e| e.kind == "person_decision").last();
+        let person = person.filter(|e| e.kind == "person_decision").next_back();
         Ok(
             json!({"digest_version": version_number(version), "commitment_digest": hex(&digest),
             "seal_kind": gate.seal_kind().map(|k| k.byte()), "action": rec.commitment.action,

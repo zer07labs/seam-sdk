@@ -259,7 +259,11 @@ impl GateSealBody {
                 .map_err(GateSealBodyRefusal::V3),
             Some(&GATE_BODY_V4) => decode_gate_body_v4(body)
                 .map(Self::V4)
-                .map_err(GateSealBodyRefusal::V4),
+                .map_err(|e| match e {
+                    // An older body with the new number in front.
+                    GateV4Refusal::Version => GateSealBodyRefusal::UnknownVersion,
+                    e => GateSealBodyRefusal::V4(e),
+                }),
             _ => Err(GateSealBodyRefusal::UnknownVersion),
         }
     }

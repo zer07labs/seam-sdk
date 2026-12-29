@@ -959,9 +959,9 @@ fn version_refusal<T>(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventRole {
     /// 1: this record decides the event.
-    Decides,
+    Decides = 1,
     /// 2: a later record about it.
-    About,
+    About = 2,
 }
 
 impl EventRole {

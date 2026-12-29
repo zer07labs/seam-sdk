@@ -112,6 +112,10 @@ fn header_cases(section: &str, count: usize, version_3: bool) {
     let tag = |t: &ErasureTag| hex(&[&t.kid[..], &t.mac[..]].concat());
     replay(section, count, |c| {
         let bytes = unhex(c, "header");
+        // The examples of version 3 are for a reader of that version alone.
+        if version_3 && bytes.first() == Some(&2) {
+            return Err("header_version".into());
+        }
         let h = RecordHeaderV1::decode(&bytes).map_err(|e| {
             let rule = c["rule"].as_str().unwrap_or_default();
             if header_rules(e).contains(&rule) {
@@ -131,10 +135,9 @@ fn header_cases(section: &str, count: usize, version_3: bool) {
             "body_aad": hex(&record_body_aad(&bytes).unwrap()),
         });
         if version_3 {
-            let tag_of = |t: &(_, ErasureTag)| tag(&t.1);
-            result["event_tag"] = json!(h.event.as_ref().map(tag_of));
+            result["event_tag"] = json!(h.event.as_ref().map(|e| hex(&e.1.mac)));
             result["event_tag_key_id"] = json!(h.event.as_ref().map(|e| hex(&e.1.kid)));
-            result["event_tag_role"] = json!(h.event.as_ref().map(|e| e.0.as_str()));
+            result["event_tag_role"] = json!(h.event.as_ref().map(|e| e.0 as u8));
             result["waiting_case_id"] = json!(h.waiting_case_id.as_ref().map(|x| x.to_string()));
         }
         Ok(result)

@@ -110,10 +110,10 @@ pub fn decode_gate_body_v4(body: &[u8]) -> Result<GateBodyV4, GateV4Refusal> {
     let terms_rev = be64(take(8)?);
     let settings_digest = digest(take(32)?);
     let case_digest = digest(take(32)?);
+    let expired_answer_digest = Some(digest(take(32)?)).filter(|d| *d != [0; 32]);
     if settings_digest == [0; 32] || case_digest == [0; 32] {
         return Err(E::DigestMissing);
     }
-    let expired_answer_digest = Some(digest(take(32)?)).filter(|d| *d != [0; 32]);
     let n = usize::from(take(1)?[0]);
     if !(1..=128).contains(&n) {
         return Err(E::Domain);

@@ -228,7 +228,7 @@ fn a_v1_payload_labelled_2_is_the_wrong_version() {
     b[0] = 2;
     refused(&b, PayloadError::Version, "v1 bytes labelled 2");
     // Any other version byte is the wrong version too.
-    for v in [0, 3, 255] {
+    for v in [0, 4, 255] {
         b[0] = v;
         refused(&b, PayloadError::Version, "unknown version");
     }
