@@ -170,6 +170,9 @@ DecisionSealed/ciphertext_digest
 DecisionSealed/classification
 DecisionSealed/context_digest
 DecisionSealed/decision_id
+DecisionSealed/event_tag
+DecisionSealed/event_tag_key_id
+DecisionSealed/event_tag_role
 DecisionSealed/gate
 DecisionSealed/governing_config
 DecisionSealed/mode
@@ -224,6 +227,7 @@ GateSeal/seal_status
 GateSeal/unit_digest
 GateSeal/unit_key_id
 GateSeal/unit_ref
+GateSeal/waiting_case_id
 GoverningConfig/tenant_snapshot_id
 HistoryReset/epoch
 HistoryReset/reason
