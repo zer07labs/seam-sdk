@@ -738,7 +738,10 @@ fn v8_case(critical: &[u32]) -> Case {
 
 /// [`v8_case`], showing the items body `raw`.
 fn v8_case_with(critical: &[u32], raw: Option<&[u8]>) -> Case {
-    let mut c = v7_case(V8_BASE);
+    v8_of(v7_case(V8_BASE), critical, raw)
+}
+
+fn v8_of(mut c: Case, critical: &[u32], raw: Option<&[u8]>) -> Case {
     let items = raw.map_or([0x11; 32], seam_verify::record_v8::items_hash);
     let requester = [0x22; 32];
     let commitment = parse_commitment(&c.commitment).unwrap();
@@ -799,6 +802,7 @@ fn rest_proof(name: &str, case: &Case) -> Value {
         .clone();
     let c = &case.commitment;
     p["signed_artifact"] = json!(c["signed_artifact"].as_str().unwrap().as_bytes());
+    p["gate_v2"] = json!(unhex(c["gate_v2"].as_str().unwrap()));
     let digest = |x: &Value| json!(unhex(x["digest"].as_str().unwrap()));
     if c.get("items").is_some() {
         p["items"] =
@@ -941,6 +945,43 @@ fn a_decided_amount_is_shown_and_an_unknown_currency_is_not_a_failure() {
             assert_eq!(code, want, "{name}, run {i}: {out}");
             assert!(out.contains(said[i % 2]), "{name}, run {i}: {out}");
             assert!(!out.contains("FAILED"), "{name}, run {i}: {out}");
+        }
+    }
+}
+
+/// A person decided while the model was out: both readers rebuild that decision from the body's own case, and
+/// show the outage as the server's statement, never as `person_decided`.
+#[test]
+fn a_decision_in_an_outage_is_shown_as_the_servers_statement() {
+    let mut base = v7_case("valid");
+    let gate = unhex(base.commitment["gate_v2"].as_str().unwrap());
+    let gate = seam_verify::gate_v3::GateSealBody::decode(&gate).unwrap();
+    let case_digest = seam_verify::gate_answer::facts_of(&gate)
+        .unwrap()
+        .inputs_hash;
+    let mut body = vec![4, 7, 2];
+    for n in [1_000u64, 2_000, 1_500, 41] {
+        body.extend_from_slice(&n.to_be_bytes());
+    }
+    body.extend_from_slice(&[0x33; 32]);
+    body.extend_from_slice(&case_digest);
+    body.extend_from_slice(&[0; 32]);
+    body.extend_from_slice(b"\x06refund");
+    base.commitment["gate_v2"] = hex(&body).into();
+    // No items at all: the content is complete.
+    let c = v8_of(base, &[], Some(&[]));
+    let runs = cli("cli-outage", &c, &rest_proof("valid", &c));
+    for (i, (code, out)) in runs.into_iter().enumerate() {
+        assert_eq!(code, 0, "run {i}: {out}");
+        assert!(out.contains("person_decided_in_outage"), "run {i}: {out}");
+        if i % 2 == 1 {
+            let v: Value = serde_json::from_str(out.trim()).unwrap();
+            assert_eq!(v["outage"]["stated_by"], "server", "run {i}");
+            assert_eq!(v["outage"]["case_digest"], hex(&case_digest), "run {i}");
+            assert_eq!(v["stamp"], "look_elsewhere", "run {i}");
+        } else {
+            assert!(out.contains("the server states that the model was out (no connection)"));
+            assert!(out.contains("case and event: not available"), "{out}");
         }
     }
 }
