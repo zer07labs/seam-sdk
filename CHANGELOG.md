@@ -16,6 +16,12 @@ than trusting a summary here.
 
 ## Unreleased
 
+### `seam-verify` 0.20.0 — the voter rules of 0.243.0
+
+Only the version of `seam-verify` changes here; its code came with #597. 0.20.0 is the first published build with it:
+P-256 votes, one key for one participant, exit 4 of `chain --issuer`, `uncovered_links` and `uncovered_refusal`. All of
+it is described under 0.243.0. For library users it is a breaking change: `VoterFailure` has two new variants.
+
 ## 0.243.0 — 2026-12-29
 
 ### Changed — one key is one voter, in every reader
