@@ -36,6 +36,10 @@ FIELDS = [
     "bucket_version",
     "commitment_kid",
     "decision_point",
+    "option_version",
+    "case_kind",
+    "case_kind_rules_version",
+    "no_unit",
 ]
 
 
@@ -184,7 +188,7 @@ def test_the_dataclass_mirrors_the_proto_field_for_field() -> None:
     regeneration adds turns this red rather than being silently dropped by the decoder."""
     proto = sorted(pb.Allocation.DESCRIPTOR.fields, key=lambda f: f.number)
     assert [f.name for f in proto] == FIELDS
-    assert [f.number for f in proto] == list(range(1, 15))
+    assert [f.number for f in proto] == list(range(1, 19))
 
 
 @pytest.mark.parametrize("message", ["DecisionResponse", "SessionStep", "ReplayView"])

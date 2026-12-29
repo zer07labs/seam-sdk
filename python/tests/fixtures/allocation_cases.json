@@ -1,5 +1,5 @@
 {
- "_comment": "Shared by python/tests/test_allocation.py and ts/tests/allocation.test.ts so the two decoders are held to one table. 'wire': null means DecisionRecordView.allocation is absent; otherwise availability is the raw AllocationAvailability integer (so an unknown value can be expressed) and 'allocation': null means the inner Allocation message is absent. Field names are the proto's snake_case. budget_epoch is a uint64 carried as a decimal STRING in both wire and expect, because JSON numbers cannot hold it exactly. 'expect': null means the decoder returns None/undefined. -0.0 and NaN propensities cannot be written in JSON and are tested in each language's own suite.",
+ "_comment": "Shared by python/tests/test_allocation.py and ts/tests/allocation.test.ts so the two decoders are held to one table. 'wire': null means DecisionRecordView.allocation is absent; otherwise availability is the raw AllocationAvailability integer (so an unknown value can be expressed) and 'allocation': null means the inner Allocation message is absent. Field names are the proto's snake_case. budget_epoch is a uint64 carried as a decimal STRING in both wire and expect, because JSON numbers cannot hold it exactly. 'expect': null means the decoder returns None/undefined. -0.0 and NaN propensities cannot be written in JSON and are tested in each language's own suite. With mode 'router' the share is not known: allocation_propensity is expected as null (None / undefined).",
  "cases": [
   {
    "name": "absent (runtime < 0.76.0)",
@@ -112,7 +112,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -138,7 +142,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -164,7 +172,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -190,7 +202,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -216,7 +232,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -242,7 +262,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -261,7 +285,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    }
   },
@@ -283,7 +311,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -302,7 +334,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    }
   },
@@ -324,7 +360,11 @@
      "unit_digest": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": "checkout.approve"
+     "decision_point": "checkout.approve",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -343,7 +383,11 @@
      "unit_digest": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": "checkout.approve"
+     "decision_point": "checkout.approve",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    }
   },
@@ -365,7 +409,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -384,7 +432,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    }
   },
@@ -406,7 +458,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -425,7 +481,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    }
   },
@@ -447,7 +507,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -466,7 +530,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    }
   },
@@ -488,7 +556,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -507,7 +579,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    }
   },
@@ -529,7 +605,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -548,7 +628,11 @@
      "unit_digest": "",
      "bucket_version": 2,
      "commitment_kid": "a1b2c3d4",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    }
   },
@@ -570,7 +654,11 @@
      "unit_digest": "",
      "bucket_version": 0,
      "commitment_kid": "",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    },
    "expect": {
@@ -589,7 +677,11 @@
      "unit_digest": "",
      "bucket_version": 0,
      "commitment_kid": "",
-     "decision_point": ""
+     "decision_point": "",
+     "option_version": "",
+     "case_kind": "",
+     "case_kind_rules_version": "",
+     "no_unit": false
     }
    }
   },
@@ -602,6 +694,153 @@
    "expect": {
     "availability": "RECORDED",
     "allocation": null
+   }
+  },
+  {
+   "name": "RECORDED body version 2: the option's version and the kind of case",
+   "wire": {
+    "availability": 1,
+    "allocation": {
+     "mode": "split",
+     "experiment_id": "exp-1",
+     "variant_id": "opt-b",
+     "intended_action": "",
+     "served_action": "",
+     "allocation_propensity": 0.25,
+     "budget_bp": 0,
+     "budget_epoch": "0",
+     "snapshot_id": "snap-1",
+     "unit_tag": "0123456789abcdef0123456789abcdef",
+     "unit_digest": "",
+     "bucket_version": 2,
+     "commitment_kid": "0a1b2c3d",
+     "decision_point": "refund",
+     "option_version": "7",
+     "case_kind": "small",
+     "case_kind_rules_version": "3",
+     "no_unit": false
+    }
+   },
+   "expect": {
+    "availability": "RECORDED",
+    "allocation": {
+     "mode": "split",
+     "experiment_id": "exp-1",
+     "variant_id": "opt-b",
+     "intended_action": "",
+     "served_action": "",
+     "allocation_propensity": 0.25,
+     "budget_bp": 0,
+     "budget_epoch": "0",
+     "snapshot_id": "snap-1",
+     "unit_tag": "0123456789abcdef0123456789abcdef",
+     "unit_digest": "",
+     "bucket_version": 2,
+     "commitment_kid": "0a1b2c3d",
+     "decision_point": "refund",
+     "option_version": "7",
+     "case_kind": "small",
+     "case_kind_rules_version": "3",
+     "no_unit": false
+    }
+   }
+  },
+  {
+   "name": "RECORDED router: the share is not known, never 0",
+   "wire": {
+    "availability": 1,
+    "allocation": {
+     "mode": "router",
+     "experiment_id": "exp-1",
+     "variant_id": "opt-b",
+     "intended_action": "",
+     "served_action": "",
+     "allocation_propensity": 0.0,
+     "budget_bp": 0,
+     "budget_epoch": "0",
+     "snapshot_id": "snap-1",
+     "unit_tag": "0123456789abcdef0123456789abcdef",
+     "unit_digest": "",
+     "bucket_version": 2,
+     "commitment_kid": "0a1b2c3d",
+     "decision_point": "refund",
+     "option_version": "7",
+     "case_kind": "small",
+     "case_kind_rules_version": "3",
+     "no_unit": false
+    }
+   },
+   "expect": {
+    "availability": "RECORDED",
+    "allocation": {
+     "mode": "router",
+     "experiment_id": "exp-1",
+     "variant_id": "opt-b",
+     "intended_action": "",
+     "served_action": "",
+     "allocation_propensity": null,
+     "budget_bp": 0,
+     "budget_epoch": "0",
+     "snapshot_id": "snap-1",
+     "unit_tag": "0123456789abcdef0123456789abcdef",
+     "unit_digest": "",
+     "bucket_version": 2,
+     "commitment_kid": "0a1b2c3d",
+     "decision_point": "refund",
+     "option_version": "7",
+     "case_kind": "small",
+     "case_kind_rules_version": "3",
+     "no_unit": false
+    }
+   }
+  },
+  {
+   "name": "RECORDED no unit",
+   "wire": {
+    "availability": 1,
+    "allocation": {
+     "mode": "none",
+     "experiment_id": "exp-1",
+     "variant_id": "opt-b",
+     "intended_action": "",
+     "served_action": "",
+     "allocation_propensity": 1.0,
+     "budget_bp": 0,
+     "budget_epoch": "0",
+     "snapshot_id": "snap-1",
+     "unit_tag": "",
+     "unit_digest": "",
+     "bucket_version": 2,
+     "commitment_kid": "0a1b2c3d",
+     "decision_point": "refund",
+     "option_version": "7",
+     "case_kind": "small",
+     "case_kind_rules_version": "3",
+     "no_unit": true
+    }
+   },
+   "expect": {
+    "availability": "RECORDED",
+    "allocation": {
+     "mode": "none",
+     "experiment_id": "exp-1",
+     "variant_id": "opt-b",
+     "intended_action": "",
+     "served_action": "",
+     "allocation_propensity": 1.0,
+     "budget_bp": 0,
+     "budget_epoch": "0",
+     "snapshot_id": "snap-1",
+     "unit_tag": "",
+     "unit_digest": "",
+     "bucket_version": 2,
+     "commitment_kid": "0a1b2c3d",
+     "decision_point": "refund",
+     "option_version": "7",
+     "case_kind": "small",
+     "case_kind_rules_version": "3",
+     "no_unit": true
+    }
    }
   }
  ]

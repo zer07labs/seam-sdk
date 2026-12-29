@@ -232,11 +232,17 @@ LearningDecision/algorithm_arm
 LearningDecision/algorithm_id
 LearningDecision/allocation_mode
 LearningDecision/allocation_propensity
+LearningDecision/bucket_version
 LearningDecision/candidate
+LearningDecision/case_kind
+LearningDecision/case_kind_rules_version
+LearningDecision/decision_point
 LearningDecision/dimension
 LearningDecision/experiment_id
 LearningDecision/features
 LearningDecision/intended_action
+LearningDecision/no_unit
+LearningDecision/option_version
 LearningDecision/outcome_owner_class
 LearningDecision/policy_key
 LearningDecision/propensity

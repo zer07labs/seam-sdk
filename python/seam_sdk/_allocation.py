@@ -27,7 +27,7 @@ The shape and the reading rules are :func:`~seam_sdk.seal_attestation_of`'s, del
    question", never "this decision ran outside any experiment" (that is ``"NOT_RECORDED"``).
 
 **There is no raising path.** Unlike the seal attestation, the allocation carries no fail-closed
-enum: every inner field is a plain proto3 scalar. ``mode`` (``split`` or ``holdout`` today) stays a
+enum: every inner field is a plain proto3 scalar. ``mode`` (``split``, ``holdout``, ``none`` or ``router`` today) stays a
 raw string — the proto gives it no enum and no growth policy, so this SDK does not invent a closed
 set a later runtime would break.
 
@@ -76,15 +76,18 @@ _UNRECOGNIZED = "UNRECOGNIZED"
 
 @dataclass(frozen=True)
 class Allocation:
-    """The sealed experiment allocation of one decision — field for field the v1 body of the
-    commitment's Allocation trailer, as the runtime read it.
+    """The sealed experiment allocation of one decision — field for field the wire message, as the
+    runtime read it from the commitment's Allocation trailer. A record holds body version 1 or 2; what
+    its version does not have reads as ``""``, ``0`` or ``False``. :attr:`option_version` is never empty
+    under version 2.
 
     Frozen: this is the runtime's claim, and a caller must not be able to edit it and pass it on as
     though it came from the wire. Every field is the raw proto3 scalar, presence-less on the wire:
-    a field a later runtime phase fills reads as ``""`` or ``0`` until then, never ``None``.
+    a field a later runtime phase fills reads as ``""`` or ``0`` until then. Only
+    :attr:`allocation_propensity` can be ``None``.
     """
 
-    #: ``"split"`` or ``"holdout"`` today. A raw string, not a closed set: the proto declares no enum.
+    #: ``"split"``, ``"holdout"``, ``"none"`` or ``"router"`` today. A raw string, not a closed set: the proto declares no enum.
     mode: str
     experiment_id: str
     #: The arm id; empty for a holdout.
@@ -94,8 +97,9 @@ class Allocation:
     #: The action actually served (equal to :attr:`intended_action` for a split).
     served_action: str
     #: The ALLOCATION probability of this arm, in [0, 1] — never the within-variant action
-    #: propensity. Passed through exactly as decoded (no clamping, no rounding).
-    allocation_propensity: float
+    #: propensity. Passed through exactly as decoded (no clamping, no rounding). ``None`` with mode
+    #: ``"router"``: the share is not known. That is not 0.
+    allocation_propensity: Optional[float]
     #: The exploration budget in basis points, at most 10000 (0 for a split).
     budget_bp: int
     budget_epoch: int
@@ -111,6 +115,14 @@ class Allocation:
     commitment_kid: str
     #: The decision point; empty until the point is recorded.
     decision_point: str
+    #: The version of the option that was used (:attr:`variant_id` is the option).
+    option_version: str
+    #: The kind of case; empty when the flow has no rules for it.
+    case_kind: str
+    #: The version of the rules that gave :attr:`case_kind`.
+    case_kind_rules_version: str
+    #: The caller named no unit, so the decision is in no comparison.
+    no_unit: bool
 
 
 @dataclass(frozen=True)
@@ -170,7 +182,9 @@ def allocation_of(view: "pb.DecisionRecordView") -> Optional[AllocationView]:
             variant_id=a.variant_id,
             intended_action=a.intended_action,
             served_action=a.served_action,
-            allocation_propensity=a.allocation_propensity,
+            allocation_propensity=None
+            if a.mode == "router"
+            else a.allocation_propensity,
             budget_bp=a.budget_bp,
             budget_epoch=a.budget_epoch,
             snapshot_id=a.snapshot_id,
@@ -179,5 +193,9 @@ def allocation_of(view: "pb.DecisionRecordView") -> Optional[AllocationView]:
             bucket_version=a.bucket_version,
             commitment_kid=a.commitment_kid,
             decision_point=a.decision_point,
+            option_version=a.option_version,
+            case_kind=a.case_kind,
+            case_kind_rules_version=a.case_kind_rules_version,
+            no_unit=a.no_unit,
         ),
     )

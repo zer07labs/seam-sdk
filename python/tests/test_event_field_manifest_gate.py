@@ -445,8 +445,9 @@ def test_the_committed_manifest_is_not_empty_and_names_every_message() -> None:
     # carried as passthrough.
     # 202 since old-engine-gone/sdk-removal: SeamEvent seq/tenant_seq/chain, the five ChainRef fields and
     # EventRedriven/original_seq were deleted from the contract (their tags reserved).
-    assert len(fields) == 202, (
-        f"expected 202 declared event fields, found {len(fields)}"
+    # 208 with the option of a learning decision: LearningDecision 15-20 (generated types only).
+    assert len(fields) == 208, (
+        f"expected 208 declared event fields, found {len(fields)}"
     )
     messages = {line.split("/")[0] for line in fields}
     assert messages == {

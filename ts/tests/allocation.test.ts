@@ -37,7 +37,7 @@ interface WireAllocation {
   variant_id: string;
   intended_action: string;
   served_action: string;
-  allocation_propensity: number;
+  allocation_propensity: number | null;
   budget_bp: number;
   budget_epoch: string;
   snapshot_id: string;
@@ -46,6 +46,10 @@ interface WireAllocation {
   bucket_version: number;
   commitment_kid: string;
   decision_point: string;
+  option_version: string;
+  case_kind: string;
+  case_kind_rules_version: string;
+  no_unit: boolean;
 }
 interface WireView {
   availability: number;
@@ -73,7 +77,7 @@ function inner(w: WireAllocation) {
     variantId: w.variant_id,
     intendedAction: w.intended_action,
     servedAction: w.served_action,
-    allocationPropensity: w.allocation_propensity,
+    allocationPropensity: w.allocation_propensity!,
     budgetBp: w.budget_bp,
     budgetEpoch: BigInt(w.budget_epoch),
     snapshotId: w.snapshot_id,
@@ -82,6 +86,10 @@ function inner(w: WireAllocation) {
     bucketVersion: w.bucket_version,
     commitmentKid: w.commitment_kid,
     decisionPoint: w.decision_point,
+    optionVersion: w.option_version,
+    caseKind: w.case_kind,
+    caseKindRulesVersion: w.case_kind_rules_version,
+    noUnit: w.no_unit,
   });
 }
 
@@ -102,7 +110,7 @@ function expected(w: WireAllocation): Allocation {
     variantId: w.variant_id,
     intendedAction: w.intended_action,
     servedAction: w.served_action,
-    allocationPropensity: w.allocation_propensity,
+    allocationPropensity: w.allocation_propensity ?? undefined,
     budgetBp: w.budget_bp,
     budgetEpoch: BigInt(w.budget_epoch),
     snapshotId: w.snapshot_id,
@@ -111,6 +119,10 @@ function expected(w: WireAllocation): Allocation {
     bucketVersion: w.bucket_version,
     commitmentKid: w.commitment_kid,
     decisionPoint: w.decision_point,
+    optionVersion: w.option_version,
+    caseKind: w.case_kind,
+    caseKindRulesVersion: w.case_kind_rules_version,
+    noUnit: w.no_unit,
   };
 }
 
@@ -227,6 +239,10 @@ test("the results are plain objects with exactly their always-present properties
     "bucketVersion",
     "commitmentKid",
     "decisionPoint",
+    "optionVersion",
+    "caseKind",
+    "caseKindRulesVersion",
+    "noUnit",
   ]);
 });
 
@@ -277,7 +293,7 @@ test("the field numbers and presence the TSDoc rests on are what the schemas say
   );
   assert.deepEqual(
     [...AllocationSchema.fields].sort((a, b) => a.number - b.number).map((f) => f.number),
-    Array.from({ length: 14 }, (_, i) => i + 1),
+    Array.from({ length: 18 }, (_, i) => i + 1),
   );
   for (const f of AllocationSchema.fields)
     assert.equal(f.presence, FeatureSet_FieldPresence.IMPLICIT, f.name);

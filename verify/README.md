@@ -626,6 +626,8 @@ re-checked, and option selection checked when there is one.
 - **What no signature of the record covers** is marked so: the event tag and the waiting case of an export's header
   (`event`, `waiting_case`), and the option that served the case (`allocation`), each with `"signed":false`. An event tag
   and a unit tag can be checked only by the holder of the customer's key (`"tag_checked":false`).
+- **Who took part (`0x0B`)** is read by the library only (`RecordV7::took_part`). It is not signed, and an export does
+  not have it, so the tool prints nothing about it.
 - **`--stamp <FILE>`** (also for `bundle`) takes the exact bytes of a rights stamp and says in `stamp` whether the
   decision names them: `sealed_here`, `not_in_record`, `not_shown`, `none`, or `look_elsewhere` for a decision
   without a selection, whose contexts only the seal event covers. The stamp itself is not checked, and no answer

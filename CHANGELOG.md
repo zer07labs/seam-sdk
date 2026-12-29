@@ -24,9 +24,18 @@ than trusting a summary here.
   its signature checked. That the model was out is shown as the server's statement (`outage`), because nobody else can prove it.
 - **The event, the waiting case and the option** of an exported record (`event`, `waiting_case`, `allocation`). No
   signature of the record covers them, and the output says so. An event tag can be checked only with the customer's key.
+- **Who took part** and who sent each message (`RecordV7::took_part`, record trailer `0x0B`), in the library only. No
+  signature covers the names. A build before this one refuses a record that has them.
 - **`--stamp <FILE>`** for `commitment` and `bundle`: whether the decision names exactly these bytes among its `contexts`.
 - For library users this is a breaking change: `GateSealBody`, `SealKind`, `PersonRoute`, `ProofError`, `BundleError`,
   `PayloadError` and `RecordEntryV7Refusal` have new variants, and `on_outage()` and `requested_at_ms()` give an `Option`.
+
+### Added — Python and TypeScript read which option a decision used
+
+- **`allocation_of` / `allocationOf`** give the version of the option, the kind of case, the version of its rules, and
+  whether the caller named no unit. **Breaking:** the share (`allocation_propensity` / `allocationPropensity`) is `None` /
+  `undefined` with mode `router`, because it is not known. The runtime sends 0 there.
+- **Only in the generated types:** the same fields of the event `LearningDecision`.
 
 ### Added — Python, TypeScript, Go, Java and Kotlin read what a decision can newly record
 
