@@ -4,6 +4,7 @@ Read here: ``answers`` (both forms) and ``compact_only``. ``questions``, ``again
 are what decision-api and the runtime check before a seal; the SDK never holds that question."""
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -71,3 +72,33 @@ def test_compact_only(row):
         GateAnswerContext(**row["context"]),
     )
     _verdict(row, lambda: read_compact_gate_answer_v4(compact, context, KEYS))
+
+
+def test_an_input_that_changes_while_it_is_read():
+    """What binds is what the signature covers, also when the caller's object gives another answer later."""
+    rows = {r["name"]: r for r in VEC["answers"]}
+    paused, acts = rows["no_score_refused_paused"], rows["model_inside_limits"]
+
+    class Changing(Mapping):
+        reads = 0
+
+        def __getitem__(self, key):
+            if key != "answer_jcs":
+                return paused["full"][key]
+            self.reads += 1
+            return (paused if self.reads <= self.turn else acts)["full"][key]
+
+        def __iter__(self):
+            return iter(paused["full"])
+
+        def __len__(self):
+            return 3
+
+    for turn in range(6):
+        full = Changing()
+        full.turn = turn
+        try:
+            got = read_gate_answer_v4(full, KEYS)
+        except GateAnswerRefused:
+            continue
+        assert got.binds is None and got.full == paused["full"]

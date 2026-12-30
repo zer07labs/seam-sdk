@@ -583,11 +583,27 @@ def _verify(
     )
 
 
+def _snapshot(full: Any) -> Any:
+    """``full`` as plain JSON values, read once: what is hashed is then also what is checked and returned, whatever
+    the caller's object does meanwhile."""
+
+    def plain(x: Any) -> dict:
+        if isinstance(x, Mapping):
+            return dict(x)
+        raise TypeError
+
+    try:
+        return json.loads(json.dumps(full, default=plain))
+    except (ValueError, TypeError, RecursionError):
+        raise GateAnswerRefused("envelope") from None
+
+
 def read_gate_answer_v4(
     full: Mapping[str, Any], keys: Iterable[GateAnswerKey]
 ) -> GateAnswerV4:
     """Read the full form: the parsed JSON ``{"answer_jcs", "anchor", "signature"}``. ``keys`` are the ones
     the caller trusts for this tenant and env. Raises :class:`GateAnswerRefused`."""
+    full = _snapshot(full)
     ok = isinstance(full, Mapping) and set(full) == {
         "answer_jcs",
         "anchor",

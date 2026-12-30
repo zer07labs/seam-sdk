@@ -791,6 +791,10 @@ fn verify(
 /// for this tenant and env.
 pub fn read_gate_answer_v4(full: &str, keys: &[GateAnswerKey]) -> Checked<GateAnswerV4> {
     const ENVELOPE: GateAnswerRefused = GateAnswerRefused("envelope");
+    // serde also reads a struct from a list of its values, which is no envelope.
+    let v: Value = serde_json::from_str(full).map_err(|_| ENVELOPE)?;
+    let objects = v.is_object() && v["anchor"].is_object() && v["signature"].is_object();
+    need(objects, ENVELOPE.0)?;
     let full: GateAnswerFull = serde_json::from_str(full).map_err(|_| ENVELOPE)?;
     let (an, s) = (&full.anchor, &full.signature);
     let hashes = [&an.leaf_sha256, &an.root_sha256, &s.root_sha256];

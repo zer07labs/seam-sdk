@@ -94,6 +94,11 @@ class GateAnswerV4Test {
               k.get("not_before_ms").getAsLong(),
               end.isJsonNull() ? null : end.getAsLong()));
     }
+    JsonObject first = vec.getAsJsonArray("answers").get(0).getAsJsonObject();
+    String doubled = "{\"answer_jcs\":\"\"," + first.get("full").toString().substring(1);
+    CommitmentRefusal twice =
+        assertThrows(CommitmentRefusal.class, () -> GateAnswerV4.read(doubled, keys));
+    assertEquals("envelope", twice.rule());
     for (String section : List.of("answers", "compact_only")) {
       JsonArray rows = vec.getAsJsonArray(section);
       assertFalse(rows.isEmpty(), section);

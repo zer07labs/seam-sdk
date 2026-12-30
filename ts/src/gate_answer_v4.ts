@@ -453,10 +453,21 @@ function verify(
   };
 }
 
+/** `full` as plain JSON values, read once: what is hashed is then also what is checked and returned, whatever the
+ * caller's object does meanwhile. */
+function snapshot(full: unknown): unknown {
+  try {
+    return JSON.parse(JSON.stringify(full));
+  } catch {
+    throw new GateAnswerRefusedError("envelope");
+  }
+}
+
 /** Read the full form: the parsed JSON `{answer_jcs, anchor, signature}`. `keys` are the ones the caller
  * trusts for this tenant and env. Throws {@link GateAnswerRefusedError}. */
-export function readGateAnswerV4(full: unknown, keys: Iterable<GateAnswerKey>): GateAnswerV4 {
+export function readGateAnswerV4(input: unknown, keys: Iterable<GateAnswerKey>): GateAnswerV4 {
   const rule = "envelope";
+  const full = snapshot(input);
   need(isJsonObject(full) && hasKeys(full, ["answer_jcs", "anchor", "signature"]), rule);
   const { answer_jcs: text, anchor, signature: s } = full;
   need(typeof text === "string" && !hasLoneSurrogate(text), rule);

@@ -116,6 +116,9 @@ func TestGateAnswerV4(t *testing.T) {
 			}
 		})
 	}
+	doubled := append([]byte(`{"answer_jcs":"",`), vec.Answers[0].Full[1:]...)
+	_, err = ReadGateAnswerV4(doubled, keys)
+	answerRow{Rule: "envelope"}.check(t, GateAnswerV4{}, err)
 	for _, r := range vec.CompactOnly {
 		t.Run("compact_only/"+r.Name, func(t *testing.T) { compact(t, r) })
 	}

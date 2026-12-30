@@ -691,6 +691,7 @@ object GateAnswerV4 {
      */
     fun read(json: String, keys: List<AnswerKey>): Answer {
         val rule = "envelope"
+        need(SeamCrypto.isStrictJson(json), rule)
         val parsed = parse(json)
         need(hasKeys(parsed, listOf("answer_jcs", "anchor", "signature")), rule)
         val f = parsed!!.asJsonObject

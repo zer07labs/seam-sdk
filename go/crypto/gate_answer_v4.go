@@ -21,9 +21,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"math"
 	"regexp"
 	"slices"
@@ -669,6 +667,9 @@ func verifyAnswer(full GateAnswerFull, root, sig []byte, keys []GateAnswerKey) G
 	key := keys[i]
 	need(key.NotBeforeMs <= at && (key.NotAfterMs == nil || at < *key.NotAfterMs), "key_not_in_force")
 
+	if s.Count < 1 || s.Count > math.MaxUint8 { // both forms are checked before; here for the conversion below
+		panic(&Refusal{Rule: "envelope"})
+	}
 	message := append([]byte(GateAnswerV4Format+"\n"), root...)
 	message = append(message, byte(s.Count))
 	message = binary.BigEndian.AppendUint64(message, uint64(s.SignedAtMs))
@@ -694,12 +695,11 @@ func verifyAnswer(full GateAnswerFull, root, sig []byte, keys []GateAnswerKey) G
 func ReadGateAnswerV4(full []byte, keys []GateAnswerKey) (out GateAnswerV4, err error) {
 	defer recoverAnswer(&out, &err)
 	const rule = "envelope"
+	need(strictJSON(full), rule)
 	var f map[string]any
 	dec := json.NewDecoder(bytes.NewReader(full))
 	dec.UseNumber()
 	need(dec.Decode(&f) == nil && hasExactly(f, []string{"answer_jcs", "anchor", "signature"}), rule)
-	_, end := dec.Token()
-	need(errors.Is(end, io.EOF), rule)
 	text, isString := f["answer_jcs"].(string)
 	an, _ := f["anchor"].(map[string]any)
 	s, _ := f["signature"].(map[string]any)

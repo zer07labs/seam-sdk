@@ -80,6 +80,9 @@ class GateAnswerV4Test {
                 if (end.isJsonNull) null else end.asLong,
             )
         }
+        val first = vec.getAsJsonArray("answers")[0].asJsonObject["full"].toString()
+        val doubled = "{\"answer_jcs\":\"\"," + first.substring(1)
+        assertEquals("envelope", assertThrows(CommitmentRefusal::class.java) { GateAnswerV4.read(doubled, keys) }.rule)
         for (section in listOf("answers", "compact_only")) {
             val rows = vec.getAsJsonArray(section)
             assertFalse(rows.isEmpty(), section)

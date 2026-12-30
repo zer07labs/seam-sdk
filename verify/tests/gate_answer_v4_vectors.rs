@@ -87,4 +87,12 @@ fn the_shared_examples() {
         }
     }
     compact_only.iter().for_each(compact);
+
+    // An envelope is an object, not a list of its values.
+    let full = &answers[0]["full"];
+    let list = json!([full["answer_jcs"], full["anchor"], full["signature"]]).to_string();
+    assert_eq!(
+        read_gate_answer_v4(&list, &keys).unwrap_err().rule(),
+        "envelope"
+    );
 }

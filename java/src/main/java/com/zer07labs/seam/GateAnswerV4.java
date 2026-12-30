@@ -717,6 +717,7 @@ public final class GateAnswerV4 {
    */
   public static Answer read(String json, List<AnswerKey> keys) {
     String rule = "envelope";
+    need(SeamCrypto.isStrictJson(json), rule);
     JsonElement parsed = parse(json);
     need(hasKeys(parsed, List.of("answer_jcs", "anchor", "signature")), rule);
     JsonObject f = parsed.getAsJsonObject();
