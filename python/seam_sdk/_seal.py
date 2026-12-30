@@ -86,6 +86,8 @@ _REASON_NAMES = {
     # Retention E2a (seam-runtime#2112): the session reached its maximum total age (8 days of database
     # time from open, or the tenant's lower max_session_age), however often it was suspended.
     pb.SEAL_REASON_EXPIRE_MAX_AGE: "EXPIRE_MAX_AGE",
+    # decision-api refused the session for good, so it ended. No runtime sends it yet.
+    pb.SEAL_REASON_EXPIRE_GATE_REFUSED: "EXPIRE_GATE_REFUSED",
 }
 
 _UNRECOGNIZED = "UNRECOGNIZED"
@@ -118,8 +120,8 @@ class SealAttestation:
     #: read it as withheld, and upgrade.
     availability: str
     #: ``None`` unless :attr:`availability` is ``"RECORDED"``; then
-    #: ``"COMMIT" | "CANCEL" | "EXPIRE_TTL" | "EXPIRE_SUSPEND_CAP" | "EXPIRE_MAX_AGE" | "UNRECOGNIZED"``
-    #: — closed set.
+    #: ``"COMMIT" | "CANCEL" | "EXPIRE_TTL" | "EXPIRE_SUSPEND_CAP" | "EXPIRE_MAX_AGE" |
+    #: "EXPIRE_GATE_REFUSED" | "UNRECOGNIZED"`` — closed set.
     seal_reason: Optional[str]
     #: The runtime's own collective outcome for the commit that sealed this record — so it
     #: describes that round, never a later re-drive. Set **only** when :attr:`availability` is

@@ -627,6 +627,8 @@ const SEAL_REASON_NAMES: Record<
   // Retention E2a (seam-runtime#2112): the session reached its maximum total age (8 days of database
   // time from open, or the tenant's lower max_session_age), however often it was suspended.
   [SealReason.EXPIRE_MAX_AGE]: "EXPIRE_MAX_AGE",
+  // decision-api refused the session for good, so it ended. No runtime sends it yet.
+  [SealReason.EXPIRE_GATE_REFUSED]: "EXPIRE_GATE_REFUSED",
 };
 
 /** The runtime's sealed statement of why a decision record was sealed — read from a `GetDecision`
@@ -673,6 +675,7 @@ export interface SealAttestation {
     | "EXPIRE_TTL"
     | "EXPIRE_SUSPEND_CAP"
     | "EXPIRE_MAX_AGE"
+    | "EXPIRE_GATE_REFUSED"
     | "UNRECOGNIZED"
     | undefined;
   /** The runtime's own collective outcome for the commit that sealed this record — so it describes
