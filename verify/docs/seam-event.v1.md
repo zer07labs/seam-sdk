@@ -1,4 +1,7 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 5857f9fa9 on runtime main (refreshed 2026-12-30).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 005afe7e9 on runtime main (refreshed 2026-12-30).
+     `OutcomeWithdrawn` (`SeamEvent` tag 38, no writer yet) and `LearningDecision` tags 21-25.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 5857f9fa9 on runtime main (refreshed 2026-12-30).
      `LearningOutcome` tags 20-24: the answer to a random check.
      Prior pin, kept for history:
      Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 7076098ed on runtime main (refreshed 2026-12-30).
@@ -1161,6 +1164,12 @@ LearningDecision {                         // payload at SeamEvent tag 14
   case_kind_rules_version: string?  // (tag 18)
   no_unit:                 bool?    // (tag 19) true: in no comparison
   bucket_version:          uint32?  // (tag 20) the version of the hash behind `unit_tag`
+  // RT-4.8 (tags 21-25) — on the policy row only, see below. Absent = not known.
+  opened_at_ms:            uint64?  // (tag 21) when the session was first opened, unix ms
+  features_not_carried:    bool?    // (tag 22) true: there were features and this row does not have them
+  no_routing_opinion:      bool?    // (tag 23) true: nothing chose; the one eligible policy was taken
+  seal_kind:               int32?   // (tag 24) the kind of the Gate's seal; absent = no Gate
+  settings_id:             string?  // (tag 25) the settings the decision ran under
 }
 
 LearningOutcome {                          // payload at SeamEvent tag 15
@@ -1279,6 +1288,15 @@ event of each kind with every new field set (JSON and protobuf). Ownership:
   With `router` both are absent: the share is not known. `no_unit` is always present on such a row; when it is
   true, `unit_tag` and `bucket_version` are absent. `experiment_id`, and the `@{arm}` end of `algorithm_id`, are there
   only for `split`. `intended_action` is absent.
+- **`LearningDecision` tags 21-25 — RT-4.8.** Set on the **policy** row only, never on an agent row.
+  - `opened_at_ms`: the session's **first** opening. It stays the same when the session moves to another server, after a
+    restart, and when a person decides later. Absent on a one-call decision, which has no opening.
+  - `features_not_carried`: a session does not keep the features it was routed on, so its row has no `features` and this
+    is true. A row with `features` never has it.
+  - `no_routing_opinion`: true when no router, no experiment and no caller chose. The `propensity` of 1.0 on such a row
+    is the runtime's own and says nothing about a choice.
+  - `seal_kind`: the numbers of `GateSeal.kind`. A seal made while the Gate was out is 2, never absent.
+  - `settings_id`: the `tenant_snapshot_id` in the `governing_config` of the same decision's `DECISION_SEALED`.
 - **`metrics` is a protobuf map.** Map entries carry no order on the wire, so the runtime fixes one:
   both of its encoders (the outbox's `SeamEvent::to_bytes` and the gRPC `StreamEvents` path) write
   entries in **ascending key order**, and a re-encode of the same event is byte-identical. In
@@ -1444,6 +1462,23 @@ what was removed. Each tag is `reserved` and its name is not reused. The proto m
   `StreamEvents` and `RedriveEvents` read only the Raft read model by chain locator
   ([Raft-cell readers](#raft-cell-readers-sb-u1--the-locator-cursor)).
 - `AuditEntry.seq` (the audit-chain position, `seam.api.v1`) is a separate number space and is not retired.
+
+### Outcome withdrawn (tag 38) — RT-5.6g, declared only
+
+**Nothing sends this event yet**, so its kind, `OUTCOME_WITHDRAWN`, is not in the `EventKind` list. The fields are declared
+first so that every reader can learn them before the first one is written.
+
+```
+OutcomeWithdrawn  outcome_withdrawn = 38;   // SeamEvent, the OUTCOME_WITHDRAWN payload
+message OutcomeWithdrawn {
+  uint64 withdraws_order_number = 1; uint64 order_number = 2; uint64 received_at_ms = 3;
+  string reporter_id = 4; string reporter_class = 5;
+}
+```
+
+It takes back exactly one `LEARNING_OUTCOME`: the one of the same tenant, `decision_id` and `reporter_id` whose `order_number`
+is `withdraws_order_number`. That report then counts for nothing. `order_number` is the withdrawal's own number, from the
+same count as the outcomes of the decision. It will be **advisory, not chained**.
 
 ### History reset: `HISTORY_RESET` (tag 35) — SB-F3
 
@@ -2194,7 +2229,7 @@ still lists 1-5; the number passes through unchanged.
   only for a gated seal; an ungated envelope stays `v1` byte for byte.
 - **Deploy order.** No environment seals a gated record before this emission is deployed there. The outbox is
   never re-emitted, so a gated record sealed by an older build would carry no `gate` forever.
-- **No case bytes.** The case never rides the outbox: only `case_digest` (decision-api gate-response v2 §3,
+- **No case bytes.** The case never rides the outbox: only `case_digest` (decision-api gate-response v4,
   SHA-256 of JCS(`{"case", "domain"}`)) does. Raw subject values never ride it either.
 - **Closed sets are `int32`** (no enum form in this file), numbered as their `seam.api.v1` twins. The runtime
   and the JSON projection carry the number verbatim (an unknown number passes through); a consumer treats a value

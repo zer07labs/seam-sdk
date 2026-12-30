@@ -545,6 +545,7 @@ class SeamClient:
         features: Optional[Mapping[str, str]] = None,
         on_behalf_of: Sequence[str] = (),
         items: Sequence[pb.DecisionItem] = (),
+        split_unit: Optional[str] = None,
         gate_case: Optional[GateCase] = None,
         unit: Optional[GateUnit] = None,
         prepare_id: Optional[str] = None,
@@ -554,7 +555,7 @@ class SeamClient:
     ) -> pb.DecisionResponse:
         """Admit (the PoP handshake) → run a coordinated decision → seal, in one call.
         See :meth:`seam_sdk.SeamClient.run_decision` for ``votes`` (per-vote ``reason``),
-        ``features``, ``on_behalf_of`` and the decision-lifecycle parameters (``gate_case``, ``unit``,
+        ``features``, ``on_behalf_of``, ``split_unit`` and the decision-lifecycle parameters (``gate_case``, ``unit``,
         ``prepare_id``, ``prepared_answer``, ``decision_id``; dark, absent by default), and for the one
         automatic reopen on ``VERSION_DRAINED``."""
         validate_session_id(
@@ -578,6 +579,7 @@ class SeamClient:
             features,
             on_behalf_of,
             items,
+            split_unit,
             gate,
             lambda: timeout,
         )
@@ -591,6 +593,7 @@ class SeamClient:
         features,
         on_behalf_of,
         items,
+        split_unit,
         gate,
         rpc_timeout: Callable[[], float],
     ) -> pb.DecisionResponse:
@@ -604,6 +607,7 @@ class SeamClient:
                 presentation=await self._presentation(agent, rpc_timeout()),
                 on_behalf_of=list(on_behalf_of),
                 items=items,
+                split_unit=split_unit,
             )
             if features:
                 req.features.update(features)
@@ -666,6 +670,7 @@ class SeamClient:
         features: Optional[Mapping[str, str]] = None,
         on_behalf_of: Sequence[str] = (),
         items: Sequence[pb.DecisionItem] = (),
+        split_unit: Optional[str] = None,
         gate_case: Optional[GateCase] = None,
         unit: Optional[GateUnit] = None,
         prepare_id: Optional[str] = None,
@@ -700,6 +705,7 @@ class SeamClient:
                     features,
                     on_behalf_of,
                     items,
+                    split_unit,
                     gate,
                     deadline.rpc_timeout,
                 )

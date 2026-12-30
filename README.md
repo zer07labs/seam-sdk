@@ -908,11 +908,13 @@ the challenge arm is once-only, so a persistent refusal raises the runtime's typ
 resend itself propagates (a `STEP_GAP` there raises the original refusal). Callers that treat an unclassified error as an outage must classify
 `AbortedError` (`GATE_ANSWER_LOST`) first; it was `InternalError` before 0.162.0.
 
-### Decision lifecycle, the Gate request half (dark until the L1 runtime)
+### Decision lifecycle, the Gate request half
 
 `prepare_decision` (TS `prepareDecision`) asks the Gate ahead of the commit. `run_decision` and
-`submit_commit` take the matching keyword parameters. **A runtime before L1 refuses every one of them**
-with `GATE_LIFECYCLE_NOT_BUILT`, so do not send them yet. Leaving them out changes nothing on the wire.
+`submit_commit` take the matching keyword parameters. **A runtime up to 0.246.0 refuses every one of them**
+with `GATE_LIFECYCLE_NOT_BUILT`. A later one takes `gate_case` and `unit` on `run_decision`: a business event is then
+decided once, and a second call about it gets the first decision's id in `earlier_decision`. `prepare_decision`, and the
+parameters on `submit_commit`, are refused until the runtime has them switched on. Leaving them out changes nothing on the wire.
 
 ```python
 from seam_sdk import GateCase, GateUnit, SeamRpcError, gate_retry_class, is_lifecycle_not_built

@@ -955,7 +955,9 @@ QUOTED = [
         # is the first SDK that verifies record format v8).
         # Then 0.242.4,<0.243 -> 0.243.0,<0.244 on 2026-12-29 by seam-adapters#357 (9bb9eba, untagged; an outcome
         # reported right after its decision is tried again, and one key counts as one voter).
-        "seam-sdk>=0.243.0,<0.244",
+        # Then 0.243.0,<0.244 -> 0.246.0,<0.247 on 2026-12-30 by seam-adapters#360 (e1405f0; an outcome says right or
+        # wrong in its own field).
+        "seam-sdk>=0.246.0,<0.247",
     ),
     (
         "COMPATIBILITY.md",

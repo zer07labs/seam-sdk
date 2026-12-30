@@ -800,15 +800,16 @@ def test_an_unsigned_vote_is_refused_and_a_signed_one_seals_a_verifiable_record(
     assert signed.verify_decision(dec.decision_id, signed.issuer_aid()) is True
 
 
-def test_the_gate_request_half_is_refused_not_built_by_a_runtime_before_l1(server):
-    """L1-sdk-req, dark: a runtime from 0.165.0 until L1 refuses each decision-lifecycle field, and the
-    PrepareDecision verb, with INVALID_ARGUMENT ``GATE_LIFECYCLE_NOT_BUILT``. This checks the real error
-    metadata against the SDK's helpers: ``retry_class`` ``upgrade``, ``field`` naming the first set field,
-    and no field on the verb's own refusal. Once a runtime serves L1, this test is replaced, not relaxed."""
+def test_one_event_is_decided_once_and_the_rest_of_the_gate_half_is_refused(server):
+    """What a runtime after 0.246.0 does with the decision-lifecycle request fields, in a flow without a Gate.
+    ``run_decision`` takes ``gate_case`` and ``unit``: a second call about the same business event decides nothing
+    and names the first decision. The ``PrepareDecision`` verb, ``prepare_id``, and every field on a commit are refused
+    with ``GATE_LIFECYCLE_NOT_BUILT`` while the runtime has them switched off, never ignored. This checks the real error
+    metadata against the SDK's helpers."""
     from seam_sdk import (
         GateCase,
         GateRetryClass,
-        gate_refusal,
+        GateUnit,
         gate_refusal_field,
         gate_retry_class,
         is_lifecycle_not_built,
@@ -818,27 +819,52 @@ def test_the_gate_request_half_is_refused_not_built_by_a_runtime_before_l1(serve
     client = DemoVotingClient.connect(server)
     case = GateCase("payments.refund", {"amount": 120, "vip": True})
 
-    with pytest.raises(InvalidArgumentError) as verb:
-        client.prepare_decision(_sid("py-l1-prepare"), case, credential=agent)
-    assert is_lifecycle_not_built(verb.value), verb.value
-    assert gate_retry_class(verb.value) is GateRetryClass.UPGRADE
-    assert gate_refusal_field(verb.value) is None
-
-    with pytest.raises(InvalidArgumentError) as run:
-        client.run_decision(
+    def run(name, vote, event, **more):
+        return client.run_decision(
             agent,
-            _sid("py-l1-run"),
+            _sid(name),
             ["fraud-v3"],
-            [("fraud-v3", "APPROVE")],
+            [("fraud-v3", vote)],
             gate_case=case,
+            unit=GateUnit.business_event(event),
+            split_unit="customer-1",
+            **more,
         )
-    assert gate_refusal(run.value) == "GATE_LIFECYCLE_NOT_BUILT", run.value
-    assert gate_retry_class(run.value) is GateRetryClass.UPGRADE
-    assert gate_refusal_field(run.value) == "gate_case"
 
+    first = run("py-event-1", "APPROVE", "py-evt-42")
+    assert first.decision_id and not first.earlier_decision, first
+    again = run("py-event-2", "REJECT", "py-evt-42")
+    assert again.earlier_decision == first.decision_id, again
+    assert again.decided_value == first.decided_value, again
+    other = run("py-event-3", "APPROVE", "py-evt-43")
+    assert not other.earlier_decision and other.decision_id != first.decision_id, other
+
+    def refused(call, field):
+        with pytest.raises(InvalidArgumentError) as e:
+            call()
+        assert is_lifecycle_not_built(e.value), e.value
+        assert gate_retry_class(e.value) is GateRetryClass.UPGRADE
+        assert gate_refusal_field(e.value) == field
+
+    refused(
+        lambda: client.prepare_decision(_sid("py-l1-prepare"), case, credential=agent),
+        None,
+    )
+    refused(
+        lambda: run(
+            "py-event-4",
+            "APPROVE",
+            "py-evt-44",
+            prepare_id=_sid("py-prepare-id"),
+            decision_id=first.decision_id,
+        ),
+        "prepare_id",
+    )
     sid = _sid("py-l1-commit")
     client.open_session(agent, sid, ["lead"])
-    with pytest.raises(InvalidArgumentError) as commit:
-        client.submit_commit(sid, "c1", "approve", credential=agent, gate_case=case)
-    assert is_lifecycle_not_built(commit.value), commit.value
-    assert gate_refusal_field(commit.value) == "gate_case"
+    refused(
+        lambda: client.submit_commit(
+            sid, "c1", "approve", credential=agent, gate_case=case
+        ),
+        "gate_case",
+    )

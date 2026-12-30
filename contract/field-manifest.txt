@@ -600,6 +600,7 @@ RunDecisionRequest/prepared_answer
 RunDecisionRequest/presentation
 RunDecisionRequest/requester
 RunDecisionRequest/session_id
+RunDecisionRequest/split_unit
 RunDecisionRequest/unit
 RunDecisionRequest/votes
 SealAttestation/availability

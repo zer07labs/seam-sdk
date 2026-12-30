@@ -833,6 +833,7 @@ class SeamClient:
         features: Optional[Mapping[str, str]] = None,
         on_behalf_of: Sequence[str] = (),
         items: Sequence[pb.DecisionItem] = (),
+        split_unit: Optional[str] = None,
         gate_case: Optional[GateCase] = None,
         unit: Optional[GateUnit] = None,
         prepare_id: Optional[str] = None,
@@ -868,6 +869,10 @@ class SeamClient:
         ``prepare_id`` (the one :meth:`prepare_decision` returned) and never without it. All are checked before
         the challenge. A runtime that does not implement the lifecycle refuses each with ``INVALID_ARGUMENT``
         ``GATE_LIFECYCLE_NOT_BUILT`` (:func:`seam_sdk.is_lifecycle_not_built`, :func:`seam_sdk.gate_refusal_field`).
+        Runtimes after 0.246.0 take ``gate_case`` and ``unit`` here and still refuse the other three.
+
+        **A business event is decided once** by such a runtime: when ``unit`` names an event that was decided before,
+        this call decides nothing, and the response's ``earlier_decision`` is the id of that first decision.
 
         ``items`` is what the decision is about: links to other systems or decisions, or the caller's own data
         (``pb.DecisionItem``), sealed with the decision and covered by its signature. The runtime checks them,
@@ -876,6 +881,12 @@ class SeamClient:
         ``decimals`` and ``unit`` out together for "no amount", which is not 0. A runtime that does not take an
         amount yet refuses the whole request with ``INVALID_ARGUMENT`` ``decided_amount_not_served``; nothing
         is decided then.
+
+        ``split_unit`` is the value of the thing that a comparison divides by, where the decision point's settings
+        name one, such as the customer's id. Send the same value for the same thing. It is sent as given: a value
+        that is absent, empty or over 256 bytes never refuses the decision, which is then in no comparison. The runtime
+        keeps a keyed tag of it, never the value. A voter's signature does not cover it. A runtime up to 0.246.0
+        does not know the field and ignores it.
 
         A ``VERSION_DRAINED`` refusal (the version this decision was admitted under was drained before it
         sealed; nothing sealed) is answered by ONE automatic reopen — a fresh challenge and the same
@@ -903,6 +914,7 @@ class SeamClient:
             features,
             on_behalf_of,
             items,
+            split_unit,
             gate,
             lambda: timeout,
         )
@@ -916,6 +928,7 @@ class SeamClient:
         features,
         on_behalf_of,
         items,
+        split_unit,
         gate,
         rpc_timeout: Callable[[], float],
     ) -> pb.DecisionResponse:
@@ -930,6 +943,7 @@ class SeamClient:
                 presentation=self._presentation(agent, rpc_timeout()),
                 on_behalf_of=list(on_behalf_of),
                 items=items,
+                split_unit=split_unit,
             )
             if features:
                 req.features.update(features)
@@ -974,6 +988,7 @@ class SeamClient:
         features: Optional[Mapping[str, str]] = None,
         on_behalf_of: Sequence[str] = (),
         items: Sequence[pb.DecisionItem] = (),
+        split_unit: Optional[str] = None,
         gate_case: Optional[GateCase] = None,
         unit: Optional[GateUnit] = None,
         prepare_id: Optional[str] = None,
@@ -1012,6 +1027,7 @@ class SeamClient:
                     features,
                     on_behalf_of,
                     items,
+                    split_unit,
                     gate,
                     deadline.rpc_timeout,
                 )

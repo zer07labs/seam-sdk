@@ -225,6 +225,11 @@ export interface SeamClientOptions {
 /** {@link UnaryCallOptions} plus the decision-lifecycle options (L0.5c, dark) for {@link SeamClient.runDecision}. */
 export interface RunDecisionOptions extends UnaryCallOptions, GateRequestOptions {
   items?: readonly DecisionItemInit[];
+  /** The value of the thing that a comparison divides by, where the decision point's settings name one, such as the
+   * customer's id. Send the same value for the same thing. It is sent as given: a value that is absent, empty or over 256
+   * bytes never refuses the decision, which is then in no comparison. The runtime keeps a keyed tag of it, never the
+   * value. A voter's signature does not cover it. A runtime up to 0.246.0 does not know the field and ignores it. */
+  splitUnit?: string;
 }
 
 /** One thing a decision is about, as {@link SeamClient.runDecision} and {@link SeamClient.openSession} send it: the
@@ -246,6 +251,8 @@ export interface RunDecisionResendingOptions extends GateRequestOptions {
   features?: Record<string, string>;
   onBehalfOf?: string[];
   items?: readonly DecisionItemInit[];
+  /** As in {@link RunDecisionOptions}. */
+  splitUnit?: string;
 }
 
 /** Options for {@link SeamClient.prepareDecision} (L0.5c, dark). */
@@ -1700,7 +1707,10 @@ export class SeamClient {
    * id) travels with `prepareId` (the one {@link prepareDecision} returned) and never without it. All are
    * checked before the handshake ({@link InvalidGateRequestError}). A runtime that does not implement the
    * lifecycle refuses each with `INVALID_ARGUMENT` `GATE_LIFECYCLE_NOT_BUILT` ({@link isLifecycleNotBuilt},
-   * {@link gateRefusalField}).
+   * {@link gateRefusalField}). Runtimes after 0.246.0 take `gateCase` and `unit` here and still refuse the other three.
+   *
+   * **A business event is decided once** by such a runtime: when `unit` names an event that was decided before, this
+   * call decides nothing, and the response's `earlierDecision` is the id of that first decision.
    *
    * `opts.items` is what the decision is about ({@link DecisionItemInit}), sealed with it and covered by its signature.
    *
@@ -1723,7 +1733,7 @@ export class SeamClient {
     // Before the handshake too: a refused Gate argument spends no challenge.
     const gate = gateFields(opts);
     const timeoutMs = call(opts).timeoutMs;
-    return this.runDecisionOnce(agent, sessionId, participants, voteMsgs, gate, features, onBehalfOf, opts?.items, () => timeoutMs);
+    return this.runDecisionOnce(agent, sessionId, participants, voteMsgs, gate, features, onBehalfOf, opts?.items, opts?.splitUnit, () => timeoutMs);
   }
 
   /** One decision attempt (with its one `VERSION_DRAINED` reopen). `rpcTimeoutMs()` is read before each
@@ -1737,6 +1747,7 @@ export class SeamClient {
     features: Record<string, string> | undefined,
     onBehalfOf: string[] | undefined,
     items: readonly DecisionItemInit[] | undefined,
+    splitUnit: string | undefined,
     rpcTimeoutMs: () => number,
   ) {
     return reopenOnceOnDrain(async () => {
@@ -1753,6 +1764,7 @@ export class SeamClient {
           // the sealed record's participation as an inert `subject:<i>` declaration (GDPR-erasure join).
           onBehalfOf: onBehalfOf ?? [],
           items: [...(items ?? [])],
+          splitUnit,
         },
         { timeoutMs: rpcTimeoutMs() },
       );
@@ -1829,6 +1841,7 @@ export class SeamClient {
           opts.features,
           opts.onBehalfOf,
           opts.items,
+          opts.splitUnit,
           deadline.rpcTimeoutMs,
         );
       } catch (e) {
