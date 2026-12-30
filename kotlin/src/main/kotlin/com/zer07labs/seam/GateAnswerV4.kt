@@ -124,9 +124,7 @@ object GateAnswerV4 {
     // The compact form's lists. Their order is part of the format, and they never grow.
     private val SOURCES = listOf("decision_id", "business_event_id")
     private val ACTIONS = listOf("automate", "advise", "route", "refused")
-    private val KINDS = listOf("delegate", "option", "escalate", "refuse")
     private val PATHS = listOf("certified", "explore", INTERIM, "model_limits")
-    private val ARMS = listOf("explore", "control")
     private val NO_SCORE = listOf("scorer_failed", "rule", "draws_stopped", "refused", "not_asked")
     private val ROUTE_REASONS = listOf(
         "rule",
@@ -222,11 +220,11 @@ object GateAnswerV4 {
         "outcome" to orNull(IS_LABEL),
         "route_reason" to orNull(IS_REASON),
         "path" to orNull(matching(PATH.pattern)),
-        "instruction.kind" to oneOf(KINDS),
+        "instruction.kind" to oneOf(GateBlockV2.INSTRUCTION_KINDS),
         "instruction.option" to orNull(IS_LABEL),
         "instruction.authority" to IS_REASON,
         "status" to IS_REASON,
-        "explore.arm" to oneOf(ARMS),
+        "explore.arm" to oneOf(GateBlockV2.EXPLORE_ARMS),
         "explore.propensity_bp" to { x -> within(x, 1, 9999) },
         "explore.experiment_id" to IS_ID,
         "score.option" to IS_LABEL,
@@ -858,12 +856,22 @@ object GateAnswerV4 {
      * @throws CommitmentRefusal naming the first rule that failed
      */
     fun readCompact(compact: ByteArray, context: AnswerContext, keys: List<AnswerKey>): Answer {
-        need(
-            compact.size >= 2 &&
-                (compact[0].toInt() and 0xFF) == PREFIX_0 &&
-                (compact[1].toInt() and 0xFF) == PREFIX_1,
-            "compact_tag",
-        )
+        val d = decode(compact, context)
+        return verify(d.full, d.root, d.sig, keys)
+    }
+
+    /** Whether these bytes start like the compact form. */
+    internal fun isCompact(b: ByteArray): Boolean =
+        b.size >= 2 && (b[0].toInt() and 0xFF) == PREFIX_0 && (b[1].toInt() and 0xFF) == PREFIX_1
+
+    /** The answer of a compact form, read for its form alone: what the record says of it is left empty. */
+    internal fun compactObject(compact: ByteArray): JsonObject =
+        decode(compact, AnswerContext("", "", "", "", "")).answer
+
+    private class Decoded(val answer: JsonObject, val full: FullAnswer, val root: ByteArray, val sig: ByteArray)
+
+    private fun decode(compact: ByteArray, context: AnswerContext): Decoded {
+        need(isCompact(compact), "compact_tag")
         val c = Cursor(compact, 2)
         val bits = c.u16()
         val has = BooleanArray(16) { n -> ((bits shr n) and 1) == 1 }
@@ -893,7 +901,7 @@ object GateAnswerV4 {
         a.add(
             "instruction",
             jsonObject(
-                "kind", c.pick(KINDS),
+                "kind", c.pick(GateBlockV2.INSTRUCTION_KINDS),
                 "option", ifThere(has[11], c::text),
                 "authority", c.sym(AUTHORITIES),
             ),
@@ -904,7 +912,7 @@ object GateAnswerV4 {
             json(
                 ifThere(has[4]) {
                     jsonObject(
-                        "arm", c.pick(ARMS),
+                        "arm", c.pick(GateBlockV2.EXPLORE_ARMS),
                         "propensity_bp", c.u16(),
                         "experiment_id", c.text(),
                     )
@@ -982,6 +990,6 @@ object GateAnswerV4 {
             keyId,
             SeamCrypto.b64urlNoPad(sig),
         )
-        return verify(full, root, sig, keys)
+        return Decoded(a, full, root, sig)
     }
 }

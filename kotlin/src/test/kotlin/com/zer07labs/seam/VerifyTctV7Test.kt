@@ -32,7 +32,7 @@ class VerifyTctV7Test {
 
     @Test
     fun everyRecordReadsAsTheRuntimeReadsIt() {
-        assertEquals(15, cases.size)
+        assertEquals(17, cases.size)
         for (row in cases) {
             val p = row["proof"].asJsonObject
             val got = sealedAt(CommitmentProof.commitmentOf(p), CommitmentProof.signedArtifactOf(p))

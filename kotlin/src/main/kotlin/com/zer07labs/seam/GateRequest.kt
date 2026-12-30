@@ -403,7 +403,7 @@ object GateRequest {
 
     /**
      * decision-api's signed answer as its exact bytes (`seam.api.v1.GateAnswer`): exactly one of the full
-     * JSON form or the compact form (starting `0xD2 0x02`). Presented on a commit when the runtime may no
+     * JSON form or the compact form (starting `0xD2 0x04`). Presented on a commit when the runtime may no
      * longer hold the prepared answer; the runtime verifies it and never trusts it.
      */
     class GateAnswer private constructor(private val full: ByteArray?, private val compactForm: ByteArray?) {
@@ -428,12 +428,12 @@ object GateRequest {
                 return GateAnswer(fullJson.copyOf(), null)
             }
 
-            /** The compact form, which must start `0xD2 0x02`. A copy is kept. */
+            /** The compact form, which must start `0xD2 0x04`. A copy is kept. */
             @JvmStatic
             fun ofCompact(compact: ByteArray): GateAnswer {
                 if (compact.isEmpty()) throw refuse("an answer form must be non-empty")
-                if (compact.size < 2 || compact[0] != 0xD2.toByte() || compact[1] != 0x02.toByte()) {
-                    throw refuse("a compact answer must start 0xD2 0x02")
+                if (compact.size < 2 || compact[0] != 0xD2.toByte() || compact[1] != 0x04.toByte()) {
+                    throw refuse("a compact answer must start 0xD2 0x04")
                 }
                 return GateAnswer(null, compact.copyOf())
             }

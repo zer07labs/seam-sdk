@@ -146,7 +146,7 @@ object GateBlockV3 {
     }
 
     /**
-     * The answer facts a Gate seal body carries: its block is tag `0x02` with a compact answer that walks.
+     * The answer facts a Gate seal body carries: its block holds an answer v4 whose form is right.
      * `null` for an unavailable seal, a v4 body, any other tag, or an unreadable answer.
      */
     fun answerFactsOf(gate: GateSealBody): GateAnswerFacts? =
@@ -155,6 +155,13 @@ object GateBlockV3 {
         } catch (e: CommitmentRefusal) {
             null
         }
+
+    /** `read` or `not_read` for a Gate body with an answer, else `null`. */
+    internal fun answerWordOf(gate: GateSealBody?): String? = when {
+        gate == null || !gate.answered -> null
+        answerFactsOf(gate) == null -> "not_read"
+        else -> "read"
+    }
 
     private fun v2Id(text: String): SeamIds.DecisionId {
         val parsed = SeamIds.parseDecisionId(text)

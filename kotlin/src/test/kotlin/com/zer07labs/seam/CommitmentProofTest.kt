@@ -40,7 +40,7 @@ class CommitmentProofTest {
 
     @Test
     fun everyRecordReadsAsTheRuntimeReadsIt() {
-        assertEquals(15, cases.size)
+        assertEquals(17, cases.size)
         for (row in cases) {
             val name = row["name"].asString
             val want = row["expect"].asJsonObject
@@ -48,6 +48,7 @@ class CommitmentProofTest {
                 val r = verify(row["proof"])
                 assertTrue(r.verified, name)
                 assertEquals(want["route"]?.takeUnless { it.isJsonNull }?.asString, r.route, name)
+                assertEquals(want["gate_answer"]?.takeUnless { it.isJsonNull }?.asString, r.gateAnswer, name)
                 assertEquals(decision, r.decisionId, name)
                 assertEquals("v7", r.digestVersion, name)
             } else {

@@ -96,7 +96,7 @@ class PersonDecisionRecordsTest {
 
     @Test
     fun theFileIsTheOneThisReaderKnows() {
-        assertEquals(15, cases.size)
+        assertEquals(17, cases.size)
         assertEquals("default", file["namespace"])
         assertTrue(file["other_decision_id"] != decision)
         assertEquals(2, bound.form)

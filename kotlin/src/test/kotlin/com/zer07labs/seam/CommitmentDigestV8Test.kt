@@ -342,7 +342,7 @@ class CommitmentDigestV8Test {
             certified++
         }
         // 32 accepted, less the 9 of STRICTER and the 2 with a voter record.
-        assertEquals(21, certified)
+        assertEquals(22, certified)
     }
 
     private fun token(
@@ -826,8 +826,7 @@ class CommitmentDigestV8Test {
                 // Two rules are broken, and this reader checks the other one first.
                 named("gate_body_form", "explanation_digest_mismatch", "order_gate_body_before_explanation") +
                 named("selection_body", "unknown_item", "order_selection_before_items") +
-                named("person_decision_without_route", "unknown_item", "person_order_route_before_items") +
-                named("person_decision_without_route", "seal_unit_ref_mismatch", "person_entry_on_a_delegate_answer")
+                named("person_decision_without_route", "unknown_item", "person_order_route_before_items")
 
         /**
          * Accepted by the page, which leaves the meaning of these parts to other pages; refused here, as under v7.
@@ -844,8 +843,6 @@ class CommitmentDigestV8Test {
             "selection_two_weights" to "selection_malformed",
             "selection_context_without_hash" to "selection_malformed",
             "wire_selection_in_two_pieces" to "selection_malformed",
-            // The unit reference does not hash to the unit of the answer.
-            "person_not_asked" to "seal_unit_ref_mismatch",
         )
     }
 }

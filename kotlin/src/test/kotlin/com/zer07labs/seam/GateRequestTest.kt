@@ -95,7 +95,7 @@ class GateRequestTest {
 
     @Test
     fun fieldVectors() {
-        val answer = GateAnswer.ofCompact(byteArrayOf(0xD2.toByte(), 0x02))
+        val answer = GateAnswer.ofCompact(byteArrayOf(0xD2.toByte(), 0x04))
         for (el in v.getAsJsonArray("fields")) {
             val o = el.asJsonObject
             val a = if (o.has("answer") && o.get("answer").asBoolean) answer else null
@@ -129,12 +129,12 @@ class GateRequestTest {
         input[1] = 'X'.code.toByte()
         gc.caseJson[2] = 'Y'.code.toByte()
         assertEquals("{\"a\":1}", String(gc.caseJson))
-        val raw = byteArrayOf(0xD2.toByte(), 0x02, 0x01)
+        val raw = byteArrayOf(0xD2.toByte(), 0x04, 0x01)
         val a = GateAnswer.ofCompact(raw)
         raw[2] = 0xFF.toByte()
         assertEquals(0x01.toByte(), a.compact!![2])
         assertNull(a.fullJson)
-        assertEquals(a, GateAnswer.ofCompact(byteArrayOf(0xD2.toByte(), 0x02, 0x01)))
+        assertEquals(a, GateAnswer.ofCompact(byteArrayOf(0xD2.toByte(), 0x04, 0x01)))
     }
 
     @Test
