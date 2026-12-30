@@ -448,8 +448,9 @@ def test_the_committed_manifest_is_not_empty_and_names_every_message() -> None:
     # 208 with the option of a learning decision: LearningDecision 15-20 (generated types only).
     # 212 with the event tag and the waiting case: DecisionSealed 22-24, GateSeal 15 (generated types only).
     # 213 with LearningOutcome/result: right, wrong or not given.
-    assert len(fields) == 213, (
-        f"expected 213 declared event fields, found {len(fields)}"
+    # 216 with LearningOutcome/source_event_ref, order_number and reporter_id (generated types only).
+    assert len(fields) == 216, (
+        f"expected 216 declared event fields, found {len(fields)}"
     )
     messages = {line.split("/")[0] for line in fields}
     assert messages == {

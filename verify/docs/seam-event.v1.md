@@ -1,4 +1,7 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 5a30ce0e0 on runtime main (refreshed 2026-12-29).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 7076098ed on runtime main (refreshed 2026-12-30).
+     `LearningOutcome` tags 15-18 (the result, the keyed source id, the order number, the reporter's id) and subject commitments.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 5a30ce0e0 on runtime main (refreshed 2026-12-29).
      The event tag (`DecisionSealed` tags 22-24) and `waiting_case_id` (`GateSeal` tag 15). No release sets them yet.
      Prior pin, kept for history:
      Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 2cee44853 on runtime main (refreshed 2026-12-29).
@@ -1158,7 +1161,7 @@ LearningDecision {                         // payload at SeamEvent tag 14
 }
 
 LearningOutcome {                          // payload at SeamEvent tag 15
-  correct:     bool       // did the decision turn out right?
+  correct:     bool       // true only when `result` is 1; read `result` (tag 15)
   verified_by: string?    // the reporter (system / human / automated feed) — for filter/weight
   policy_key:  PolicyKey? // the arm's OWNER KEY (tag 3) — additive, may be absent. See below.
   // Branchpoint BP-2 / plan 47 OI-R1 (tags 4-7) — emitted from BP-2c (0.73) on (see below).
@@ -1166,23 +1169,43 @@ LearningOutcome {                          // payload at SeamEvent tag 15
   metrics:            map<string, double>  // tag 5, empty = absent; encoded in ascending key order
   observed_at_millis: uint64?              // tag 6, SOURCE-EVENT time, ms since the Unix epoch
   reporter_class:     string?              // tag 7, runtime-stamped; closed set below
-  // L0.5c decision lifecycle (tags 8-14) — produced only behind SEAM_OUTCOME_LABELS (off by default); see below.
+  // L0.5c decision lifecycle: the label (tags 8-11) only behind SEAM_OUTCOME_LABELS (off by default); see below.
   label:              string?              // tag 8, one of the domain's options; absent for EXECUTION
   label_class:        int32?               // tag 9, 1 SETTLED, 2 PROVISIONAL, 3 EXECUTION, 4 ADJUDICATION
-  source_event_id:    string?              // tag 10, the reporter's id for the observation
+  source_event_id:    string?              // tag 10, no longer written (RT-5.6b); tag 16 replaces it
   label_provenance:   int32?               // tag 11, 1 GROUND_TRUTH, 2 DECIDER_CHOICE, 3 ACTION_CONDITIONAL
-  received_at_ms:     uint64?              // tag 12, authenticated receipt time — the outcome's only time
+  received_at_ms:     uint64?              // tag 12, authenticated receipt time — the outcome's only time; on every outcome
   decided_day:        uint32?              // tag 13, UTC day of the decision id's UUIDv7 timestamp
   gate_arm:           int32?               // tag 14, 0 none, 1 explore, 2 control
+  result:             int32?               // tag 15, 1 RIGHT, 2 WRONG, 3 NOT_GIVEN; on every outcome
+  source_event_ref:   string?              // tag 16, keyed value of the reporter's id for the observation
+  order_number:       uint64?              // tag 17, rises within the decision; on every outcome
+  reporter_id:        string?              // tag 18, the lasting id of an enrolled `outcome_reporter`
 }
 ```
 
+**`result` (tag 15, RT-5.6d).** Read it instead of `correct`: `correct` is true only for 1, and false for both 2 and 3.
+NOT_GIVEN is never "wrong". Absent only on an event from before the field.
+
+**`source_event_ref` (tag 16, RT-5.6b).** `hmac-sha256:` and 64 lowercase hex, made from the reporter's source id under the
+decision record's own key ([`decision-lifecycle-api.v1.md`](decision-lifecycle-api.v1.md) §"The source id is keyed"). The
+same decision and id always give the same value, another decision gives another one, and none can be made once the record
+is erased. The runtime no longer writes the raw `source_event_id` (tag 10); an event written before may still hold one.
+
+**`order_number` (tag 17, RT-5.6e).** Which outcome of a decision came later. It rises with each stored outcome of the
+decision: two reports at the same moment get two numbers, and it still rises after a restart, a change of server and on a
+server whose clock runs behind. It rises **within one decision only** and is no order between decisions; numbers may be
+skipped. A repeated report stores no second row and no second event, so it has no number of its own.
+
+**`reporter_id` (tag 18, RT-N2-27).** The lasting id of the system that reported (`rep_` and 26 characters), read from the
+`outcome_reporters` section of the tenant's signed document by the key that reported: the same before and after a key
+change, with and without a label. Only a reporter enrolled as `outcome_reporter` has one; it is never stated by the reporter.
+
 **Decision-lifecycle label fields (`LearningOutcome` tags 8-14, L0.5c).** Allocated so consumers mirror them
-before the runtime emits them. **A runtime produces them only with the `SEAM_OUTCOME_LABELS` switch on** (off by
-default; [`decision-lifecycle-api.v1.md`](decision-lifecycle-api.v1.md) §"Outcome labels"). Off, it refuses a
-`ReportOutcome` that sets a label (`GATE_LIFECYCLE_NOT_BUILT`) and emits none of them. On, the outcome of a gated
-decision carries `decided_day`, `gate_arm` and `received_at_ms`, plus the label fields when the report carried
-them; an ungated decision's outcome carries none. No encoding changes: the corpus case `learning_outcome_labels`
+before the runtime emits them. **A runtime produces the label fields (tags 8-11) only with the `SEAM_OUTCOME_LABELS` switch
+on** (off by default; [`decision-lifecycle-api.v1.md`](decision-lifecycle-api.v1.md) §"Outcome labels"). Off, it refuses a
+`ReportOutcome` that sets a label (`GATE_LIFECYCLE_NOT_BUILT`). On or off, every outcome carries `received_at_ms`, and that
+of a gated decision `decided_day` and `gate_arm`. No encoding changes: the corpus case `learning_outcome_labels`
 sets every one. Rules:
 
 - The closed sets are `int32` numbers, numbered as their `seam.api.v1` twins (`LabelClass`,
@@ -1193,12 +1216,12 @@ sets every one. Rules:
 - `received_at_ms` is the outcome's **only** time (decision-cert v1.6 §1.1 label contract): it counts only
   when after the executing record's `decided_at` and by the horizon. `observed_at_millis` (tag 6) stays the
   reporter's claim and is never the outcome's time.
-- A **logical label** is `(tenant, decision_id, source_event_id)` (decision-cert v1.6 §1.1): a repeat with
+- A **logical label** is `(tenant, decision_id, source_event_ref)` (decision-cert v1.6 §1.1): a repeat with
   the same body is a no-op; a later settled label of the same source event replaces the earlier one (a
   correction); the decision is contested when the latest settled labels of different source events
   disagree. A provisional label never replaces or contests. (This supersedes the integration plan's §4.5
   "dispute row" wording; `decision-lifecycle-api.v1.md` states the same rule.)
-- A `LearningOutcome` with none of tags 8-14 is a **legacy outcome** and is never certification evidence.
+- A `LearningOutcome` without a label (tags 8-11) is never certification evidence.
 
 **Branchpoint BP-2 fields (additive — outcome-ingestion-w0 BP-2a).** The tags exist on the wire so
 consumers can mirror them before the runtime emits them; `fixtures/learning_bp2_wire.json` pins one
@@ -2076,7 +2099,7 @@ CertificateRef {
 
 ### GateSeal — `DecisionSealed.gate` (payload tag 20) and `subject_commitments` (tag 21)
 
-**`gate` is emitted from 0.235.0 (G1-RT-B); `subject_commitments` is still contract only** (emitted empty, G3).
+**`gate` is emitted from 0.235.0 (G1-RT-B); `subject_commitments` from the release after 0.244.0.**
 Every gated seal (`SEAM_GATE_V2_SEAL` on, a Gate binding on the flow) stamps `gate` on its `DECISION_SEALED`;
 an ungated seal carries no `gate`, and its payload bytes are exactly those of a release without the field. The
 corpus case `decision_sealed_gate` sets every tag.
@@ -2085,7 +2108,7 @@ corpus case `decision_sealed_gate` sets every tag.
 DecisionSealed {
   …                                        // tags 1-19 as above
   gate: GateSeal?                          // tag 20 — what the Gate sealed
-  subject_commitments: repeated string     // tag 21 — the case's subjects, keyed commitments (empty, G3)
+  subject_commitments: repeated string     // tag 21 — the case's subjects, keyed commitments (empty when it names none)
   event_tag:           string?             // tag 22 — 64 lowercase hex: the keyed tag of the business event, never its id
   event_tag_key_id:    string?             // tag 23 — 8 lowercase hex: the key of the tag
   event_tag_role:      int32?              // tag 24 — 1 this record decides the event, 2 it is about the event
@@ -2159,8 +2182,12 @@ still lists 1-5; the number passes through unchanged.
   and the JSON projection carry the number verbatim (an unknown number passes through); a consumer treats a value
   it does not know as 0 (`UNSPECIFIED`). `CertificateRef.provenance` projecting its name is the legacy exception,
   not the pattern.
-- **Subject commitments** (tag 21, still emitted empty). Each is `hmac-sha256:<kid>:<64 lowercase hex>`, at most
-  64, sorted by bytes, distinct. The MAC is over `put("seam-case-subject-v1") ‖ put(tenant) ‖ put(value)`, the
+- **Subject commitments** (tag 21). A domain's signed `gate_policy` names the case's person fields
+  (`subject_fields`). The runtime puts the commitment in the place of each such value before it computes
+  `case_digest` and asks decision-api, and seals the same commitments here; the value itself never leaves it. When
+  the tenant commitment key can't be had, decision-api is not asked and the domain's outage rule applies.
+  A seal that can't confirm the references it kept (changed, or the tenant's key was replaced since) goes on with none:
+  `seam_seal_subjects_dropped_total`; decision-api's own row still has them. Each is `hmac-sha256:<kid>:<64 lowercase hex>`, at most 64, sorted by bytes, distinct. The MAC is over `put("seam-case-subject-v1") ‖ put(tenant) ‖ put(value)`, the
   framing of the `AUTHORIZE_EVALUATED` commitments above, with its own domain label, under the **tenant
   commitment key** (the same key as `subject_digests`). `value` is the subject identifier's UTF-8 bytes exactly
   as the case carries it: a string field's text, no trimming, case folding or Unicode normalisation; a subject
@@ -2168,10 +2195,11 @@ still lists 1-5; the number passes through unchanged.
   that key's id as the runtime derives it from the key (`commitment_kid`: 8 lowercase hex), never a name the case
   schema chooses; it fits the decision-api listener's `kid` grammar (1–64 of `A-Z a-z 0-9 . _ -`), and a
   rotation adds a kid rather than renaming one. Because the key is shared, no key id may be destroyed while a
-  bound row exists (subject-erasure SE §9 item 5). These limits are **producer rules**; this build emits the
-  field empty and checks none of them on decode. This is the runtime's half of the subject-erasure binding: the
+  bound row exists (subject-erasure SE §9 item 5). These limits are **producer rules**, not
+  checked when an event is decoded. This is the runtime's half of the subject-erasure binding: the
   erasure coordinator matches a subject by recomputing its commitment, and a row holder without the key cannot
   confirm a guess.
+  After an erasure the commitment stays in the events as a pseudonym until the tenant's key is destroyed.
 - **`LearningDecision.features` rule.** A flow whose case schema declares subject fields never writes those
   fields' values into `features`.
 - **Wire shape.** Tags 20/21 are emitted after tag 19, so a payload with them equals the payload without them

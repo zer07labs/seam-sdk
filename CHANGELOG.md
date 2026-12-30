@@ -25,6 +25,11 @@ than trusting a summary here.
   runtime that lists `outcome.result` cannot tell that from no answer: it refuses the report, or counts it as not given.
 - **Go, Java, Kotlin and callers of the generated types** set `result` themselves: `false` alone no longer means wrong.
 - In TypeScript a `correct` that is not `true`, `false` or `null` is refused before the call.
+- **Send one final value per measure.** A report without a label can't be corrected yet. The documentation said that a
+  correction only needs a new key; such a second report counts beside the first one.
+- **Only in the generated types:** `order_number` in the answer of `ReportOutcome`, and `source_event_ref`, `order_number` and
+  `reporter_id` in the event `LearningOutcome`. **Breaking for readers of that event:** the runtime no longer writes
+  `source_event_id`; `source_event_ref` replaces it with a keyed value. `order_number` tells which outcome of one decision came later.
 
 ## 0.245.0 — 2026-12-29
 
