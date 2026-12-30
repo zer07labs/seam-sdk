@@ -32,6 +32,7 @@ from .crypto import (
     _ed25519_verify_strict,
     jcs_canonicalize,
 )
+from ._gate_v2 import GateBlockRefused, GateBodyV2
 from .ids import DecisionIdV2, InvalidDecisionIdError, parse_decision_id
 
 __all__ = [
@@ -43,12 +44,23 @@ __all__ = [
     "GateAnswerV4",
     "read_gate_answer_v4",
     "read_compact_gate_answer_v4",
+    "GATE_BLOCK_TAG_DECISION_API_V4",
+    "GATE_BLOCK_TAG_TEST",
+    "INSTRUCTION_KINDS",
+    "EXPLORE_ARMS",
+    "GateAnswerFacts",
+    "sealable_answer",
+    "compact_answer_facts",
 ]
 
 #: The answer's ``format``, and the first bytes of the signed message.
 GATE_ANSWER_V4_FORMAT = "decision-api-gate-response.v4"
 #: The first two bytes of the compact form.
 GATE_COMPACT_PREFIX_V4 = b"\xd2\x04"
+#: Gate block tag ``0x04``: the payload is decision-api's compact answer of version 4.
+GATE_BLOCK_TAG_DECISION_API_V4 = 0x04
+#: Tag ``0xFF``: test and fixture blocks only; never sealable.
+GATE_BLOCK_TAG_TEST = 0xFF
 
 _MAX_INT = 2**53 - 1
 _MAX_WINDOW_MS = 3_600_000
@@ -71,9 +83,11 @@ _NESTED = {
 # The compact form's lists. Their order is part of the format, and they never grow.
 _SOURCES = ("decision_id", "business_event_id")
 _ACTIONS = ("automate", "advise", "route", "refused")
-_KINDS = ("delegate", "option", "escalate", "refuse")
+#: The words of ``instruction.kind``; the compact byte indexes them.
+INSTRUCTION_KINDS = ("delegate", "option", "escalate", "refuse")
 _PATHS = ("certified", "explore", "interim_rule:", "model_limits")
-_ARMS = ("explore", "control")
+#: The words of ``explore.arm``; the compact byte indexes them.
+EXPLORE_ARMS = ("explore", "control")
 _NO_SCORE = ("scorer_failed", "rule", "draws_stopped", "refused", "not_asked")
 _ROUTE_REASONS = (
     "rule",
@@ -245,11 +259,11 @@ _FORMS = {
     "outcome": _opt(_is_label),
     "route_reason": _opt(_is_reason),
     "path": _opt(_is_path),
-    "instruction.kind": _one_of(*_KINDS),
+    "instruction.kind": _one_of(*INSTRUCTION_KINDS),
     "instruction.option": _opt(_is_label),
     "instruction.authority": _is_reason,
     "status": _is_reason,
-    "explore.arm": _one_of(*_ARMS),
+    "explore.arm": _one_of(*EXPLORE_ARMS),
     "explore.propensity_bp": lambda x: _is_int(x, 1, 9999),
     "explore.experiment_id": _is_id,
     "score.option": _is_label,
@@ -764,7 +778,7 @@ def _decode(
         path += c.sym(_RULES)
         _need(_is_path(path), "compact_form")
     a["path"] = path
-    kind = c.pick(_KINDS)
+    kind = c.pick(INSTRUCTION_KINDS)
     option = c.text() if has(11) else None
     a["instruction"] = {
         "kind": kind,
@@ -773,7 +787,11 @@ def _decode(
     }
     a["status"] = c.sym(_STATUSES)
     a["explore"] = (
-        {"arm": c.pick(_ARMS), "propensity_bp": c.u(2), "experiment_id": c.text()}
+        {
+            "arm": c.pick(EXPLORE_ARMS),
+            "propensity_bp": c.u(2),
+            "experiment_id": c.text(),
+        }
         if has(4)
         else None
     )
@@ -860,3 +878,80 @@ def read_compact_gate_answer_v4(
     _need(b[:2] == GATE_COMPACT_PREFIX_V4, "compact_tag")
     full, root, sig = _decode(_Cursor(b[2:]), context)
     return _verify(full, root, sig, keys)
+
+
+# ── the answer inside a record ───────────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class GateAnswerFacts:
+    """What the seal-kind and person rules read from the answer in a record. Digests are 32 raw bytes.
+    ``unit_key_id`` is set only for a ``business_event_id`` unit.
+
+    ``instruction`` is the ``instruction.kind`` word (:data:`INSTRUCTION_KINDS`); ``explore_arm`` is
+    ``"explore"`` / ``"control"``, or ``None`` when the answer carries no ``explore``. ``revealed_draw`` is a draw
+    that decided: action ``automate``, path ``explore`` and arm ``explore``. ``by_exploration`` is the authority
+    alone."""
+
+    inputs_hash: bytes
+    unit_source: str
+    unit_digest: bytes
+    unit_key_id: Optional[str]
+    policy_digest: bytes
+    prepare_id: Optional[str]
+    explore: bool
+    instruction: str
+    explore_arm: Optional[str]
+    revealed_draw: bool
+    by_exploration: bool = False
+
+
+def sealable_answer(gate: GateBodyV2) -> bytes:
+    """The compact answer of an answered Gate body, by its block tag: tag ``0x04`` with a payload that starts
+    ``0xD2 0x04``. Refuses ``gate_block_tag04_prefix`` (tag 4, another start), ``gate_block_tag_retired`` (2 and
+    3: older answers, which nobody reads any more), ``gate_block_tag_test`` (``0xFF``) and
+    ``gate_block_tag_unassigned``."""
+    if gate.status != "answered" or gate.tag is None or gate.payload is None:
+        raise GateBlockRefused("gate_block_not_answered")
+    if gate.tag == GATE_BLOCK_TAG_DECISION_API_V4:
+        if not gate.payload.startswith(GATE_COMPACT_PREFIX_V4):
+            raise GateBlockRefused("gate_block_tag04_prefix")
+        return gate.payload
+    if gate.tag in (0x02, 0x03):
+        raise GateBlockRefused("gate_block_tag_retired")
+    if gate.tag == GATE_BLOCK_TAG_TEST:
+        raise GateBlockRefused("gate_block_tag_test")
+    raise GateBlockRefused("gate_block_tag_unassigned")
+
+
+def compact_answer_facts(payload: bytes) -> GateAnswerFacts:
+    """The facts of a compact answer whose form is right (``compact_tag``, ``compact_form``); any other is
+    ``answer_unreadable``. **It does not say that the answer is decision-api's or may be used:** its signature and
+    its other rules are :func:`read_compact_gate_answer_v4`'s, and the verdict on a record does not hang on them."""
+    b = bytes(payload)
+    try:
+        _need(b[:2] == GATE_COMPACT_PREFIX_V4, "compact_tag")
+        full, _, _ = _decode(_Cursor(b[2:]), GateAnswerContext("", "", "", "", ""))
+    except GateAnswerRefused:
+        raise GateBlockRefused("answer_unreadable") from None
+    a = json.loads(full["answer_jcs"])
+    unit, arm = a["unit"], a["explore"] and a["explore"]["arm"]
+
+    def raw(h: str) -> bytes:
+        return bytes.fromhex(h.removeprefix("sha256:"))
+
+    return GateAnswerFacts(
+        inputs_hash=raw(a["inputs_hash"]),
+        unit_source=unit["source"],
+        unit_digest=raw(unit["digest"]),
+        unit_key_id=unit["unit_key_id"],
+        policy_digest=raw(a["policy_digest"]),
+        prepare_id=a["prepare_id"],
+        explore=arm is not None,
+        instruction=a["instruction"]["kind"],
+        explore_arm=arm,
+        revealed_draw=a["action"] == "automate"
+        and a["path"] == "explore"
+        and arm == "explore",
+        by_exploration=a["instruction"]["authority"] == "exploration",
+    )

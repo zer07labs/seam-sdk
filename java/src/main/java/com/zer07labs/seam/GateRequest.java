@@ -512,7 +512,7 @@ public final class GateRequest {
 
   /**
    * decision-api's signed answer as its exact bytes ({@code seam.api.v1.GateAnswer}): exactly one of the
-   * full JSON form or the compact form (starting {@code 0xD2 0x02}). Presented on a commit when the
+   * full JSON form or the compact form (starting {@code 0xD2 0x04}). Presented on a commit when the
    * runtime may no longer hold the prepared answer; the runtime verifies it and never trusts it.
    */
   public static final class GateAnswer {
@@ -531,12 +531,12 @@ public final class GateRequest {
       return new GateAnswer(fullJson.clone(), null);
     }
 
-    /** The compact form, which must start {@code 0xD2 0x02}. A copy is kept. */
+    /** The compact form, which must start {@code 0xD2 0x04}. A copy is kept. */
     public static GateAnswer ofCompact(byte[] compact) {
       Objects.requireNonNull(compact, "compact");
       if (compact.length == 0) throw refuse("an answer form must be non-empty");
-      if (compact.length < 2 || compact[0] != (byte) 0xD2 || compact[1] != 0x02) {
-        throw refuse("a compact answer must start 0xD2 0x02");
+      if (compact.length < 2 || compact[0] != (byte) 0xD2 || compact[1] != 0x04) {
+        throw refuse("a compact answer must start 0xD2 0x04");
       }
       return new GateAnswer(null, compact.clone());
     }

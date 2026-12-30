@@ -45,6 +45,9 @@ type CommitmentProofOptions struct {
 // PersonRouteDecidedInOutage for a valid seal kind 7 and "" otherwise; with a route, Participant and PersonAction
 // are the person's. SealKind is the Gate seal kind of a v7 or v8 record ("" when it has none).
 //
+// GateAnswer is "read" when the sealed answer was read, "not_read" when this SDK cannot read it (an older or
+// unknown answer: the seal kind was not checked against it), and "" for a record without an answer.
+//
 // DecidedAmount is the amount the caller stated, from the items shown. Outage is what the server states of an
 // outage of the model (seal kind 7): its own statement, which nothing here proves. Contexts are the names of the
 // documents sent with the decision (CompareStamp), nil for a decision without a selection, whose contexts only
@@ -58,6 +61,7 @@ type CommitmentProofReport struct {
 	Route             string
 	DigestVersion     string
 	SealKind          string
+	GateAnswer        string
 	VotersVerified    int
 	Participant       string
 	PersonAction      string
@@ -156,7 +160,7 @@ func reportProof(version CommitmentVersion, c Commitment, issuerAID, bound strin
 		if err != nil {
 			return none, proofRule(err, "commitment_unreadable")
 		}
-		report.SealKind, report.Outage = gate.SealKind(), gate.V4
+		report.SealKind, report.GateAnswer, report.Outage = gate.SealKind(), gate.AnswerWord(), gate.V4
 	}
 	if c.Items != nil && c.Items.Raw != nil {
 		items, err := DecodeItems(c.Items.Raw)

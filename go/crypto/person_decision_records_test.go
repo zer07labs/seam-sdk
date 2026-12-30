@@ -85,7 +85,7 @@ func failureRule(t *testing.T, err error) string {
 
 func TestPersonRecordsTheFileIsTheOneThisReaderKnows(t *testing.T) {
 	v, m := loadPersonRecords(t)
-	if len(v.Cases) != 15 || len(m) != 15 || v.Namespace != "default" || v.OtherDecisionID == v.DecisionID {
+	if len(v.Cases) != 17 || len(m) != 17 || v.Namespace != "default" || v.OtherDecisionID == v.DecisionID {
 		t.Fatalf("%d cases, namespace %q", len(v.Cases), v.Namespace)
 	}
 }

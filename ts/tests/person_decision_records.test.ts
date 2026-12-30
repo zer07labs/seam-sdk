@@ -27,6 +27,7 @@ import {
   type ExplanationEntryInput,
   type PersonRoute,
 } from "../src/index.js";
+import { gateAnswerWord } from "../src/gate_facts.js";
 
 type Row = Record<string, any>;
 const RECORDS = JSON.parse(readFileSync(new URL("../../conformance/v7/person_decision_records.json", import.meta.url), "utf8"));
@@ -98,7 +99,7 @@ function ruleOf(f: () => unknown): string {
 }
 
 test("the file is the one this reader knows", () => {
-  assert.equal(Object.keys(CASES).length, 15);
+  assert.equal(Object.keys(CASES).length, 17);
   assert.equal(RECORDS.namespace, "default");
   assert.notEqual(RECORDS.other_decision_id, DECISION);
 });
@@ -112,6 +113,7 @@ for (const c of RECORDS.cases as Row[]) {
     assert.equal(Buffer.from(r.gate).toString("hex"), c.gate_body);
     if (want.verified) {
       assert.equal(read(r), want.route);
+      assert.equal(gateAnswerWord(decodeGateSealBody(r.gate)), want.gate_answer);
     } else {
       const rule = ruleOf(() => read(r));
       assert.equal(rule, want.rule);

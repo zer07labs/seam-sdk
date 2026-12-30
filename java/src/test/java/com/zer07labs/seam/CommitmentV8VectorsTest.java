@@ -470,7 +470,6 @@ class CommitmentV8VectorsTest {
       Map.of(
           "explanation", "Missing",
           "person_decided_with_everything", "Missing",
-          "person_not_asked", "seal_unit_ref_mismatch",
           "selection", "selection_malformed",
           "selection_with_everything", "Missing",
           "selection_defaults_left_out", "selection_malformed",
@@ -536,7 +535,6 @@ class CommitmentV8VectorsTest {
                 "person_decision_window -> Malformed",
                 // Two rules are broken, and this reader checks the other one first.
                 "gate_body_form -> explanation_digest_mismatch",
-                "person_decision_without_route -> seal_unit_ref_mismatch",
                 "person_decision_without_route -> unknown_item",
                 "selection_body -> unknown_item")),
         names);

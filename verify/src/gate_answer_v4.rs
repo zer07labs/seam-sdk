@@ -1068,6 +1068,23 @@ fn decode(
     Ok((full, root, sig))
 }
 
+/// The answer in a compact form whose form alone is right; nothing else is checked. The five members that only
+/// the record knows are empty texts.
+pub(crate) fn compact_form(compact: &[u8]) -> Checked<Value> {
+    let body = compact
+        .strip_prefix(&GATE_COMPACT_PREFIX_V4)
+        .ok_or(GateAnswerRefused("compact_tag"))?;
+    let nobody = GateAnswerContext {
+        tenant: "",
+        env: "",
+        flow_id: "",
+        domain: "",
+        attempt_id: "",
+    };
+    let (full, ..) = decode(&mut Cursor(body), &nobody)?;
+    serde_json::from_str(&full.answer_jcs).map_err(|_| COMPACT_FORM)
+}
+
 /// Read the compact form, the bytes under Gate block tag `0x04`. `context` is what the record says; `keys` are
 /// the ones the caller trusts for this tenant and env.
 pub fn read_compact_gate_answer_v4(

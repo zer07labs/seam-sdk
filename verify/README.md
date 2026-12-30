@@ -567,11 +567,11 @@ the library, and since 0.19.0 the `commitment` subcommand for one record (sectio
   (`seal_key_cert` member), the v6 trailers in order and a Gate body v2 (`gate::decode_gate_body_v2`) or,
   since 0.19.0, v3 (`gate_v3::decode_gate_body_v3`; pinned by `tests/gate_block_v3_vectors.rs`).
   Since 0.15.0 the body may carry the L0.5c Q1 bytes (`on_outage` 3 `escalate`; reasons 7, 8, 10).
-- `gate_answer` — reader functions for a tag-`0x02` block. `sealable_answer` applies the tag rule: only
-  decision-api's compact answer, prefix `0xD2 0x02`, is sealable. `check_answer_binding` walks the compact
-  answer to `policy_digest` and applies the binding rule. `check_seal_kind` is the runtime's seal-kind rule
-  over a v3 body. Only the seal kind and unit reference reach the record path (for a `person_decided`
-  route); a verifier still reports a block's contents as not checked. Pinned by `tests/gate_block_tag02_vectors.rs`.
+- `gate_answer` — reads the answer in a Gate block. `sealable_answer` applies the tag rule: only an answer v4
+  (tag `0x04`, prefix `0xD2 0x04`) is read; older answers are `gate_block_tag_retired`. `compact_answer_facts`
+  reads what the record's own rules need of it, for its form alone: its signature is not checked here
+  (`gate_answer_v4` does that, given the keys). `check_seal_kind` is the runtime's seal-kind rule over a v3
+  body. Pinned by `tests/gate_answer_facts.rs`.
 - `record_v7::verify_record_v7` — the TCT verified against a pinned AID, the statement selecting the
   version, and the digest recomputed under it only: `seam-commitment-digest:v7` with the **chain's** env
   (a v7 record verifies under its own env and under no other), v5/v6 as before for a v6 record
@@ -635,7 +635,8 @@ re-checked, and option selection checked when there is one.
 - **`--json`** prints `verified`, `input` (`proof`|`record_export`), `route` (`person_decided`,
   `person_decided_in_outage` or `null`),
   `gate_v2` (`bound_not_inspected`: the Gate body is bound by the digest, and only its seal kind and unit
-  reference are read), `decision_id`, `sealed_at_ms` and the counts. A failure prints
+  reference are read), `gate_answer` (`read`, `not_read` when the sealed answer is an older or unknown one, so the
+  seal kind was not checked against it, or `null` without an answer), `decision_id`, `sealed_at_ms` and the counts. A failure prints
   `{"verified":false,"error":"<rule>: ..."}` and exits 2.
 
 Not checked: the record's inclusion under its chain head, and the Gate block's payload beyond the seal kind,

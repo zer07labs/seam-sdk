@@ -1,23 +1,15 @@
-// The Gate body v2 and its tag-0x02 block (decision lifecycle L1-R: readers only).
+// The Gate body v2 (readers only).
 //
-// Specs (seam-runtime): `docs/specs/seam-gate-block.v2.md` (the body, `seam-gate-digest:v2`, the tag
-// registry and the L0.5c Q1 prefix bytes) and `docs/specs/decision-lifecycle-rules.v1.md` §2 "Answer
-// binding". Vectors: `conformance/v7/gate_block_tag02_vectors.json` (hub group `gate_block_tag02_vectors`)
-// and `conformance/v7/gate_block_v2_vector.json` (the 0xFF framing vector). An independent reading, sharing
-// no code with the runtime:
+// Spec (seam-runtime): `docs/specs/seam-gate-block.v2.md` (the body and `seam-gate-digest:v2`). Vectors:
+// `conformance/v7/gate_block_v2_vector.json` (the 0xFF framing vector) and `conformance/v8/vectors.json`. An
+// independent reading, sharing no code with the runtime:
 //
 //     gate_body (v2) = u8(0x02) ‖ u8(status) ‖ be64(timeout_ms) ‖ u8(on_outage) ‖ be64(requested_at_ms)
 //       answered:    ‖ u8(tag) ‖ payload                 (to the end of the body, 1..=65536 B)
 //       unavailable: ‖ u8(reason) ‖ be64(given_up_at_ms) (the body ends here)
 //     gate_digest_v2 = SHA-256(be64(19) ‖ "seam-gate-digest:v2" ‖ gate_body)
 //
-// Compact only: tag `0x02` carries decision-api's compact answer verbatim (it starts `0xD2 0x02`);
-// `0x03..=0xFE` are unassigned and `0xFF` is test-only, and the sealable-block rule refuses all of them.
-//
-// Reader scope. `compactAnswerFacts` walks the compact answer only as far as `policy_digest`, which is all
-// the answer-binding rule and the seal-kind cross-check (`checkSealKind`, `gate_v3.ts`) read. It does not
-// verify decision-api's signature or anchor, and does not check the answer for canonical form: that is the
-// answer verifier, not this reader.
+// The block is opaque here: `sealableAnswer` and `compactAnswerFacts` (`gate_answer_v4.ts`) read it.
 //
 // Every `be64` is a `bigint` (0..2^64-1 is legal), as in the Gate body v1 reader.
 
@@ -30,15 +22,8 @@ export const GATE_BODY_V2 = 0x02;
 export const GATE_DIGEST_DOMAIN_V2 = "seam-gate-digest:v2";
 /** The largest answered block payload (the bytes after the tag). */
 export const GATE_BLOCK_MAX_LEN = 65536;
-/** Tag `0x02`: decision-api gate-response v2, the payload is its compact answer. */
-export const GATE_BLOCK_TAG_DECISION_API_V2 = 0x02;
-/** Tag `0xFF`: test and fixture blocks only; never sealable. */
-export const GATE_BLOCK_TAG_TEST = 0xff;
-/** decision-api's compact answer prefix (gate-response v2 §5.2). */
-export const GATE_COMPACT_PREFIX: Uint8Array = Uint8Array.of(0xd2, 0x02);
-
-/** A Gate body v2, sealable-block or answer-binding refusal. `rule` is the spec's rule name: `gate_v2_*` /
- * `gate_block_*` (decode and tag rule) or `answer_*` (binding). */
+/** A refusal of a Gate body or its block. `rule` is the rule name: `gate_v2_*` / `gate_block_*` (decode and
+ * tag rule) or `answer_unreadable`. */
 export class GateBlockRefusedError extends CommitmentRefusedError {
   constructor(rule: string, detail?: string) {
     super(rule, detail);
@@ -171,208 +156,4 @@ export function gateDigestV2(body: Uint8Array): Uint8Array {
   pre.set(domain, 8);
   pre.set(b, 8 + domain.length);
   return sha256(pre);
-}
-
-function startsWith(b: Uint8Array, prefix: Uint8Array): boolean {
-  return b.length >= prefix.length && prefix.every((x, i) => b[i] === x);
-}
-
-function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
-  return a.length === b.length && a.every((x, i) => b[i] === x);
-}
-
-/** The runtime boundary's tag rule (L0.5c Q2): return the compact answer of an answered tag-`0x02` block
- * whose payload starts `0xD2 0x02`. Refuses `gate_block_not_answered` (an unavailable body),
- * `gate_block_tag02_prefix` (tag 2, no prefix), `gate_block_tag_test` (`0xFF`) and
- * `gate_block_tag_unassigned` (`0x03..=0xFE`). A Gate body v3 (`gate_v3.ts`) reads the same way. */
-export function sealableAnswer(
-  gate: GateBodyV2 | { readonly status: "answered"; readonly tag: number; readonly payload: Uint8Array },
-): Uint8Array {
-  if (gate.status !== "answered") return refuse("gate_block_not_answered");
-  if (gate.tag === GATE_BLOCK_TAG_DECISION_API_V2) {
-    if (!startsWith(gate.payload, GATE_COMPACT_PREFIX)) refuse("gate_block_tag02_prefix");
-    return gate.payload;
-  }
-  if (gate.tag === GATE_BLOCK_TAG_TEST) refuse("gate_block_tag_test");
-  return refuse("gate_block_tag_unassigned");
-}
-
-export type GateUnitSource = "decision_id" | "business_event_id";
-
-/** decision-api's closed `instruction.kind` table (gate-response v2 §5.2): the compact byte indexes it. */
-export const INSTRUCTION_KINDS = ["delegate", "option", "escalate", "refuse"] as const;
-/** The closed `explore.arm` table (gate-response v2 §2.4): the compact byte indexes it. */
-export const EXPLORE_ARMS = ["explore", "control"] as const;
-export type GateInstructionKind = (typeof INSTRUCTION_KINDS)[number];
-export type GateExploreArm = (typeof EXPLORE_ARMS)[number];
-// AUTHORITIES[1] in decision-api's compact symbol table: the `exploration` authority.
-const AUTHORITY_EXPLORATION = 1;
-
-/** The answer fields the binding rule and the seal-kind cross-check read, from a compact answer.
- * `unit_key_id` is set only for a `business_event_id` unit. A compact answer carries no domain (it is
- * decode context, v2 §5.2).
- *
- * `instruction` is the signed `instruction.kind` word ({@link INSTRUCTION_KINDS}); `explore_arm` is
- * `"explore"` / `"control"`, or `null` when the answer carries no `explore`. `revealed_draw` is
- * decision-lifecycle-rules.v1 §2 step 2's draw: action `automate`, authority `exploration` and arm
- * `explore` (an `advise` with `explore_skipped` also has arm `explore`, and is not one). */
-export interface GateAnswerFacts {
-  inputs_hash: Uint8Array;
-  unit_source: GateUnitSource;
-  unit_digest: Uint8Array;
-  unit_key_id: string | null;
-  policy_digest: Uint8Array;
-  /** Lowercase hyphenated UUID text, or `null`. */
-  prepare_id: string | null;
-  explore: boolean;
-  instruction: GateInstructionKind;
-  explore_arm: GateExploreArm | null;
-  /** The answer's authority is `exploration`, whether or not it carries `explore`. */
-  by_exploration: boolean;
-  revealed_draw: boolean;
-}
-
-/** What a seal binds the answer to (the request and the runtime's own state). Digests are 32 raw bytes.
- * `exploration` is an exploration seal (`explore_refused` / `explore_prepared`). */
-export interface GateSealFacts {
-  case_digest: Uint8Array;
-  unit_source: string;
-  unit_digest: Uint8Array;
-  policy_digest: Uint8Array;
-  domain: string;
-  unit_key_id?: string | null;
-  prepare_id?: string | null;
-  exploration?: boolean;
-}
-
-const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
-class Walk extends Reader {
-  /** Unsigned LEB128, at most 8 bytes (v2 §5.2). Canonical form is the answer verifier's check. */
-  varint(): bigint {
-    let v = 0n;
-    for (let k = 0n; k < 8n; k++) {
-      const c = this.u8();
-      v |= BigInt(c & 0x7f) << (7n * k);
-      if (!(c & 0x80)) return v;
-    }
-    return refuse(this.refusal);
-  }
-  text(): Uint8Array {
-    const n = this.varint();
-    if (n === 0n) refuse(this.refusal);
-    return this.take(n);
-  }
-  /** A `sym`: its table index, or `null` for an out-of-table string (`0xFF ‖ str`). */
-  sym(): number | null {
-    const i = this.u8();
-    if (i === 0xff) {
-      this.text();
-      return null;
-    }
-    return i;
-  }
-}
-
-function uuidText(b: Uint8Array): string {
-  const h = Buffer.from(b).toString("hex");
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
-}
-
-/** Walk decision-api's compact answer (gate-response v2 §5.2) in layout order up to `policy_digest`. Any
- * overrun, a wrong prefix, an unknown unit source, an over-long varint, an empty string, a non-UTF-8 key
- * id, an `instruction.kind` byte outside 0..=3 or an `explore.arm` byte outside 0..=1 is
- * `answer_unreadable` (both tables are closed; seam-runtime `gate_answer::compact_facts`). */
-export function compactAnswerFacts(payload: Uint8Array): GateAnswerFacts {
-  const w = new Walk(asBytes(payload, "payload"), "answer_unreadable");
-  if (!bytesEqual(w.take(2), GATE_COMPACT_PREFIX)) refuse("answer_unreadable");
-  const p = w.take(2);
-  const presence = (p[0] << 8) | p[1];
-  const bit = (n: number) => (presence & (1 << n)) !== 0;
-
-  w.take(16); // ask_id
-  const prepare_id = bit(0) ? uuidText(w.take(16)) : null;
-  const inputs_hash = Uint8Array.from(w.take(32));
-  const source = w.u8();
-  let unit_source: GateUnitSource;
-  let unit_key_id: string | null = null;
-  let unit_digest: Uint8Array;
-  if (source === 0) {
-    unit_source = "decision_id";
-    unit_digest = Uint8Array.from(w.take(32));
-  } else if (source === 1) {
-    unit_source = "business_event_id";
-    unit_digest = Uint8Array.from(w.take(32));
-    const raw = w.text();
-    try {
-      unit_key_id = STRICT_UTF8.decode(raw);
-    } catch {
-      refuse("answer_unreadable");
-    }
-  } else {
-    return refuse("answer_unreadable");
-  }
-  const automate = w.u8() === 0; // action: 0 automate
-  if (bit(1)) w.text(); // outcome
-  if (bit(2)) w.sym(); // route_reason
-  if (bit(3) && w.u8() === 2) w.sym(); // path: interim rule
-  const kind = w.u8(); // instruction.kind
-  const instruction = INSTRUCTION_KINDS[kind] ?? refuse("answer_unreadable");
-  if (bit(11)) w.text(); // instruction.option
-  const byExploration = w.sym() === AUTHORITY_EXPLORATION; // authority
-  w.sym(); // status
-  let explore_arm: GateExploreArm | null = null;
-  if (bit(4)) {
-    explore_arm = EXPLORE_ARMS[w.u8()] ?? refuse("answer_unreadable"); // explore.arm
-    w.take(2); // propensity_bp
-    w.text(); // experiment_id
-  }
-  if (bit(5)) {
-    w.text(); // score.option
-    w.take(8); // probability
-    if (bit(6)) w.take(8);
-    if (bit(7)) w.text();
-    w.take(64); // model_release, manifest_hash
-    if (bit(12)) w.text();
-    w.sym(); // identity_binding
-  } else if (bit(13)) {
-    w.take(32);
-    w.sym();
-  }
-  if (bit(8)) w.take(32); // certificate_id
-  w.varint(); // config.rev
-  w.take(32); // config.doc_sha256
-  const policy_digest = Uint8Array.from(w.take(32));
-  return {
-    inputs_hash,
-    unit_source,
-    unit_digest,
-    unit_key_id,
-    policy_digest,
-    prepare_id,
-    explore: bit(4),
-    instruction,
-    explore_arm,
-    by_exploration: byExploration,
-    revealed_draw: automate && byExploration && explore_arm === "explore",
-  };
-}
-
-/** The answer-binding rule (decision-lifecycle-rules.v1 §2) over a compact answer: `case_digest` =
- * `inputs_hash`; the unit (source, digest, key id) equal; `policy_digest` equal; `prepare_id` equal (both
- * absent or the same id); an exploration seal only over an answer carrying `explore`. Returns the facts on
- * success; throws {@link GateBlockRefusedError} with an `answer_*` rule. */
-export function checkAnswerBinding(payload: Uint8Array, seal: GateSealFacts): GateAnswerFacts {
-  const f = compactAnswerFacts(payload);
-  if (!bytesEqual(f.inputs_hash, seal.case_digest)) refuse("answer_case_digest_mismatch");
-  if (
-    f.unit_source !== seal.unit_source ||
-    !bytesEqual(f.unit_digest, seal.unit_digest) ||
-    f.unit_key_id !== (seal.unit_key_id ?? null)
-  )
-    refuse("answer_unit_mismatch");
-  if (!bytesEqual(f.policy_digest, seal.policy_digest)) refuse("answer_policy_digest_mismatch");
-  if (f.prepare_id !== (seal.prepare_id ?? null)) refuse("answer_prepare_id_mismatch");
-  if (seal.exploration === true && !f.explore) refuse("answer_explore_missing");
-  return f;
 }

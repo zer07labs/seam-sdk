@@ -7,7 +7,7 @@
 
 [package]
 name = "seam-verify"
-version = "0.21.0"
+version = "0.22.0"
 edition = "2021"
 license = "Apache-2.0"
 description = "Independently verify a Seam audit chain and an erasure certificate. Links nothing of Seam's."
@@ -52,7 +52,7 @@ categories = ["command-line-utilities", "cryptography"]
 # `tests/v8_parts_vectors.rs` and `tests/record_v8_vectors.rs` too (they read `../conformance/v8/`); read
 # format v8's unit tests are in `src/parts.rs` and `src/record_v8.rs`, which ship. `tests/shared_votes.rs` too (it
 # reads `../conformance/votes/vectors.json`); the voter check's unit tests are in `src/voter.rs`, which ship.
-# `tests/gate_answer_v4_vectors.rs` too (it reads `../conformance/answer-v4/vectors.json`).
+# `tests/gate_answer_v4_vectors.rs` and `tests/gate_answer_facts.rs` too (they read `../conformance/answer-v4/vectors.json`).
 exclude = [
     "tests/conformance.rs",
     "tests/commitment_vectors.rs",
@@ -64,6 +64,7 @@ exclude = [
     "tests/selection_vectors.rs",
     "tests/record_v7_vectors.rs",
     "tests/stage_b_vectors.rs",
+    "tests/gate_answer_facts.rs",
     "tests/gate_answer_v4_vectors.rs",
     "tests/gate_block_v3_vectors.rs",
     "tests/person_decision_v1_vectors.rs",

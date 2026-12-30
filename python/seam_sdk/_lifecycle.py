@@ -32,7 +32,7 @@ CASE_NUMBER_MAX = (1 << 53) - 1
 #: ``business_event_id``: 1-256 UTF-8 bytes, used as given.
 BUSINESS_EVENT_ID_MAX_BYTES = 256
 #: The first two bytes of decision-api's compact v2 answer.
-_COMPACT_MAGIC = b"\xd2\x02"
+_COMPACT_MAGIC = b"\xd2\x04"
 
 
 class InvalidGateRequestError(ValueError):
@@ -259,7 +259,7 @@ class GateUnit:
 @dataclass(frozen=True, kw_only=True)
 class GateAnswer:
     """decision-api's signed answer as its exact bytes (``seam.api.v1.GateAnswer``): exactly one of the full
-    JSON form or the compact form (starting ``0xD2 0x02``). Presented on a commit when the runtime may no
+    JSON form or the compact form (starting ``0xD2 0x04``). Presented on a commit when the runtime may no
     longer hold the prepared answer; the runtime verifies it and never trusts it."""
 
     full_json: Optional[bytes] = None
@@ -278,7 +278,7 @@ class GateAnswer:
         if self.compact is not None and not bytes(self.compact).startswith(
             _COMPACT_MAGIC
         ):
-            raise InvalidGateRequestError("a compact answer must start 0xD2 0x02")
+            raise InvalidGateRequestError("a compact answer must start 0xD2 0x04")
         # Kept as immutable bytes, so the answer hashes and cannot change under the caller.
         name = "full_json" if self.full_json is not None else "compact"
         object.__setattr__(self, name, bytes(raw))

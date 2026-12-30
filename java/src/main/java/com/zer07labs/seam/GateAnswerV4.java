@@ -116,10 +116,8 @@ public final class GateAnswerV4 {
   // The compact form's lists. Their order is part of the format, and they never grow.
   private static final List<String> SOURCES = List.of("decision_id", "business_event_id");
   private static final List<String> ACTIONS = List.of("automate", "advise", "route", "refused");
-  private static final List<String> KINDS = List.of("delegate", "option", "escalate", "refuse");
   private static final List<String> PATHS =
       List.of("certified", "explore", INTERIM, "model_limits");
-  private static final List<String> ARMS = List.of("explore", "control");
   private static final List<String> NO_SCORE =
       List.of("scorer_failed", "rule", "draws_stopped", "refused", "not_asked");
   private static final List<String> ROUTE_REASONS =
@@ -224,11 +222,11 @@ public final class GateAnswerV4 {
     FORMS.put("outcome", orNull(IS_LABEL));
     FORMS.put("route_reason", orNull(IS_REASON));
     FORMS.put("path", orNull(matching(PATH.pattern())));
-    FORMS.put("instruction.kind", oneOf(KINDS));
+    FORMS.put("instruction.kind", oneOf(GateBlockV2.INSTRUCTION_KINDS));
     FORMS.put("instruction.option", orNull(IS_LABEL));
     FORMS.put("instruction.authority", IS_REASON);
     FORMS.put("status", IS_REASON);
-    FORMS.put("explore.arm", oneOf(ARMS));
+    FORMS.put("explore.arm", oneOf(GateBlockV2.EXPLORE_ARMS));
     FORMS.put("explore.propensity_bp", x -> within(x, 1, 9999));
     FORMS.put("explore.experiment_id", IS_ID);
     FORMS.put("score.option", IS_LABEL);
@@ -903,11 +901,24 @@ public final class GateAnswerV4 {
    * @throws CommitmentRefusal naming the first rule that failed
    */
   public static Answer readCompact(byte[] compact, AnswerContext context, List<AnswerKey> keys) {
-    need(
-        compact.length >= 2
-            && (compact[0] & 0xFF) == PREFIX_0
-            && (compact[1] & 0xFF) == PREFIX_1,
-        "compact_tag");
+    Decoded d = decode(compact, context);
+    return verify(d.full(), d.root(), d.sig(), keys);
+  }
+
+  /** Whether these bytes start like the compact form. */
+  static boolean isCompact(byte[] b) {
+    return b.length >= 2 && (b[0] & 0xFF) == PREFIX_0 && (b[1] & 0xFF) == PREFIX_1;
+  }
+
+  /** The answer of a compact form, read for its form alone: what the record says of it is left empty. */
+  static JsonObject compactObject(byte[] compact) {
+    return decode(compact, new AnswerContext("", "", "", "", "")).answer();
+  }
+
+  private record Decoded(JsonObject answer, FullAnswer full, byte[] root, byte[] sig) {}
+
+  private static Decoded decode(byte[] compact, AnswerContext context) {
+    need(isCompact(compact), "compact_tag");
     Cursor c = new Cursor(compact, 2);
     int bits = c.u16();
     boolean[] has = new boolean[16];
@@ -938,7 +949,7 @@ public final class GateAnswerV4 {
     a.add(
         "instruction",
         object(
-            "kind", c.pick(KINDS),
+            "kind", c.pick(GateBlockV2.INSTRUCTION_KINDS),
             "option", when(has[11], c::text),
             "authority", c.sym(AUTHORITIES)));
     a.addProperty("status", c.sym(STATUSES));
@@ -949,7 +960,7 @@ public final class GateAnswerV4 {
                 has[4],
                 () ->
                     object(
-                        "arm", c.pick(ARMS),
+                        "arm", c.pick(GateBlockV2.EXPLORE_ARMS),
                         "propensity_bp", c.u16(),
                         "experiment_id", c.text()))));
     a.add(
@@ -1020,6 +1031,6 @@ public final class GateAnswerV4 {
             signedAt,
             keyId,
             SeamCrypto.b64urlNoPad(sig));
-    return verify(full, root, sig, keys);
+    return new Decoded(a, full, root, sig);
   }
 }

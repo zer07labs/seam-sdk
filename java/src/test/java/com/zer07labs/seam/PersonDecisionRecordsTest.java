@@ -152,7 +152,7 @@ class PersonDecisionRecordsTest {
   @Test
   void theFileIsTheOneThisReaderKnows() throws Exception {
     JsonObject r = records();
-    assertEquals(15, cases().size());
+    assertEquals(17, cases().size());
     assertEquals("default", str(r, "namespace"));
     assertNotEquals(str(r, "decision_id"), str(r, "other_decision_id"));
   }
@@ -178,7 +178,7 @@ class PersonDecisionRecordsTest {
       }
       n++;
     }
-    assertEquals(15, n);
+    assertEquals(17, n);
   }
 
   @Test

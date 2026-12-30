@@ -316,6 +316,12 @@ public final class PersonDecision {
     }
   }
 
+  /** {@code read} or {@code not_read} for a Gate body with an answer, else {@code null}. */
+  static String answerWord(GateSealBody gate) {
+    if (gate == null || !gate.answered()) return null;
+    return factsOf(gate) == null ? "not_read" : "read";
+  }
+
   static GateAnswerFacts factsOf(GateSealBody gate) {
     try {
       return GateBlockV2.compactAnswerFacts(gate.sealableAnswer());

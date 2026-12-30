@@ -16,6 +16,7 @@ import { sha256 } from "@noble/hashes/sha256";
 import { b64urlDecodeStrict, b64urlNoPad, be64, concat, enc, hasLoneSurrogate, isJsonObject } from "./bytes.js";
 import { CommitmentRefusedError } from "./commitment_refused.js";
 import { ed25519VerifyStrict, jcsCanonicalize } from "./crypto.js";
+import { GateBlockRefusedError, type GateBodyV2 } from "./gate_v2.js";
 import { InvalidDecisionIdError, parseDecisionId } from "./ids.js";
 
 /** The answer's `format`, and the first bytes of the signed message. */
@@ -93,9 +94,11 @@ const NESTED: Record<string, string[]> = {
 // The compact form's lists. Their order is part of the format, and they never grow.
 const SOURCES = ["decision_id", "business_event_id"];
 const ACTIONS = ["automate", "advise", "route", "refused"];
-const KINDS = ["delegate", "option", "escalate", "refuse"];
+/** The `instruction.kind` words. */
+export const INSTRUCTION_KINDS = Object.freeze(["delegate", "option", "escalate", "refuse"] as const);
 const PATHS = ["certified", "explore", "interim_rule:", "model_limits"];
-const ARMS = ["explore", "control"];
+/** The `explore.arm` words. */
+export const EXPLORE_ARMS = Object.freeze(["explore", "control"] as const);
 const NO_SCORE = ["scorer_failed", "rule", "draws_stopped", "refused", "not_asked"];
 const ROUTE_REASONS = [
   "rule", "uncertified", "below_threshold", "cannot_tell", "option_not_automated", "drift_hold", "outcome_hold",
@@ -135,7 +138,7 @@ const isShare = (x: unknown) => typeof x === "number" && x >= 0 && x <= 1;
 const isPath = (x: unknown) =>
   typeof x === "string" &&
   (["certified", "explore", "model_limits"].includes(x) || (x.startsWith("interim_rule:") && isReason(x.slice(13))));
-const oneOf = (words: string[]) => (x: unknown) => typeof x === "string" && words.includes(x);
+const oneOf = (words: readonly string[]) => (x: unknown) => typeof x === "string" && words.includes(x);
 const opt = (form: (x: unknown) => boolean) => (x: unknown) => x === null || form(x);
 const isDraw = opt((x) => isInt((x as Obj).value, 0, 9999) && isInt((x as Obj).rate_bp, 0, 10000));
 
@@ -155,11 +158,11 @@ const FORMS: [string, (x: unknown) => boolean][] = [
   ["outcome", opt(isLabel)],
   ["route_reason", opt(isReason)],
   ["path", opt(isPath)],
-  ["instruction.kind", oneOf(KINDS)],
+  ["instruction.kind", oneOf(INSTRUCTION_KINDS)],
   ["instruction.option", opt(isLabel)],
   ["instruction.authority", isReason],
   ["status", isReason],
-  ["explore.arm", oneOf(ARMS)],
+  ["explore.arm", oneOf(EXPLORE_ARMS)],
   ["explore.propensity_bp", (x) => isInt(x, 1, 9999)],
   ["explore.experiment_id", isId],
   ["score.option", isLabel],
@@ -197,7 +200,7 @@ function hasKeys(o: object, names: readonly string[]): boolean {
 function checkShape(a: Obj): void {
   need(Object.hasOwn(a, "format") && a.format === GATE_ANSWER_V4_FORMAT, "format");
   need(hasKeys(a, KEYS), "answer_keys");
-  const nested = (value: unknown, names: string[]) => {
+  const nested = (value: unknown, names: readonly string[]) => {
     need(isJsonObject(value), "answer_value");
     need(hasKeys(value, names), "answer_keys");
   };
@@ -216,10 +219,10 @@ function checkAction(a: Obj): void {
   const { kind, option, authority } = a.instruction as Obj;
   const path = a.path as string | null;
   const interim = path !== null && path.startsWith("interim_rule:");
-  const there = (...keys: string[]) => keys.every((k) => a[k] !== null);
-  const gone = (...keys: string[]) => keys.every((k) => a[k] === null);
+  const there = (...keys: readonly string[]) => keys.every((k) => a[k] !== null);
+  const gone = (...keys: readonly string[]) => keys.every((k) => a[k] === null);
   // Where nothing binds, a word that the format does not name is accepted.
-  const by = (...known: string[]) => known.includes(authority) || !AUTHORITIES.includes(authority);
+  const by = (...known: readonly string[]) => known.includes(authority) || !AUTHORITIES.includes(authority);
 
   need((option !== null) === (kind === "option"), "action");
   let ok: boolean;
@@ -536,12 +539,12 @@ class Cursor {
       throw new GateAnswerRefusedError("compact_form");
     }
   }
-  pick(words: string[]): string {
+  pick(words: readonly string[]): string {
     const i = this.u8();
     need(i < words.length, "compact_form");
     return words[i]!;
   }
-  sym(words: string[]): string {
+  sym(words: readonly string[]): string {
     const i = this.u8();
     if (i !== 0xff) {
       need(i < words.length, "compact_form");
@@ -600,11 +603,11 @@ function decode(c: Cursor, context: GateAnswerContext): [GateAnswerFull, Uint8Ar
     a.path += c.sym(RULES);
     need(isPath(a.path), rule);
   }
-  const kind = c.pick(KINDS);
+  const kind = c.pick(INSTRUCTION_KINDS);
   const option = has(11) ? c.text() : null;
   a.instruction = { kind, option, authority: c.sym(AUTHORITIES) };
   a.status = c.sym(STATUSES);
-  a.explore = has(4) ? { arm: c.pick(ARMS), propensity_bp: c.u16(), experiment_id: c.text() } : null;
+  a.explore = has(4) ? { arm: c.pick(EXPLORE_ARMS), propensity_bp: c.u16(), experiment_id: c.text() } : null;
   a.score = scored
     ? {
         option: c.text(),
@@ -670,6 +673,11 @@ function decode(c: Cursor, context: GateAnswerContext): [GateAnswerFull, Uint8Ar
   return [full, root, sig];
 }
 
+function compactBody(compact: Uint8Array): Cursor {
+  need(compact.length >= 2 && GATE_COMPACT_PREFIX_V4.every((x, i) => compact[i] === x), "compact_tag");
+  return new Cursor(compact.subarray(2));
+}
+
 /** Read the compact form, the bytes under Gate block tag `0x04`. `context` is what the record says; `keys` are
  * the ones the caller trusts for this tenant and env. Throws {@link GateAnswerRefusedError}. */
 export function readCompactGateAnswerV4(
@@ -677,7 +685,84 @@ export function readCompactGateAnswerV4(
   context: GateAnswerContext,
   keys: Iterable<GateAnswerKey>,
 ): GateAnswerV4 {
-  need(compact.length >= 2 && GATE_COMPACT_PREFIX_V4.every((x, i) => compact[i] === x), "compact_tag");
-  const [full, root, sig] = decode(new Cursor(compact.subarray(2)), context);
+  const [full, root, sig] = decode(compactBody(compact), context);
   return verify(full, root, sig, keys);
+}
+
+// ── the answer in a sealed record ───────────────────────────────────────────
+
+/** Tag `0x04`: the payload is the compact form of an answer v4. */
+export const GATE_BLOCK_TAG_DECISION_API_V4 = 0x04;
+/** Tag `0xFF`: test and fixture blocks only. */
+export const GATE_BLOCK_TAG_TEST = 0xff;
+
+export type GateUnitSource = "decision_id" | "business_event_id";
+export type GateInstructionKind = (typeof INSTRUCTION_KINDS)[number];
+export type GateExploreArm = (typeof EXPLORE_ARMS)[number];
+
+/** What a record's own rules, or a reader of the record, need of its answer. `explore_arm` is `null` when the
+ * answer carries no `explore`. `revealed_draw` is a draw that was acted on: action `automate`, path `explore`
+ * and arm `explore`. */
+export interface GateAnswerFacts {
+  inputs_hash: Uint8Array;
+  unit_source: GateUnitSource;
+  unit_digest: Uint8Array;
+  /** Set only for a `business_event_id` unit. */
+  unit_key_id: string | null;
+  policy_digest: Uint8Array;
+  /** Lowercase hyphenated UUID text, or `null`. */
+  prepare_id: string | null;
+  explore: boolean;
+  instruction: GateInstructionKind;
+  explore_arm: GateExploreArm | null;
+  /** The answer's authority is `exploration`, whether or not it carries `explore`. */
+  by_exploration: boolean;
+  revealed_draw: boolean;
+}
+
+/** The compact answer of an answered Gate body, by its block tag: tag `0x04` with a payload that starts
+ * `0xD2 0x04`. Refuses `gate_block_not_answered`, `gate_block_tag04_prefix` (tag 4, another start),
+ * `gate_block_tag_retired` (2 and 3: older answers, which nobody reads any more), `gate_block_tag_test` (`0xFF`)
+ * and `gate_block_tag_unassigned`. A Gate body v3 (`gate_v3.ts`) reads the same way. */
+export function sealableAnswer(
+  gate: GateBodyV2 | { readonly status: "answered"; readonly tag: number; readonly payload: Uint8Array },
+): Uint8Array {
+  if (gate.status !== "answered") throw new GateBlockRefusedError("gate_block_not_answered");
+  const { tag, payload } = gate;
+  if (tag === GATE_BLOCK_TAG_DECISION_API_V4) {
+    if (GATE_COMPACT_PREFIX_V4.every((x, i) => payload[i] === x)) return payload;
+    throw new GateBlockRefusedError("gate_block_tag04_prefix");
+  }
+  if (tag === 2 || tag === 3) throw new GateBlockRefusedError("gate_block_tag_retired");
+  throw new GateBlockRefusedError(tag === GATE_BLOCK_TAG_TEST ? "gate_block_tag_test" : "gate_block_tag_unassigned");
+}
+
+/** The facts of a compact answer whose form is right (`compact_tag`, `compact_form`); any other is
+ * `answer_unreadable`. **It does not say that the answer is decision-api's or may be used:** its signature and its
+ * other rules are {@link readCompactGateAnswerV4}'s, and the verdict on a record does not hang on them. */
+export function compactAnswerFacts(payload: Uint8Array): GateAnswerFacts {
+  let full: GateAnswerFull;
+  try {
+    const nobody = { tenant: "", env: "", flowId: "", domain: "", attemptId: "" };
+    [full] = decode(compactBody(Uint8Array.from(payload)), nobody);
+  } catch (e) {
+    if (e instanceof GateAnswerRefusedError) throw new GateBlockRefusedError("answer_unreadable");
+    throw e;
+  }
+  const a = JSON.parse(full.answer_jcs);
+  const raw = (h: string) => Uint8Array.from(Buffer.from(h.replace("sha256:", ""), "hex"));
+  const arm: GateExploreArm | null = a.explore?.arm ?? null;
+  return {
+    inputs_hash: raw(a.inputs_hash),
+    unit_source: a.unit.source,
+    unit_digest: raw(a.unit.digest),
+    unit_key_id: a.unit.unit_key_id,
+    policy_digest: raw(a.policy_digest),
+    prepare_id: a.prepare_id,
+    explore: arm !== null,
+    instruction: a.instruction.kind,
+    explore_arm: arm,
+    by_exploration: a.instruction.authority === "exploration",
+    revealed_draw: a.action === "automate" && a.path === "explore" && arm === "explore",
+  };
 }

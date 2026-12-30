@@ -32,7 +32,7 @@ const DID = "dec:acme:refunds:l:0193a5b2-7c4e-7d10-8f00-000000000001";
 const DID2 = "dec:acme:refunds:l:0193a5b2-7c4e-7d10-8f00-000000000002";
 const PREP = "0193a5b2-7c4e-7d10-8f00-0000000000aa";
 const ASK = "0193a5b2-7c4e-7d10-8f00-0000000000bb";
-const COMPACT = new Uint8Array([0xd2, 0x02, 0, 0, 0, 0, 0, 0, 0, 0]);
+const COMPACT = new Uint8Array([0xd2, 0x04, 0, 0, 0, 0, 0, 0, 0, 0]);
 const GATE_KEYS = ["gateCase", "unit", "prepareId", "preparedAnswer", "decisionId"];
 const te = new TextEncoder();
 

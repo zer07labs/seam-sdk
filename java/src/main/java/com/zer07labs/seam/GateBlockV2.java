@@ -1,9 +1,8 @@
 package com.zer07labs.seam;
 
+import com.google.gson.JsonObject;
 import com.zer07labs.seam.SeamCrypto.CommitmentRefusal;
 import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -13,12 +12,11 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The Gate body v2 and its tag-{@code 0x02} block (decision lifecycle L1-R: readers only).
+ * The Gate body v2, and the answer in a Gate block (readers only).
  *
- * <p>Specs (seam-runtime): {@code docs/specs/seam-gate-block.v2.md} (the body, {@code
- * seam-gate-digest:v2}, the tag registry and the L0.5c Q1 prefix bytes) and {@code
- * docs/specs/decision-lifecycle-rules.v1.md} §2 "Answer binding". Vectors: {@code
- * conformance/v7/gate_block_tag02_vectors.json} and {@code conformance/v7/gate_block_v2_vector.json}.
+ * <p>Spec (seam-runtime): {@code docs/specs/seam-gate-block.v2.md} (the body, {@code
+ * seam-gate-digest:v2}). Vectors: {@code conformance/v7/gate_block_v2_vector.json}, {@code
+ * conformance/v8/vectors.json} and {@code conformance/answer-v4/vectors.json}.
  *
  * <pre>
  * gate_body (v2) = u8(0x02) ‖ u8(status) ‖ be64(timeout_ms) ‖ u8(on_outage) ‖ be64(requested_at_ms)
@@ -30,12 +28,10 @@ import java.util.Objects;
  * <p>Every be64 is an UNSIGNED 64-bit value carried in a Java {@code long}; this reader never compares
  * one (use {@link Long#toUnsignedString(long)} to print it). Every refusal is a {@link
  * CommitmentRefusal} whose {@link CommitmentRefusal#rule()} is the spec's rule name: {@code gate_v2_*}
- * / {@code gate_block_*} (decode and tag rule) or {@code answer_*} (binding).
+ * / {@code gate_block_*} (decode and tag rule) or {@code answer_unreadable}.
  *
- * <p>Reader scope: {@link #compactAnswerFacts(byte[])} walks the compact answer only as far as {@code
- * policy_digest}, which is all the answer-binding rule and the seal-kind cross-check ({@link
- * GateBlockV3#checkSealKind}) read. It does not verify decision-api's signature or anchor, nor
- * canonical form.
+ * <p>Reader scope: {@link #compactAnswerFacts(byte[])} reads an answer v4 for its form alone. Its signature
+ * and its other rules are {@link GateAnswerV4}'s.
  */
 public final class GateBlockV2 {
   private GateBlockV2() {}
@@ -49,19 +45,13 @@ public final class GateBlockV2 {
   /** The largest answered block payload (the bytes after the tag). */
   public static final int GATE_BLOCK_MAX_LEN = 65536;
 
-  /** Tag {@code 0x02}: decision-api gate-response v2, the payload is its compact answer. */
-  public static final int GATE_BLOCK_TAG_DECISION_API_V2 = 0x02;
+  /** Tag {@code 0x04}: the payload is the compact form of an answer v4. */
+  public static final int GATE_BLOCK_TAG_DECISION_API_V4 = 0x04;
 
   /** Tag {@code 0xFF}: test and fixture blocks only; never sealable. */
   public static final int GATE_BLOCK_TAG_TEST = 0xFF;
 
-  private static final byte[] COMPACT_PREFIX = {(byte) 0xD2, 0x02};
   private static final byte[] DOMAIN = GATE_DIGEST_DOMAIN_V2.getBytes(StandardCharsets.US_ASCII);
-
-  /** decision-api's compact answer prefix (gate-response v2 §5.2): {@code D2 02}. */
-  public static byte[] gateCompactPrefix() {
-    return COMPACT_PREFIX.clone();
-  }
 
   /**
    * One strictly decoded Gate body v2. {@code status} is {@code answered} ({@code tag} and {@code
@@ -79,25 +69,20 @@ public final class GateBlockV2 {
       String reason,
       Long givenUpAtMs) {}
 
-  /** decision-api's closed {@code instruction.kind} table (gate-response v2 §5.2): the byte indexes it. */
+  /** The {@code instruction.kind} words. */
   public static final List<String> INSTRUCTION_KINDS =
       List.of("delegate", "option", "escalate", "refuse");
 
-  /** The closed {@code explore.arm} table (gate-response v2 §2.4): the compact byte indexes it. */
+  /** The {@code explore.arm} words. */
   public static final List<String> EXPLORE_ARMS = List.of("explore", "control");
 
-  // AUTHORITIES[1] in decision-api's compact symbol table: the `exploration` authority.
-  private static final int AUTHORITY_EXPLORATION = 1;
-
   /**
-   * The answer fields the binding rule and the seal-kind cross-check read. {@code unitKeyId} is set
-   * only for a {@code business_event_id} unit. A compact answer carries no domain.
-   *
-   * <p>{@code instruction} is the signed {@code instruction.kind} word ({@link #INSTRUCTION_KINDS});
-   * {@code exploreArm} is {@code "explore"} / {@code "control"}, or {@code null} when the answer
-   * carries no {@code explore}. {@code revealedDraw} is decision-lifecycle-rules.v1 §2 step 2's draw:
-   * action {@code automate}, authority {@code exploration} and arm {@code explore}. {@code
-   * byExploration} is that authority, with or without an {@code explore} part.
+   * What a record's own rules, or a reader of the record, need of its answer. {@code unitKeyId} is set only
+   * for a {@code business_event_id} unit. {@code instruction} is an {@link #INSTRUCTION_KINDS} word; {@code
+   * exploreArm} an {@link #EXPLORE_ARMS} word, or {@code null} when the answer carries no {@code explore}.
+   * {@code revealedDraw} is a draw that was acted on: action {@code automate}, path {@code explore} and arm
+   * {@code explore}. {@code byExploration} says that the answer's authority is {@code exploration}, with or
+   * without an {@code explore} part.
    */
   public record GateAnswerFacts(
       byte[] inputsHash,
@@ -143,21 +128,6 @@ public final class GateBlockV2 {
           byExploration);
     }
   }
-
-  /**
-   * What a seal binds the answer to. Digests are 32 raw bytes. {@code exploration} is an exploration
-   * seal ({@code explore_refused} / {@code explore_prepared}). {@code unitKeyId} and {@code prepareId}
-   * may be {@code null}.
-   */
-  public record GateSealFacts(
-      byte[] caseDigest,
-      String unitSource,
-      byte[] unitDigest,
-      byte[] policyDigest,
-      String domain,
-      String unitKeyId,
-      String prepareId,
-      boolean exploration) {}
 
   private static CommitmentRefusal refused(String rule) {
     return new CommitmentRefusal(rule);
@@ -285,189 +255,63 @@ public final class GateBlockV2 {
     }
   }
 
-  private static boolean startsWithPrefix(byte[] p) {
-    return p.length >= 2 && p[0] == COMPACT_PREFIX[0] && p[1] == COMPACT_PREFIX[1];
-  }
-
   /**
-   * The runtime boundary's tag rule (L0.5c Q2): the compact answer of an answered tag-{@code 0x02}
-   * block whose payload starts {@code 0xD2 0x02}. Refuses {@code gate_block_not_answered}, {@code
-   * gate_block_tag02_prefix}, {@code gate_block_tag_test} ({@code 0xFF}) and {@code
-   * gate_block_tag_unassigned} ({@code 0x03..=0xFE}).
+   * The compact answer of an answered Gate body, by its block tag: tag {@code 0x04} with a payload that starts
+   * {@code 0xD2 0x04}. Refuses {@code gate_block_not_answered}, {@code gate_block_tag04_prefix} (tag 4, another
+   * start), {@code gate_block_tag_retired} (2 and 3: older answers, which nobody reads any more), {@code
+   * gate_block_tag_test} ({@code 0xFF}) and {@code gate_block_tag_unassigned}.
    */
   public static byte[] sealableAnswer(GateBodyV2 gate) {
     if (!"answered".equals(gate.status()) || gate.tag() == null || gate.payload() == null) {
       throw refused("gate_block_not_answered");
     }
     int tag = gate.tag() & 0xFF;
-    if (tag == GATE_BLOCK_TAG_DECISION_API_V2) {
-      if (!startsWithPrefix(gate.payload())) throw refused("gate_block_tag02_prefix");
+    if (tag == GATE_BLOCK_TAG_DECISION_API_V4) {
+      if (!GateAnswerV4.isCompact(gate.payload())) throw refused("gate_block_tag04_prefix");
       return gate.payload().clone();
     }
+    if (tag == 2 || tag == 3) throw refused("gate_block_tag_retired");
     if (tag == GATE_BLOCK_TAG_TEST) throw refused("gate_block_tag_test");
     throw refused("gate_block_tag_unassigned");
   }
 
-  private static final class Walk extends Reader {
-    Walk(byte[] b) {
-      super(b, "answer_unreadable");
-    }
-
-    /** Unsigned LEB128, at most 8 bytes (56 bits: always a non-negative long). */
-    long varint() {
-      long v = 0;
-      for (int k = 0; k < 8; k++) {
-        int c = u8();
-        v |= (long) (c & 0x7F) << (7 * k);
-        if ((c & 0x80) == 0) return v;
-      }
-      throw refused(refusal);
-    }
-
-    byte[] text() {
-      long n = varint();
-      if (n == 0) throw refused(refusal);
-      return take(n);
-    }
-
-    /** A {@code sym}: its table index, or {@code -1} for an out-of-table string ({@code 0xFF ‖ str}). */
-    int sym() {
-      int i = u8();
-      if (i == 0xFF) {
-        text();
-        return -1;
-      }
-      return i;
-    }
-  }
-
-  private static String uuidText(byte[] b) {
-    String h = HexFormat.of().formatHex(b);
-    return h.substring(0, 8)
-        + "-"
-        + h.substring(8, 12)
-        + "-"
-        + h.substring(12, 16)
-        + "-"
-        + h.substring(16, 20)
-        + "-"
-        + h.substring(20, 32);
-  }
-
   /**
-   * Walk decision-api's compact answer (gate-response v2 §5.2) in layout order up to {@code
-   * policy_digest}. Any overrun, a wrong prefix, an unknown unit source, an over-long varint, an empty
-   * string, a non-UTF-8 key id, an {@code instruction.kind} byte outside {@code 0..=3} or an {@code
-   * explore.arm} byte outside {@code 0..=1} is {@code answer_unreadable} (both tables are closed;
-   * seam-runtime {@code gate_answer::compact_facts}).
+   * The facts of a compact answer whose form is right ({@code compact_tag}, {@code compact_form}); any other is
+   * {@code answer_unreadable}. It does not say that the answer is decision-api's or may be used: its signature
+   * and its other rules are {@link GateAnswerV4#readCompact}'s, and the verdict on a record does not hang on
+   * them.
    */
   public static GateAnswerFacts compactAnswerFacts(byte[] payload) {
-    Walk w = new Walk(payload);
-    if (!Arrays.equals(w.take(2), COMPACT_PREFIX)) throw refused("answer_unreadable");
-    byte[] p = w.take(2);
-    int presence = ((p[0] & 0xFF) << 8) | (p[1] & 0xFF);
-    w.take(16); // ask_id
-    String prepareId = bit(presence, 0) ? uuidText(w.take(16)) : null;
-    byte[] inputsHash = w.take(32);
-    int source = w.u8();
-    String unitSource;
-    byte[] unitDigest;
-    String keyId;
-    if (source == 0) {
-      unitSource = "decision_id";
-      unitDigest = w.take(32);
-      keyId = null;
-    } else if (source == 1) {
-      unitSource = "business_event_id";
-      unitDigest = w.take(32);
-      try {
-        keyId =
-            StandardCharsets.UTF_8
-                .newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(w.text()))
-                .toString();
-      } catch (CharacterCodingException e) {
-        throw refused("answer_unreadable");
-      }
-    } else {
+    JsonObject a;
+    try {
+      a = GateAnswerV4.compactObject(payload);
+    } catch (CommitmentRefusal e) {
       throw refused("answer_unreadable");
     }
-    boolean automate = w.u8() == 0; // action: 0 automate
-    if (bit(presence, 1)) w.text(); // outcome
-    if (bit(presence, 2)) w.sym(); // route_reason
-    if (bit(presence, 3) && w.u8() == 2) w.sym(); // path: interim rule
-    int kind = w.u8(); // instruction.kind
-    if (kind >= INSTRUCTION_KINDS.size()) throw refused("answer_unreadable");
-    if (bit(presence, 11)) w.text(); // instruction.option
-    boolean byExploration = w.sym() == AUTHORITY_EXPLORATION; // authority
-    w.sym(); // status
-    String exploreArm = null;
-    if (bit(presence, 4)) {
-      int arm = w.u8(); // explore.arm
-      if (arm >= EXPLORE_ARMS.size()) throw refused("answer_unreadable");
-      exploreArm = EXPLORE_ARMS.get(arm);
-      w.take(2); // propensity_bp
-      w.text(); // experiment_id
-    }
-    if (bit(presence, 5)) {
-      w.text(); // score.option
-      w.take(8); // probability
-      if (bit(presence, 6)) w.take(8);
-      if (bit(presence, 7)) w.text();
-      w.take(64); // model_release, manifest_hash
-      if (bit(presence, 12)) w.text();
-      w.sym(); // identity_binding
-    } else if (bit(presence, 13)) {
-      w.take(32);
-      w.sym();
-    }
-    if (bit(presence, 8)) w.take(32); // certificate_id
-    w.varint(); // config.rev
-    w.take(32); // config.doc_sha256
-    byte[] policyDigest = w.take(32);
+    JsonObject unit = a.getAsJsonObject("unit");
+    JsonObject instruction = a.getAsJsonObject("instruction");
+    String arm = a.get("explore").isJsonNull() ? null : text(a.getAsJsonObject("explore"), "arm");
     return new GateAnswerFacts(
-        inputsHash,
-        unitSource,
-        unitDigest,
-        keyId,
-        policyDigest,
-        prepareId,
-        bit(presence, 4),
-        INSTRUCTION_KINDS.get(kind),
-        exploreArm,
-        automate && byExploration && "explore".equals(exploreArm),
-        byExploration);
+        raw(text(a, "inputs_hash")),
+        text(unit, "source"),
+        raw(text(unit, "digest")),
+        text(unit, "unit_key_id"),
+        raw(text(a, "policy_digest")),
+        text(a, "prepare_id"),
+        arm != null,
+        text(instruction, "kind"),
+        arm,
+        "automate".equals(text(a, "action"))
+            && "explore".equals(text(a, "path"))
+            && "explore".equals(arm),
+        "exploration".equals(text(instruction, "authority")));
   }
 
-  private static boolean bit(int presence, int n) {
-    return (presence & (1 << n)) != 0;
+  private static String text(JsonObject o, String name) {
+    return o.get(name).isJsonNull() ? null : o.get(name).getAsString();
   }
 
-  /**
-   * The answer-binding rule (decision-lifecycle-rules.v1 §2) over a compact answer, in order: {@code
-   * answer_case_digest_mismatch}, {@code answer_unit_mismatch}, {@code
-   * answer_policy_digest_mismatch}, {@code answer_prepare_id_mismatch}, {@code
-   * answer_explore_missing}. Returns the facts on success.
-   */
-  public static GateAnswerFacts checkAnswerBinding(byte[] payload, GateSealFacts seal) {
-    GateAnswerFacts f = compactAnswerFacts(payload);
-    if (!Arrays.equals(f.inputsHash(), seal.caseDigest())) {
-      throw refused("answer_case_digest_mismatch");
-    }
-    if (!Objects.equals(f.unitSource(), seal.unitSource())
-        || !Arrays.equals(f.unitDigest(), seal.unitDigest())
-        || !Objects.equals(f.unitKeyId(), seal.unitKeyId())) {
-      throw refused("answer_unit_mismatch");
-    }
-    if (!Arrays.equals(f.policyDigest(), seal.policyDigest())) {
-      throw refused("answer_policy_digest_mismatch");
-    }
-    if (!Objects.equals(f.prepareId(), seal.prepareId())) {
-      throw refused("answer_prepare_id_mismatch");
-    }
-    if (seal.exploration() && !f.explore()) throw refused("answer_explore_missing");
-    return f;
+  private static byte[] raw(String hash) {
+    return HexFormat.of().parseHex(hash.startsWith("sha256:") ? hash.substring(7) : hash);
   }
 }

@@ -12,7 +12,7 @@ bytes as JSON integer arrays, ``gate_v2`` = the exact Gate body v2/v3, ``env`` =
 4. the decision binding: ``decision_id`` is bound only when the TCT's ``jti`` names it at one millisecond of
    its ``iat`` second (a bare proof carries no seal time; v7 §3);
 5. the voter records, a ``person_decision`` entry re-checked under its own framing;
-6. the seal-kind cross-check, when the decision is bound and the answer block reads;
+6. the seal-kind cross-check, when the answer block reads (without a bound decision, less the two rules that need its id);
 7. person-decision.v1's reader rule (:func:`seam_sdk.check_person_route`), which reports ``route``.
 """
 
@@ -88,7 +88,12 @@ class CommitmentProofReport:
     ``decided_amount`` is the amount the caller stated, from the items shown. ``outage`` is what the server
     states of an outage of the model (seal kind 7): its own statement, which nothing here proves.
     ``contexts`` are the names of the documents sent with the decision (:func:`seam_sdk.stamp_state`), or
-    ``None`` for a decision without a selection, whose contexts only the seal event covers."""
+    ``None`` for a decision without a selection, whose contexts only the seal event covers.
+
+    ``gate_answer`` is ``"not_read"`` when the record holds an answer of decision-api that this reader cannot
+    read, such as one of version 1, 2 or 3. **The seal kind was then not checked against the answer.** It is
+    ``"read"`` for an answer whose form is right, and ``None`` for a record without an answer. The answer's own
+    signature is not checked here (:func:`seam_sdk.read_compact_gate_answer_v4`)."""
 
     verified: bool
     decision_id: Optional[str]
@@ -103,6 +108,7 @@ class CommitmentProofReport:
     decided_amount: Optional[DecidedAmount] = None
     outage: Optional[GateBodyV4] = None
     contexts: Optional[tuple[str, ...]] = None
+    gate_answer: Optional[str] = None
 
     @property
     def answer(self) -> bool:
@@ -381,7 +387,7 @@ def _check_content(
         gate = decode_gate_seal_body(c["gate_v2"])
         kind = gate.seal_kind
         # Kinds 6 and 7 are checked inside the reader rule; the others here, when the block reads.
-        if bound is not None and kind is not None and kind not in PERSON_SEAL_KINDS:
+        if kind is not None and kind not in PERSON_SEAL_KINDS:
             facts = _facts_of(gate)
             if facts is not None:
                 try:
@@ -600,6 +606,9 @@ def _report(
     person = None
     if route is not None:
         person = next(e for e in entries if e["kind"] == PERSON_DECISION_KIND)
+    gate_answer = None
+    if gate is not None and gate.answered:
+        gate_answer = "not_read" if _facts_of(gate) is None else "read"
     return CommitmentProofReport(
         verified=True,
         decision_id=bound,
@@ -616,4 +625,5 @@ def _report(
         contexts=None
         if selection is None
         else tuple(x["ctx_ref"] for x in selection["context"]),
+        gate_answer=gate_answer,
     )

@@ -1,98 +1,98 @@
-//! The tag-`0x02` Gate block: the sealable-block tag rule and the answer-binding walk (decision lifecycle
-//! L1-R, readers only).
+//! What a sealed record's Gate block says: which answer may be read, the facts of it that a record's own rules
+//! need, and those rules ([`check_seal_kind`], seam-gate-block.v3).
 //!
-//! Specs (seam-runtime): `docs/specs/seam-gate-block.v2.md` (tag registry, L0.5c Q2) and
-//! `docs/specs/decision-lifecycle-rules.v1.md` §2 "Answer binding". Vectors:
-//! `conformance/v7/gate_block_tag02_vectors.json` (hub group `gate_block_tag02_vectors`). An independent
-//! reading: it links none of the runtime's code.
+//! Only decision-api's answer v4 is read, under block tag `0x04`, and only its form is checked here
+//! (`compact_tag` and `compact_form` of [`crate::gate_answer_v4`]). Its signature and its other rules are
+//! [`crate::gate_answer_v4::read_compact_gate_answer_v4`]'s, and `seam-verify` says so: `gate_v2` is
+//! `bound_not_inspected`. An older answer can't be read. That alone does not refuse a record, but its seal kind
+//! was then not checked against the answer, which [`gate_answer_word`] tells.
 //!
-//! **Not on the verifier's path**, except [`check_seal_kind`]. The record, the digest and the offline
-//! verifier never read a Gate block's payload (seam-gate-block.v2 "What a verifier checks offline"), and
-//! `seam-verify` still reports a block's contents as not checked. These are the reader functions the vectors
-//! replay, so this port reads the same block the other five SDK ports read. [`check_seal_kind`]
-//! (seam-gate-block.v3) is the runtime's seal-kind rule over a v3 body. The record path reaches it through
-//! the person route rule (`crate::person`) for a person's decision and [`check_record_seal_kind`] for every
-//! other kind. The walk stops at `policy_digest`: it neither verifies decision-api's
-//! signature or anchor nor checks canonical form.
+//! The record path reaches [`check_seal_kind`] through the person route rule (`crate::person`) for a person's
+//! decision and [`check_record_seal_kind`] for every other kind.
 
 use sha2::{Digest, Sha256};
 
+use crate::gate_answer_v4::{compact_form, GATE_COMPACT_PREFIX_V4};
 use crate::gate_v3::{GateSealBody, SealKind};
 use crate::stage_b::DecisionIdV2;
 
-/// Tag `0x02`: decision-api gate-response v2, the payload is its compact answer.
-pub const GATE_BLOCK_TAG_DECISION_API_V2: u8 = 0x02;
+/// Tag `0x04`: the payload is the compact form of decision-api's answer v4.
+pub const GATE_BLOCK_TAG_DECISION_API_V4: u8 = 0x04;
 /// Tag `0xFF`: test and fixture blocks only.
 pub const GATE_BLOCK_TAG_TEST: u8 = 0xFF;
-/// decision-api's compact answer prefix (gate-response v2 §5.2).
-pub const COMPACT_PREFIX: [u8; 2] = [0xD2, 0x02];
 
-/// Why a block is not sealable (L0.5c Q2). [`Self::rule`] is the vectors' name.
+/// Why no answer is read from a block. [`Self::rule`] is the name in every SDK.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SealableBlockError {
-    /// `0x03..=0xFE`.
+    /// `0x02` and `0x03`: older answers, which nobody reads any more.
+    TagRetired,
+    /// Any other tag.
     TagUnassigned,
     /// `0xFF`.
     TagTest,
-    /// Tag `0x02` whose payload does not start `0xD2 0x02`.
+    /// Tag `0x04` whose payload does not start `0xD2 0x04`.
     CompactPrefix,
 }
 
 impl SealableBlockError {
     pub fn rule(self) -> &'static str {
         match self {
+            Self::TagRetired => "gate_block_tag_retired",
             Self::TagUnassigned => "gate_block_tag_unassigned",
             Self::TagTest => "gate_block_tag_test",
-            Self::CompactPrefix => "gate_block_tag02_prefix",
+            Self::CompactPrefix => "gate_block_tag04_prefix",
         }
     }
 }
 
 /// The tag rule over an answered block's `tag` and `payload` (as [`crate::gate::decode_gate_body_v2`]
-/// returns them): the compact answer of a tag-`0x02` block that starts `0xD2 0x02`, else refused.
+/// returns them): the compact answer of a tag-`0x04` block that starts `0xD2 0x04`, else refused.
 pub fn sealable_answer(tag: u8, payload: &[u8]) -> Result<&[u8], SealableBlockError> {
     match tag {
-        GATE_BLOCK_TAG_DECISION_API_V2 if payload.starts_with(&COMPACT_PREFIX) => Ok(payload),
-        GATE_BLOCK_TAG_DECISION_API_V2 => Err(SealableBlockError::CompactPrefix),
+        GATE_BLOCK_TAG_DECISION_API_V4 if payload.starts_with(&GATE_COMPACT_PREFIX_V4) => {
+            Ok(payload)
+        }
+        GATE_BLOCK_TAG_DECISION_API_V4 => Err(SealableBlockError::CompactPrefix),
+        0x02 | 0x03 => Err(SealableBlockError::TagRetired),
         GATE_BLOCK_TAG_TEST => Err(SealableBlockError::TagTest),
         _ => Err(SealableBlockError::TagUnassigned),
     }
 }
 
-/// The unit an answer names (gate-response v2 §2.4).
+/// The unit an answer names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnswerUnit {
     DecisionId { digest: [u8; 32] },
     BusinessEvent { digest: [u8; 32], key_id: String },
 }
 
-/// The answer fields the binding rule reads. A compact answer carries no domain.
+/// The facts of an answer that a record's own rules, or a reader of the record, need.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnswerFacts {
     pub inputs_hash: [u8; 32],
     pub unit: AnswerUnit,
     pub policy_digest: [u8; 32],
     pub prepare_id: Option<String>,
-    /// `explore` is present (bit 4): `explore_arm.is_some()`.
+    /// `explore` is present: `explore_arm.is_some()`.
     pub explore: bool,
-    /// `explore.arm`, or `None` when `explore` is absent (the arm set is closed: 0 explore, 1 control).
+    /// `explore.arm`, or `None` when `explore` is absent.
     pub explore_arm: Option<ExploreArm>,
-    /// A revealed draw: action `automate`, authority `exploration` and `explore.arm` = `explore`.
+    /// A revealed draw: action `automate`, path `explore` and `explore.arm` = `explore`.
     pub revealed_draw: bool,
     /// The answer's authority is `exploration`, whether or not `explore` is present.
     pub by_exploration: bool,
-    /// The signed `instruction.kind` (the compact byte indexes `delegate`, `option`, `escalate`, `refuse`).
+    /// The signed `instruction.kind`.
     pub instruction: InstructionKind,
 }
 
-/// An exploration draw's arm (gate-response v2 §2.4).
+/// An exploration draw's arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExploreArm {
     Explore,
     Control,
 }
 
-/// `instruction.kind` (gate-response v2 §2.2). Any other compact byte is unreadable.
+/// `instruction.kind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstructionKind {
     Delegate,
@@ -101,231 +101,65 @@ pub enum InstructionKind {
     Refuse,
 }
 
-/// What a seal binds the answer to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SealFacts {
-    pub case_digest: [u8; 32],
-    pub unit: AnswerUnit,
-    pub policy_digest: [u8; 32],
-    pub domain: String,
-    pub prepare_id: Option<String>,
-    /// An exploration seal (`explore_refused` or `explore_prepared`).
-    pub exploration: bool,
-}
-
-/// Why an answer is unreadable or disagrees with the seal. [`Self::rule`] is the vectors' name.
+/// The bytes are not the compact form of an answer v4 (`answer_unreadable`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AnswerBindingError {
-    AnswerUnreadable,
-    CaseDigestMismatch,
-    UnitMismatch,
-    PolicyDigestMismatch,
-    PrepareIdMismatch,
-    ExploreMissing,
-}
+pub struct AnswerUnreadable;
 
-impl AnswerBindingError {
+impl AnswerUnreadable {
     pub fn rule(self) -> &'static str {
-        match self {
-            Self::AnswerUnreadable => "answer_unreadable",
-            Self::CaseDigestMismatch => "answer_case_digest_mismatch",
-            Self::UnitMismatch => "answer_unit_mismatch",
-            Self::PolicyDigestMismatch => "answer_policy_digest_mismatch",
-            Self::PrepareIdMismatch => "answer_prepare_id_mismatch",
-            Self::ExploreMissing => "answer_explore_missing",
-        }
+        "answer_unreadable"
     }
 }
 
-impl std::fmt::Display for AnswerBindingError {
+impl std::fmt::Display for AnswerUnreadable {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         f.write_str(self.rule())
     }
 }
 
-use AnswerBindingError::AnswerUnreadable as Bad;
-
-struct Walk<'a> {
-    b: &'a [u8],
-    i: usize,
-}
-
-impl<'a> Walk<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8], AnswerBindingError> {
-        if n > self.b.len() - self.i {
-            return Err(Bad);
-        }
-        let out = &self.b[self.i..self.i + n];
-        self.i += n;
-        Ok(out)
-    }
-    fn u8(&mut self) -> Result<u8, AnswerBindingError> {
-        Ok(self.take(1)?[0])
-    }
-    fn d32(&mut self) -> Result<[u8; 32], AnswerBindingError> {
-        Ok(self.take(32)?.try_into().expect("32 bytes"))
-    }
-    /// Unsigned LEB128, at most 8 bytes (v2 §5.2).
-    fn varint(&mut self) -> Result<u64, AnswerBindingError> {
-        let mut v = 0u64;
-        for k in 0..8 {
-            let b = self.u8()?;
-            v |= u64::from(b & 0x7F) << (7 * k);
-            if b & 0x80 == 0 {
-                return Ok(v);
-            }
-        }
-        Err(Bad)
-    }
-    fn text(&mut self) -> Result<&'a [u8], AnswerBindingError> {
-        let n = usize::try_from(self.varint()?).map_err(|_| Bad)?;
-        if n == 0 {
-            return Err(Bad);
-        }
-        self.take(n)
-    }
-    /// A `sym`: the table index, or `None` for an out-of-table string (`0xFF ‖ str`).
-    fn sym(&mut self) -> Result<Option<u8>, AnswerBindingError> {
-        let i = self.u8()?;
-        if i == 0xFF {
-            self.text()?;
-            return Ok(None);
-        }
-        Ok(Some(i))
-    }
-}
-
-fn uuid_text(b: &[u8]) -> String {
-    let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &h[0..8],
-        &h[8..12],
-        &h[12..16],
-        &h[16..20],
-        &h[20..32]
-    )
-}
-
-/// Walk a compact answer (gate-response v2 §5.2) in layout order up to `policy_digest`.
-pub fn compact_answer_facts(bytes: &[u8]) -> Result<AnswerFacts, AnswerBindingError> {
-    let mut w = Walk { b: bytes, i: 0 };
-    if w.take(2)? != COMPACT_PREFIX {
-        return Err(Bad);
-    }
-    let p = w.take(2)?;
-    let presence = u16::from_be_bytes([p[0], p[1]]);
-    let bit = |n: u16| presence & (1 << n) != 0;
-    w.take(16)?; // ask_id
-    let prepare_id = if bit(0) {
-        Some(uuid_text(w.take(16)?))
-    } else {
-        None
+/// The facts of a compact answer whose form is right. **It does not say that the answer is decision-api's or may
+/// be used:** that is [`crate::gate_answer_v4::read_compact_gate_answer_v4`]'s to say.
+pub fn compact_answer_facts(bytes: &[u8]) -> Result<AnswerFacts, AnswerUnreadable> {
+    let a = compact_form(bytes).map_err(|_| AnswerUnreadable)?;
+    let text = |at: &str| a.pointer(at).and_then(|v| v.as_str());
+    let hash = |at: &str| {
+        let h = text(at)?;
+        let raw = crate::proof::hex_decode(h.strip_prefix("sha256:").unwrap_or(h))?;
+        <[u8; 32]>::try_from(raw).ok()
     };
-    let inputs_hash = w.d32()?;
-    let unit = match w.u8()? {
-        0 => AnswerUnit::DecisionId { digest: w.d32()? },
-        1 => {
-            let digest = w.d32()?;
-            let key_id = std::str::from_utf8(w.text()?).map_err(|_| Bad)?.to_owned();
-            AnswerUnit::BusinessEvent { digest, key_id }
-        }
-        _ => return Err(Bad),
+    let explore_arm = match text("/explore/arm") {
+        Some("explore") => Some(ExploreArm::Explore),
+        Some(_) => Some(ExploreArm::Control),
+        None => None,
     };
-    let automate = w.u8()? == 0; // action: 0 automate
-    if bit(1) {
-        w.text()?; // outcome
-    }
-    if bit(2) {
-        w.sym()?; // route_reason
-    }
-    if bit(3) && w.u8()? == 2 {
-        w.sym()?; // path: interim rule
-    }
-    let instruction = match w.u8()? {
-        0 => InstructionKind::Delegate,
-        1 => InstructionKind::Option,
-        2 => InstructionKind::Escalate,
-        3 => InstructionKind::Refuse,
-        _ => return Err(Bad),
+    let read = || {
+        let digest = hash("/unit/digest")?;
+        Some(AnswerFacts {
+            inputs_hash: hash("/inputs_hash")?,
+            unit: match text("/unit/unit_key_id") {
+                Some(key_id) => AnswerUnit::BusinessEvent {
+                    digest,
+                    key_id: key_id.to_owned(),
+                },
+                None => AnswerUnit::DecisionId { digest },
+            },
+            policy_digest: hash("/policy_digest")?,
+            prepare_id: text("/prepare_id").map(str::to_owned),
+            explore: explore_arm.is_some(),
+            explore_arm,
+            revealed_draw: text("/action") == Some("automate")
+                && text("/path") == Some("explore")
+                && explore_arm == Some(ExploreArm::Explore),
+            by_exploration: text("/instruction/authority") == Some("exploration"),
+            instruction: match text("/instruction/kind")? {
+                "delegate" => InstructionKind::Delegate,
+                "option" => InstructionKind::Option,
+                "escalate" => InstructionKind::Escalate,
+                _ => InstructionKind::Refuse,
+            },
+        })
     };
-    if bit(11) {
-        w.text()?; // instruction.option
-    }
-    let by_exploration = w.sym()? == Some(1); // authority: AUTHORITIES[1] = exploration
-    w.sym()?; // status
-    let explore_arm = if bit(4) {
-        let arm = match w.u8()? {
-            0 => ExploreArm::Explore,
-            1 => ExploreArm::Control,
-            _ => return Err(Bad),
-        };
-        w.take(2)?; // propensity_bp
-        w.text()?; // experiment_id
-        Some(arm)
-    } else {
-        None
-    };
-    if bit(5) {
-        w.text()?; // score.option
-        w.take(8)?; // probability
-        if bit(6) {
-            w.take(8)?;
-        }
-        if bit(7) {
-            w.text()?;
-        }
-        w.take(64)?; // model_release, manifest_hash
-        if bit(12) {
-            w.text()?;
-        }
-        w.sym()?; // identity_binding
-    } else if bit(13) {
-        w.take(32)?;
-        w.sym()?;
-    }
-    if bit(8) {
-        w.take(32)?; // certificate_id
-    }
-    w.varint()?; // config.rev
-    w.take(32)?; // config.doc_sha256
-    let policy_digest = w.d32()?;
-    Ok(AnswerFacts {
-        inputs_hash,
-        unit,
-        policy_digest,
-        prepare_id,
-        explore: explore_arm.is_some(),
-        explore_arm,
-        revealed_draw: automate && by_exploration && explore_arm == Some(ExploreArm::Explore),
-        by_exploration,
-        instruction,
-    })
-}
-
-/// The binding rule over a compact answer: `case_digest` = `inputs_hash`, the unit equal, `policy_digest`
-/// equal, `prepare_id` equal, and an exploration seal only over an answer that carries `explore`.
-pub fn check_answer_binding(
-    compact: &[u8],
-    seal: &SealFacts,
-) -> Result<AnswerFacts, AnswerBindingError> {
-    let f = compact_answer_facts(compact)?;
-    if f.inputs_hash != seal.case_digest {
-        return Err(AnswerBindingError::CaseDigestMismatch);
-    }
-    if f.unit != seal.unit {
-        return Err(AnswerBindingError::UnitMismatch);
-    }
-    if f.policy_digest != seal.policy_digest {
-        return Err(AnswerBindingError::PolicyDigestMismatch);
-    }
-    if f.prepare_id != seal.prepare_id {
-        return Err(AnswerBindingError::PrepareIdMismatch);
-    }
-    if seal.exploration && !f.explore {
-        return Err(AnswerBindingError::ExploreMissing);
-    }
-    Ok(f)
+    read().ok_or(AnswerUnreadable)
 }
 
 /// Why a seal kind or `unit_ref` disagrees with the record and its answer (L1-rt-P2 P5a; person-decision.v1).
@@ -377,10 +211,11 @@ impl std::fmt::Display for SealKindError {
 /// only `explore_prepared` has an empty action (over a revealed draw, without a `unit_ref`);
 /// `person_decided` needs an `escalate` instruction, no `explore` and no `unit_ref`; `answer` refuses an
 /// `escalate` instruction; `explore_refused` needs `explore` and `gate_disagrees` needs it absent; a
-/// `unit_ref` is another record of the same tenant whose SHA-256 is a `decision_id` unit's digest.
+/// `unit_ref` is another record of the same tenant whose SHA-256 is a `decision_id` unit's digest. Without a
+/// `record_id` only the two rules that compare `unit_ref` with it are left out.
 pub fn check_seal_kind(
     kind: SealKind,
-    record_id: &DecisionIdV2,
+    record_id: Option<&DecisionIdV2>,
     unit_ref: Option<&DecisionIdV2>,
     sealed_action: &str,
     answer: &AnswerFacts,
@@ -424,11 +259,13 @@ pub fn check_seal_kind(
         _ => {}
     }
     if let Some(r) = unit_ref {
-        if r == record_id {
-            return Err(E::UnitRefSelf);
-        }
-        if r.tenant() != record_id.tenant() {
-            return Err(E::UnitRefTenant);
+        if let Some(record_id) = record_id {
+            if r == record_id {
+                return Err(E::UnitRefSelf);
+            }
+            if r.tenant() != record_id.tenant() {
+                return Err(E::UnitRefTenant);
+            }
         }
         if let AnswerUnit::DecisionId { digest } = &answer.unit {
             let d: [u8; 32] = Sha256::digest(r.to_string().as_bytes()).into();
@@ -441,8 +278,8 @@ pub fn check_seal_kind(
 }
 
 /// [`check_seal_kind`] over a sealed record that no person decided: `crate::person` owns that kind. A body
-/// without a kind, an answer that does not read, or a record whose decision id is unknown or not v2 leaves
-/// nothing to cross-check, as in the SDKs.
+/// without a kind or an answer that does not read leaves nothing to cross-check, as in the SDKs. A decision id that
+/// is unknown or not v2 leaves out only the rules that compare with it.
 pub fn check_record_seal_kind(
     gate: Option<&GateSealBody>,
     decision_id: Option<&str>,
@@ -452,21 +289,36 @@ pub fn check_record_seal_kind(
     let Some(kind) = gate.seal_kind().filter(|k| *k != SealKind::PersonDecided) else {
         return Ok(());
     };
-    let Some(record) = decision_id.and_then(|d| DecisionIdV2::parse(d).ok()) else {
-        return Ok(());
-    };
+    let record = decision_id.and_then(|d| DecisionIdV2::parse(d).ok());
     match facts_of(gate) {
-        Some(answer) => check_seal_kind(kind, &record, gate.unit_ref(), sealed_action, &answer),
+        Some(answer) => check_seal_kind(
+            kind,
+            record.as_ref(),
+            gate.unit_ref(),
+            sealed_action,
+            &answer,
+        ),
         None => Ok(()),
     }
 }
 
-/// The answer facts a Gate seal body carries: its block is tag `0x02` with a compact answer that walks.
-/// `None` for an unavailable seal, any other tag, or an unreadable answer.
+/// The facts of the answer in a Gate seal body; `None` for a body without an answer, or with one that can't be
+/// read ([`gate_answer_word`] tells the two apart).
 pub fn facts_of(gate: &GateSealBody) -> Option<AnswerFacts> {
     let (tag, payload) = gate.block()?;
     let compact = sealable_answer(tag, payload).ok()?;
     compact_answer_facts(compact).ok()
+}
+
+/// `read` or `not_read` for a Gate body with an answer, else `None`. After `not_read` nothing has compared the
+/// seal kind with the answer. `read` says that the answer's form is right, not that its signature was checked.
+pub fn gate_answer_word(gate: Option<&GateSealBody>) -> Option<&'static str> {
+    let gate = gate.filter(|g| g.block().is_some())?;
+    Some(if facts_of(gate).is_some() {
+        "read"
+    } else {
+        "not_read"
+    })
 }
 
 #[cfg(test)]
@@ -502,7 +354,7 @@ mod tests {
         let other = DecisionIdV2::parse(OTHER).unwrap();
         let foreign = DecisionIdV2::parse(FOREIGN).unwrap();
         let r = |k, u: Option<&DecisionIdV2>, a: &str, f: &AnswerFacts| {
-            check_seal_kind(k, &id, u, a, f)
+            check_seal_kind(k, Some(&id), u, a, f)
                 .err()
                 .map(SealKindError::rule)
         };

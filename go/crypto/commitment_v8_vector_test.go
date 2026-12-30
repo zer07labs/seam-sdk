@@ -700,7 +700,6 @@ var v8PublicRules = map[string]string{
 	"person_accepted_after_the_end":       "Malformed",
 	"person_reason_changed":               "BadSignature",
 	"person_signed_with_another_key":      "BadSignature",
-	"person_entry_on_a_delegate_answer":   "seal_unit_ref_mismatch",
 	// Two rules are broken, and this reader checks the other one first.
 	"order_gate_body_before_explanation": "explanation_digest_mismatch",
 	"person_order_route_before_items":    "unknown_item",
@@ -715,8 +714,6 @@ var v8Stricter = map[string]string{
 	"selection": "selection_malformed", "selection_defaults_left_out": "selection_malformed",
 	"selection_two_weights": "selection_malformed", "selection_context_without_hash": "selection_malformed",
 	"wire_selection_in_two_pieces": "selection_malformed",
-	// The unit reference does not hash to the unit of the answer.
-	"person_not_asked": "seal_unit_ref_mismatch",
 }
 
 // A state this reader does not know is not `complete`, so it is not an answer.

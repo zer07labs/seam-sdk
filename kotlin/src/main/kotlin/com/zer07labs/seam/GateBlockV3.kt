@@ -29,12 +29,12 @@ object GateBlockV3 {
     const val GATE_BODY_V3 = 0x03
 
     /** The seal kinds a v3 body may carry, by wire byte (= `seam.api.v1` `SealStatus` number). */
-    val SEAL_KINDS: Map<Int, String> = mapOf(
-        1 to "answer",
-        3 to "explore_refused",
-        4 to "explore_prepared",
-        5 to "gate_disagrees",
-        6 to "person_decided",
+    val SEAL_KINDS: Map<Int, String> = java.util.Map.of(
+        1, "answer",
+        3, "explore_refused",
+        4, "explore_prepared",
+        5, "gate_disagrees",
+        6, "person_decided",
     )
 
     /** `seam.api.v1` `SealStatus` → its word, `GATE_UNAVAILABLE` (2) included. */
@@ -146,7 +146,7 @@ object GateBlockV3 {
     }
 
     /**
-     * The answer facts a Gate seal body carries: its block is tag `0x02` with a compact answer that walks.
+     * The answer facts a Gate seal body carries: its block holds an answer v4 whose form is right.
      * `null` for an unavailable seal, a v4 body, any other tag, or an unreadable answer.
      */
     fun answerFactsOf(gate: GateSealBody): GateAnswerFacts? =
@@ -155,6 +155,13 @@ object GateBlockV3 {
         } catch (e: CommitmentRefusal) {
             null
         }
+
+    /** `read` or `not_read` for a Gate body with an answer, else `null`. */
+    internal fun answerWordOf(gate: GateSealBody?): String? = when {
+        gate == null || !gate.answered -> null
+        answerFactsOf(gate) == null -> "not_read"
+        else -> "read"
+    }
 
     private fun v2Id(text: String): SeamIds.DecisionId {
         val parsed = SeamIds.parseDecisionId(text)
@@ -177,12 +184,13 @@ object GateBlockV3 {
      * - a `unit_ref` names another record (`seal_unit_ref_self`) of the same tenant (`seal_unit_ref_tenant`)
      *   and, on a `decision_id` unit, SHA-256 of its text is the answer's unit digest (`seal_unit_ref_mismatch`).
      *
-     * [recordId] is the decision id the record is bound to (canonical v2 text). Throws [CommitmentRefusal];
+     * [recordId] is the decision id the record is bound to (canonical v2 text), or `null` when it is not known: then
+     * only the two rules that compare [unitRef] with it are left out. Throws [CommitmentRefusal];
      * a [recordId] or [unitRef] that is not a v2 decision id throws [SeamIds.InvalidDecisionIdException].
      */
     fun checkSealKind(
         kind: String,
-        recordId: String,
+        recordId: String?,
         unitRef: String?,
         sealedAction: String,
         answer: GateAnswerFacts,
@@ -211,10 +219,12 @@ object GateBlockV3 {
             kind == "gate_disagrees" && answer.exploreArm != null -> throw refused("seal_disagrees_with_explore")
         }
         if (unitRef != null) {
-            val rec = v2Id(recordId)
             val ref = v2Id(unitRef)
-            if (ref.toString() == rec.toString()) throw refused("seal_unit_ref_self")
-            if (ref.tenant != rec.tenant) throw refused("seal_unit_ref_tenant")
+            if (recordId != null) {
+                val rec = v2Id(recordId)
+                if (ref.toString() == rec.toString()) throw refused("seal_unit_ref_self")
+                if (ref.tenant != rec.tenant) throw refused("seal_unit_ref_tenant")
+            }
             if (answer.unitSource == "decision_id" &&
                 !MessageDigest.isEqual(
                     MessageDigest.getInstance("SHA-256").digest(ref.toString().toByteArray(Charsets.UTF_8)),

@@ -13,7 +13,7 @@ const FILE: Row = JSON.parse(
 );
 
 test("the case file is whole", () => {
-  assert.equal(FILE.cases.length, 178);
+  assert.equal(FILE.cases.length, 179);
 });
 
 // Every case is read as text and as a parsed value. `raw` is member text a parsed value cannot carry (a doubled

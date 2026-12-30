@@ -74,6 +74,19 @@ test("bundle identity and constants", () => {
   assert.equal(C.trusted_test_key, KEY_ID);
 });
 
+/** The bundle's decided answers still say version 2. The link is only read with an answer v4 now, so they are
+ * given its name; a bundle that already has it is left as it is. */
+const decided = (c: Json): Json =>
+  c.decided_answer.format === "decision-api-gate-response.v2"
+    ? { ...c.decided_answer, format: "decision-api-gate-response.v4" }
+    : c.decided_answer;
+
+test("a decided answer v2 never links", () => {
+  const c = CASES.link_decided;
+  const old = { ...decided(c), format: "decision-api-gate-response.v2" };
+  assert.equal(refusedClass(() => checkDecidedLink(checkDeferredAck(c.ack), old)), "binding");
+});
+
 test("every vector replays", () => {
   let replayed = 0;
   for (const [name, c] of Object.entries(CASES)) {
@@ -107,7 +120,7 @@ test("every vector replays", () => {
     } else {
       const ack = checkDeferredAck(c.ack);
       const want = expect.result === "ok" ? "ok" : expect.check;
-      assert.equal(refusedClass(() => checkDecidedLink(ack, c.decided_answer)), want, name);
+      assert.equal(refusedClass(() => checkDecidedLink(ack, decided(c))), want, name);
       if (c.decided_full) assert.deepEqual(JSON.parse(c.decided_full.answer_jcs), c.decided_answer, name);
     }
   }

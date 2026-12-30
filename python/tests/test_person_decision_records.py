@@ -45,7 +45,7 @@ def _verify(proof, **kw):
 
 
 def test_the_file_is_the_one_this_reader_knows():
-    assert len(CASES) == 15
+    assert len(CASES) == 17
     assert RECORDS["namespace"] == "default"
     assert RECORDS["other_decision_id"] != DECISION
 
@@ -56,6 +56,7 @@ def test_every_record_reads_as_the_runtime_reads_it(case):
     if want["verified"]:
         r = _verify(case["proof"])
         assert r.verified and r.route == want["route"]
+        assert r.gate_answer == want["gate_answer"]
         assert r.decision_id == DECISION and r.digest_version == "v7"
     else:
         with pytest.raises(CommitmentProofRefused) as e:

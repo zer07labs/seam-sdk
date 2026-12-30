@@ -21,10 +21,10 @@ import {
   GATE_DIGEST_DOMAIN_V2,
   GateBlockRefusedError,
   decodeGateBodyV2,
-  type GateAnswerFacts,
   type GateBodyV2,
   type GateV2OnOutage,
 } from "./gate_v2.js";
+import type { GateAnswerFacts } from "./gate_answer_v4.js";
 import { GATE_BODY_V4, decodeGateBodyV4, type GateBodyV4 } from "./gate_v4.js";
 import { InvalidDecisionIdError, formatDecisionId, parseDecisionId, type DecisionIdV2 } from "./ids.js";
 
@@ -257,11 +257,12 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
  * - a `unit_ref` names another record (`seal_unit_ref_self`) of the same tenant (`seal_unit_ref_tenant`)
  *   and, on a `decision_id` unit, SHA-256 of its text is the answer's unit digest (`seal_unit_ref_mismatch`).
  *
- * `recordId` is the decision id the record is bound to (canonical v2 text). Throws
+ * `recordId` is the decision id the record is bound to (canonical v2 text), or `null` when it is not known: then
+ * only the two rules that compare `unitRef` with it are left out. Throws
  * {@link GateBlockRefusedError} (or {@link InvalidDecisionIdError} when `recordId` / `unitRef` is not a v2 id). */
 export function checkSealKind(
   kind: SealKind,
-  recordId: string,
+  recordId: string | null,
   unitRef: string | null,
   sealedAction: string,
   answer: GateAnswerFacts,
@@ -289,10 +290,12 @@ export function checkSealKind(
     refuse("seal_disagrees_with_explore");
   }
   if (unitRef !== null) {
-    const rec = v2Id(recordId);
     const ref = v2Id(unitRef);
-    if (formatDecisionId(ref) === formatDecisionId(rec)) refuse("seal_unit_ref_self");
-    if (ref.tenant !== rec.tenant) refuse("seal_unit_ref_tenant");
+    if (recordId !== null) {
+      const rec = v2Id(recordId);
+      if (formatDecisionId(ref) === formatDecisionId(rec)) refuse("seal_unit_ref_self");
+      if (ref.tenant !== rec.tenant) refuse("seal_unit_ref_tenant");
+    }
     if (
       answer.unit_source === "decision_id" &&
       !bytesEqual(sha256(new TextEncoder().encode(formatDecisionId(ref))), answer.unit_digest)

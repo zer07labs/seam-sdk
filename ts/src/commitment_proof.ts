@@ -20,6 +20,7 @@ import {
   type SelectionBlock,
   type VoterVerificationInput,
 } from "./crypto.js";
+import { gateAnswerWord } from "./gate_facts.js";
 import type { SealKind } from "./gate_v3.js";
 import type { GateBodyV4 } from "./gate_v4.js";
 import { checkPublicItems, checkPublicRequester, isCompleteContent, readPublicObjects, type ContentState, type DecidedAmount } from "./items.js";
@@ -62,6 +63,9 @@ export interface CommitmentProofReport {
   answer: boolean;
   /** The Gate seal kind of a v7 or v8 record, or `null` when it has no answered Gate body. */
   sealKind: SealKind | null;
+  /** `"read"` when the sealed answer was read, `"not_read"` when this SDK cannot read it (an older or unknown
+   * answer: the seal kind was not checked against it), or `null` for a record without an answer. */
+  gateAnswer: "read" | "not_read" | null;
   /** How many explanation entries carry a voter record. Every one was re-checked. */
   votersVerified: number;
   /** The person who decided, and what they decided. `null` without a person's decision. */
@@ -342,6 +346,7 @@ export function checkProof(
     ...shown,
     answer: isCompleteContent(shown.contentState),
     sealKind: gate === null ? null : gate.seal_kind,
+    gateAnswer: gateAnswerWord(gate),
     votersVerified: entries.filter((e) => !absent(e.voter_verification)).length,
     participant: person?.participant ?? null,
     personAction: person?.value ?? null,

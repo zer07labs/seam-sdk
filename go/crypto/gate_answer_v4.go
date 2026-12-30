@@ -37,8 +37,10 @@ import (
 // GateAnswerV4Format is the answer's `format`, and the first bytes of the signed message.
 const GateAnswerV4Format = "decision-api-gate-response.v4"
 
-// GateCompactPrefixV4 is the first two bytes of the compact form.
-var GateCompactPrefixV4 = []byte{0xD2, 0x04}
+// GateCompactPrefixV4 is the first two bytes of the compact form. It is a copy: the readers use their own.
+var GateCompactPrefixV4 = bytes.Clone(gateCompactPrefixV4)
+
+var gateCompactPrefixV4 = []byte{0xD2, 0x04}
 
 const (
 	answerMaxInt      = 1<<53 - 1
@@ -136,9 +138,7 @@ var (
 	// The compact form's lists. Their order is part of the format, and they never grow.
 	answerSources      = []string{"decision_id", "business_event_id"}
 	answerActions      = []string{"automate", "advise", "route", "refused"}
-	answerKinds        = []string{"delegate", "option", "escalate", "refuse"}
 	answerPaths        = []string{"certified", "explore", "interim_rule:", "model_limits"}
-	answerArms         = []string{"explore", "control"}
 	answerNoScore      = []string{"scorer_failed", "rule", "draws_stopped", "refused", "not_asked"}
 	answerRouteReasons = []string{
 		"rule", "uncertified", "below_threshold", "cannot_tell", "option_not_automated", "drift_hold",
@@ -253,11 +253,11 @@ var (
 		{"outcome", orNull(isLabel)},
 		{"route_reason", orNull(isReason)},
 		{"path", orNull(isPath)},
-		{"instruction.kind", wordOf(answerKinds...)},
+		{"instruction.kind", wordOf(instructionKinds...)},
 		{"instruction.option", orNull(isLabel)},
 		{"instruction.authority", isReason},
 		{"status", isReason},
-		{"explore.arm", wordOf(answerArms...)},
+		{"explore.arm", wordOf(exploreArms...)},
 		{"explore.propensity_bp", intFrom(1, 9999)},
 		{"explore.experiment_id", isID},
 		{"score.option", isLabel},
@@ -824,7 +824,9 @@ func when(there bool, read func() any) any {
 	return read()
 }
 
-func decodeCompactAnswer(c *answerCursor, ctx GateAnswerContext) (GateAnswerFull, []byte, []byte) {
+func decodeCompactAnswer(compact []byte, ctx GateAnswerContext) (GateAnswerFull, []byte, []byte) {
+	need(bytes.HasPrefix(compact, gateCompactPrefixV4), "compact_tag")
+	c := &answerCursor{b: compact, i: len(gateCompactPrefixV4)}
 	bits := c.u16()
 	has := func(n int) bool { return bits>>n&1 == 1 }
 	scored := has(5)
@@ -858,13 +860,13 @@ func decodeCompactAnswer(c *answerCursor, ctx GateAnswerContext) (GateAnswerFull
 		}
 		return path
 	})
-	ins := map[string]any{"kind": c.pick(answerKinds)}
+	ins := map[string]any{"kind": c.pick(instructionKinds)}
 	ins["option"] = when(has(11), text)
 	ins["authority"] = c.sym(answerAuthorities)
 	a["instruction"] = ins
 	a["status"] = c.sym(answerStatuses)
 	a["explore"] = when(has(4), func() any {
-		x := map[string]any{"arm": c.pick(answerArms)}
+		x := map[string]any{"arm": c.pick(exploreArms)}
 		x["propensity_bp"] = answerInt(c.u16())
 		x["experiment_id"] = c.text()
 		return x
@@ -939,7 +941,110 @@ func decodeCompactAnswer(c *answerCursor, ctx GateAnswerContext) (GateAnswerFull
 // says; keys are the ones the caller trusts for this tenant and env. Every refusal is a *Refusal.
 func ReadCompactGateAnswerV4(compact []byte, ctx GateAnswerContext, keys []GateAnswerKey) (out GateAnswerV4, err error) {
 	defer recoverAnswer(&out, &err)
-	need(bytes.HasPrefix(compact, GateCompactPrefixV4), "compact_tag")
-	full, root, sig := decodeCompactAnswer(&answerCursor{b: compact, i: len(GateCompactPrefixV4)}, ctx)
+	full, root, sig := decodeCompactAnswer(compact, ctx)
 	return verifyAnswer(full, root, sig, keys), nil
+}
+
+// ── the answer in a sealed record ───────────────────────────────────────────
+
+const (
+	// GateBlockTagDecisionAPIV4 is tag 0x04: the payload is the compact form of an answer v4.
+	GateBlockTagDecisionAPIV4 = 0x04
+	// GateBlockTagTest is tag 0xFF: test and fixture blocks only.
+	GateBlockTagTest = 0xFF
+)
+
+// InstructionKinds are the `instruction.kind` words. It is a copy: the readers use their own, whose order is part of
+// the compact form.
+var InstructionKinds = append([]string(nil), instructionKinds...)
+
+var instructionKinds = []string{"delegate", "option", "escalate", "refuse"}
+
+// ExploreArms are the `explore.arm` words, a copy too.
+var ExploreArms = append([]string(nil), exploreArms...)
+
+var exploreArms = []string{"explore", "control"}
+
+// GateAnswerFacts are what a record's own rules, or a reader of the record, need of its answer. UnitKeyID is
+// set only for a business_event_id unit. ExploreArm is "" when the answer carries no explore. RevealedDraw is a
+// draw that was acted on: action automate, path explore and arm explore.
+type GateAnswerFacts struct {
+	InputsHash   [32]byte
+	UnitSource   string // "decision_id" | "business_event_id"
+	UnitDigest   [32]byte
+	UnitKeyID    *string
+	PolicyDigest [32]byte
+	PrepareID    *string // lowercase hyphenated UUID text
+	Explore      bool
+	Instruction  string // an InstructionKinds word
+	ExploreArm   string // an ExploreArms word, or ""
+	RevealedDraw bool
+	// ByExploration: the answer's authority is `exploration`, with or without an explore part.
+	ByExploration bool
+}
+
+// SealableAnswer is the compact answer of an answered Gate body, by its block tag: tag 0x04 with a payload that
+// starts 0xD2 0x04. It refuses gate_block_not_answered, gate_block_tag04_prefix (tag 4, another start),
+// gate_block_tag_retired (2 and 3: older answers, which nobody reads any more), gate_block_tag_test (0xFF) and
+// gate_block_tag_unassigned.
+func SealableAnswer(g GateBodyV2) ([]byte, error) {
+	if g.Status != "answered" || g.Payload == nil {
+		return nil, refuse("gate_block_not_answered")
+	}
+	switch g.Tag {
+	case GateBlockTagDecisionAPIV4:
+		if !bytes.HasPrefix(g.Payload, gateCompactPrefixV4) {
+			return nil, refuse("gate_block_tag04_prefix")
+		}
+		return g.Payload, nil
+	case 2, 3:
+		return nil, refuse("gate_block_tag_retired")
+	case GateBlockTagTest:
+		return nil, refuse("gate_block_tag_test")
+	default:
+		return nil, refuse("gate_block_tag_unassigned")
+	}
+}
+
+// CompactAnswerFacts are the facts of a compact answer whose form is right (compact_tag, compact_form); any
+// other is answer_unreadable. It does not say that the answer is decision-api's or may be used: its signature
+// and its other rules are ReadCompactGateAnswerV4's, and the verdict on a record does not hang on them.
+func CompactAnswerFacts(payload []byte) (GateAnswerFacts, error) {
+	m, err := compactAnswerObject(payload)
+	if err != nil {
+		return GateAnswerFacts{}, refuse("answer_unreadable")
+	}
+	a := answerView{m}
+	unit, ins, arm := a.sub("unit"), a.sub("instruction"), a.sub("explore").str("arm")
+	hash := func(text string) (out [32]byte) {
+		_, _ = hex.Decode(out[:], []byte(strings.TrimPrefix(text, "sha256:")))
+		return out
+	}
+	text := func(x any) *string {
+		if s, ok := x.(string); ok {
+			return &s
+		}
+		return nil
+	}
+	return GateAnswerFacts{
+		InputsHash:    hash(a.str("inputs_hash")),
+		UnitSource:    unit.str("source"),
+		UnitDigest:    hash(unit.str("digest")),
+		UnitKeyID:     text(unit.m["unit_key_id"]),
+		PolicyDigest:  hash(a.str("policy_digest")),
+		PrepareID:     text(m["prepare_id"]),
+		Explore:       arm != "",
+		Instruction:   ins.str("kind"),
+		ExploreArm:    arm,
+		RevealedDraw:  a.str("action") == "automate" && a.str("path") == "explore" && arm == "explore",
+		ByExploration: ins.str("authority") == "exploration",
+	}, nil
+}
+
+// compactAnswerObject is the answer of a compact form, read for its form alone.
+func compactAnswerObject(compact []byte) (m map[string]any, err error) {
+	defer recoverAnswer(&GateAnswerV4{}, &err)
+	full, _, _ := decodeCompactAnswer(compact, GateAnswerContext{})
+	err = json.Unmarshal([]byte(full.AnswerJCS), &m)
+	return m, err
 }

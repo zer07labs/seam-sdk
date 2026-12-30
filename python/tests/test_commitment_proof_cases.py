@@ -20,7 +20,7 @@ RECORDS = {
 
 
 def test_the_case_file_is_whole():
-    assert len(FILE["cases"]) == 178
+    assert len(FILE["cases"]) == 179
 
 
 # Every case is read as text and as a parsed value. ``raw`` is member text a parsed value cannot carry (a doubled

@@ -473,8 +473,8 @@ func CheckPersonRoute(gate *GateSealBody, action string, entries []ExplanationEn
 // CheckPersonDecisionRecord reads one sealed record as a v7 reader does, past its TCT: the Gate seal body
 // (v2/v3 bytes; nil for an ungated record) strictly decoded, the voter records re-checked (a person's
 // decision under its own framing; issuer is the pinned issuer AID, and with a bound decision the other
-// records are scoped to its session), the seal-kind cross-check of a non-kind-6 seal when the decision is
-// bound and the answer block reads, then CheckPersonRoute. It returns the route (PersonRouteDecided or "")
+// records are scoped to its session), the seal-kind cross-check of a non-kind-6 seal when the answer block
+// reads (without a bound decision, less the two rules that need its id), then CheckPersonRoute. It returns the route (PersonRouteDecided or "")
 // or the first failure: a *Refusal naming a gate or reader rule, or a *VoterCheckFailure naming the
 // runtime's voter failure (e.g. BadSignature).
 //
@@ -509,10 +509,10 @@ func CheckPersonDecisionRecord(gateBody []byte, action string, entries []Explana
 	if f := CommitmentVotersFailure(entries, issuer, decision, VoterCheckOptions{PersonReader: true, LeavePersonDecisionToRoute: true}); f != "" {
 		return "", &VoterCheckFailure{Failure: f}
 	}
-	if gate != nil && bound != nil {
+	if gate != nil {
 		if kind := gate.SealKind(); kind != "" && !gate.personSealed() {
 			if f, ok := gate.AnswerFacts(); ok {
-				if err := CheckSealKind(kind, *bound, gate.UnitRef(), action, f); err != nil {
+				if err := checkSealKind(kind, bound, gate.UnitRef(), action, f); err != nil {
 					return "", err
 				}
 			}

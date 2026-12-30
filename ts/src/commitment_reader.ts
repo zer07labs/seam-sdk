@@ -608,7 +608,7 @@ export function checkContent(
   if (voters !== null) refuse(voters);
   const gate =
     ROWS[version].gateV2AndEnv && present(c.gate_v2) ? decodeGateSealBody(digestBytes(c.gate_v2, "gate_v2")) : null;
-  if (gate !== null && bound !== null && gate.seal_kind !== null && !isPersonSealKind(gate.seal_kind)) {
+  if (gate !== null && gate.seal_kind !== null && !isPersonSealKind(gate.seal_kind)) {
     const facts = factsOf(gate);
     if (facts !== null) checkSealKind(gate.seal_kind, bound, gate.unit_ref, c.action, facts);
   }

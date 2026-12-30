@@ -17,6 +17,7 @@ package crypto
 
 import (
 	"crypto/sha256"
+	"maps"
 	"unicode/utf8"
 
 	"github.com/zer07labs/seam-sdk/go/ids"
@@ -34,8 +35,11 @@ const (
 	SealKindPersonDecided   = "person_decided"
 )
 
-// SealKinds are the seal kinds a v3 body may carry, by wire byte (= seam.api.v1 SealStatus number).
-var SealKinds = map[byte]string{
+// SealKinds are the seal kinds a v3 body may carry, by wire byte (= seam.api.v1 SealStatus number). It is a copy: the
+// reader uses its own.
+var SealKinds = maps.Clone(sealKinds)
+
+var sealKinds = map[byte]string{
 	1: SealKindAnswer,
 	3: SealKindExploreRefused,
 	4: SealKindExplorePrepared,
@@ -113,7 +117,7 @@ func DecodeGateBodyV3(body []byte) (GateBodyV3, error) {
 	if err != nil {
 		return GateBodyV3{}, err
 	}
-	kind, ok := SealKinds[kb]
+	kind, ok := sealKinds[kb]
 	if !ok {
 		return GateBodyV3{}, refuse("gate_v3_seal_kind_invalid")
 	}
@@ -220,8 +224,8 @@ func (g GateSealBody) SealableAnswer() ([]byte, error) {
 	return nil, refuse("gate_block_not_answered")
 }
 
-// AnswerFacts are the compact answer's facts, when the block is tag 0x02 with a compact answer that
-// walks. ok is false for an unavailable seal, any other tag, or an unreadable answer.
+// AnswerFacts are the compact answer's facts, when the block holds an answer v4 whose form is right. ok is false
+// for an unavailable seal, any other tag, or an unreadable answer.
 func (g GateSealBody) AnswerFacts() (f GateAnswerFacts, ok bool) {
 	answer, err := g.SealableAnswer()
 	if err != nil {
@@ -229,6 +233,17 @@ func (g GateSealBody) AnswerFacts() (f GateAnswerFacts, ok bool) {
 	}
 	f, err = CompactAnswerFacts(answer)
 	return f, err == nil
+}
+
+// AnswerWord is "read" or "not_read" for a body with an answer, else "".
+func (g GateSealBody) AnswerWord() string {
+	if !g.Answered() {
+		return ""
+	}
+	if _, ok := g.AnswerFacts(); !ok {
+		return "not_read"
+	}
+	return "read"
 }
 
 // DecodeGateSealBody decodes a record's Gate seal body by its first byte: 0x02 a v2 body, 0x03 a v3 body,
@@ -291,6 +306,12 @@ func GateSealDigest(body []byte) ([32]byte, error) {
 // recordID is the decision id the record is bound to. A unitRef that is not a canonical v2 decision id is
 // gate_v3_unit_ref_invalid (DecodeGateBodyV3 never yields one). Returns a *Refusal.
 func CheckSealKind(kind string, recordID ids.DecisionID, unitRef *string, sealedAction string, answer GateAnswerFacts) error {
+	return checkSealKind(kind, &recordID, unitRef, sealedAction, answer)
+}
+
+// checkSealKind is CheckSealKind for a record whose decision id may be unknown (nil): then only the two rules that
+// compare unitRef with it are left out.
+func checkSealKind(kind string, recordID *ids.DecisionID, unitRef *string, sealedAction string, answer GateAnswerFacts) error {
 	empty := sealedAction == ""
 	switch {
 	case kind == SealKindPersonDecidedInOutage: // sealed in an outage: there is no answer to check against
@@ -332,12 +353,14 @@ func CheckSealKind(kind string, recordID ids.DecisionID, unitRef *string, sealed
 		if err != nil {
 			return err
 		}
-		if ref == recordID.String() {
-			return refuse("seal_unit_ref_self")
-		}
-		parsed, _ := ids.ParseDecisionID(ref)
-		if parsed.Tenant != recordID.Tenant {
-			return refuse("seal_unit_ref_tenant")
+		if recordID != nil {
+			if ref == recordID.String() {
+				return refuse("seal_unit_ref_self")
+			}
+			parsed, _ := ids.ParseDecisionID(ref)
+			if parsed.Tenant != recordID.Tenant {
+				return refuse("seal_unit_ref_tenant")
+			}
 		}
 		if answer.UnitSource == "decision_id" && sha256.Sum256([]byte(ref)) != answer.UnitDigest {
 			return refuse("seal_unit_ref_mismatch")

@@ -1210,7 +1210,7 @@ object SeamCrypto {
         val gate = if (readsGateV2(version)) c.gateV2?.let(GateBlockV3::decodeGateSealBody) else null
         // A person's kinds are cross-checked inside the reader rule; the other kinds here, when the block reads.
         val kind = gate?.sealKind
-        if (bound != null && gate != null && kind != null && !gate.personSealed) {
+        if (gate != null && kind != null && !gate.personSealed) {
             GateBlockV3.answerFactsOf(gate)?.let { GateBlockV3.checkSealKind(kind, bound, gate.unitRef, c.action, it) }
         }
         val route = PersonDecision.checkPersonRoute(gate, c, bound, namespace)

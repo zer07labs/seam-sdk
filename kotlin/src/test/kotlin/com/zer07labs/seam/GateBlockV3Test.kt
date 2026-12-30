@@ -3,7 +3,6 @@ package com.zer07labs.seam
 import java.security.MessageDigest
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -18,8 +17,6 @@ import org.junit.jupiter.api.Test
 @Suppress("UNCHECKED_CAST")
 class GateBlockV3Test {
     private val v3 get() = loadVector("v7/gate_block_v3_vector.json")
-    private val tag02 get() = vectorRows(loadVector("v7/gate_block_tag02_vectors.json"), "blocks")
-        .associateBy { it["case"] as String }
 
     private fun hex(s: Any?): ByteArray = unhex(s)!!
     private fun num(o: Any?): Long = (o as Number).toLong()
@@ -98,66 +95,43 @@ class GateBlockV3Test {
 
     @Test
     fun theDispatcherReadsEveryV2Body() {
-        for ((name, block) in tag02) {
-            val raw = hex(block["gate_body"])
-            val sealed = GateBlockV3.decodeGateSealBody(raw)
+        for (row in vectorRows(loadVector("v7/gate_block_v2_vector.json"), "cases")) {
+            val name = row["name"] as String
+            val sealed = GateBlockV3.decodeGateSealBody(hex(row["gate_body"]))
             assertEquals(2, sealed.version, name)
             assertNotNull(sealed.v2, name)
             assertNull(sealed.unitRef, name)
             assertEquals(if (sealed.answered) "answer" else null, sealed.sealKind, name)
-            assertEquals(block["gate_digest_v2"], hexOf(sealed.digest), name)
+            assertEquals(row["gate_digest_v2"], hexOf(sealed.digest), name)
         }
     }
 
-    // ── the facts checkSealKind reads, over the tag-0x02 blocks ──────────────────────────────────────────
-
-    private fun facts(name: String): GateAnswerFacts =
-        GateBlockV2.compactAnswerFacts(
-            GateBlockV2.sealableAnswer(GateBlockV2.decodeGateBodyV2(hex(tag02.getValue(name)["gate_body"]))),
-        )
-
     @Test
-    fun theInstructionAndDrawFacts() {
-        assertEquals("delegate", facts("advise_own_rule").instruction)
-        assertEquals("option", facts("certified_automate").instruction)
-        assertEquals("escalate", facts("held_route").instruction)
-        assertEquals("escalate", facts("route_rule").instruction)
-        assertEquals("refuse", facts("refused_paused").instruction)
-        val draw = facts("exploration_automate")
-        assertEquals("explore", draw.exploreArm)
-        assertTrue(draw.revealedDraw)
-        val control = facts("control_arm")
-        assertEquals("control", control.exploreArm)
-        assertFalse(control.revealedDraw)
-        assertNull(facts("certified_automate").exploreArm)
-        val revealed = tag02.keys.filter {
-            val b = GateBlockV2.decodeGateBodyV2(hex(tag02.getValue(it)["gate_body"]))
-            try {
-                GateBlockV2.compactAnswerFacts(GateBlockV2.sealableAnswer(b)).revealedDraw
-            } catch (e: CommitmentRefusal) {
-                false
-            }
-        }
-        assertEquals(listOf("exploration_automate"), revealed)
-    }
-
-    @Test
-    fun answerFactsOfReadsATag02BlockOnly() {
-        val held = hex(tag02.getValue(escalate)["gate_body"])
-        assertEquals(facts(escalate), GateBlockV3.answerFactsOf(GateBlockV3.decodeGateSealBody(held)))
-        // Every v3 vector case carries a 0xFF fixture block: no answer to read.
+    fun aFixtureBlockHasNoAnswerToRead() {
         for (case in vectorRows(v3, "cases")) {
             assertNull(GateBlockV3.answerFactsOf(GateBlockV3.decodeGateSealBody(hex(case["gate_body"]))))
         }
     }
+
+    private fun facts(name: String): GateAnswerFacts = answerV4Facts(name)
 
     // ── checkSealKind, rule by rule ──────────────────────────────────────────────────────────────────────
 
     private val rec = "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
     private val other = "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ac"
     private val foreign = "dec:other:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ac"
-    private val escalate = "held_route"
-    private val delegate = "certified_automate"
+    private val escalate = "certificate_asks_a_person"
+    private val delegate = "model_inside_limits"
+
+    @Test
+    fun theTablesOfTheReaderCannotBeChanged() {
+        @Suppress("UNCHECKED_CAST")
+        val kinds = GateBlockV3.SEAL_KINDS as MutableMap<Int, String>
+        assertThrows(UnsupportedOperationException::class.java) { kinds[6] = "gate_disagrees" }
+        @Suppress("UNCHECKED_CAST")
+        val words = GateBlockV2.INSTRUCTION_KINDS as MutableList<String>
+        assertThrows(UnsupportedOperationException::class.java) { words[2] = "option" }
+    }
 
     @Test
     fun checkSealKindRefuses() {
@@ -167,9 +141,9 @@ class GateBlockV3Test {
             listOf("person_decided", other, "refund", escalate, "gate_v3_person_decided_unit_ref"),
             listOf("answer", null, "refund", escalate, "seal_answer_on_escalate"),
             listOf("answer", null, "", delegate, "seal_empty_action"),
-            listOf("explore_prepared", null, "refund", "exploration_automate", "seal_prepared_with_action"),
+            listOf("explore_prepared", null, "refund", "model_inside_limits_explores", "seal_prepared_with_action"),
             listOf("explore_prepared", null, "", delegate, "seal_prepared_not_drawn"),
-            listOf("explore_prepared", other, "", "exploration_automate", "seal_prepared_with_unit_ref"),
+            listOf("explore_prepared", other, "", "model_inside_limits_explores", "seal_prepared_with_unit_ref"),
             listOf("explore_refused", null, "refund", delegate, "seal_refused_without_explore"),
             listOf("explore_refused", null, "", "control_arm", "seal_empty_action"),
             listOf("gate_disagrees", null, "refund", "control_arm", "seal_disagrees_with_explore"),
@@ -205,8 +179,8 @@ class GateBlockV3Test {
     @Test
     fun checkSealKindAccepts() {
         GateBlockV3.checkSealKind("person_decided", rec, null, "refund", facts(escalate))
-        GateBlockV3.checkSealKind("answer", rec, other, "refund", facts("seal_path_business_event_ok"))
-        GateBlockV3.checkSealKind("explore_prepared", rec, null, "", facts("exploration_automate"))
+        GateBlockV3.checkSealKind("answer", rec, other, "refund", facts("business_event"))
+        GateBlockV3.checkSealKind("explore_prepared", rec, null, "", facts("model_inside_limits_explores"))
         GateBlockV3.checkSealKind("explore_refused", rec, null, "refund", facts("control_arm"))
         GateBlockV3.checkSealKind("gate_disagrees", rec, null, "refund", facts(delegate))
     }

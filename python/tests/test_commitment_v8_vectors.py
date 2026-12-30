@@ -374,8 +374,6 @@ REFUSED_HERE = {
     "selection_two_weights": "selection_malformed",
     "selection_context_without_hash": "selection_malformed",
     "wire_selection_in_two_pieces": "selection_malformed",
-    # the answer's unit digest is not the hash of the shown unit_ref (gate-block.v3 rule 5)
-    "person_not_asked": "seal_unit_ref_mismatch",
 }
 #: Page name -> this SDK's name for the same rule, on the whole form.
 FORM_NAMES = {
@@ -397,7 +395,6 @@ CASE_NAMES = {
     "selection_rules_digest_31_bytes": "proof_malformed",
     "selection_rules_digest_empty": "proof_malformed",
     "selection_empty_message": "proof_malformed",
-    "person_entry_on_a_delegate_answer": "seal_unit_ref_mismatch",
     "person_entry_without_a_voter_record": "Missing",
     "person_not_signed_by_the_person": "UnsupportedMethod",
     "person_accepted_after_the_end": "Malformed",

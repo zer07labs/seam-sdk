@@ -111,7 +111,7 @@ class CommitmentProofCasesTest {
                                 ask(file, c, "now_s").getAsLong())));
               }));
     }
-    assertTrue(tests.size() == 178, "the shared cases are missing");
+    assertTrue(tests.size() == 179, "the shared cases are missing");
     return tests;
   }
 

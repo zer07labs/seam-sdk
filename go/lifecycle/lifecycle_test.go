@@ -173,7 +173,7 @@ func TestAnswerVectors(t *testing.T) {
 
 func TestFieldVectors(t *testing.T) {
 	v := load(t)
-	answer, err := NewCompactAnswer([]byte{0xD2, 0x02})
+	answer, err := NewCompactAnswer([]byte{0xD2, 0x04})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestCopiesAreKept(t *testing.T) {
 	if string(gc.CaseJSON()) != `{"a":1}` {
 		t.Fatalf("the case changed under the caller: %s", gc.CaseJSON())
 	}
-	raw := []byte{0xD2, 0x02, 0x01}
+	raw := []byte{0xD2, 0x04, 0x01}
 	a, err := NewCompactAnswer(raw)
 	if err != nil {
 		t.Fatal(err)

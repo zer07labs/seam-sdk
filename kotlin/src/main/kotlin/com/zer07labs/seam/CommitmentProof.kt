@@ -119,6 +119,7 @@ object CommitmentProof {
             decidedAmount = c.items?.raw?.let { SealedItems.decode(it).decidedAmount },
             outage = content.gate?.v4,
             contexts = c.selection?.context?.map { it.ctxRef },
+            gateAnswer = GateBlockV3.answerWordOf(content.gate),
         )
     }
 
@@ -339,6 +340,9 @@ object CommitmentProof {
  * outage of the model: its own statement, which nothing here proves. [contexts] are the names of the documents sent
  * with the decision ([RightsStamp.compare]), `null` for a decision without a selection, whose contexts only the seal
  * event covers.
+ *
+ * [gateAnswer] is `read` when the sealed answer was read, `not_read` when this SDK cannot read it (an older or
+ * unknown answer: the seal kind was not checked against it), and `null` for a record without an answer.
  */
 data class CommitmentProofReport(
     val verified: Boolean,
@@ -354,6 +358,7 @@ data class CommitmentProofReport(
     val decidedAmount: SealedItems.DecidedAmount?,
     val outage: GateBodyV4?,
     val contexts: List<String>?,
+    val gateAnswer: String?,
 ) {
     /** The record verifies and nothing of its content is left unshown. */
     val answer: Boolean get() = verified && contentState == ContentState.COMPLETE

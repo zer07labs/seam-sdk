@@ -66,6 +66,10 @@ public final class CommitmentProof {
    * the server states of an outage of the model (seal kind 7): its own statement, which nothing here proves.
    * {@code contexts} are the names of the documents sent with the decision ({@link RightsStamp#compare}),
    * {@code null} for a decision without a selection, whose contexts only the seal event covers.
+   *
+   * <p>{@code gateAnswer} is {@code "read"} when the sealed answer was read, {@code "not_read"} when this SDK
+   * cannot read it (an older or unknown answer: the seal kind was not checked against it), and {@code null}
+   * for a record without an answer.
    */
   public record CommitmentProofReport(
       boolean verified,
@@ -81,7 +85,8 @@ public final class CommitmentProof {
       boolean answer,
       SealedItems.DecidedAmount decidedAmount,
       GateBodyV4 outage,
-      List<String> contexts) {}
+      List<String> contexts,
+      String gateAnswer) {}
 
   /** What {@link #checkContent} read: the Gate body ({@code null} under v5/v6) and the route. */
   record Content(GateSealBody gate, String route) {}
@@ -126,7 +131,7 @@ public final class CommitmentProof {
       gate = GateBlockV3.decodeGateSealBody(c.gateV2());
       String kind = gate.sealKind();
       // Kinds 6 and 7 are checked inside the reader rule; the others here, when the block reads.
-      if (bound != null && kind != null && !gate.personSealed()) {
+      if (kind != null && !gate.personSealed()) {
         GateAnswerFacts facts = PersonDecision.factsOf(gate);
         if (facts != null) {
           GateBlockV3.checkSealKind(kind, bound, gate.unitRef(), c.action(), facts);
@@ -327,7 +332,8 @@ public final class CommitmentProof {
         content.gate() == null ? null : content.gate().v4(),
         selection == null
             ? null
-            : selection.context().stream().map(SelectionContext::ctxRef).toList());
+            : selection.context().stream().map(SelectionContext::ctxRef).toList(),
+        PersonDecision.answerWord(content.gate()));
   }
 
   /** A proof never carries a held part, so a record with one is not shown whole. */

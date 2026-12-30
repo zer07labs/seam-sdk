@@ -40,7 +40,7 @@ var (
 	domainGrammar  = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 	caseKeyGrammar = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
 	caseNumberMax  = big.NewInt(CaseNumberMax)
-	compactMagic   = []byte{0xD2, 0x02}
+	compactMagic   = []byte{0xD2, 0x04}
 )
 
 // InvalidGateRequestError is a decision-lifecycle argument the SDK refuses before any RPC. Reason says which
@@ -482,7 +482,7 @@ func checkUUID7(id, what string) error {
 }
 
 // GateAnswer is decision-api's signed answer as its exact bytes (seam.api.v1.GateAnswer): exactly one of the
-// full JSON form or the compact form (starting 0xD2 0x02). Presented on a commit when the runtime may no
+// full JSON form or the compact form (starting 0xD2 0x04). Presented on a commit when the runtime may no
 // longer hold the prepared answer; the runtime verifies it and never trusts it. The zero value is not an
 // answer.
 type GateAnswer struct {
@@ -498,13 +498,13 @@ func NewFullAnswer(fullJSON []byte) (GateAnswer, error) {
 	return GateAnswer{fullJSON: clone(fullJSON)}, nil
 }
 
-// NewCompactAnswer keeps a copy of the compact form, which must start 0xD2 0x02.
+// NewCompactAnswer keeps a copy of the compact form, which must start 0xD2 0x04.
 func NewCompactAnswer(compact []byte) (GateAnswer, error) {
 	if len(compact) == 0 {
 		return GateAnswer{}, refuse("an answer form must be non-empty")
 	}
 	if !bytes.HasPrefix(compact, compactMagic) {
-		return GateAnswer{}, refuse("a compact answer must start 0xD2 0x02")
+		return GateAnswer{}, refuse("a compact answer must start 0xD2 0x04")
 	}
 	return GateAnswer{compact: clone(compact)}, nil
 }

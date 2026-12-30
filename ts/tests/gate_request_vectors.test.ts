@@ -75,7 +75,7 @@ test("answer vectors", () => {
 });
 
 test("field-pairing vectors", () => {
-  const answer = new GateAnswer({ compact: new Uint8Array([0xd2, 0x02]) });
+  const answer = new GateAnswer({ compact: new Uint8Array([0xd2, 0x04]) });
   for (const f of V.fields) {
     const opts = {
       ...(f.prepare_id !== undefined ? { prepareId: f.prepare_id } : {}),

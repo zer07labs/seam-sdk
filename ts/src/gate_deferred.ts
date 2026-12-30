@@ -15,7 +15,7 @@
 // Ed25519 under the per-(tenant, env) `gate_response` key, verified strictly. The prefix and the length (v2's
 // message is 71 bytes) keep a v2 answer's signature from ever verifying as an acknowledgement.
 //
-// `checkDecidedLink` reads the decided v2 answer's JSON form (the parse of a full form's `answer_jcs`), because
+// `checkDecidedLink` reads the decided v4 answer's JSON form (the parse of a full form's `answer_jcs`), because
 // the link reads fields the compact walk (`compactAnswerFacts`) does not carry: tenant, env, flow, domain,
 // attempt, `answered_at_ms`, `control_gen` and the draw itself.
 //
@@ -63,7 +63,7 @@ export const GATE_DEFERRED_ACK_KEYS: readonly string[] = [
   "control_gen",
 ];
 
-const V2_FORMAT = "decision-api-gate-response.v2";
+const ANSWER_FORMAT = "decision-api-gate-response.v4";
 const ENVELOPE_KEYS = ["ack_jcs", "signature"];
 const SIGNATURE_KEYS = ["leaf_sha256", "signed_at_ms", "key_id", "sig"];
 const UNIT_KEYS = ["source", "digest", "unit_key_id"];
@@ -556,15 +556,14 @@ function sameJson(x: unknown, y: unknown): boolean {
   }
 }
 
-/** Spec §5: whether a decided v2 answer belongs to `ack`. `answer` is the v2 answer's JSON object (the parse of
- * a full form's `answer_jcs`), already verified as v2 by the caller. It links when its `format` is v2's (not
- * v3) and `prepare_id` is null; its tenant, env, flow, domain, attempt, ask, `inputs_hash` and `unit` are the
+/** Spec §5: whether a decided v4 answer belongs to `ack`. `answer` is the answer's JSON object (the parse of
+ * a full form's `answer_jcs`), already verified by the caller. It links when its `format` is v4's and `prepare_id` is null; its tenant, env, flow, domain, attempt, ask, `inputs_hash` and `unit` are the
  * acknowledgement's; its `explore` is the acknowledgement's or null; `answered_at_ms` is in
  * `[ack.answered_at_ms, ack.decide_by_ms)`; and `control_gen` is at least the acknowledgement's. Throws
  * {@link GateDeferredRefusedError} (class `binding`). */
 export function checkDecidedLink(ack: DeferredAck, answer: unknown): void {
   if (!isObj(answer)) throw bad("the decided answer is not a JSON object");
-  need(answer.format === V2_FORMAT, `the decided answer is not ${V2_FORMAT}`);
+  need(answer.format === ANSWER_FORMAT, `the decided answer is not ${ANSWER_FORMAT}`);
   need(answer.prepare_id === null, "the decided answer carries a prepare_id");
   for (const [k, v] of [
     ["tenant", ack.tenant],

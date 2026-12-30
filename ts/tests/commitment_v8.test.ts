@@ -297,9 +297,6 @@ const PUBLIC_NAMES = {
   ...named("explanation_digest_mismatch", [
     "order_gate_body_before_explanation",
   ]),
-  ...named("seal_unit_ref_mismatch", [
-    "person_entry_on_a_delegate_answer",
-  ]),
   // The voter check runs before the person rules and has its own names.
   ...named("Missing", [
     "person_entry_without_a_voter_record",
@@ -317,7 +314,7 @@ const PUBLIC_NAMES = {
 };
 
 /** Cases the page accepts and this SDK refuses, by rules it already applies to every version: the page leaves
- * voter records on votes, the winner of a selection and the unit of a Gate answer to their own pages. */
+ * voter records on votes, the winner of a selection to their own pages. */
 const STRICTER: Record<string, string> = {
   // A vote is shown without the voter record.
   ...named("Missing", ["explanation", "selection_with_everything", "person_decided_with_everything"]),
@@ -329,8 +326,6 @@ const STRICTER: Record<string, string> = {
     "selection_context_without_hash",
     "wire_selection_in_two_pieces",
   ]),
-  // The unit digest in the answer is not the hash of the unit the seal names.
-  ...named("seal_unit_ref_mismatch", ["person_not_asked"]),
 };
 
 test("public_form: the cases JSON cannot carry are exactly the wire-only ones", () => {

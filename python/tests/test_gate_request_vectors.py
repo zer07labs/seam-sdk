@@ -78,7 +78,7 @@ def test_answer(a: dict) -> None:
     assert _outcome(lambda: GateAnswer(**{a["form"]: raw})) is a["ok"]
 
 
-ANSWER = GateAnswer(compact=b"\xd2\x02")
+ANSWER = GateAnswer(compact=b"\xd2\x04")
 
 
 @pytest.mark.parametrize("f", V["fields"], ids=lambda f: f["why"])

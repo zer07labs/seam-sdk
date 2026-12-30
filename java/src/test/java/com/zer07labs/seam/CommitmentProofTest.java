@@ -121,6 +121,7 @@ class CommitmentProofTest {
         CommitmentProofReport r = verify(proof, DECISION);
         assertTrue(r.verified(), name);
         assertEquals(PersonDecisionRecordsTest.str(expect, "route"), r.route(), name);
+        assertEquals(PersonDecisionRecordsTest.str(expect, "gate_answer"), r.gateAnswer(), name);
         assertEquals(DECISION, r.decisionId(), name);
         assertEquals(CommitmentVersion.V7, r.digestVersion(), name);
       } else {
@@ -132,7 +133,7 @@ class CommitmentProofTest {
       }
       n++;
     }
-    assertEquals(15, n);
+    assertEquals(17, n);
   }
 
   @Test
@@ -429,7 +430,7 @@ class CommitmentProofTest {
       }
       if (proofOk) verified++;
     }
-    assertEquals(1, verified);
+    assertEquals(2, verified);
   }
 
   @Test

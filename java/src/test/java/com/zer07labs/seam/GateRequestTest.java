@@ -122,7 +122,7 @@ class GateRequestTest {
 
   @Test
   void fieldVectors() throws Exception {
-    GateAnswer answer = GateAnswer.ofCompact(new byte[] {(byte) 0xD2, 0x02});
+    GateAnswer answer = GateAnswer.ofCompact(new byte[] {(byte) 0xD2, 0x04});
     for (JsonElement el : vectors().getAsJsonArray("fields")) {
       JsonObject v = el.getAsJsonObject();
       GateAnswer a = v.has("answer") && v.get("answer").getAsBoolean() ? answer : null;
@@ -158,12 +158,12 @@ class GateRequestTest {
     in[1] = 'X';
     gc.caseJson()[2] = 'Y';
     assertEquals("{\"a\":1}", new String(gc.caseJson(), StandardCharsets.UTF_8));
-    byte[] raw = {(byte) 0xD2, 0x02, 0x01};
+    byte[] raw = {(byte) 0xD2, 0x04, 0x01};
     GateAnswer a = GateAnswer.ofCompact(raw);
     raw[2] = (byte) 0xFF;
     assertEquals(0x01, a.compact()[2]);
     assertNull(a.fullJson());
-    assertEquals(a, GateAnswer.ofCompact(new byte[] {(byte) 0xD2, 0x02, 0x01}));
+    assertEquals(a, GateAnswer.ofCompact(new byte[] {(byte) 0xD2, 0x04, 0x01}));
   }
 
   @Test

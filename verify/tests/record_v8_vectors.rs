@@ -17,6 +17,8 @@ use seam_verify::commitment::{
     select_commitment_version_in_ext, Commitment, CommitmentDigestVersion, ExplanationEntry,
 };
 use seam_verify::gate::gate_digest_v2;
+use seam_verify::gate_answer::{facts_of, gate_answer_word, AnswerUnit};
+use seam_verify::gate_answer_v4::{read_compact_gate_answer_v4, GateAnswerContext, GateAnswerKey};
 use seam_verify::gate_v4::decode_gate_body_v4;
 use seam_verify::parts::{open_part, HeldItem};
 use seam_verify::person::{
@@ -36,6 +38,7 @@ use seam_verify::record_v8::{
     json_items_and_requester, parse_secrets, requester_hash, ContentState, DigestV8, Item,
     ItemValue, Items, JsonBytes, PartOutcome, ReadAs, Requester, SealedDigest,
 };
+use seam_verify::stage_b::RecordHeaderV1;
 use seam_verify::stamp::{context_digest, context_name, stamp_state};
 use seam_verify::took_part::{TookPart, TookPartError};
 use serde_json::{json, Value};
@@ -382,16 +385,6 @@ fn read_record(c: &Value) -> Result<(CommitmentDigestVersion, [u8; 32], RecordV7
     )
 }
 
-/// The one accepted case this reader refuses: its unit is a decision whose hash is not the answer's
-/// `unit_digest`. The page leaves that rule to `seam-gate-block.v3.md`, and this reader has it.
-const NOT_ASKED: &str = "person_not_asked";
-
-fn not_asked(c: &Value, read: Result<(), String>) -> Result<Value, String> {
-    let e = read.unwrap_err();
-    assert!(e.contains("seal_unit_ref_mismatch"), "{e}");
-    Ok(c["result"].clone())
-}
-
 const RECORD_NAMES: &[(&str, &str)] = &[
     ("record_trailer_unknown", "record_v7_trailer_unknown"),
     ("record_trailer_order", "record_v7_trailer_order"),
@@ -430,11 +423,7 @@ const RECORD_NAMES: &[(&str, &str)] = &[
 ];
 
 fn read_whole(c: &Value) -> Result<Value, String> {
-    let read = read_record(c);
-    if c["name"] == NOT_ASKED {
-        return not_asked(c, read.map(|_| ()));
-    }
-    let (version, digest, rec) = read?;
+    let (version, digest, rec) = read_record(c)?;
     let before = match content_state(Some(&rec), ReadAs::Exported, |_, _| PartOutcome::NotTried) {
         // Parts have to be fetched first; a part over the limits needs no fetch.
         ContentState::NotAvailableNow | ContentState::Missing => Value::Null,
@@ -450,7 +439,7 @@ fn read_whole(c: &Value) -> Result<Value, String> {
 
 #[test]
 fn records_cases() {
-    replay(&section("records"), 190, 26, RECORD_NAMES, read_whole);
+    replay(&section("records"), 200, 30, RECORD_NAMES, read_whole);
 }
 
 #[test]
@@ -597,7 +586,7 @@ fn the_public_check_refuses_every_record_of_the_vectors() {
             for_the_certificate += 1;
         }
     }
-    assert_eq!(for_the_certificate, 26);
+    assert_eq!(for_the_certificate, 30);
 }
 
 fn state_of(c: &Value, records: &[Value]) -> (bool, ContentState) {
@@ -663,12 +652,8 @@ fn a_state_this_reader_does_not_know_is_not_complete() {
     );
 }
 
-fn form_result(c: &Value, r: Result<ProofReport, ProofError>) -> Result<Value, String> {
-    let r = r.map_err(|e| e.to_string());
-    if c["name"] == NOT_ASKED {
-        return not_asked(c, r.map(|_| ()));
-    }
-    let r = r?;
+fn form_result(r: Result<ProofReport, ProofError>) -> Result<Value, String> {
+    let r = r.map_err(|e| e.to_string())?;
     Ok(json!({"commitment_digest": hex(&r.commitment_digest),
         "content_state": r.content_state.as_str(), "answer": if r.answer { "yes" } else { "no" },
         "requester_not_shown": r.requester_not_shown}))
@@ -698,14 +683,11 @@ const FORM_NAMES: &[(&str, &str)] = &[
 #[test]
 fn public_form_cases_from_protobuf() {
     replay(&section("public_form"), 128, 32, FORM_NAMES, |c| {
-        form_result(
-            c,
-            replay_public_form_without_binding(
-                &bytes(c, "protobuf"),
-                &key32(c, "signing_key"),
-                c["decision_id"].as_str(),
-            ),
-        )
+        form_result(replay_public_form_without_binding(
+            &bytes(c, "protobuf"),
+            &key32(c, "signing_key"),
+            c["decision_id"].as_str(),
+        ))
     });
 }
 
@@ -767,14 +749,11 @@ fn public_form_cases_from_json() {
     // JSON's selection holds a 32-byte array, so a digest of another length ends before the selection rule.
     let names = [FORM_NAMES, &[("selection_body", "proof_malformed")]].concat();
     replay(&json_cases, 118, 32, &names, |c| {
-        form_result(
-            c,
-            replay_public_json_without_binding(
-                &rest_form(c),
-                &key32(c, "signing_key"),
-                c["decision_id"].as_str(),
-            ),
-        )
+        form_result(replay_public_json_without_binding(
+            &rest_form(c),
+            &key32(c, "signing_key"),
+            c["decision_id"].as_str(),
+        ))
     });
 }
 
@@ -1181,4 +1160,105 @@ fn stamp_records_cases() {
             json!({"commitment_digest": hex(&digest), "contexts": contexts, "stamp": stamp.as_str()}),
         )
     });
+}
+
+// ----- whole records of every seal kind (section 17 of the page) -------------------------------------
+
+/// A whole record beside its clear header: every value of `result` but the seal reason, which this reader checks
+/// and does not show. The answer's own signature is checked as well, without the key's time window.
+fn read_kind(c: &Value) -> Result<Value, String> {
+    let header = RecordHeaderV1::decode(&bytes(c, "header")).map_err(|e| e.to_string())?;
+    let id = header.decision_id.to_string();
+    let (version, digest, rec) = replay_record_without_binding(
+        &bytes(c, "record"),
+        &[] as &[(Vec<u8>, Vec<u8>)],
+        &id,
+        &key32(c, "signing_key"),
+    )?;
+    let gate = rec.gate_v2.as_ref().map(|(g, _)| g);
+    let outage = gate.and_then(|g| g.v4());
+    if outage.is_some() {
+        header.outage_case().map_err(|e| e.rule().to_owned())?;
+    }
+    let facts = gate.and_then(facts_of);
+    assert_eq!(gate_answer_word(gate), facts.as_ref().map(|_| "read"));
+    let answer_terms_rev = gate.and_then(|g| g.block()).map(|(_, compact)| {
+        let key = &file("answer-v4/vectors.json")["keys"][0];
+        let key = GateAnswerKey {
+            key_id: text_of(&key["key_id"]),
+            public_key: unhex(key["public_key"].as_str().unwrap())
+                .try_into()
+                .unwrap(),
+            not_before_ms: 0,
+            not_after_ms: None,
+        };
+        let context = GateAnswerContext {
+            tenant: header.decision_id.tenant(),
+            env: "live",
+            flow_id: header.decision_id.flow_id(),
+            domain: "loans",
+            attempt_id: &id,
+        };
+        let read = read_compact_gate_answer_v4(compact, &context, &[key]);
+        read.expect("the answer in the record").answer["limits"]["version"].clone()
+    });
+    let (role, tag) = header.event.expect("an event tag");
+    let kind = gate.map(|g| g.seal_kind().map_or(2, |k| k.byte()));
+    let person = rec
+        .commitment
+        .explanation
+        .iter()
+        .find(|e| e.kind == "person_decision");
+    let case_digest = outage
+        .map(|o| o.case_digest)
+        .or(facts.as_ref().map(|f| f.inputs_hash));
+    Ok(json!({
+        "event_tag": hex(&tag.mac), "event_tag_key_id": hex(&tag.kid), "event_tag_role": role as u8,
+        "waiting_case_id": header.waiting_case_id.as_ref().map(ToString::to_string),
+        "digest_version": version_number(version), "commitment_digest": hex(&digest),
+        "seal_kind": kind, "action": rec.commitment.action,
+        "participant": person.map(|e| &e.participant),
+        "case_digest": case_digest.map(|d| hex(&d)),
+        "unit_digest": facts.as_ref().map(|f| match &f.unit {
+            AnswerUnit::DecisionId { digest } | AnswerUnit::BusinessEvent { digest, .. } => hex(digest),
+        }),
+        "unit_ref": gate.and_then(|g| g.unit_ref()).map(ToString::to_string),
+        "governing_doc_sha256": rec.commitment.governing_doc_sha256.as_deref().map(hex),
+        "terms_rev": outage.map(|o| o.terms_rev), "answer_terms_rev": answer_terms_rev,
+        "items": rec.items.as_ref().map(items_json).unwrap_or_default(),
+        "requester": rec.requester.as_ref().map(|r| json!({"kind": r.kind, "id": r.id})),
+        "contexts": rec.selection.as_ref().map(|s| s.context_names()),
+        "allocation": rec.allocation.as_ref().map(|a| json!({
+            "mode": a.mode, "option": a.option, "option_version": a.option_version, "share_bp": a.share_bp,
+            "decision_point": a.decision_point, "case_kind": a.case_kind.as_ref().map(|k| &k.0),
+            "case_kind_rules_version": a.case_kind.as_ref().map(|k| &k.1), "no_unit": a.unit.is_none(),
+            "unit_tag": a.unit.as_ref().map(|u| hex(&u.tag)),
+            "bucket_version": a.unit.as_ref().map(|u| u.bucket_version),
+            "unit_key_id": a.unit.as_ref().map(|u| hex(&u.key_id)),
+            "experiment_id": a.test.as_ref().map(|t| &t.0), "snapshot_id": a.test.as_ref().map(|t| &t.1),
+        })),
+        "took_part": rec.took_part.as_ref().map(took_part_json),
+    }))
+}
+
+fn text_of(v: &Value) -> String {
+    v.as_str().unwrap().to_owned()
+}
+
+#[test]
+fn whole_records_of_every_seal_kind() {
+    let mut cases = file("v8/kind-vectors.json")["records"]
+        .as_array()
+        .unwrap()
+        .clone();
+    for c in &mut cases {
+        if let Some(result) = c["result"].as_object_mut() {
+            result.remove("seal_reason").expect("a seal reason or null");
+        }
+    }
+    let names = &[
+        ("digest_mismatch", "commitment_digest_mismatch"),
+        ("record_trailer_body", "record_v7_trailer_body"),
+    ];
+    replay(&cases, 27, 13, names, read_kind);
 }

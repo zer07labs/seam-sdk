@@ -21,7 +21,8 @@
 //! In the runtime's order: a signature that does not hold is reported before the route it would stand for.
 //!
 //! Nothing inside a Gate block is verified beyond what those rules read (decision-api's signature and anchor
-//! are not checked): the JSON `gate_v2` word is `bound_not_inspected`, as the runtime's.
+//! are not checked): the JSON `gate_v2` word is `bound_not_inspected`, as the runtime's. `gate_answer` says whether
+//! those rules could read the answer at all.
 
 use crate::allocation::AllocationV2;
 use crate::commitment::{
@@ -99,6 +100,9 @@ pub struct ProofReport {
     pub env: Option<String>,
     /// The sealed Gate body (v2, v3 or v4), bound by the TCT; its answer is read only by the route rule.
     pub gate_v2: Option<GateSealBody>,
+    /// `read` or `not_read` for a record with an answer ([`crate::gate_answer::gate_answer_word`]). After
+    /// `not_read` the seal kind was not checked against the answer.
+    pub gate_answer: Option<&'static str>,
     /// The decision the record is bound to (a TCT `jti` named it, or the export's header), if any.
     pub decision_id: Option<String>,
     /// The seal millisecond the binding recovered.
@@ -347,6 +351,7 @@ fn verify_export(
         explanation_digest: explanation,
         env: Some(v.decision_id.placement().env().as_str().to_owned()),
         gate_v2: gate.cloned(),
+        gate_answer: crate::gate_answer::gate_answer_word(gate),
         decision_id: Some(decision_id),
         sealed_at_ms: Some(v.sealed_at_ms),
         route,
@@ -1012,6 +1017,7 @@ fn verify_public_form(
         explanation_digest: recomputed,
         env: env.clone(),
         gate_v2: gate.cloned(),
+        gate_answer: crate::gate_answer::gate_answer_word(gate),
         decision_id: bound.map(str::to_owned),
         sealed_at_ms,
         route,

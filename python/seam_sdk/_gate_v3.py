@@ -22,16 +22,17 @@ import hashlib
 import struct
 from dataclasses import dataclass
 from typing import Optional, Union
+from types import MappingProxyType
 
 from ._gate_v2 import (
     GATE_BLOCK_MAX_LEN,
     GATE_BODY_V2,
     GATE_DIGEST_DOMAIN_V2,
-    GateAnswerFacts,
     GateBlockRefused,
     GateBodyV2,
     decode_gate_body_v2,
 )
+from ._gate_answer_v4 import GateAnswerFacts
 from ._gate_v4 import GATE_BODY_V4, GateBodyV4, decode_gate_body_v4
 from . import crypto as _crypto
 from .ids import DecisionIdV2, InvalidDecisionIdError, parse_decision_id
@@ -51,13 +52,15 @@ __all__ = [
 #: The version byte leading a Gate body v3 (inside the hashed body).
 GATE_BODY_V3 = 0x03
 #: The seal kinds a v3 body may carry, by wire byte (= ``seam.api.v1`` ``SealStatus`` number).
-SEAL_KINDS = {
-    1: "answer",
-    3: "explore_refused",
-    4: "explore_prepared",
-    5: "gate_disagrees",
-    6: "person_decided",
-}
+SEAL_KINDS = MappingProxyType(
+    {
+        1: "answer",
+        3: "explore_refused",
+        4: "explore_prepared",
+        5: "gate_disagrees",
+        6: "person_decided",
+    }
+)
 #: ``seam.api.v1`` ``SealStatus`` → its word, ``GATE_UNAVAILABLE`` (2) included (``DecisionSealed.gate``).
 SEAL_STATUS_WORDS = {**SEAL_KINDS, 2: "gate_unavailable"}
 
@@ -233,7 +236,7 @@ def _v2_id(text: str) -> DecisionIdV2:
 
 def check_seal_kind(
     kind: str,
-    record_id: str,
+    record_id: Optional[str],
     unit_ref: Optional[str],
     sealed_action: str,
     answer: GateAnswerFacts,
@@ -253,7 +256,8 @@ def check_seal_kind(
       (``seal_unit_ref_tenant``) and, on a ``decision_id`` unit, SHA-256 of its text is the answer's unit
       digest (``seal_unit_ref_mismatch``).
 
-    ``record_id`` is the decision id the record is bound to (canonical v2 text). Raises
+    ``record_id`` is the decision id the record is bound to (canonical v2 text), or ``None`` when it is not known:
+    then only the two rules that compare ``unit_ref`` with it are left out. Raises
     :class:`~seam_sdk.GateBlockRefused`."""
     if (
         kind == PERSON_DECIDED_IN_OUTAGE
@@ -285,11 +289,13 @@ def check_seal_kind(
     elif kind == "gate_disagrees" and answer.explore_arm is not None:
         raise GateBlockRefused("seal_disagrees_with_explore")
     if unit_ref is not None:
-        rec, ref = _v2_id(record_id), _v2_id(unit_ref)
-        if str(ref) == str(rec):
-            raise GateBlockRefused("seal_unit_ref_self")
-        if ref.tenant != rec.tenant:
-            raise GateBlockRefused("seal_unit_ref_tenant")
+        ref = _v2_id(unit_ref)
+        if record_id is not None:
+            rec = _v2_id(record_id)
+            if str(ref) == str(rec):
+                raise GateBlockRefused("seal_unit_ref_self")
+            if ref.tenant != rec.tenant:
+                raise GateBlockRefused("seal_unit_ref_tenant")
         if (
             answer.unit_source == "decision_id"
             and hashlib.sha256(str(ref).encode()).digest() != answer.unit_digest
