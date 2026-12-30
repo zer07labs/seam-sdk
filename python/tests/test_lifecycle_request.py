@@ -43,7 +43,7 @@ DID = f"dec:{TENANT}:refunds:l:0193a5b2-7c4e-7d10-8f00-000000000001"
 DID2 = f"dec:{TENANT}:refunds:l:0193a5b2-7c4e-7d10-8f00-000000000002"
 PREP = "0193a5b2-7c4e-7d10-8f00-0000000000aa"
 ASK = "0193a5b2-7c4e-7d10-8f00-0000000000bb"
-COMPACT = b"\xd2\x02" + b"\x00" * 8
+COMPACT = b"\xd2\x04" + b"\x00" * 8
 LIFECYCLE_RUN = ("gate_case", "unit", "prepare_id", "prepared_answer", "decision_id")
 
 
@@ -589,7 +589,7 @@ def test_a_business_event_id_is_bytes_counted_and_used_as_given():
         lambda: GateAnswer(),
         lambda: GateAnswer(full_json=b"{}", compact=COMPACT),
         lambda: GateAnswer(full_json=b""),
-        lambda: GateAnswer(compact=b"\xd2\x01rest"),
+        lambda: GateAnswer(compact=b"\xd2\x02rest"),
         lambda: GateAnswer.from_pb(pb.GateAnswer()),
     ],
     ids=["none", "both", "empty", "bad_magic", "pb_no_form"],

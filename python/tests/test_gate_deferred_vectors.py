@@ -87,6 +87,23 @@ def test_constants() -> None:
     assert C["trusted_test_key"] == KEY_ID
 
 
+def _decided(case: dict) -> dict:
+    """The bundle's decided answers still say version 2. The link is only read with an answer v4 now, so they
+    are given its name; a bundle that already has it is left as it is."""
+    a = case["decided_answer"]
+    if a["format"] == "decision-api-gate-response.v2":
+        return {**a, "format": "decision-api-gate-response.v4"}
+    return a
+
+
+def test_a_decided_answer_v2_never_links() -> None:
+    case = CASES["link_decided"]
+    old = {**_decided(case), "format": "decision-api-gate-response.v2"}
+    with pytest.raises(GateDeferredRefused) as e:
+        check_decided_link(check_deferred_ack(case["ack"]), old)
+    assert e.value.rule == "binding"
+
+
 def _replay(name: str, case: dict) -> None:
     kind, expect = _kind(name, case), case.get("expect")
     if kind == "constants":
@@ -117,10 +134,10 @@ def _replay(name: str, case: dict) -> None:
         return
     ack = check_deferred_ack(case["ack"])
     if expect["result"] == "ok":
-        check_decided_link(ack, case["decided_answer"])
+        check_decided_link(ack, _decided(case))
     else:
         with pytest.raises(GateDeferredRefused) as e:
-            check_decided_link(ack, case["decided_answer"])
+            check_decided_link(ack, _decided(case))
         assert e.value.rule == expect["check"], str(e.value)
     if "decided_full" in case:
         # The full form's signed line is the answer the link reads.

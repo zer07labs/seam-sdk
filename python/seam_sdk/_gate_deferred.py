@@ -13,13 +13,13 @@ An independent reading::
     message     = "decision-api-gate-deferred.v1" ‖ 0x0A ‖ leaf_sha256 (32 B) ‖ be64(signed_at_ms)   (70 B)
     envelope    = {"ack_jcs": "...", "signature": {"leaf_sha256", "signed_at_ms", "key_id", "sig"}}
 
-Ed25519 under the per-(tenant, env) ``gate_response`` key, verified strictly. The prefix and the length (v2's
-message is 71 bytes) keep a v2 answer's signature from ever verifying as an acknowledgement.
+Ed25519 under the per-(tenant, env) ``gate_response`` key, verified strictly. The prefix and the length (an
+answer's message is 71 bytes) keep an answer's signature from ever verifying as an acknowledgement.
 
 - :func:`check_deferred_request` is spec §1's own checks on a request body.
 - :func:`check_deferred_ack` is spec §2 (keys and value rules) on a parsed acknowledgement.
 - :func:`verify_deferred_ack` is spec §4 steps 1-2: the envelope, the signature, then the acknowledgement.
-- :func:`check_decided_link` is spec §5: whether a decided v2 answer (verified as v2 by the caller) belongs to an
+- :func:`check_decided_link` is spec §5: whether a decided v4 answer (verified by the caller) belongs to an
   acknowledgement. It reads the answer's JSON form (the parse of a full form's ``answer_jcs``), because the link
   reads fields the compact walk (:class:`~seam_sdk.GateAnswerFacts`) does not carry: tenant, env, flow, domain,
   attempt, ``answered_at_ms``, ``control_gen`` and the draw itself.
@@ -103,7 +103,7 @@ GATE_DEFERRED_ACK_KEYS = (
     "control_gen",
 )
 
-_V2_FORMAT = "decision-api-gate-response.v2"
+_ANSWER_FORMAT = "decision-api-gate-response.v4"
 _ENVELOPE_KEYS = ("ack_jcs", "signature")
 _SIGNATURE_KEYS = ("leaf_sha256", "signed_at_ms", "key_id", "sig")
 _UNIT_KEYS = ("source", "digest", "unit_key_id")
@@ -652,9 +652,9 @@ _MISSING = object()
 
 
 def check_decided_link(ack: DeferredAck, answer: Mapping[str, Any]) -> None:
-    """Spec §5: whether a decided v2 answer belongs to ``ack``. ``answer`` is the v2 answer's JSON object (the
-    parse of a full form's ``answer_jcs``), already verified as v2 by the caller. It links when its ``format`` is
-    v2's (not v3) and ``prepare_id`` is null; its tenant, env, flow, domain, attempt, ask, ``inputs_hash`` and
+    """Spec §5: whether a decided v4 answer belongs to ``ack``. ``answer`` is the answer's JSON object (the
+    parse of a full form's ``answer_jcs``), already verified by the caller
+    (:func:`~seam_sdk.read_gate_answer_v4`). It links when its ``format`` is v4's and ``prepare_id`` is null; its tenant, env, flow, domain, attempt, ask, ``inputs_hash`` and
     ``unit`` are the acknowledgement's; its ``explore`` is the acknowledgement's or null; ``answered_at_ms`` is in
     ``[ack.answered_at_ms, ack.decide_by_ms)``; and ``control_gen`` is at least the acknowledgement's. Raises
     :class:`GateDeferredRefused` (class ``binding``)."""
@@ -664,7 +664,9 @@ def check_decided_link(ack: DeferredAck, answer: Mapping[str, Any]) -> None:
     def get(k: str) -> Any:
         return answer.get(k, _MISSING)
 
-    _need(get("format") == _V2_FORMAT, f"the decided answer is not {_V2_FORMAT}")
+    _need(
+        get("format") == _ANSWER_FORMAT, f"the decided answer is not {_ANSWER_FORMAT}"
+    )
     _need(get("prepare_id") is None, "the decided answer carries a prepare_id")
     for k in (
         "tenant",

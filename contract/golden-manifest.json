@@ -83,7 +83,7 @@
     },
     {
       "name": "sealed_entry_v8_vectors",
-      "sha256": "b1c9595a2208176b77c7e67cf2a2d7e719e3f52c2565180eae7cb90361e1b292",
+      "sha256": "16a82fc7df4f6eb37797ef5ce597c35fefdcd0bbb676097372be0e302c56127a",
       "copies": {
         "seam-sdk": [
           "conformance/v8/vectors.json"
@@ -172,8 +172,17 @@
       }
     },
     {
+      "name": "sealed_entry_v8_kind_vectors",
+      "sha256": "fe87d3d3de2ce1218943f6828acb97875f803e208fbb10ade9fa0abd48f98f33",
+      "copies": {
+        "seam-sdk": [
+          "conformance/v8/kind-vectors.json"
+        ]
+      }
+    },
+    {
       "name": "gate_v4_vectors",
-      "sha256": "066bc58bb0e80df0f8abb8bc246eef305ac18dad25c7fdea3fb616bb56038de4",
+      "sha256": "14355be2768ca335e4c37abe06546bcfd48f437e62f7a4b42a029bfe18a72363",
       "copies": {
         "seam-sdk": [
           "conformance/gate-v4/vectors.json"

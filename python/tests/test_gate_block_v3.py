@@ -26,7 +26,6 @@ from seam_sdk import (
     decode_gate_body_v3,
     decode_gate_seal_body,
     gate_seal_digest,
-    sealable_answer,
 )
 
 V7 = Path(__file__).resolve().parents[2] / "conformance" / "v7"
@@ -34,6 +33,13 @@ V3 = json.loads((V7 / "gate_block_v3_vector.json").read_text())
 TAG02 = {
     b["case"]: b
     for b in json.loads((V7 / "gate_block_tag02_vectors.json").read_text())["blocks"]
+}
+
+ANSWERS = {
+    r["name"]: r["compact"]
+    for r in json.loads((V7.parent / "answer-v4" / "vectors.json").read_text())[
+        "answers"
+    ]
 }
 
 REC = "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab"
@@ -112,28 +118,28 @@ def test_the_dispatcher_reads_every_v2_body(name):
     assert sealed.digest.hex() == TAG02[name]["gate_digest_v2"]
 
 
-# ── the facts check_seal_kind reads, over the tag-0x02 blocks ────────────────────────────────────────
+# ── the facts check_seal_kind reads, from the compact forms of the answer v4 examples ──
 
 
 def _facts(name: str):
-    return compact_answer_facts(
-        sealable_answer(decode_gate_body_v2(bytes.fromhex(TAG02[name]["gate_body"])))
-    )
+    return compact_answer_facts(bytes.fromhex(ANSWERS[name]))
 
 
 def test_the_instruction_and_draw_facts():
-    assert _facts("advise_own_rule").instruction == "delegate"
-    assert _facts("certified_automate").instruction == "option"
-    assert _facts("held_route").instruction == "escalate"
-    assert _facts("route_rule").instruction == "escalate"
-    assert _facts("refused_paused").instruction == "refuse"
-    draw = _facts("exploration_automate")
+    assert _facts("agent_chooses").instruction == "delegate"
+    assert _facts("model_inside_limits").instruction == "option"
+    assert _facts("rule_decides").instruction == "option"
+    assert _facts("certificate_asks_a_person").instruction == "escalate"
+    assert _facts("no_score_refused_paused").instruction == "refuse"
+    draw = _facts("model_inside_limits_explores")
     assert draw.explore_arm == "explore" and draw.revealed_draw
     control = _facts("control_arm")
     assert control.explore_arm == "control" and not control.revealed_draw
-    assert _facts("certified_automate").explore_arm is None
-    revealed = [n for n in TAG02 if _facts(n).revealed_draw]
-    assert revealed == ["exploration_automate"]
+    assert _facts("model_inside_limits").explore_arm is None
+    skipped = _facts("explore_skipped")
+    assert skipped.explore_arm == "explore" and not skipped.revealed_draw
+    # Refused as an answer, but its form is right: a record's own rules see what it says.
+    assert _facts("automate_by_exploration").by_exploration
 
 
 # ── check_seal_kind, rule by rule ────────────────────────────────────────────────────────────────────
@@ -143,8 +149,8 @@ def _with(name: str, **kw):
     return dataclasses.replace(_facts(name), **kw)
 
 
-ESCALATE = "held_route"
-DELEGATE = "certified_automate"
+ESCALATE = "certificate_asks_a_person"
+DELEGATE = "model_inside_limits"
 
 
 @pytest.mark.parametrize(
@@ -171,7 +177,7 @@ DELEGATE = "certified_automate"
             "explore_prepared",
             None,
             "refund",
-            "exploration_automate",
+            "model_inside_limits_explores",
             "seal_prepared_with_action",
         ),
         ("explore_prepared", None, "", DELEGATE, "seal_prepared_not_drawn"),
@@ -179,7 +185,7 @@ DELEGATE = "certified_automate"
             "explore_prepared",
             OTHER,
             "",
-            "exploration_automate",
+            "model_inside_limits_explores",
             "seal_prepared_with_unit_ref",
         ),
         ("explore_refused", None, "refund", DELEGATE, "seal_refused_without_explore"),
@@ -227,8 +233,8 @@ def test_a_decision_id_unit_must_digest_to_its_unit_ref():
     "kind,unit_ref,action,facts",
     [
         ("person_decided", None, "refund", ESCALATE),
-        ("answer", OTHER, "refund", "seal_path_business_event_ok"),
-        ("explore_prepared", None, "", "exploration_automate"),
+        ("answer", OTHER, "refund", "business_event"),
+        ("explore_prepared", None, "", "model_inside_limits_explores"),
         ("explore_refused", None, "refund", "control_arm"),
         ("gate_disagrees", None, "refund", DELEGATE),
     ],

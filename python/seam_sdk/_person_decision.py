@@ -29,7 +29,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from ._gate_v2 import GateAnswerFacts, compact_answer_facts, sealable_answer
+from ._gate_answer_v4 import GateAnswerFacts, compact_answer_facts, sealable_answer
 from ._gate_v3 import GateSealBody, check_seal_kind, decode_gate_seal_body
 from ._gate_v4 import GateBodyV4
 from .crypto import (

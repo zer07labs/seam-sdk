@@ -1,7 +1,6 @@
-"""The Gate body v2 and its tag-0x02 block (decision lifecycle L1-R: readers only).
+"""The Gate body v2 (readers only).
 
-Specs (seam-runtime): ``docs/specs/seam-gate-block.v2.md`` (the body, ``seam-gate-digest:v2``, the tag
-registry and the L0.5c Q1 prefix bytes) and ``docs/specs/decision-lifecycle-rules.v1.md`` §2 "Answer binding".
+Specs (seam-runtime): ``docs/specs/seam-gate-block.v2.md`` (the body and ``seam-gate-digest:v2``).
 Vectors: ``conformance/v7/gate_block_tag02_vectors.json`` (hub group ``gate_block_tag02_vectors``) and
 ``conformance/v7/gate_block_v2_vector.json`` (the 0xFF framing vector).
 
@@ -12,13 +11,8 @@ An independent reading, sharing no code with the runtime::
       unavailable: ‖ u8(reason) ‖ be64(given_up_at_ms) (the body ends here)
     gate_digest_v2 = SHA-256(be64(19) ‖ "seam-gate-digest:v2" ‖ gate_body)
 
-Compact only: tag ``0x02`` carries decision-api's compact answer verbatim (it starts ``0xD2 0x02``);
-``0x03..=0xFE`` are unassigned and ``0xFF`` is test-only, and the sealable-block rule refuses all of them.
-
-Reader scope. :func:`compact_answer_facts` walks the compact answer only as far as ``policy_digest``,
-which is all the answer-binding rule and the seal-kind cross-check (:func:`seam_sdk.check_seal_kind`)
-read. It does not verify decision-api's signature or anchor, and does not check the answer for
-canonical form: that is the answer verifier, not this reader.
+The block is opaque here. :func:`seam_sdk.sealable_answer` applies the tag rule, and
+:func:`seam_sdk.compact_answer_facts` reads the answer.
 """
 
 from __future__ import annotations
@@ -33,20 +27,10 @@ __all__ = [
     "GATE_BODY_V2",
     "GATE_DIGEST_DOMAIN_V2",
     "GATE_BLOCK_MAX_LEN",
-    "GATE_BLOCK_TAG_DECISION_API_V2",
-    "GATE_BLOCK_TAG_TEST",
-    "GATE_COMPACT_PREFIX",
     "GateBlockRefused",
     "GateBodyV2",
-    "GateAnswerFacts",
-    "GateSealFacts",
-    "INSTRUCTION_KINDS",
-    "EXPLORE_ARMS",
     "decode_gate_body_v2",
     "gate_digest_v2",
-    "sealable_answer",
-    "compact_answer_facts",
-    "check_answer_binding",
 ]
 
 #: The version byte leading a Gate body v2 (inside the hashed body).
@@ -55,12 +39,6 @@ GATE_BODY_V2 = 0x02
 GATE_DIGEST_DOMAIN_V2 = b"seam-gate-digest:v2"
 #: The largest answered block payload (the bytes after the tag).
 GATE_BLOCK_MAX_LEN = 65536
-#: Tag ``0x02``: decision-api gate-response v2, the payload is its compact answer.
-GATE_BLOCK_TAG_DECISION_API_V2 = 0x02
-#: Tag ``0xFF``: test and fixture blocks only; never sealable.
-GATE_BLOCK_TAG_TEST = 0xFF
-#: decision-api's compact answer prefix (gate-response v2 §5.2).
-GATE_COMPACT_PREFIX = b"\xd2\x02"
 
 _STATUS = {1: "answered", 2: "unavailable"}
 # v2 adds 3 (escalate) to v1's two values (L0.5c Q1). Gate body v1 still refuses it.
@@ -80,8 +58,8 @@ _REASON_RESERVED = 4
 
 
 class GateBlockRefused(CommitmentRefused):
-    """A Gate body v2, sealable-block or answer-binding refusal. ``rule`` is the spec's rule name:
-    ``gate_v2_*`` / ``gate_block_*`` (decode and tag rule) or ``answer_*`` (binding)."""
+    """A Gate body or block that is refused. ``rule`` is the spec's rule name: ``gate_v2_*`` /
+    ``gate_block_*`` (decode and tag rule) or ``answer_unreadable``."""
 
 
 @dataclass(frozen=True)
@@ -178,204 +156,3 @@ def gate_digest_v2(body: bytes) -> bytes:
     return hashlib.sha256(
         struct.pack(">Q", len(GATE_DIGEST_DOMAIN_V2)) + GATE_DIGEST_DOMAIN_V2 + b
     ).digest()
-
-
-def sealable_answer(gate: GateBodyV2) -> bytes:
-    """The runtime boundary's tag rule (L0.5c Q2): return the compact answer of an answered tag-``0x02``
-    block whose payload starts ``0xD2 0x02``. Refuses ``gate_block_tag02_prefix`` (tag 2, no prefix),
-    ``gate_block_tag_test`` (``0xFF``) and ``gate_block_tag_unassigned`` (``0x03..=0xFE``)."""
-    if gate.status != "answered" or gate.tag is None or gate.payload is None:
-        raise GateBlockRefused("gate_block_not_answered")
-    if gate.tag == GATE_BLOCK_TAG_DECISION_API_V2:
-        if not gate.payload.startswith(GATE_COMPACT_PREFIX):
-            raise GateBlockRefused("gate_block_tag02_prefix")
-        return gate.payload
-    if gate.tag == GATE_BLOCK_TAG_TEST:
-        raise GateBlockRefused("gate_block_tag_test")
-    raise GateBlockRefused("gate_block_tag_unassigned")
-
-
-#: decision-api's closed ``instruction.kind`` table (gate-response v2 §5.2): the compact byte indexes it.
-INSTRUCTION_KINDS = ("delegate", "option", "escalate", "refuse")
-#: The closed ``explore.arm`` table (gate-response v2 §2.4): the compact byte indexes it.
-EXPLORE_ARMS = ("explore", "control")
-# AUTHORITIES[1] in decision-api's compact symbol table: the `exploration` authority.
-_AUTHORITY_EXPLORATION = 1
-
-
-@dataclass(frozen=True)
-class GateAnswerFacts:
-    """The answer fields the binding rule and the seal-kind cross-check read, from a compact answer.
-    ``unit_key_id`` is set only for a ``business_event_id`` unit. A compact answer carries no domain (it
-    is decode context, v2 §5.2).
-
-    ``instruction`` is the signed ``instruction.kind`` word (:data:`INSTRUCTION_KINDS`); ``explore_arm``
-    is ``"explore"`` / ``"control"``, or ``None`` when the answer carries no ``explore``. ``revealed_draw``
-    is decision-lifecycle-rules.v1 §2 step 2's draw: action ``automate``, authority ``exploration`` and
-    arm ``explore`` (an ``advise`` with ``explore_skipped`` also has arm ``explore``, and is not one).
-    ``by_exploration`` is the authority alone: the answer was decided by exploration."""
-
-    inputs_hash: bytes
-    unit_source: str
-    unit_digest: bytes
-    unit_key_id: str | None
-    policy_digest: bytes
-    prepare_id: str | None
-    explore: bool
-    instruction: str
-    explore_arm: str | None
-    revealed_draw: bool
-    by_exploration: bool = False
-
-
-@dataclass(frozen=True)
-class GateSealFacts:
-    """What a seal binds the answer to (the request and the runtime's own state). Digests are 32 raw
-    bytes. ``exploration`` is an exploration seal (``explore_refused`` / ``explore_prepared``)."""
-
-    case_digest: bytes
-    unit_source: str
-    unit_digest: bytes
-    policy_digest: bytes
-    domain: str
-    unit_key_id: str | None = None
-    prepare_id: str | None = None
-    exploration: bool = False
-
-
-class _Walk(_Reader):
-    def varint(self) -> int:
-        # Unsigned LEB128, at most 8 bytes (v2 §5.2). Canonical form is the answer verifier's check.
-        v = 0
-        for k in range(8):
-            c = self.u8()
-            v |= (c & 0x7F) << (7 * k)
-            if not c & 0x80:
-                return v
-        raise GateBlockRefused(self.refusal)
-
-    def text(self) -> bytes:
-        n = self.varint()
-        if n == 0:
-            raise GateBlockRefused(self.refusal)
-        return self.take(n)
-
-    def sym(self) -> int | None:
-        """A ``sym``: its table index, or ``None`` for an out-of-table string (``0xFF ‖ str``)."""
-        i = self.u8()
-        if i == 0xFF:
-            self.text()
-            return None
-        return i
-
-
-def _uuid_text(b: bytes) -> str:
-    h = b.hex()
-    return f"{h[0:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
-
-
-def compact_answer_facts(payload: bytes) -> GateAnswerFacts:
-    """Walk decision-api's compact answer (gate-response v2 §5.2) in layout order up to
-    ``policy_digest``. Any overrun, a wrong prefix, an unknown unit source, an over-long varint, an empty
-    string, a non-UTF-8 key id, an ``instruction.kind`` byte outside 0..=3 or an ``explore.arm`` byte
-    outside 0..=1 is ``answer_unreadable`` (both tables are closed; seam-runtime
-    ``gate_answer::compact_facts``)."""
-    w = _Walk(bytes(payload), "answer_unreadable")
-    if w.take(2) != GATE_COMPACT_PREFIX:
-        raise GateBlockRefused("answer_unreadable")
-    presence = int.from_bytes(w.take(2), "big")
-
-    def bit(n: int) -> bool:
-        return bool(presence & (1 << n))
-
-    w.take(16)  # ask_id
-    prepare_id = _uuid_text(w.take(16)) if bit(0) else None
-    inputs_hash = w.take(32)
-    source = w.u8()
-    if source == 0:
-        unit_source, unit_digest, key_id = "decision_id", w.take(32), None
-    elif source == 1:
-        unit_source, unit_digest = "business_event_id", w.take(32)
-        try:
-            key_id = w.text().decode("utf-8")
-        except UnicodeDecodeError:
-            raise GateBlockRefused("answer_unreadable") from None
-    else:
-        raise GateBlockRefused("answer_unreadable")
-    automate = w.u8() == 0  # action: 0 automate
-    if bit(1):
-        w.text()  # outcome
-    if bit(2):
-        w.sym()  # route_reason
-    if bit(3) and w.u8() == 2:
-        w.sym()  # path: interim rule
-    kind = w.u8()  # instruction.kind
-    if kind >= len(INSTRUCTION_KINDS):
-        raise GateBlockRefused("answer_unreadable")
-    if bit(11):
-        w.text()  # instruction.option
-    by_exploration = w.sym() == _AUTHORITY_EXPLORATION  # authority
-    w.sym()  # status
-    explore_arm = None
-    if bit(4):
-        arm = w.u8()  # explore.arm
-        if arm >= len(EXPLORE_ARMS):
-            raise GateBlockRefused("answer_unreadable")
-        explore_arm = EXPLORE_ARMS[arm]
-        w.take(2)  # propensity_bp
-        w.text()  # experiment_id
-    if bit(5):
-        w.text()  # score.option
-        w.take(8)  # probability
-        if bit(6):
-            w.take(8)
-        if bit(7):
-            w.text()
-        w.take(64)  # model_release, manifest_hash
-        if bit(12):
-            w.text()
-        w.sym()  # identity_binding
-    elif bit(13):
-        w.take(32)
-        w.sym()
-    if bit(8):
-        w.take(32)  # certificate_id
-    w.varint()  # config.rev
-    w.take(32)  # config.doc_sha256
-    policy_digest = w.take(32)
-    return GateAnswerFacts(
-        inputs_hash=inputs_hash,
-        unit_source=unit_source,
-        unit_digest=unit_digest,
-        unit_key_id=key_id,
-        policy_digest=policy_digest,
-        prepare_id=prepare_id,
-        explore=bit(4),
-        instruction=INSTRUCTION_KINDS[kind],
-        explore_arm=explore_arm,
-        by_exploration=by_exploration,
-        revealed_draw=automate and by_exploration and explore_arm == "explore",
-    )
-
-
-def check_answer_binding(payload: bytes, seal: GateSealFacts) -> GateAnswerFacts:
-    """The answer-binding rule (decision-lifecycle-rules.v1 §2) over a compact answer: ``case_digest`` =
-    ``inputs_hash``; the unit (source, digest, key id) equal; ``policy_digest`` equal; ``prepare_id``
-    equal (both absent or the same id); an exploration seal only over an answer carrying ``explore``.
-    Returns the facts on success; raises :class:`GateBlockRefused` with an ``answer_*`` rule."""
-    f = compact_answer_facts(payload)
-    if f.inputs_hash != seal.case_digest:
-        raise GateBlockRefused("answer_case_digest_mismatch")
-    if (f.unit_source, f.unit_digest, f.unit_key_id) != (
-        seal.unit_source,
-        seal.unit_digest,
-        seal.unit_key_id,
-    ):
-        raise GateBlockRefused("answer_unit_mismatch")
-    if f.policy_digest != seal.policy_digest:
-        raise GateBlockRefused("answer_policy_digest_mismatch")
-    if f.prepare_id != seal.prepare_id:
-        raise GateBlockRefused("answer_prepare_id_mismatch")
-    if seal.exploration and not f.explore:
-        raise GateBlockRefused("answer_explore_missing")
-    return f

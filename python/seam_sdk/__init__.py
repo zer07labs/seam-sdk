@@ -34,6 +34,13 @@ from ._clearance import (
 )
 from ._policy import PolicyEnforcement, policy_enforcement_of
 from ._gate_answer_v4 import (
+    EXPLORE_ARMS,
+    GATE_BLOCK_TAG_DECISION_API_V4,
+    GATE_BLOCK_TAG_TEST,
+    INSTRUCTION_KINDS,
+    GateAnswerFacts,
+    compact_answer_facts,
+    sealable_answer,
     GATE_ANSWER_V4_FORMAT,
     GATE_COMPACT_PREFIX_V4,
     GateAnswerContext,
@@ -45,22 +52,12 @@ from ._gate_answer_v4 import (
 )
 from ._gate_v2 import (
     GATE_BLOCK_MAX_LEN,
-    GATE_BLOCK_TAG_DECISION_API_V2,
-    GATE_BLOCK_TAG_TEST,
     GATE_BODY_V2,
-    GATE_COMPACT_PREFIX,
     GATE_DIGEST_DOMAIN_V2,
-    GateAnswerFacts,
     GateBlockRefused,
     GateBodyV2,
-    GateSealFacts,
-    check_answer_binding,
-    compact_answer_facts,
     decode_gate_body_v2,
     gate_digest_v2,
-    sealable_answer,
-    INSTRUCTION_KINDS,
-    EXPLORE_ARMS,
 )
 from ._gate_v3 import (
     GATE_BODY_V3,
@@ -425,22 +422,19 @@ __all__ = [
     "decode_commitment_trailers",
     "decode_gate_body",
     "gate_digest",
-    # Gate body v2 + the tag-0x02 block (decision lifecycle L1-R: readers only, compact only)
+    # Gate body v2, and what a record's rules read of the answer in it
     "GATE_BODY_V2",
     "GATE_DIGEST_DOMAIN_V2",
     "GATE_BLOCK_MAX_LEN",
-    "GATE_BLOCK_TAG_DECISION_API_V2",
+    "GATE_BLOCK_TAG_DECISION_API_V4",
     "GATE_BLOCK_TAG_TEST",
-    "GATE_COMPACT_PREFIX",
     "GateBlockRefused",
     "GateBodyV2",
     "GateAnswerFacts",
-    "GateSealFacts",
     "decode_gate_body_v2",
     "gate_digest_v2",
     "sealable_answer",
     "compact_answer_facts",
-    "check_answer_binding",
     "INSTRUCTION_KINDS",
     "EXPLORE_ARMS",
     # The signed answer of decision-api, version 4: a full reader of both forms

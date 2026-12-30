@@ -27,11 +27,11 @@ from ._gate_v2 import (
     GATE_BLOCK_MAX_LEN,
     GATE_BODY_V2,
     GATE_DIGEST_DOMAIN_V2,
-    GateAnswerFacts,
     GateBlockRefused,
     GateBodyV2,
     decode_gate_body_v2,
 )
+from ._gate_answer_v4 import GateAnswerFacts
 from ._gate_v4 import GATE_BODY_V4, GateBodyV4, decode_gate_body_v4
 from . import crypto as _crypto
 from .ids import DecisionIdV2, InvalidDecisionIdError, parse_decision_id
