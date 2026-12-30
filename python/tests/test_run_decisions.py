@@ -108,7 +108,7 @@ def _collect(transport: str, addr: str, frames, **kwargs) -> list:
 
     async def scenario():
         async with aio.SeamClient.connect(addr, tenant="acme") as client:
-            return [a async for a in client.run_decisions(iter(frames), **kwargs)]
+            return [a async for a in client.run_decisions(frames, **kwargs)]
 
     return asyncio.run(scenario())
 
@@ -147,8 +147,24 @@ def test_no_deadline_by_default_and_the_callers_when_given(server, transport):
 def test_the_streams_own_failure_is_typed(server, transport):
     servicer, addr = server
     servicer.abort_after = 1
-    with pytest.raises(UnavailableError):
-        _collect(transport, addr, FRAMES)
+    # One frame, and the stream stays open until its failure has arrived: with a send still under way,
+    # grpc.aio can report INTERNAL instead of the server's status.
+    failed = threading.Event()
+
+    def first_frame():
+        yield FRAMES[0]
+        failed.wait(30)
+
+    async def first_frame_aio():
+        yield FRAMES[0]
+        await asyncio.Event().wait()
+
+    frames = first_frame() if transport == "sync" else first_frame_aio()
+    try:
+        with pytest.raises(UnavailableError):
+            _collect(transport, addr, frames, timeout=30)
+    finally:
+        failed.set()
 
 
 def test_sync_cancel_ends_the_iteration_and_the_call(server):
