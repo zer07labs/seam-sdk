@@ -16,6 +16,25 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Breaking — an answer of version 2 is no longer read, in a record or anywhere else
+
+- **0.246.0 is the last version that reads an answer of version 2.** From here a sealed record's answer is read only when it is
+  version 4 (block tag `0x04`, bytes that start `0xD2 0x04`). Versions 1, 2 and 3 are not read. Keep 0.246.0 (`seam-verify`
+  0.21.0) if you must check old records against their answers.
+- **An old record still verifies**, except one in which a person decided: without the answer nobody can tell that a person was asked,
+  so it is refused with `seal_person_decided_unchecked`.
+- **New: the report says whether the answer was read.** `gate_answer` (Python, Rust, `seam-verify --json`), `gateAnswer` (TypeScript,
+  Java, Kotlin), `GateAnswer` (Go) is `read`, `not_read`, or empty for a record without an answer. With `not_read` the record is
+  sealed as shown, but what it says of the answer was not checked against it. Only the form of the answer is read here; its signature
+  is checked by the reader of version 4 below, with keys that you pass.
+- **Removed in all six languages**, in each one's spelling: `check_answer_binding`, `GateSealFacts` (Rust `SealFacts`),
+  `GATE_COMPACT_PREFIX`, and `GATE_BLOCK_TAG_DECISION_API_V2`, which is now `GATE_BLOCK_TAG_DECISION_API_V4`. `sealable_answer` and
+  `compact_answer_facts` keep their names and read version 4. New refusals: `gate_block_tag_retired` (tags 2 and 3) and
+  `gate_block_tag04_prefix`, in place of `gate_block_tag02_prefix`.
+- **`GateAnswer(compact=…)`** takes only bytes that start `0xD2 0x04`, and `check_decided_link` / `checkDecidedLink` links only an
+  answer of version 4.
+- **`seam-verify` 0.22.0** has these changes. It also knows the reason `expire_gate_refused` in a sealed record.
+
 ### Added — a full reader of decision-api's answer, version 4
 
 - **All six languages and `seam-verify`'s library** read `decision-api-gate-response.v4` in both forms, the full JSON one and the
@@ -26,7 +45,6 @@ than trusting a summary here.
   that failed. You get those keys from a source you trust: the answer only names its key.
 - **`binds`** says whose option the agent must follow: `model`, `rule`, or nothing. A model's option binds only when the answer says
   that it is inside the customer's own limits. A word that this version does not know never binds.
-- The readers of version 2 are unchanged. Reading a sealed record does not call the new reader yet.
 
 ## 0.246.0 — 2026-12-30
 

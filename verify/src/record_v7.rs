@@ -473,6 +473,7 @@ fn get_seal_attestation(b: &[u8], p: &mut usize) -> Option<()> {
         "expire_ttl",
         "expire_suspend_cap",
         "expire_max_age",
+        "expire_gate_refused",
     ];
     const VERDICTS: &[&str] = &["approved", "declined", "split", "escalated", "no_votes"];
     if take_byte(b, p)? != 0x01 || take_byte(b, p)? != 0x01 {

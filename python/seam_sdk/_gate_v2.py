@@ -1,8 +1,8 @@
 """The Gate body v2 (readers only).
 
 Specs (seam-runtime): ``docs/specs/seam-gate-block.v2.md`` (the body and ``seam-gate-digest:v2``).
-Vectors: ``conformance/v7/gate_block_tag02_vectors.json`` (hub group ``gate_block_tag02_vectors``) and
-``conformance/v7/gate_block_v2_vector.json`` (the 0xFF framing vector).
+Vectors: ``conformance/v7/gate_block_v2_vector.json`` (the 0xFF framing vector) and
+``conformance/v8/vectors.json``.
 
 An independent reading, sharing no code with the runtime::
 

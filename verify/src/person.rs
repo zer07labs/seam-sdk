@@ -389,20 +389,34 @@ mod tests {
     const ID: &str = "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab";
     const SESSION: &str = "019b0c4e-8f00-7abc-8def-0123456789ab";
 
-    /// A compact answer with `instruction` and `inputs_hash`, no optional members.
-    fn compact(instruction: u8, inputs_hash: [u8; 32]) -> Vec<u8> {
-        let mut b = vec![0xD2, 0x02, 0, 0];
-        b.extend_from_slice(&[0x11; 16]); // ask_id
-        b.extend_from_slice(&inputs_hash);
-        b.push(0); // unit: decision_id
-        b.extend_from_slice(&[0x22; 32]);
-        b.push(1); // action: not automate
-        b.push(instruction);
-        b.push(0); // authority
-        b.push(0); // status
-        b.push(1); // config.rev
-        b.extend_from_slice(&[0x33; 32]); // config.doc_sha256
-        b.extend_from_slice(&[0x44; 32]); // policy_digest
+    // Two compact forms of `conformance/answer-v4/vectors.json`: `certificate_asks_a_person` and `agent_chooses`.
+    // They are here because this file ships without that folder.
+    const ASKS_A_PERSON: &str = "\
+        d2040064019b6b1c6b017d108f000000000000a177ebd535d69216fa84b73b55b6590f9e99eaca29115fc5a2\
+        415b1415d69a51f500b28559616434dd90055e8daa30fba6ceada37aaf45cff60dc1213ef3e3e6bcb1020202\
+        000007617070726f76653fe00000000000003fec000000000000ae02fbb1537b3c0bc7d05e87ffb90549dd5f\
+        5ae91f05a27fb07a67fa0136dd9eebcd8ce2f706d64710ac51417beb89a408c02143867192851f519c0e061e\
+        d25a002abb0c7504942892f45cc77ff56274d5a24d0ebd8b1bcfff5e2604218c33c785653d089599e2b17930\
+        e4579044928ba7d9d77927b35f3fccbd491d80de41cef1d30280c6ffd6ac34b0ea010305012900000001037d\
+        a4e6eb1ec4924e5ebdbd5ab968d8cfe465d8cbb6e6a3a6c16d863bfc56326be77cb182b15d84feef71d1761f\
+        4f15ffc8f9e9219a05177f57f0e7b33a99a5bfcac026f3b1558a0a\
+        ";
+    const AGENT_CHOOSES: &str = "\
+        d2040068019b6b1c6b017d108f000000000000a177ebd535d69216fa84b73b55b6590f9e99eaca29115fc5a2\
+        415b1415d69a51f500b28559616434dd90055e8daa30fba6ceada37aaf45cff60dc1213ef3e3e6bcb1010200\
+        00020007617070726f76653fee0000000000003fec000000000000ae02fbb1537b3c0bc7d05e87ffb90549dd\
+        5f5ae91f05a27fb07a67fa0136dd9eebcd8ce2f706d64710ac51417beb89a408c02143867192851f519c0e06\
+        1ed25a002abb0c7504942892f45cc77ff56274d5a24d0ebd8b1bcfff5e2604218c33c785653d089599e2b179\
+        30e4579044928ba7d9d77927b35f3fccbd491d80de41cef1d30080c6ffd6ac34b0ea0103010000000001037d\
+        a4e6eb1ec4924e137f9e321b80576aa217da37cf8483810714f8f7f90ed3df571f7dc9eb20a8b4f0b1a8597c\
+        0b8defc01506a0acf698d1a2c0488020f967e086bed3895d9b150f\
+        ";
+
+    /// An example with another `inputs_hash`. Its signature does not hold then, and no rule of a record asks
+    /// for it.
+    fn compact(hex: &str, inputs_hash: [u8; 32]) -> Vec<u8> {
+        let mut b = crate::proof::hex_decode(hex).unwrap();
+        b[20..52].copy_from_slice(&inputs_hash);
         b
     }
 
@@ -413,7 +427,7 @@ mod tests {
         b.extend_from_slice(&7u64.to_be_bytes());
         b.push(kind);
         b.push(0);
-        b.push(0x02);
+        b.push(0x04);
         b.extend_from_slice(block);
         GateSealBody::decode(&b).unwrap()
     }
@@ -423,7 +437,7 @@ mod tests {
         b.extend_from_slice(&800u64.to_be_bytes());
         b.push(3);
         b.extend_from_slice(&7u64.to_be_bytes());
-        b.push(0x02);
+        b.push(0x04);
         b.extend_from_slice(block);
         GateSealBody::decode(&b).unwrap()
     }
@@ -477,7 +491,7 @@ mod tests {
     fn every_route_rule_in_order() {
         let h = [9u8; 32];
         let good = person_decision_content("acme", "default", ID, &h, "loan.declined");
-        let esc = compact(2, h);
+        let esc = compact(ASKS_A_PERSON, h);
         let rule = |g: Option<&GateSealBody>, c: &Commitment, d: Option<&str>, ns: Option<&str>| {
             check_person_route(g, c, d, ns).map_err(PersonRouteError::rule)
         };
@@ -500,11 +514,16 @@ mod tests {
             Err("seal_person_decided_unchecked")
         );
         assert_eq!(
-            rule(Some(&gate(6, &[0xD2, 0x02, 0])), &ok, Some(ID), None),
+            rule(Some(&gate(6, &[0xD2, 0x04, 0])), &ok, Some(ID), None),
             Err("seal_person_decided_unchecked")
         );
         assert_eq!(
-            rule(Some(&gate(6, &compact(0, h))), &ok, Some(ID), None),
+            rule(
+                Some(&gate(6, &compact(AGENT_CHOOSES, h))),
+                &ok,
+                Some(ID),
+                None
+            ),
             Err("seal_person_decided_not_escalate")
         );
         assert_eq!(
@@ -536,7 +555,7 @@ mod tests {
             Err("person_decision_content_mismatch")
         );
         // Not kind 6.
-        let delegate = answer_v2(&compact(0, h));
+        let delegate = answer_v2(&compact(AGENT_CHOOSES, h));
         assert_eq!(
             rule(Some(&delegate), &ok, Some(ID), None),
             Err("person_decision_without_route")

@@ -341,7 +341,7 @@ class CommitmentDigestV8Test {
             assertEquals(case["result"].asJsonObject.text("content_state"), r.contentState.wire, name)
             certified++
         }
-        // 32 accepted, less the 9 of STRICTER and the 2 with a voter record.
+        // 32 accepted, less the 8 of STRICTER and the 2 with a voter record.
         assertEquals(22, certified)
     }
 

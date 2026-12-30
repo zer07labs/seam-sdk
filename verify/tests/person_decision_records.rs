@@ -62,7 +62,7 @@ fn every_record_reads_as_the_runtime_reads_it() {
     let issuer = v["issuer_aid"].as_str().unwrap();
     let decision = v["decision_id"].as_str().unwrap();
     let cases = v["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 15);
+    assert_eq!(cases.len(), 17);
     for c in cases {
         let name = c["name"].as_str().unwrap();
         let expect = &c["expect"];
@@ -79,6 +79,7 @@ fn every_record_reads_as_the_runtime_reads_it() {
                 assert_eq!(out["verified"], true, "{at}");
                 assert_eq!(out["route"], expect["route"], "{at}");
                 assert_eq!(out["gate_v2"], "bound_not_inspected", "{at}");
+                assert_eq!(out["gate_answer"], expect["gate_answer"], "{at}");
                 assert_eq!(out["decision_id"], decision, "{at}");
             } else {
                 assert_eq!(code, 2, "{at}: {out}");

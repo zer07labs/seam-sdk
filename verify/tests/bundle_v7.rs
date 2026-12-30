@@ -591,7 +591,7 @@ fn every_refused_person_vector_is_refused_in_a_bundle() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 13);
+    assert_eq!(seen, 14);
 }
 
 // ----- refusals ------------------------------------------------------------------------------------

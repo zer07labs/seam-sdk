@@ -1232,8 +1232,14 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
                 ));
                 if let Some(env) = &chain_env {
                     checks.push(if gate.is_some() {
+                        let answer = match crate::gate_answer::gate_answer_word(gate) {
+                            Some("not_read") => {
+                                "; its answer was not read, so the seal kind was not checked against it"
+                            }
+                            _ => "",
+                        };
                         format!(
-                            "a gated seal: its Gate body is bound by the TCT on the '{env}' chain"
+                            "a gated seal: its Gate body is bound by the TCT on the '{env}' chain{answer}"
                         )
                     } else {
                         format!("a seal without a Gate body, bound by the TCT on the '{env}' chain")

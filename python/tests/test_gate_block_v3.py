@@ -30,10 +30,7 @@ from seam_sdk import (
 
 V7 = Path(__file__).resolve().parents[2] / "conformance" / "v7"
 V3 = json.loads((V7 / "gate_block_v3_vector.json").read_text())
-TAG02 = {
-    b["case"]: b
-    for b in json.loads((V7 / "gate_block_tag02_vectors.json").read_text())["blocks"]
-}
+V2_CASES = json.loads((V7 / "gate_block_v2_vector.json").read_text())["cases"]
 
 ANSWERS = {
     r["name"]: r["compact"]
@@ -108,14 +105,14 @@ def test_the_dispatcher_refuses_any_other_version(first):
     assert e.value.rule == "gate_seal_body_unknown_version"
 
 
-@pytest.mark.parametrize("name", sorted(TAG02), ids=str)
-def test_the_dispatcher_reads_every_v2_body(name):
-    raw = bytes.fromhex(TAG02[name]["gate_body"])
+@pytest.mark.parametrize("row", V2_CASES, ids=lambda r: r["name"])
+def test_the_dispatcher_reads_every_v2_body(row):
+    raw = bytes.fromhex(row["gate_body"])
     sealed = decode_gate_seal_body(raw)
     assert sealed.version == 2 and isinstance(sealed.body, GateBodyV2)
     assert sealed.unit_ref is None
     assert sealed.seal_kind == ("answer" if sealed.answered else None)
-    assert sealed.digest.hex() == TAG02[name]["gate_digest_v2"]
+    assert sealed.digest.hex() == row["gate_digest_v2"]
 
 
 # ── the facts check_seal_kind reads, from the compact forms of the answer v4 examples ──

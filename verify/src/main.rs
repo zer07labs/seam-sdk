@@ -147,7 +147,8 @@ fn usage() -> ! {
              Then the reader rule for a person's decision (a person_decided seal, Gate body v3 kind 6 or v4 kind 7,\n    \
              and its one person_decision entry rebuilt from the record), every voter record under the\n    \
              bound decision's session, and option selection. --json prints `gate_v2`\n    \
-             (\"bound_not_inspected\" when a Gate body is sealed) and `route` (\"person_decided\",\n    \
+             (\"bound_not_inspected\" when a Gate body is sealed), `gate_answer` (\"read\", \"not_read\" when the seal\n    \
+             kind could not be checked against the answer, or null) and `route` (\"person_decided\",\n    \
              \"person_decided_in_outage\" when the server states that the model was out, or null); a failure's `error` leads with its rule name.\n\
          \n    \
              --decision <ID>  The decision the record is bound to. A proof names none of its own: ID\n                      \
@@ -1110,7 +1111,7 @@ fn cmd_commitment(
         println!(
             "{{\"verified\":true,\"input\":{},\"id\":{},\"committer\":{},\"explanation_entries\":{},\
              \"voters_verified\":{},\"explanation_digest\":\"{}\",\"governing_doc_sha256\":{},\
-             \"selection\":{},\"env\":{},\"decision_id\":{},\"sealed_at_ms\":{},\"gate_v2\":{},\
+             \"selection\":{},\"env\":{},\"decision_id\":{},\"sealed_at_ms\":{},\"gate_v2\":{},\"gate_answer\":{},\
              \"route\":{},\"content_state\":{},\"requester_not_shown\":{},\"decided_amount\":{},\"outage\":{},\
              \"event\":{},\"waiting_case\":{},\"allocation\":{},{},\"answer\":{}}}",
             q(r.input.word()),
@@ -1132,6 +1133,7 @@ fn cmd_commitment(
                 .map_or_else(|| "null".to_owned(), |m| m.to_string()),
             // The runtime's word: the TCT binds the body; its answer is read only by the route rule.
             opt(r.gate_v2.as_ref().map(|_| "bound_not_inspected")),
+            opt(r.gate_answer),
             opt(r.route.word()),
             q(r.content_state.as_str()),
             r.requester_not_shown,
@@ -1174,6 +1176,9 @@ fn cmd_commitment(
                 "  gate_v2     : sealed Gate body ({}) — bound by the TCT, answer not inspected",
                 g.seal_kind().map_or("unavailable", |k| k.as_str())
             );
+            if r.gate_answer == Some("not_read") {
+                println!("  answer      : not read — the seal kind was not checked against it");
+            }
         }
         if let Some(word) = r.route.word() {
             println!(
