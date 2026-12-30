@@ -265,6 +265,27 @@ def test_the_feature_names_are_the_runtimes_vocabulary() -> None:
     assert seam_sdk.OUTCOME_METRICS_MAX == 16
 
 
+@BOTH
+def test_right_wrong_and_not_given_are_three_messages(which: int) -> None:
+    """The three reports differ in the answer alone, so only its bytes can tell them apart. Shared with
+    ts/tests/report_outcome_reward.test.ts."""
+    seen: list = []
+    c = _clients(seen)[which]
+    for correct in (True, False, None):
+        _run(
+            c.report_outcome(
+                "dec:t:s1", correct, "qa", idempotency_key="review-77", reward=0.5
+            )
+        )
+    head = "0a086465633a743a7331"
+    rest = "1a02716122097265766965772d3737" + "29000000000000e03f"
+    assert [r.SerializeToString().hex() for r in seen] == [
+        head + "1001" + rest + "6001",
+        head + rest + "6002",
+        head + rest + "6003",
+    ]
+
+
 @pytest.mark.parametrize("i", [0, 1])
 def test_right_wrong_and_not_given_are_three_answers(i):
     seen: list = []

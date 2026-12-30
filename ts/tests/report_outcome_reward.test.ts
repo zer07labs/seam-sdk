@@ -200,6 +200,21 @@ test("the feature names are the runtime's vocabulary", () => {
   assert.equal(OUTCOME_METRICS_MAX, 16);
 });
 
+test("right, wrong and not given are three messages on the wire", async () => {
+  // The three reports differ in the answer alone (python test_right_wrong_and_not_given_are_three_messages).
+  const { client, inputs } = clientRecording();
+  for (const correct of [true, false, null]) {
+    await client.reportOutcome("dec:t:s1", correct, { idempotencyKey: "review-77", verifiedBy: "qa", reward: 0.5 });
+  }
+  const head = "0a086465633a743a7331";
+  const rest = "1a02716122097265766965772d3737" + "29000000000000e03f";
+  assert.deepEqual(inputs.map(wire), [
+    head + "1001" + rest + "6001",
+    head + rest + "6002",
+    head + rest + "6003",
+  ]);
+});
+
 test("right, wrong and not given are three answers", async () => {
   const { client, inputs } = clientRecording();
   const send = (correct: boolean | null, extra: object = {}) =>
