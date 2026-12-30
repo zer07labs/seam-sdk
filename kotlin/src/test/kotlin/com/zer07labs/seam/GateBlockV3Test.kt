@@ -124,6 +124,16 @@ class GateBlockV3Test {
     private val delegate = "model_inside_limits"
 
     @Test
+    fun theTablesOfTheReaderCannotBeChanged() {
+        @Suppress("UNCHECKED_CAST")
+        val kinds = GateBlockV3.SEAL_KINDS as MutableMap<Int, String>
+        assertThrows(UnsupportedOperationException::class.java) { kinds[6] = "gate_disagrees" }
+        @Suppress("UNCHECKED_CAST")
+        val words = GateBlockV2.INSTRUCTION_KINDS as MutableList<String>
+        assertThrows(UnsupportedOperationException::class.java) { words[2] = "option" }
+    }
+
+    @Test
     fun checkSealKindRefuses() {
         val rows = listOf(
             listOf("person_decided", null, "", escalate, "seal_empty_action"),

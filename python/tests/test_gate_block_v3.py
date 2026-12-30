@@ -238,3 +238,8 @@ def test_a_decision_id_unit_must_digest_to_its_unit_ref():
 )
 def test_check_seal_kind_accepts(kind, unit_ref, action, facts):
     check_seal_kind(kind, REC, unit_ref, action, _facts(facts))
+
+
+def test_the_seal_kind_table_cannot_be_changed():
+    with pytest.raises(TypeError):
+        SEAL_KINDS[6] = "gate_disagrees"

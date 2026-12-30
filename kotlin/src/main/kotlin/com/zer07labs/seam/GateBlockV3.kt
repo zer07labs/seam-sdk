@@ -29,12 +29,12 @@ object GateBlockV3 {
     const val GATE_BODY_V3 = 0x03
 
     /** The seal kinds a v3 body may carry, by wire byte (= `seam.api.v1` `SealStatus` number). */
-    val SEAL_KINDS: Map<Int, String> = mapOf(
-        1 to "answer",
-        3 to "explore_refused",
-        4 to "explore_prepared",
-        5 to "gate_disagrees",
-        6 to "person_decided",
+    val SEAL_KINDS: Map<Int, String> = java.util.Map.of(
+        1, "answer",
+        3, "explore_refused",
+        4, "explore_prepared",
+        5, "gate_disagrees",
+        6, "person_decided",
     )
 
     /** `seam.api.v1` `SealStatus` → its word, `GATE_UNAVAILABLE` (2) included. */

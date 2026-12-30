@@ -17,6 +17,7 @@ package crypto
 
 import (
 	"crypto/sha256"
+	"maps"
 	"unicode/utf8"
 
 	"github.com/zer07labs/seam-sdk/go/ids"
@@ -34,8 +35,11 @@ const (
 	SealKindPersonDecided   = "person_decided"
 )
 
-// SealKinds are the seal kinds a v3 body may carry, by wire byte (= seam.api.v1 SealStatus number).
-var SealKinds = map[byte]string{
+// SealKinds are the seal kinds a v3 body may carry, by wire byte (= seam.api.v1 SealStatus number). It is a copy: the
+// reader uses its own.
+var SealKinds = maps.Clone(sealKinds)
+
+var sealKinds = map[byte]string{
 	1: SealKindAnswer,
 	3: SealKindExploreRefused,
 	4: SealKindExplorePrepared,
@@ -113,7 +117,7 @@ func DecodeGateBodyV3(body []byte) (GateBodyV3, error) {
 	if err != nil {
 		return GateBodyV3{}, err
 	}
-	kind, ok := SealKinds[kb]
+	kind, ok := sealKinds[kb]
 	if !ok {
 		return GateBodyV3{}, refuse("gate_v3_seal_kind_invalid")
 	}

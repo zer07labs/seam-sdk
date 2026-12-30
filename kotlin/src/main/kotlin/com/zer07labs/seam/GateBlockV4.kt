@@ -21,13 +21,13 @@ object GateBlockV4 {
     const val PERSON_DECIDED_IN_OUTAGE = "person_decided_in_outage"
 
     /** Why there is no answer of the model, by wire byte. */
-    val OUTAGE_REASONS: Map<Int, String> = mapOf(
-        1 to "no answer in time",
-        2 to "no connection",
-        3 to "a server error",
-        5 to "calls paused after failures in a row",
-        11 to "closed after a restore",
-        12 to "the model is not available",
+    val OUTAGE_REASONS: Map<Int, String> = java.util.Map.of(
+        1, "no answer in time",
+        2, "no connection",
+        3, "a server error",
+        5, "calls paused after failures in a row",
+        11, "closed after a restore",
+        12, "the model is not available",
     )
 
     private val DOMAIN_FORM = Regex("[A-Za-z0-9._:-]{1,128}")

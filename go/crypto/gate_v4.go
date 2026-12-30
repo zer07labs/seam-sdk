@@ -12,6 +12,7 @@ package crypto
 
 import (
 	"bytes"
+	"maps"
 	"regexp"
 )
 
@@ -21,8 +22,10 @@ const GateBodyV4Version = 0x04
 // SealKindPersonDecidedInOutage is the seal kind of a v4 body (wire byte 7), never of a v3 one.
 const SealKindPersonDecidedInOutage = "person_decided_in_outage"
 
-// OutageReasons say why there is no answer of the model, by wire byte.
-var OutageReasons = map[byte]string{
+// OutageReasons say why there is no answer of the model, by wire byte. It is a copy: the reader uses its own.
+var OutageReasons = maps.Clone(outageReasons)
+
+var outageReasons = map[byte]string{
 	1:  "no answer in time",
 	2:  "no connection",
 	3:  "a server error",
@@ -72,7 +75,7 @@ func DecodeGateBodyV4(body []byte) (GateBodyV4, error) {
 	if g.Reason, err = r.u8(); err != nil {
 		return none, err
 	}
-	if _, ok := OutageReasons[g.Reason]; !ok {
+	if _, ok := outageReasons[g.Reason]; !ok {
 		return none, refuse("reason")
 	}
 	for _, at := range []*uint64{&g.OutageSinceMs, &g.GivenUpAtMs, &g.SettingsConfirmedAtMs} {

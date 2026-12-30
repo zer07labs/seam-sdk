@@ -16,6 +16,7 @@ import re
 import struct
 from dataclasses import dataclass
 from typing import Optional
+from types import MappingProxyType
 
 from ._gate_v2 import GateBlockRefused
 from .crypto import _FrameReader
@@ -25,14 +26,16 @@ __all__ = ["GATE_BODY_V4", "OUTAGE_REASONS", "GateBodyV4", "decode_gate_body_v4"
 #: The version byte leading a Gate body v4 (inside the hashed body).
 GATE_BODY_V4 = 0x04
 #: Why there is no answer of the model, by wire byte.
-OUTAGE_REASONS = {
-    1: "no answer in time",
-    2: "no connection",
-    3: "a server error",
-    5: "calls paused after failures in a row",
-    11: "closed after a restore",
-    12: "the model is not available",
-}
+OUTAGE_REASONS = MappingProxyType(
+    {
+        1: "no answer in time",
+        2: "no connection",
+        3: "a server error",
+        5: "calls paused after failures in a row",
+        11: "closed after a restore",
+        12: "the model is not available",
+    }
+)
 _KIND = 7
 _NONE = bytes(32)
 _DOMAIN = re.compile(rb"[A-Za-z0-9._:-]{1,128}")

@@ -22,6 +22,7 @@ import hashlib
 import struct
 from dataclasses import dataclass
 from typing import Optional, Union
+from types import MappingProxyType
 
 from ._gate_v2 import (
     GATE_BLOCK_MAX_LEN,
@@ -51,13 +52,15 @@ __all__ = [
 #: The version byte leading a Gate body v3 (inside the hashed body).
 GATE_BODY_V3 = 0x03
 #: The seal kinds a v3 body may carry, by wire byte (= ``seam.api.v1`` ``SealStatus`` number).
-SEAL_KINDS = {
-    1: "answer",
-    3: "explore_refused",
-    4: "explore_prepared",
-    5: "gate_disagrees",
-    6: "person_decided",
-}
+SEAL_KINDS = MappingProxyType(
+    {
+        1: "answer",
+        3: "explore_refused",
+        4: "explore_prepared",
+        5: "gate_disagrees",
+        6: "person_decided",
+    }
+)
 #: ``seam.api.v1`` ``SealStatus`` → its word, ``GATE_UNAVAILABLE`` (2) included (``DecisionSealed.gate``).
 SEAL_STATUS_WORDS = {**SEAL_KINDS, 2: "gate_unavailable"}
 

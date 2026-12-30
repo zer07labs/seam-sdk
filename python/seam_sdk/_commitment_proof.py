@@ -12,7 +12,7 @@ bytes as JSON integer arrays, ``gate_v2`` = the exact Gate body v2/v3, ``env`` =
 4. the decision binding: ``decision_id`` is bound only when the TCT's ``jti`` names it at one millisecond of
    its ``iat`` second (a bare proof carries no seal time; v7 §3);
 5. the voter records, a ``person_decision`` entry re-checked under its own framing;
-6. the seal-kind cross-check, when the decision is bound and the answer block reads;
+6. the seal-kind cross-check, when the answer block reads (without a bound decision, less the two rules that need its id);
 7. person-decision.v1's reader rule (:func:`seam_sdk.check_person_route`), which reports ``route``.
 """
 

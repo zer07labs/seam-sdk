@@ -26,7 +26,7 @@ than trusting a summary here.
 - **A record whose seal kind contradicts its answer is refused also when the caller names no decision id.** Before, those rules ran
   only beside a decision id. Without one, only the two rules that compare `unit_ref` with the record's own id are left out.
 - `gate_answer` is about the Gate body of a v7 or v8 record. It stays empty for a v6 record, whose Gate body is covered by the digest only.
-- The lists `INSTRUCTION_KINDS` and `EXPLORE_ARMS` can no longer be changed from outside in a way that changes how an answer is read.
+- The lists `INSTRUCTION_KINDS` and `EXPLORE_ARMS` and the tables `SEAL_KINDS` and `OUTAGE_REASONS` can no longer be changed from outside in a way that changes how an answer is read.
 - **Whole sealed records are read by Rust only** (`seam-verify`). Python, TypeScript, Go, Java and Kotlin read the commitment proof of
   a record, its digests and its Gate body.
 - **New: the report says whether the answer was read.** `gate_answer` (Python, Rust, `seam-verify --json`), `gateAnswer` (TypeScript,
@@ -39,7 +39,7 @@ than trusting a summary here.
   `gate_block_tag04_prefix`, in place of `gate_block_tag02_prefix`.
 - **`GateAnswer(compact=…)`** takes only bytes that start `0xD2 0x04`, and `check_decided_link` / `checkDecidedLink` links only an
   answer of version 4.
-- **`seam-verify` 0.22.0** has these changes. It also knows the reason `expire_gate_refused` in a sealed record.
+- **`seam-verify` 0.22.0** has these changes; `check_seal_kind` takes the record's id as an `Option`. It also knows the reason `expire_gate_refused` in a sealed record.
 
 ### Added — a full reader of decision-api's answer, version 4
 
