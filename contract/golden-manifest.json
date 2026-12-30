@@ -83,7 +83,7 @@
     },
     {
       "name": "sealed_entry_v8_vectors",
-      "sha256": "b1c9595a2208176b77c7e67cf2a2d7e719e3f52c2565180eae7cb90361e1b292",
+      "sha256": "bf48f962ca7e59b34b7d97b6191449f793f65550c31555f8f701f943ca8cb325",
       "copies": {
         "seam-sdk": [
           "conformance/v8/vectors.json"
@@ -173,7 +173,7 @@
     },
     {
       "name": "gate_v4_vectors",
-      "sha256": "066bc58bb0e80df0f8abb8bc246eef305ac18dad25c7fdea3fb616bb56038de4",
+      "sha256": "14355be2768ca335e4c37abe06546bcfd48f437e62f7a4b42a029bfe18a72363",
       "copies": {
         "seam-sdk": [
           "conformance/gate-v4/vectors.json"
