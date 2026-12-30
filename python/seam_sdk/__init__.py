@@ -33,6 +33,16 @@ from ._clearance import (
     CLEARANCES,
 )
 from ._policy import PolicyEnforcement, policy_enforcement_of
+from ._gate_answer_v4 import (
+    GATE_ANSWER_V4_FORMAT,
+    GATE_COMPACT_PREFIX_V4,
+    GateAnswerContext,
+    GateAnswerKey,
+    GateAnswerRefused,
+    GateAnswerV4,
+    read_compact_gate_answer_v4,
+    read_gate_answer_v4,
+)
 from ._gate_v2 import (
     GATE_BLOCK_MAX_LEN,
     GATE_BLOCK_TAG_DECISION_API_V2,
@@ -433,6 +443,15 @@ __all__ = [
     "check_answer_binding",
     "INSTRUCTION_KINDS",
     "EXPLORE_ARMS",
+    # The signed answer of decision-api, version 4: a full reader of both forms
+    "GATE_ANSWER_V4_FORMAT",
+    "GATE_COMPACT_PREFIX_V4",
+    "GateAnswerContext",
+    "GateAnswerKey",
+    "GateAnswerRefused",
+    "GateAnswerV4",
+    "read_compact_gate_answer_v4",
+    "read_gate_answer_v4",
     # Gate body v3 (record format v7): seal kinds, the v2/v3 dispatcher, the reader's seal-kind cross-check
     "GATE_BODY_V3",
     "SEAL_KINDS",

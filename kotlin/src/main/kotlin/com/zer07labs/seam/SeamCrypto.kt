@@ -242,7 +242,7 @@ object SeamCrypto {
     private val PROOF_DOMAIN = "aitp-pinned-key-v1".toByteArray(Charsets.UTF_8) + byteArrayOf(0)
     private val gson = Gson()
 
-    private fun b64urlNoPad(b: ByteArray): String =
+    internal fun b64urlNoPad(b: ByteArray): String =
         Base64.getUrlEncoder().withoutPadding().encodeToString(b)
 
     private fun b64urlDecode(s: String): ByteArray {
@@ -250,7 +250,7 @@ object SeamCrypto {
         return Base64.getUrlDecoder().decode(s + "=".repeat(pad))
     }
 
-    private fun sha256(b: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(b)
+    internal fun sha256(b: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(b)
 
     private fun ed25519Pub(seed: ByteArray): ByteArray =
         Ed25519PrivateKeyParameters(seed, 0).generatePublicKey().encoded
@@ -1250,7 +1250,7 @@ object SeamCrypto {
         }
 
     /** True when a member name repeats. Throws when the text is not strict JSON for another reason. */
-    private fun scanStrict(json: String): Boolean {
+    internal fun scanStrict(json: String): Boolean {
         // Gson skips a byte order mark, which is not JSON.
         if (json.startsWith('\uFEFF')) throw IOException("byte order mark")
         return JsonReader(StringReader(json)).use { r ->

@@ -21,6 +21,7 @@ export * from "./outcome.js";
 export * from "./certificate.js";
 export { REQUESTER_ID_MAX_BYTES, REQUESTER_ID_MIN_BYTES, validRequesterId } from "./requester.js";
 export * from "./crypto.js";
+export * from "./gate_answer_v4.js";
 export * from "./gate_v2.js";
 // person-decision.v1 (Gate seal kind 6): the Gate body v3, the seal-kind cross-check and the reader rule.
 export * from "./gate_v3.js";

@@ -197,6 +197,15 @@
           "conformance/v8/took-part-vectors.json"
         ]
       }
+    },
+    {
+      "name": "answer_v4_vectors",
+      "sha256": "275cd131d0cd1a7c6419b4071efe2c0d0e8d5f99f078df5fd3f2cc80edb8ca5c",
+      "copies": {
+        "seam-sdk": [
+          "conformance/answer-v4/vectors.json"
+        ]
+      }
     }
   ]
 }

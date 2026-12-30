@@ -122,6 +122,7 @@ pub mod commitment;
 mod entry;
 pub mod gate;
 pub mod gate_answer;
+pub mod gate_answer_v4;
 pub mod gate_v3;
 pub mod gate_v4;
 pub mod manifest;

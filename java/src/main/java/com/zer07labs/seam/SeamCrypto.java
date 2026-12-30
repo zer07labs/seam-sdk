@@ -352,7 +352,7 @@ public final class SeamCrypto {
   }
 
   // ── base64url (no padding) ──────────────────────────────────────────────────────────────────
-  private static String b64urlNoPad(byte[] b) {
+  static String b64urlNoPad(byte[] b) {
     return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
   }
 
@@ -1566,7 +1566,7 @@ public final class SeamCrypto {
   }
 
   /** True when a member name repeats. Throws when the text is not strict JSON for another reason. */
-  private static boolean scanStrict(String json) throws IOException {
+  static boolean scanStrict(String json) throws IOException {
     // Gson skips a byte order mark, which is not JSON.
     if (json.startsWith("\uFEFF")) throw new IOException("byte order mark");
     try (JsonReader r = new JsonReader(new StringReader(json))) {
