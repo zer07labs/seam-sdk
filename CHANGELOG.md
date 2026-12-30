@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.246.0 — 2026-12-30
+
 ### Added — the answer to a random check
 
 - **`ENROLMENT_KIND_CHECK_REPORTER`** (`check_reporter`) in Python and TypeScript: a system that brings the answers of people to
