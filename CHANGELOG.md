@@ -21,8 +21,14 @@ than trusting a summary here.
 - **0.246.0 is the last version that reads an answer of version 2.** From here a sealed record's answer is read only when it is
   version 4 (block tag `0x04`, bytes that start `0xD2 0x04`). Versions 1, 2 and 3 are not read. Keep 0.246.0 (`seam-verify`
   0.21.0) if you must check old records against their answers.
-- **An old record still verifies**, except one in which a person decided: without the answer nobody can tell that a person was asked,
-  so it is refused with `seal_person_decided_unchecked`.
+- **An old record still verifies, but a person's decision over an answer of version 2 is refused** with
+  `seal_person_decided_unchecked`: without the answer nobody can tell that a person was asked.
+- **A record whose seal kind contradicts its answer is refused also when the caller names no decision id.** Before, those rules ran
+  only beside a decision id. Without one, only the two rules that compare `unit_ref` with the record's own id are left out.
+- `gate_answer` is about the Gate body of a v7 or v8 record. It stays empty for a v6 record, whose Gate body is covered by the digest only.
+- The lists `INSTRUCTION_KINDS` and `EXPLORE_ARMS` can no longer be changed from outside in a way that changes how an answer is read.
+- **Whole sealed records are read by Rust only** (`seam-verify`). Python, TypeScript, Go, Java and Kotlin read the commitment proof of
+  a record, its digests and its Gate body.
 - **New: the report says whether the answer was read.** `gate_answer` (Python, Rust, `seam-verify --json`), `gateAnswer` (TypeScript,
   Java, Kotlin), `GateAnswer` (Go) is `read`, `not_read`, or empty for a record without an answer. With `not_read` the record is
   sealed as shown, but what it says of the answer was not checked against it. Only the form of the answer is read here; its signature

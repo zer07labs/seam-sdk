@@ -280,7 +280,7 @@ impl std::fmt::Display for PersonRouteError {
 /// 1. Not a `person_decided` seal: any `person_decision` entry is `person_decision_without_route`; an `answer`
 ///    seal over a readable `escalate` answer is `seal_answer_on_escalate`; else no route.
 /// 2. A `person_decided` seal needs the Gate body, the bound decision id (a decision id v2) and a readable
-///    tag-`0x02` answer (`seal_person_decided_unchecked`), then passes [`check_seal_kind`].
+///    tag-`0x04` answer (`seal_person_decided_unchecked`), then passes [`check_seal_kind`].
 /// 3. Exactly one `person_decision` entry (`route_without_person`, `person_decisions_too_many`), with a record,
 ///    its value the record's action and no proposal, confidence or rationale (`person_decision_malformed`).
 /// 4. Its record's tenant and session are the decision's, and its `content_digest` rebuilds from the record's
@@ -337,7 +337,7 @@ pub fn check_person_route(
         let facts = facts_of(gate).ok_or(PersonRouteError::Unchecked)?;
         check_seal_kind(
             SealKind::PersonDecided,
-            &id,
+            Some(&id),
             gate.unit_ref(),
             &commitment.action,
             &facts,

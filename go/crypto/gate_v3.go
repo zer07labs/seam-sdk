@@ -302,6 +302,12 @@ func GateSealDigest(body []byte) ([32]byte, error) {
 // recordID is the decision id the record is bound to. A unitRef that is not a canonical v2 decision id is
 // gate_v3_unit_ref_invalid (DecodeGateBodyV3 never yields one). Returns a *Refusal.
 func CheckSealKind(kind string, recordID ids.DecisionID, unitRef *string, sealedAction string, answer GateAnswerFacts) error {
+	return checkSealKind(kind, &recordID, unitRef, sealedAction, answer)
+}
+
+// checkSealKind is CheckSealKind for a record whose decision id may be unknown (nil): then only the two rules that
+// compare unitRef with it are left out.
+func checkSealKind(kind string, recordID *ids.DecisionID, unitRef *string, sealedAction string, answer GateAnswerFacts) error {
 	empty := sealedAction == ""
 	switch {
 	case kind == SealKindPersonDecidedInOutage: // sealed in an outage: there is no answer to check against
@@ -343,12 +349,14 @@ func CheckSealKind(kind string, recordID ids.DecisionID, unitRef *string, sealed
 		if err != nil {
 			return err
 		}
-		if ref == recordID.String() {
-			return refuse("seal_unit_ref_self")
-		}
-		parsed, _ := ids.ParseDecisionID(ref)
-		if parsed.Tenant != recordID.Tenant {
-			return refuse("seal_unit_ref_tenant")
+		if recordID != nil {
+			if ref == recordID.String() {
+				return refuse("seal_unit_ref_self")
+			}
+			parsed, _ := ids.ParseDecisionID(ref)
+			if parsed.Tenant != recordID.Tenant {
+				return refuse("seal_unit_ref_tenant")
+			}
 		}
 		if answer.UnitSource == "decision_id" && sha256.Sum256([]byte(ref)) != answer.UnitDigest {
 			return refuse("seal_unit_ref_mismatch")

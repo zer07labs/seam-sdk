@@ -37,8 +37,10 @@ import (
 // GateAnswerV4Format is the answer's `format`, and the first bytes of the signed message.
 const GateAnswerV4Format = "decision-api-gate-response.v4"
 
-// GateCompactPrefixV4 is the first two bytes of the compact form.
-var GateCompactPrefixV4 = []byte{0xD2, 0x04}
+// GateCompactPrefixV4 is the first two bytes of the compact form. It is a copy: the readers use their own.
+var GateCompactPrefixV4 = bytes.Clone(gateCompactPrefixV4)
+
+var gateCompactPrefixV4 = []byte{0xD2, 0x04}
 
 const (
 	answerMaxInt      = 1<<53 - 1
@@ -251,11 +253,11 @@ var (
 		{"outcome", orNull(isLabel)},
 		{"route_reason", orNull(isReason)},
 		{"path", orNull(isPath)},
-		{"instruction.kind", wordOf(InstructionKinds...)},
+		{"instruction.kind", wordOf(instructionKinds...)},
 		{"instruction.option", orNull(isLabel)},
 		{"instruction.authority", isReason},
 		{"status", isReason},
-		{"explore.arm", wordOf(ExploreArms...)},
+		{"explore.arm", wordOf(exploreArms...)},
 		{"explore.propensity_bp", intFrom(1, 9999)},
 		{"explore.experiment_id", isID},
 		{"score.option", isLabel},
@@ -823,8 +825,8 @@ func when(there bool, read func() any) any {
 }
 
 func decodeCompactAnswer(compact []byte, ctx GateAnswerContext) (GateAnswerFull, []byte, []byte) {
-	need(bytes.HasPrefix(compact, GateCompactPrefixV4), "compact_tag")
-	c := &answerCursor{b: compact, i: len(GateCompactPrefixV4)}
+	need(bytes.HasPrefix(compact, gateCompactPrefixV4), "compact_tag")
+	c := &answerCursor{b: compact, i: len(gateCompactPrefixV4)}
 	bits := c.u16()
 	has := func(n int) bool { return bits>>n&1 == 1 }
 	scored := has(5)
@@ -858,13 +860,13 @@ func decodeCompactAnswer(compact []byte, ctx GateAnswerContext) (GateAnswerFull,
 		}
 		return path
 	})
-	ins := map[string]any{"kind": c.pick(InstructionKinds)}
+	ins := map[string]any{"kind": c.pick(instructionKinds)}
 	ins["option"] = when(has(11), text)
 	ins["authority"] = c.sym(answerAuthorities)
 	a["instruction"] = ins
 	a["status"] = c.sym(answerStatuses)
 	a["explore"] = when(has(4), func() any {
-		x := map[string]any{"arm": c.pick(ExploreArms)}
+		x := map[string]any{"arm": c.pick(exploreArms)}
 		x["propensity_bp"] = answerInt(c.u16())
 		x["experiment_id"] = c.text()
 		return x
@@ -952,11 +954,16 @@ const (
 	GateBlockTagTest = 0xFF
 )
 
-// InstructionKinds are the `instruction.kind` words.
-var InstructionKinds = []string{"delegate", "option", "escalate", "refuse"}
+// InstructionKinds are the `instruction.kind` words. It is a copy: the readers use their own, whose order is part of
+// the compact form.
+var InstructionKinds = append([]string(nil), instructionKinds...)
 
-// ExploreArms are the `explore.arm` words.
-var ExploreArms = []string{"explore", "control"}
+var instructionKinds = []string{"delegate", "option", "escalate", "refuse"}
+
+// ExploreArms are the `explore.arm` words, a copy too.
+var ExploreArms = append([]string(nil), exploreArms...)
+
+var exploreArms = []string{"explore", "control"}
 
 // GateAnswerFacts are what a record's own rules, or a reader of the record, need of its answer. UnitKeyID is
 // set only for a business_event_id unit. ExploreArm is "" when the answer carries no explore. RevealedDraw is a
@@ -986,7 +993,7 @@ func SealableAnswer(g GateBodyV2) ([]byte, error) {
 	}
 	switch g.Tag {
 	case GateBlockTagDecisionAPIV4:
-		if !bytes.HasPrefix(g.Payload, GateCompactPrefixV4) {
+		if !bytes.HasPrefix(g.Payload, gateCompactPrefixV4) {
 			return nil, refuse("gate_block_tag04_prefix")
 		}
 		return g.Payload, nil

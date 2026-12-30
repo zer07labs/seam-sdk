@@ -152,10 +152,10 @@ object GateBlockV2 {
     }
 
     /** The `instruction.kind` words. */
-    val INSTRUCTION_KINDS: List<String> = listOf("delegate", "option", "escalate", "refuse")
+    val INSTRUCTION_KINDS: List<String> = java.util.List.of("delegate", "option", "escalate", "refuse")
 
     /** The `explore.arm` words. */
-    val EXPLORE_ARMS: List<String> = listOf("explore", "control")
+    val EXPLORE_ARMS: List<String> = java.util.List.of("explore", "control")
 
     /**
      * The facts of a compact answer whose form is right (`compact_tag`, `compact_form`); any other is

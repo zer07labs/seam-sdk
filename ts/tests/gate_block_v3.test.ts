@@ -10,8 +10,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  EXPLORE_ARMS,
   GATE_BODY_V3,
   GateBlockRefusedError,
+  INSTRUCTION_KINDS,
   SEAL_KINDS,
   checkSealKind,
   compactAnswerFacts,
@@ -118,6 +120,11 @@ test("the dispatcher reads every v2 body", () => {
 });
 
 const facts = (name: string): GateAnswerFacts => compactAnswerFacts(unhex(ANSWERS[name]!));
+
+// Their order is part of the compact form, so a caller must not be able to change them.
+test("the exported lists are frozen", () => {
+  for (const list of [INSTRUCTION_KINDS, EXPLORE_ARMS]) assert.throws(() => (list as unknown as string[]).reverse(), TypeError);
+});
 
 // ── checkSealKind, rule by rule ──────────────────────────────────────────────────────────────────────
 

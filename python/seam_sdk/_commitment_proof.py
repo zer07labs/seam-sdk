@@ -387,7 +387,7 @@ def _check_content(
         gate = decode_gate_seal_body(c["gate_v2"])
         kind = gate.seal_kind
         # Kinds 6 and 7 are checked inside the reader rule; the others here, when the block reads.
-        if bound is not None and kind is not None and kind not in PERSON_SEAL_KINDS:
+        if kind is not None and kind not in PERSON_SEAL_KINDS:
             facts = _facts_of(gate)
             if facts is not None:
                 try:

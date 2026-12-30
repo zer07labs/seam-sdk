@@ -509,10 +509,10 @@ func CheckPersonDecisionRecord(gateBody []byte, action string, entries []Explana
 	if f := CommitmentVotersFailure(entries, issuer, decision, VoterCheckOptions{PersonReader: true, LeavePersonDecisionToRoute: true}); f != "" {
 		return "", &VoterCheckFailure{Failure: f}
 	}
-	if gate != nil && bound != nil {
+	if gate != nil {
 		if kind := gate.SealKind(); kind != "" && !gate.personSealed() {
 			if f, ok := gate.AnswerFacts(); ok {
-				if err := CheckSealKind(kind, *bound, gate.UnitRef(), action, f); err != nil {
+				if err := checkSealKind(kind, bound, gate.UnitRef(), action, f); err != nil {
 					return "", err
 				}
 			}

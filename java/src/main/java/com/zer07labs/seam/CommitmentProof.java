@@ -131,7 +131,7 @@ public final class CommitmentProof {
       gate = GateBlockV3.decodeGateSealBody(c.gateV2());
       String kind = gate.sealKind();
       // Kinds 6 and 7 are checked inside the reader rule; the others here, when the block reads.
-      if (bound != null && kind != null && !gate.personSealed()) {
+      if (kind != null && !gate.personSealed()) {
         GateAnswerFacts facts = PersonDecision.factsOf(gate);
         if (facts != null) {
           GateBlockV3.checkSealKind(kind, bound, gate.unitRef(), c.action(), facts);

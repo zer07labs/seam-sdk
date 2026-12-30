@@ -184,12 +184,13 @@ object GateBlockV3 {
      * - a `unit_ref` names another record (`seal_unit_ref_self`) of the same tenant (`seal_unit_ref_tenant`)
      *   and, on a `decision_id` unit, SHA-256 of its text is the answer's unit digest (`seal_unit_ref_mismatch`).
      *
-     * [recordId] is the decision id the record is bound to (canonical v2 text). Throws [CommitmentRefusal];
+     * [recordId] is the decision id the record is bound to (canonical v2 text), or `null` when it is not known: then
+     * only the two rules that compare [unitRef] with it are left out. Throws [CommitmentRefusal];
      * a [recordId] or [unitRef] that is not a v2 decision id throws [SeamIds.InvalidDecisionIdException].
      */
     fun checkSealKind(
         kind: String,
-        recordId: String,
+        recordId: String?,
         unitRef: String?,
         sealedAction: String,
         answer: GateAnswerFacts,
@@ -218,10 +219,12 @@ object GateBlockV3 {
             kind == "gate_disagrees" && answer.exploreArm != null -> throw refused("seal_disagrees_with_explore")
         }
         if (unitRef != null) {
-            val rec = v2Id(recordId)
             val ref = v2Id(unitRef)
-            if (ref.toString() == rec.toString()) throw refused("seal_unit_ref_self")
-            if (ref.tenant != rec.tenant) throw refused("seal_unit_ref_tenant")
+            if (recordId != null) {
+                val rec = v2Id(recordId)
+                if (ref.toString() == rec.toString()) throw refused("seal_unit_ref_self")
+                if (ref.tenant != rec.tenant) throw refused("seal_unit_ref_tenant")
+            }
             if (answer.unitSource == "decision_id" &&
                 !MessageDigest.isEqual(
                     MessageDigest.getInstance("SHA-256").digest(ref.toString().toByteArray(Charsets.UTF_8)),

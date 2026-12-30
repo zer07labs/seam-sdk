@@ -619,8 +619,11 @@ fn an_explore_prepared_record_with_an_action_is_refused_by_every_reader() {
         .unwrap()
         .sealed_at_ms;
 
-    let e = check_record_person_rule(issuer, &rec, Some(&id)).unwrap_err();
-    assert!(e.to_string().contains(RULE), "{e}");
+    // Also without the decision id: the rule does not need it.
+    for named in [Some(id.as_str()), None] {
+        let e = check_record_person_rule(issuer, &rec, named).unwrap_err();
+        assert!(e.to_string().contains(RULE), "{e}");
+    }
     let e = verify_record_v7_sealed_for(issuer, &rec, Some("live"), now(&v), &id, sealed_at_ms)
         .unwrap_err();
     assert!(e.contains(RULE));

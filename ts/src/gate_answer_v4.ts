@@ -95,10 +95,10 @@ const NESTED: Record<string, string[]> = {
 const SOURCES = ["decision_id", "business_event_id"];
 const ACTIONS = ["automate", "advise", "route", "refused"];
 /** The `instruction.kind` words. */
-export const INSTRUCTION_KINDS = ["delegate", "option", "escalate", "refuse"] as const;
+export const INSTRUCTION_KINDS = Object.freeze(["delegate", "option", "escalate", "refuse"] as const);
 const PATHS = ["certified", "explore", "interim_rule:", "model_limits"];
 /** The `explore.arm` words. */
-export const EXPLORE_ARMS = ["explore", "control"] as const;
+export const EXPLORE_ARMS = Object.freeze(["explore", "control"] as const);
 const NO_SCORE = ["scorer_failed", "rule", "draws_stopped", "refused", "not_asked"];
 const ROUTE_REASONS = [
   "rule", "uncertified", "below_threshold", "cannot_tell", "option_not_automated", "drift_hold", "outcome_hold",

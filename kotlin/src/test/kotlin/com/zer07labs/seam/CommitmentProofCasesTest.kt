@@ -23,7 +23,7 @@ class CommitmentProofCasesTest {
     @TestFactory
     fun everyCaseGetsTheResultEveryLanguageGivesIt(): List<DynamicTest> {
         val file = read("commitment_proof_cases.json")
-        assertTrue(file["cases"].asJsonArray.size() == 178, "the shared cases are missing")
+        assertTrue(file["cases"].asJsonArray.size() == 179, "the shared cases are missing")
         val records = read("person_decision_records.json")["cases"].asJsonArray.map { it.asJsonObject }
         return file["cases"].asJsonArray.map { it.asJsonObject }.map { case ->
             DynamicTest.dynamicTest(case["name"].asString) {

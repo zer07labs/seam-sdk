@@ -37,7 +37,7 @@ fn every_case_gets_the_result_every_language_gives_it() {
     let records: Value = serde_json::from_str(RECORDS).unwrap();
     let mut wrong = Vec::new();
     let cases = file["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 178);
+    assert_eq!(cases.len(), 179);
     for case in cases {
         let ask = |key: &str| case.get(key).unwrap_or(&file["defaults"][key]).clone();
         let mut proof = records["cases"]

@@ -29,7 +29,7 @@ func TestCommitmentProofCases(t *testing.T) {
 	if err := json.Unmarshal(raw, &file); err != nil {
 		t.Fatal(err)
 	}
-	if len(file.Cases) != 178 {
+	if len(file.Cases) != 179 {
 		t.Fatal("no cases")
 	}
 	records := loadFullProofs(t)

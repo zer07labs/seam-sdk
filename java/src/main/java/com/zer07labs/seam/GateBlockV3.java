@@ -337,7 +337,8 @@ public final class GateBlockV3 {
    *       the answer's unit digest ({@code seal_unit_ref_mismatch}).
    * </ul>
    *
-   * {@code recordId} is the decision id the record is bound to (canonical v2 text); {@code
+   * {@code recordId} is the decision id the record is bound to (canonical v2 text), or {@code null}
+   * when it is not known: then only the two rules that compare {@code unitRef} with it are left out. {@code
    * sealedAction} the record's action ({@code null} reads as empty).
    *
    * @throws CommitmentRefusal naming the first rule broken.
@@ -374,10 +375,12 @@ public final class GateBlockV3 {
       throw refused("seal_disagrees_with_explore");
     }
     if (unitRef != null) {
-      SeamIds.DecisionId rec = v2Id(recordId);
       SeamIds.DecisionId ref = v2Id(unitRef);
-      if (ref.toString().equals(rec.toString())) throw refused("seal_unit_ref_self");
-      if (!ref.tenant().equals(rec.tenant())) throw refused("seal_unit_ref_tenant");
+      if (recordId != null) {
+        SeamIds.DecisionId rec = v2Id(recordId);
+        if (ref.toString().equals(rec.toString())) throw refused("seal_unit_ref_self");
+        if (!ref.tenant().equals(rec.tenant())) throw refused("seal_unit_ref_tenant");
+      }
       if ("decision_id".equals(answer.unitSource())
           && !MessageDigest.isEqual(
               sha256(ref.toString().getBytes(StandardCharsets.UTF_8)), answer.unitDigest())) {

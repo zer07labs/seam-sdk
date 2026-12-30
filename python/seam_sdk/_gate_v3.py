@@ -233,7 +233,7 @@ def _v2_id(text: str) -> DecisionIdV2:
 
 def check_seal_kind(
     kind: str,
-    record_id: str,
+    record_id: Optional[str],
     unit_ref: Optional[str],
     sealed_action: str,
     answer: GateAnswerFacts,
@@ -253,7 +253,8 @@ def check_seal_kind(
       (``seal_unit_ref_tenant``) and, on a ``decision_id`` unit, SHA-256 of its text is the answer's unit
       digest (``seal_unit_ref_mismatch``).
 
-    ``record_id`` is the decision id the record is bound to (canonical v2 text). Raises
+    ``record_id`` is the decision id the record is bound to (canonical v2 text), or ``None`` when it is not known:
+    then only the two rules that compare ``unit_ref`` with it are left out. Raises
     :class:`~seam_sdk.GateBlockRefused`."""
     if (
         kind == PERSON_DECIDED_IN_OUTAGE
@@ -285,11 +286,13 @@ def check_seal_kind(
     elif kind == "gate_disagrees" and answer.explore_arm is not None:
         raise GateBlockRefused("seal_disagrees_with_explore")
     if unit_ref is not None:
-        rec, ref = _v2_id(record_id), _v2_id(unit_ref)
-        if str(ref) == str(rec):
-            raise GateBlockRefused("seal_unit_ref_self")
-        if ref.tenant != rec.tenant:
-            raise GateBlockRefused("seal_unit_ref_tenant")
+        ref = _v2_id(unit_ref)
+        if record_id is not None:
+            rec = _v2_id(record_id)
+            if str(ref) == str(rec):
+                raise GateBlockRefused("seal_unit_ref_self")
+            if ref.tenant != rec.tenant:
+                raise GateBlockRefused("seal_unit_ref_tenant")
         if (
             answer.unit_source == "decision_id"
             and hashlib.sha256(str(ref).encode()).digest() != answer.unit_digest

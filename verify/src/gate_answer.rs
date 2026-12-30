@@ -211,10 +211,11 @@ impl std::fmt::Display for SealKindError {
 /// only `explore_prepared` has an empty action (over a revealed draw, without a `unit_ref`);
 /// `person_decided` needs an `escalate` instruction, no `explore` and no `unit_ref`; `answer` refuses an
 /// `escalate` instruction; `explore_refused` needs `explore` and `gate_disagrees` needs it absent; a
-/// `unit_ref` is another record of the same tenant whose SHA-256 is a `decision_id` unit's digest.
+/// `unit_ref` is another record of the same tenant whose SHA-256 is a `decision_id` unit's digest. Without a
+/// `record_id` only the two rules that compare `unit_ref` with it are left out.
 pub fn check_seal_kind(
     kind: SealKind,
-    record_id: &DecisionIdV2,
+    record_id: Option<&DecisionIdV2>,
     unit_ref: Option<&DecisionIdV2>,
     sealed_action: &str,
     answer: &AnswerFacts,
@@ -258,11 +259,13 @@ pub fn check_seal_kind(
         _ => {}
     }
     if let Some(r) = unit_ref {
-        if r == record_id {
-            return Err(E::UnitRefSelf);
-        }
-        if r.tenant() != record_id.tenant() {
-            return Err(E::UnitRefTenant);
+        if let Some(record_id) = record_id {
+            if r == record_id {
+                return Err(E::UnitRefSelf);
+            }
+            if r.tenant() != record_id.tenant() {
+                return Err(E::UnitRefTenant);
+            }
         }
         if let AnswerUnit::DecisionId { digest } = &answer.unit {
             let d: [u8; 32] = Sha256::digest(r.to_string().as_bytes()).into();
@@ -275,8 +278,8 @@ pub fn check_seal_kind(
 }
 
 /// [`check_seal_kind`] over a sealed record that no person decided: `crate::person` owns that kind. A body
-/// without a kind, an answer that does not read, or a record whose decision id is unknown or not v2 leaves
-/// nothing to cross-check, as in the SDKs.
+/// without a kind or an answer that does not read leaves nothing to cross-check, as in the SDKs. A decision id that
+/// is unknown or not v2 leaves out only the rules that compare with it.
 pub fn check_record_seal_kind(
     gate: Option<&GateSealBody>,
     decision_id: Option<&str>,
@@ -286,11 +289,15 @@ pub fn check_record_seal_kind(
     let Some(kind) = gate.seal_kind().filter(|k| *k != SealKind::PersonDecided) else {
         return Ok(());
     };
-    let Some(record) = decision_id.and_then(|d| DecisionIdV2::parse(d).ok()) else {
-        return Ok(());
-    };
+    let record = decision_id.and_then(|d| DecisionIdV2::parse(d).ok());
     match facts_of(gate) {
-        Some(answer) => check_seal_kind(kind, &record, gate.unit_ref(), sealed_action, &answer),
+        Some(answer) => check_seal_kind(
+            kind,
+            record.as_ref(),
+            gate.unit_ref(),
+            sealed_action,
+            &answer,
+        ),
         None => Ok(()),
     }
 }
@@ -347,7 +354,7 @@ mod tests {
         let other = DecisionIdV2::parse(OTHER).unwrap();
         let foreign = DecisionIdV2::parse(FOREIGN).unwrap();
         let r = |k, u: Option<&DecisionIdV2>, a: &str, f: &AnswerFacts| {
-            check_seal_kind(k, &id, u, a, f)
+            check_seal_kind(k, Some(&id), u, a, f)
                 .err()
                 .map(SealKindError::rule)
         };
