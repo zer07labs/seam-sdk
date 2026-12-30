@@ -16,6 +16,17 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — the answer to a random check
+
+- **`ENROLMENT_KIND_CHECK_REPORTER`** (`check_reporter`) in Python and TypeScript: a system that brings the answers of people to
+  random checks. Enrolling one also needs the scope `person:enroll`.
+- **Only in the generated types:** the answer itself, in `ReportOutcomeRequest` and in the event `LearningOutcome`
+  (`nothing_by_deadline`, `suggestion_shown`, `other_rulings_shown`, `marks_stated_by`, `checker_id`). `report_outcome` /
+  `reportOutcome` do not send it. `PersonDecision` has the two marks and
+  `marks_stated_by` too; the runtime refuses them for now.
+- **Readers of the event `LearningOutcome`:** an answer to a check (`reporter_class` `check`) has `correct = false` and no `result`.
+  That is not "wrong": its `label` says what the person chose. A missing mark is not known and counts as shown.
+
 ### Added — an outcome says right, wrong or not given
 
 - **`report_outcome` / `reportOutcome`** take `None` / `null` as `correct`: nobody said. It needs a `reward`, `metrics` or, in
