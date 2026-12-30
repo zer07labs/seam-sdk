@@ -2,7 +2,6 @@ package com.zer07labs.seam;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -14,12 +13,9 @@ import com.zer07labs.seam.GateBlockV3.GateSealBody;
 import com.zer07labs.seam.SeamCrypto.CommitmentRefusal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
-import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
@@ -33,21 +29,11 @@ class GateBlockV3Test {
   private static final String REC = "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ab";
   private static final String OTHER = "dec:acme:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ac";
   private static final String FOREIGN = "dec:other:flow_1:l:019b0c4e-8f00-7abc-8def-0123456789ac";
-  private static final String ESCALATE = "held_route";
-  private static final String DELEGATE = "certified_automate";
+  private static final String ESCALATE = "certificate_asks_a_person";
+  private static final String DELEGATE = "model_inside_limits";
 
   private static Map<String, Object> v3() throws Exception {
     return CommitmentDigestV6Test.load("v7/gate_block_v3_vector.json");
-  }
-
-  private static Map<String, Map<String, Object>> tag02() throws Exception {
-    Map<String, Map<String, Object>> out = new TreeMap<>();
-    for (Map<String, Object> b :
-        CommitmentDigestV6Test.rows(
-            CommitmentDigestV6Test.load("v7/gate_block_tag02_vectors.json"), "blocks")) {
-      out.put((String) b.get("case"), b);
-    }
-    return out;
   }
 
   @SuppressWarnings("unchecked")
@@ -150,44 +136,22 @@ class GateBlockV3Test {
 
   @Test
   void theDispatcherReadsEveryV2Body() throws Exception {
-    for (Map.Entry<String, Map<String, Object>> b : tag02().entrySet()) {
-      byte[] raw = HEX.parseHex((String) b.getValue().get("gate_body"));
-      GateSealBody sealed = GateBlockV3.decodeGateSealBody(raw);
-      assertEquals(2, sealed.version(), b.getKey());
-      assertNotNull(sealed.v2(), b.getKey());
-      assertNull(sealed.unitRef(), b.getKey());
-      assertEquals(sealed.answered() ? "answer" : null, sealed.sealKind(), b.getKey());
-      assertEquals(
-          b.getValue().get("gate_digest_v2"), HEX.formatHex(sealed.digest()), b.getKey());
+    for (Map<String, Object> row :
+        CommitmentDigestV6Test.rows(
+            CommitmentDigestV6Test.load("v7/gate_block_v2_vector.json"), "cases")) {
+      String name = (String) row.get("name");
+      GateSealBody sealed =
+          GateBlockV3.decodeGateSealBody(HEX.parseHex((String) row.get("gate_body")));
+      assertEquals(2, sealed.version(), name);
+      assertNotNull(sealed.v2(), name);
+      assertNull(sealed.unitRef(), name);
+      assertEquals(sealed.answered() ? "answer" : null, sealed.sealKind(), name);
+      assertEquals(row.get("gate_digest_v2"), HEX.formatHex(sealed.digest()), name);
     }
   }
-
-  // ── the facts checkSealKind reads, over the tag-0x02 blocks ───────────────────────────────────
 
   private static GateAnswerFacts facts(String name) throws Exception {
-    byte[] raw = HEX.parseHex((String) tag02().get(name).get("gate_body"));
-    return GateBlockV2.compactAnswerFacts(GateBlockV3.decodeGateSealBody(raw).sealableAnswer());
-  }
-
-  @Test
-  void theInstructionAndDrawFacts() throws Exception {
-    assertEquals("delegate", facts("advise_own_rule").instruction());
-    assertEquals("option", facts("certified_automate").instruction());
-    assertEquals("escalate", facts("held_route").instruction());
-    assertEquals("escalate", facts("route_rule").instruction());
-    assertEquals("refuse", facts("refused_paused").instruction());
-    GateAnswerFacts draw = facts("exploration_automate");
-    assertEquals("explore", draw.exploreArm());
-    assertTrue(draw.revealedDraw());
-    GateAnswerFacts control = facts("control_arm");
-    assertEquals("control", control.exploreArm());
-    assertFalse(control.revealedDraw());
-    assertNull(facts("certified_automate").exploreArm());
-    List<String> revealed = new ArrayList<>();
-    for (Map.Entry<String, Map<String, Object>> b : tag02().entrySet()) {
-      if (facts(b.getKey()).revealedDraw()) revealed.add(b.getKey());
-    }
-    assertEquals(List.of("exploration_automate"), revealed);
+    return GateBlockV2Test.facts(name);
   }
 
   // ── checkSealKind, rule by rule ───────────────────────────────────────────────────────────────
@@ -216,9 +180,9 @@ class GateBlockV3Test {
       {"person_decided", OTHER, "refund", ESCALATE, "gate_v3_person_decided_unit_ref"},
       {"answer", null, "refund", ESCALATE, "seal_answer_on_escalate"},
       {"answer", null, "", DELEGATE, "seal_empty_action"},
-      {"explore_prepared", null, "refund", "exploration_automate", "seal_prepared_with_action"},
+      {"explore_prepared", null, "refund", "model_inside_limits_explores", "seal_prepared_with_action"},
       {"explore_prepared", null, "", DELEGATE, "seal_prepared_not_drawn"},
-      {"explore_prepared", OTHER, "", "exploration_automate", "seal_prepared_with_unit_ref"},
+      {"explore_prepared", OTHER, "", "model_inside_limits_explores", "seal_prepared_with_unit_ref"},
       {"explore_refused", null, "refund", DELEGATE, "seal_refused_without_explore"},
       {"explore_refused", null, "", "control_arm", "seal_empty_action"},
       {"gate_disagrees", null, "refund", "control_arm", "seal_disagrees_with_explore"},
@@ -262,8 +226,8 @@ class GateBlockV3Test {
   void checkSealKindAccepts() throws Exception {
     Object[][] rows = {
       {"person_decided", null, "refund", ESCALATE},
-      {"answer", OTHER, "refund", "seal_path_business_event_ok"},
-      {"explore_prepared", null, "", "exploration_automate"},
+      {"answer", OTHER, "refund", "business_event"},
+      {"explore_prepared", null, "", "model_inside_limits_explores"},
       {"explore_refused", null, "refund", "control_arm"},
       {"gate_disagrees", null, "refund", DELEGATE},
     };
