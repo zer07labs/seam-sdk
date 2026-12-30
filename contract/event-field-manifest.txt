@@ -252,15 +252,19 @@ LearningDecision/policy_key
 LearningDecision/propensity
 LearningDecision/schema_id
 LearningDecision/unit_tag
+LearningOutcome/checker_id
 LearningOutcome/correct
 LearningOutcome/decided_day
 LearningOutcome/gate_arm
 LearningOutcome/label
 LearningOutcome/label_class
 LearningOutcome/label_provenance
+LearningOutcome/marks_stated_by
 LearningOutcome/metrics
+LearningOutcome/nothing_by_deadline
 LearningOutcome/observed_at_millis
 LearningOutcome/order_number
+LearningOutcome/other_rulings_shown
 LearningOutcome/policy_key
 LearningOutcome/received_at_ms
 LearningOutcome/reporter_class
@@ -269,6 +273,7 @@ LearningOutcome/result
 LearningOutcome/reward
 LearningOutcome/source_event_id
 LearningOutcome/source_event_ref
+LearningOutcome/suggestion_shown
 LearningOutcome/verified_by
 PolicyKey/context_class
 PolicyKey/mode

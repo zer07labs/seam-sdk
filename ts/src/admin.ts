@@ -120,14 +120,19 @@ export const ENROLMENT_KIND_OUTCOME_REPORTER = "outcome_reporter";
 /** A signer-only voter key (#1687, runtime 0.87.0): bound to exactly one `participantId`, it signs
  * `seam-voter-pop-v1` proofs and permits no data-plane verb. */
 export const ENROLMENT_KIND_VOTER = "voter";
+/** Brings the answers of people to random checks. Enrolling one also needs the scope `person:enroll`, else
+ * PERMISSION_DENIED. */
+export const ENROLMENT_KIND_CHECK_REPORTER = "check_reporter";
 export type EnrolmentKind =
   | typeof ENROLMENT_KIND_AGENT
   | typeof ENROLMENT_KIND_OUTCOME_REPORTER
-  | typeof ENROLMENT_KIND_VOTER;
+  | typeof ENROLMENT_KIND_VOTER
+  | typeof ENROLMENT_KIND_CHECK_REPORTER;
 export const ENROLMENT_KINDS: ReadonlySet<EnrolmentKind> = new Set<EnrolmentKind>([
   ENROLMENT_KIND_AGENT,
   ENROLMENT_KIND_OUTCOME_REPORTER,
   ENROLMENT_KIND_VOTER,
+  ENROLMENT_KIND_CHECK_REPORTER,
 ]);
 
 /** `enrollTenant`'s options: the call deadline plus the enrolment `kind` (runtime 0.71.0). */

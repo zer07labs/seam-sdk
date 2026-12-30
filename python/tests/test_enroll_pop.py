@@ -285,6 +285,7 @@ def test_enroll_tenant_refuses_a_malformed_pop_before_any_rpc(bad, err) -> None:
 def test_the_enrolment_kinds_are_the_runtimes_closed_set() -> None:
     from seam_sdk import (
         ENROLMENT_KIND_AGENT,
+        ENROLMENT_KIND_CHECK_REPORTER,
         ENROLMENT_KIND_OUTCOME_REPORTER,
         ENROLMENT_KIND_VOTER,
         ENROLMENT_KINDS,
@@ -293,7 +294,10 @@ def test_the_enrolment_kinds_are_the_runtimes_closed_set() -> None:
     assert ENROLMENT_KIND_AGENT == "agent"
     assert ENROLMENT_KIND_OUTCOME_REPORTER == "outcome_reporter"
     assert ENROLMENT_KIND_VOTER == "voter"
-    assert ENROLMENT_KINDS == frozenset({"agent", "outcome_reporter", "voter"})
+    assert ENROLMENT_KIND_CHECK_REPORTER == "check_reporter"
+    assert ENROLMENT_KINDS == frozenset(
+        {"agent", "outcome_reporter", "voter", "check_reporter"}
+    )
 
 
 def test_enroll_tenant_sends_kind_only_when_given() -> None:

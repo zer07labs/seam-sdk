@@ -1,4 +1,7 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 7076098ed on runtime main (refreshed 2026-12-30).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 5857f9fa9 on runtime main (refreshed 2026-12-30).
+     `LearningOutcome` tags 20-24: the answer to a random check.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 7076098ed on runtime main (refreshed 2026-12-30).
      `LearningOutcome` tags 15-18 (the result, the keyed source id, the order number, the reporter's id) and subject commitments.
      Prior pin, kept for history:
      Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 5a30ce0e0 on runtime main (refreshed 2026-12-29).
@@ -1177,15 +1180,21 @@ LearningOutcome {                          // payload at SeamEvent tag 15
   received_at_ms:     uint64?              // tag 12, authenticated receipt time — the outcome's only time; on every outcome
   decided_day:        uint32?              // tag 13, UTC day of the decision id's UUIDv7 timestamp
   gate_arm:           int32?               // tag 14, 0 none, 1 explore, 2 control
-  result:             int32?               // tag 15, 1 RIGHT, 2 WRONG, 3 NOT_GIVEN; on every outcome
+  result:             int32?               // tag 15, 1 RIGHT, 2 WRONG, 3 NOT_GIVEN; not on the answer to a check
   source_event_ref:   string?              // tag 16, keyed value of the reporter's id for the observation
   order_number:       uint64?              // tag 17, rises within the decision; on every outcome
   reporter_id:        string?              // tag 18, the lasting id of an enrolled `outcome_reporter`
+  // Tags 20-24: a random check (`reporter_class` `check`); see below. Tag 19 is kept for `result_name`.
+  nothing_by_deadline: bool?               // tag 20, true: nobody answered in time, with `result` 3
+  suggestion_shown:   bool?                // tag 21, the person had seen the model's suggestion; absent = not known
+  other_rulings_shown: bool?               // tag 22, the person had seen rulings of others; absent = not known
+  marks_stated_by:    string?              // tag 23, the tool that states tags 21 and 22
+  checker_id:         string?              // tag 24, who answered: `person_` and a random UUID, never a name
 }
 ```
 
 **`result` (tag 15, RT-5.6d).** Read it instead of `correct`: `correct` is true only for 1, and false for both 2 and 3.
-NOT_GIVEN is never "wrong". Absent only on an event from before the field.
+NOT_GIVEN is never "wrong". Absent on an event from before the field, and on the answer to a random check.
 
 **`source_event_ref` (tag 16, RT-5.6b).** `hmac-sha256:` and 64 lowercase hex, made from the reporter's source id under the
 decision record's own key ([`decision-lifecycle-api.v1.md`](decision-lifecycle-api.v1.md) §"The source id is keyed"). The
@@ -1200,6 +1209,15 @@ skipped. A repeated report stores no second row and no second event, so it has n
 **`reporter_id` (tag 18, RT-N2-27).** The lasting id of the system that reported (`rep_` and 26 characters), read from the
 `outcome_reporters` section of the tenant's signed document by the key that reported: the same before and after a key
 change, with and without a label. Only a reporter enrolled as `outcome_reporter` has one; it is never stated by the reporter.
+
+**A random check (tags 20-24, D-N2-4).** Some decided cases are drawn at random, and a person says what they would have
+decided. That is an outcome like any other, with `reporter_class` `check` and no `reporter_id`.
+
+- **An answer** has `label` (the option the person chose), `label_class` 1, `source_event_ref` (the check) and `checker_id`.
+  It has no `result`, and `correct` is false and says nothing: right or wrong is worked out from the label.
+- **An expired check** has `nothing_by_deadline` true, `result` 3 and `source_event_ref`. It never replaces a real outcome.
+- **The marks (tags 21 and 22)** are what the tool in `marks_stated_by` states, not evidence. A missing one is not known and
+  counts as shown, never as "not shown".
 
 **Decision-lifecycle label fields (`LearningOutcome` tags 8-14, L0.5c).** Allocated so consumers mirror them
 before the runtime emits them. **A runtime produces the label fields (tags 8-11) only with the `SEAM_OUTCOME_LABELS` switch
@@ -1234,7 +1252,7 @@ event of each kind with every new field set (JSON and protobuf). Ownership:
   `outcome.observed_at` / `outcome.reward_metrics` (OI-R6, [`wire-features.md`](wire-features.md)); a
   producer sends the fields only while they are listed.
 - **`reporter_class`** is stamped by the runtime from the authenticated subject's enrolment kind, never
-  client-asserted. Closed set: `agent` | `outcome_connector` | `operator`
+  client-asserted. Closed set: `agent` | `outcome_connector` | `operator` | `check`
   (`operator` is reserved; nothing produces it yet). It is **absent when subject enforcement is off**
   — there is no authenticated identity to classify. Consumers read it open: an unrecognised value is a
   new class, not a malformed event.

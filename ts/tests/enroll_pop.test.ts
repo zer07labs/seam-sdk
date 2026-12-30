@@ -20,6 +20,7 @@ import {
   ENROLMENT_KIND_AGENT,
   ENROLMENT_KIND_OUTCOME_REPORTER,
   ENROLMENT_KIND_VOTER,
+  ENROLMENT_KIND_CHECK_REPORTER,
   ENROLMENT_KINDS,
   SeamAdminClient,
   type EnrolmentKind,
@@ -264,7 +265,8 @@ test("the enrolment kinds are the runtime's closed set", () => {
   assert.equal(ENROLMENT_KIND_AGENT, "agent");
   assert.equal(ENROLMENT_KIND_OUTCOME_REPORTER, "outcome_reporter");
   assert.equal(ENROLMENT_KIND_VOTER, "voter");
-  assert.deepEqual([...ENROLMENT_KINDS].sort(), ["agent", "outcome_reporter", "voter"]);
+  assert.equal(ENROLMENT_KIND_CHECK_REPORTER, "check_reporter");
+  assert.deepEqual([...ENROLMENT_KINDS].sort(), ["agent", "check_reporter", "outcome_reporter", "voter"]);
 });
 
 test("enrollTenant sends kind only when given", async () => {

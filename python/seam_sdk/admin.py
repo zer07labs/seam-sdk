@@ -66,6 +66,7 @@ __all__ = [
     "KNOWN_KINDS",
     "DEFAULT_ADMIN_TIMEOUT_S",
     "ENROLMENT_KIND_AGENT",
+    "ENROLMENT_KIND_CHECK_REPORTER",
     "ENROLMENT_KIND_OUTCOME_REPORTER",
     "ENROLMENT_KIND_VOTER",
     "ENROLMENT_KINDS",
@@ -78,15 +79,18 @@ __all__ = [
 # runtime's INVALID_ARGUMENT. An `outcome_reporter` credential is refused
 # PERMISSION_DENIED (`SUBJECT_KIND_CONFINED`) on every verb outside its kind. A `voter` (runtime 0.87.0,
 # #1687) is signer-only: it permits no data-plane verb and exists to sign `seam-voter-pop-v1` proofs for
-# the one `participant_id` it is bound to.
+# the one `participant_id` it is bound to. A `check_reporter` brings the answers of people to random checks;
+# enrolling one also needs the scope `person:enroll`, else PERMISSION_DENIED.
 ENROLMENT_KIND_AGENT = "agent"
 ENROLMENT_KIND_OUTCOME_REPORTER = "outcome_reporter"
 ENROLMENT_KIND_VOTER = "voter"
+ENROLMENT_KIND_CHECK_REPORTER = "check_reporter"
 ENROLMENT_KINDS = frozenset(
     {
         ENROLMENT_KIND_AGENT,
         ENROLMENT_KIND_OUTCOME_REPORTER,
         ENROLMENT_KIND_VOTER,
+        ENROLMENT_KIND_CHECK_REPORTER,
     }
 )
 
