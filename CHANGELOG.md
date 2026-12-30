@@ -16,6 +16,18 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — a full reader of decision-api's answer, version 4
+
+- **All six languages and `seam-verify`'s library** read `decision-api-gate-response.v4` in both forms, the full JSON one and the
+  compact one that a record holds: `read_gate_answer_v4` / `read_compact_gate_answer_v4` (Python, Rust), `readGateAnswerV4` /
+  `readCompactGateAnswerV4` (TypeScript), `ReadGateAnswerV4` / `ReadCompactGateAnswerV4` (Go), `GateAnswerV4.read` / `readCompact`
+  (Java, Kotlin).
+- They check the signature under the keys that you pass, then every rule of the format, and refuse with the name of the first rule
+  that failed. You get those keys from a source you trust: the answer only names its key.
+- **`binds`** says whose option the agent must follow: `model`, `rule`, or nothing. A model's option binds only when the answer says
+  that it is inside the customer's own limits. A word that this version does not know never binds.
+- The readers of version 2 are unchanged. Reading a sealed record does not call the new reader yet.
+
 ## 0.246.0 — 2026-12-30
 
 ### Added — the answer to a random check
