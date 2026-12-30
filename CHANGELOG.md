@@ -26,6 +26,8 @@ than trusting a summary here.
   `earlier_decision` when you send a business event.** The other lifecycle fields are refused as before.
 - **Only in the generated types:** the event `OutcomeWithdrawn` (no runtime sends it yet), and in `LearningDecision` the fields
   `opened_at_ms`, `features_not_carried`, `no_routing_opinion`, `seal_kind` and `settings_id`. A missing one is not known.
+- **A new seal reason, `"EXPIRE_GATE_REFUSED"`**, in `seal_attestation_of` / `sealAttestationOf`: decision-api refused the session for
+  good, so it ended. No runtime sends it yet. Before this, it would read `"UNRECOGNIZED"`.
 - `verify/docs/seam-event.v1.md` is copied again, word for word.
 
 ### Breaking — an answer of version 2 is no longer read, in a record or anywhere else
