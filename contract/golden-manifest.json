@@ -100,15 +100,6 @@
       }
     },
     {
-      "name": "gate_block_tag02_vectors",
-      "sha256": "839ae0345c0bcbecc35deed390e9bf6c940aff58aabc321a3795a49c79811904",
-      "copies": {
-        "seam-sdk": [
-          "conformance/v7/gate_block_tag02_vectors.json"
-        ]
-      }
-    },
-    {
       "name": "gate_block_v3_vector",
       "sha256": "8a7776ccd83df6c4b763d0cb07660f14f69c28ab58c8bb5df4c0cfb670ad5bf7",
       "copies": {
