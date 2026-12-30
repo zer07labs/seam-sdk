@@ -1622,8 +1622,9 @@ class SeamClient:
 
         ``idempotency_key`` is **required** (seam-runtime #1154): 1–128 printable ASCII characters,
         checked here before any network call. It must be **stable per logical outcome**. A retry of the
-        same report must reuse the key, which makes the retry a no-op that returns the original response.
-        A correction, or a second reporter, needs a NEW key. Reusing a key with a different
+        same report must reuse the key, which makes the retry a no-op that answers ``recorded`` again.
+        Another measure, or a second reporter, needs a NEW key. Send one final value per measure: a report
+        without a label can't be corrected yet. Reusing a key with a different
         ``correct``/``verified_by`` is refused with ``INVALID_ARGUMENT``. Derive it from your own outcome
         identity (for example your review or ticket id), never from a fresh random value per attempt,
         which would turn every retry into a second report. It is stored durably and never erased, so keep

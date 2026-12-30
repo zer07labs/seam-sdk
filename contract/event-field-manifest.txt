@@ -260,12 +260,15 @@ LearningOutcome/label_class
 LearningOutcome/label_provenance
 LearningOutcome/metrics
 LearningOutcome/observed_at_millis
+LearningOutcome/order_number
 LearningOutcome/policy_key
 LearningOutcome/received_at_ms
 LearningOutcome/reporter_class
+LearningOutcome/reporter_id
 LearningOutcome/result
 LearningOutcome/reward
 LearningOutcome/source_event_id
+LearningOutcome/source_event_ref
 LearningOutcome/verified_by
 PolicyKey/context_class
 PolicyKey/mode
