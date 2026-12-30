@@ -19,7 +19,6 @@ import {
   decodeGateBodyV3,
   decodeGateSealBody,
   gateSealDigest,
-  sealableAnswer,
   type GateAnswerFacts,
   type SealKind,
 } from "../src/index.js";
@@ -27,7 +26,9 @@ import {
 type Row = Record<string, any>;
 const load = (name: string) => JSON.parse(readFileSync(new URL(`../../conformance/v7/${name}`, import.meta.url), "utf8"));
 const V3 = load("gate_block_v3_vector.json");
-const TAG02: Record<string, Row> = Object.fromEntries((load("gate_block_tag02_vectors.json").blocks as Row[]).map((b) => [b.case, b]));
+const ANSWERS: Record<string, string> = Object.fromEntries(
+  (load("../answer-v4/vectors.json").answers as Row[]).map((r) => [r.name, r.compact]),
+);
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString("hex");
 const unhex = (s: string) => new Uint8Array(Buffer.from(s, "hex"));
@@ -107,68 +108,21 @@ test("the dispatcher refuses any other version", () => {
 });
 
 test("the dispatcher reads every v2 body", () => {
-  for (const [name, b] of Object.entries(TAG02)) {
-    const raw = unhex(b.gate_body);
-    const sealed = decodeGateSealBody(raw);
-    assert.equal(sealed.version, 2, name);
+  for (const row of load("gate_block_v2_vector.json").cases as Row[]) {
+    const sealed = decodeGateSealBody(unhex(row.gate_body));
+    assert.equal(sealed.version, 2, row.name);
     assert.equal(sealed.unit_ref, null);
     assert.equal(sealed.seal_kind, sealed.answered ? "answer" : null);
-    assert.equal(hex(sealed.digest), b.gate_digest_v2, name);
+    assert.equal(hex(sealed.digest), row.gate_digest_v2, row.name);
   }
 });
 
-// ── the facts checkSealKind reads, over the tag-0x02 blocks ──────────────────────────────────────────
-
-const facts = (name: string): GateAnswerFacts =>
-  compactAnswerFacts(sealableAnswer(decodeGateBodyV2(unhex(TAG02[name]!.gate_body))));
-
-test("the instruction and draw facts", () => {
-  assert.equal(facts("advise_own_rule").instruction, "delegate");
-  assert.equal(facts("certified_automate").instruction, "option");
-  assert.equal(facts("held_route").instruction, "escalate");
-  assert.equal(facts("route_rule").instruction, "escalate");
-  assert.equal(facts("refused_paused").instruction, "refuse");
-  const draw = facts("exploration_automate");
-  assert.equal(draw.explore_arm, "explore");
-  assert.equal(draw.revealed_draw, true);
-  const control = facts("control_arm");
-  assert.equal(control.explore_arm, "control");
-  assert.equal(control.revealed_draw, false);
-  assert.equal(facts("certified_automate").explore_arm, null);
-  assert.deepEqual(
-    Object.keys(TAG02).filter((n) => facts(n).revealed_draw),
-    ["exploration_automate"],
-  );
-});
-
-test("an instruction byte off the closed table is unreadable", () => {
-  // The instruction byte of `certified_automate` (`option`, index 1) is the one position where 2 reads
-  // `escalate` and 4 is refused: the table is closed.
-  const payload = sealableAnswer(decodeGateBodyV2(unhex(TAG02.certified_automate!.gate_body)));
-  const with_ = (i: number, v: number) => {
-    const p = Uint8Array.from(payload);
-    p[i] = v;
-    return p;
-  };
-  const read = (p: Uint8Array): GateAnswerFacts | string => {
-    try {
-      return compactAnswerFacts(p);
-    } catch (e) {
-      return e instanceof GateBlockRefusedError ? e.rule : "other";
-    }
-  };
-  const hits = [...payload.keys()].filter((i) => {
-    if (payload[i] !== 1) return false;
-    const two = read(with_(i, 2));
-    return typeof two !== "string" && two.instruction === "escalate" && read(with_(i, 4)) === "answer_unreadable";
-  });
-  assert.equal(hits.length, 1);
-});
+const facts = (name: string): GateAnswerFacts => compactAnswerFacts(unhex(ANSWERS[name]!));
 
 // ── checkSealKind, rule by rule ──────────────────────────────────────────────────────────────────────
 
-const ESCALATE = "held_route";
-const DELEGATE = "certified_automate";
+const ESCALATE = "certificate_asks_a_person";
+const DELEGATE = "model_inside_limits";
 
 const REFUSALS: [SealKind, string | null, string, string, string][] = [
   ["person_decided", null, "", ESCALATE, "seal_empty_action"],
@@ -176,9 +130,9 @@ const REFUSALS: [SealKind, string | null, string, string, string][] = [
   ["person_decided", OTHER, "refund", ESCALATE, "gate_v3_person_decided_unit_ref"],
   ["answer", null, "refund", ESCALATE, "seal_answer_on_escalate"],
   ["answer", null, "", DELEGATE, "seal_empty_action"],
-  ["explore_prepared", null, "refund", "exploration_automate", "seal_prepared_with_action"],
+  ["explore_prepared", null, "refund", "model_inside_limits_explores", "seal_prepared_with_action"],
   ["explore_prepared", null, "", DELEGATE, "seal_prepared_not_drawn"],
-  ["explore_prepared", OTHER, "", "exploration_automate", "seal_prepared_with_unit_ref"],
+  ["explore_prepared", OTHER, "", "model_inside_limits_explores", "seal_prepared_with_unit_ref"],
   ["explore_refused", null, "refund", DELEGATE, "seal_refused_without_explore"],
   ["explore_refused", null, "", "control_arm", "seal_empty_action"],
   ["gate_disagrees", null, "refund", "control_arm", "seal_disagrees_with_explore"],
@@ -207,8 +161,8 @@ test("a decision_id unit must digest to its unit_ref", async () => {
 
 const ACCEPTS: [SealKind, string | null, string, string][] = [
   ["person_decided", null, "refund", ESCALATE],
-  ["answer", OTHER, "refund", "seal_path_business_event_ok"],
-  ["explore_prepared", null, "", "exploration_automate"],
+  ["answer", OTHER, "refund", "business_event"],
+  ["explore_prepared", null, "", "model_inside_limits_explores"],
   ["explore_refused", null, "refund", "control_arm"],
   ["gate_disagrees", null, "refund", DELEGATE],
 ];

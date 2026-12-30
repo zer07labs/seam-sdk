@@ -21,10 +21,10 @@ import {
   GATE_DIGEST_DOMAIN_V2,
   GateBlockRefusedError,
   decodeGateBodyV2,
-  type GateAnswerFacts,
   type GateBodyV2,
   type GateV2OnOutage,
 } from "./gate_v2.js";
+import type { GateAnswerFacts } from "./gate_answer_v4.js";
 import { GATE_BODY_V4, decodeGateBodyV4, type GateBodyV4 } from "./gate_v4.js";
 import { InvalidDecisionIdError, formatDecisionId, parseDecisionId, type DecisionIdV2 } from "./ids.js";
 

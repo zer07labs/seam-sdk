@@ -56,6 +56,7 @@ test("the valid record reports the person and the action", () => {
   assert.equal(report.personAction, proof.explanation[0].value);
   assert.equal(report.votersVerified, 1);
   assert.equal(report.sealKind, "person_decided");
+  assert.equal(report.gateAnswer, "read");
 });
 
 test("a person-decided record is refused without a decision id", () => {

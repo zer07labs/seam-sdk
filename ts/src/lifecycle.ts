@@ -269,12 +269,12 @@ export class GateUnit {
   }
 }
 
-/** The first two bytes of decision-api's compact v2 answer. */
-const COMPACT_MAGIC = [0xd2, 0x02] as const;
+/** The first two bytes of decision-api's compact answer v4. */
+const COMPACT_MAGIC = [0xd2, 0x04] as const;
 
 /**
  * decision-api's signed answer as its exact bytes (`seam.api.v1.GateAnswer`): exactly one of the full JSON
- * form or the compact form (starting `0xD2 0x02`). Presented on a commit when the runtime may no longer hold
+ * form or the compact form (starting `0xD2 0x04`). Presented on a commit when the runtime may no longer hold
  * the prepared answer; the runtime verifies it and never trusts it.
  */
 export class GateAnswer {
@@ -290,7 +290,7 @@ export class GateAnswer {
     if (!(raw instanceof Uint8Array)) throw new TypeError("an answer form must be a Uint8Array");
     if (raw.length === 0) throw new InvalidGateRequestError("an answer form must be non-empty");
     if (compact != null && !(raw[0] === COMPACT_MAGIC[0] && raw[1] === COMPACT_MAGIC[1])) {
-      throw new InvalidGateRequestError("a compact answer must start 0xD2 0x02");
+      throw new InvalidGateRequestError("a compact answer must start 0xD2 0x04");
     }
     this.#fullJson = fullJson == null ? undefined : copyBytes(raw);
     this.#compact = compact == null ? undefined : copyBytes(raw);
