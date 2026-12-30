@@ -16,6 +16,18 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — one business event, one decision; and `split_unit`
+
+- **`split_unit` / `splitUnit`** on `run_decision` / `runDecision` and `run_decision_resending` / `runDecisionResending`: the value of the
+  thing that a comparison divides by, such as the customer's id. It is sent as given and never refuses a decision. A runtime up to
+  0.246.0 does not know the field and ignores it. Go, Java and Kotlin have it in the generated types.
+- **A runtime after 0.246.0 takes `gate_case` and `unit` on `run_decision`.** Before, it refused them with `GATE_LIFECYCLE_NOT_BUILT`.
+  A second call about the same business event decides nothing, and its `earlier_decision` is the id of the first decision. **Read
+  `earlier_decision` when you send a business event.** The other lifecycle fields are refused as before.
+- **Only in the generated types:** the event `OutcomeWithdrawn` (no runtime sends it yet), and in `LearningDecision` the fields
+  `opened_at_ms`, `features_not_carried`, `no_routing_opinion`, `seal_kind` and `settings_id`. A missing one is not known.
+- `verify/docs/seam-event.v1.md` is copied again, word for word.
+
 ### Breaking — an answer of version 2 is no longer read, in a record or anywhere else
 
 - **0.246.0 is the last version that reads an answer of version 2.** From here a sealed record's answer is read only when it is

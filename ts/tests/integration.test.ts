@@ -24,7 +24,7 @@ import {
   gateRetryClass,
   isLifecycleNotBuilt,
 } from "../src/errors.js";
-import { GateCase } from "../src/lifecycle.js";
+import { GateCase, GateUnit } from "../src/lifecycle.js";
 import {
   WIRE_FEATURE_AUTHORIZE_RECORDS,
   WIRE_FEATURE_ENROLL_KIND,
@@ -252,12 +252,30 @@ test("#1687: an unsigned vote is refused; a signed one-shot seals a record that 
   });
 });
 
-test("L1-sdk-req: the Gate request half is refused GATE_LIFECYCLE_NOT_BUILT by a runtime before L1", { skip: SKIP }, async () => {
-  // Dark: a runtime from 0.165.0 until L1 refuses each lifecycle field, and the verb. This checks the real
-  // error metadata against the helpers. Once a runtime serves L1, this test is replaced, not relaxed.
+test("one event is decided once, and the rest of the Gate request half is refused", { skip: SKIP }, async () => {
+  // What a runtime after 0.246.0 does in a flow without a Gate: `runDecision` takes `gateCase` and `unit`, and a second
+  // call about the same business event names the first decision. The prepare verb, `prepareId`, and every field on a commit
+  // are refused while the runtime has them switched off, never ignored. This checks the real error metadata.
   await withServer(8092, async (addr) => {
     const client = demoVoting(SeamClient.connect(`http://${addr}`));
     const gateCase = new GateCase("payments.refund", { amount: 120, vip: true });
+    const run = (name: string, vote: string, event: string, more: { prepareId?: string; decisionId?: string } = {}) =>
+      client.runDecision(demoAgent(), mintSid(name), ["fraud-v3"], [["fraud-v3", vote]], undefined, undefined, {
+        gateCase,
+        unit: GateUnit.businessEvent(event),
+        splitUnit: "customer-1",
+        ...more,
+      });
+
+    const first = await run("ts-event-1", "APPROVE", "ts-evt-42");
+    assert.ok(first.decisionId);
+    assert.ok(!first.earlierDecision, first.earlierDecision);
+    const again = await run("ts-event-2", "REJECT", "ts-evt-42");
+    assert.equal(again.earlierDecision, first.decisionId);
+    assert.equal(again.decidedValue, first.decidedValue);
+    const other = await run("ts-event-3", "APPROVE", "ts-evt-43");
+    assert.ok(!other.earlierDecision && other.decisionId !== first.decisionId);
+
     const notBuilt = (field: string | undefined) => (e: unknown) => {
       assert.ok(e instanceof InvalidArgumentError, String(e));
       assert.equal(isLifecycleNotBuilt(e), true, String(e));
@@ -270,10 +288,8 @@ test("L1-sdk-req: the Gate request half is refused GATE_LIFECYCLE_NOT_BUILT by a
       notBuilt(undefined),
     );
     await assert.rejects(
-      client.runDecision(demoAgent(), mintSid("ts-l1-run"), ["fraud-v3"], [["fraud-v3", "APPROVE"]], undefined, undefined, {
-        gateCase,
-      }),
-      notBuilt("gate_case"),
+      run("ts-event-4", "APPROVE", "ts-evt-44", { prepareId: mintSid("ts-prepare-id"), decisionId: first.decisionId }),
+      notBuilt("prepare_id"),
     );
     const sid = mintSid("ts-l1-commit");
     await client.openSession(demoAgent(), { sessionId: sid, participants: ["lead"] });

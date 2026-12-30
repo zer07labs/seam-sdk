@@ -319,3 +319,17 @@ test("items are sent as given on every attempt of every call; without them none 
   await client.runDecision(agent, SID, ["a"], votes);
   assert.deepEqual(w.decisions().at(-1)!.input.items, []);
 });
+
+test("the split unit is sent as given on every attempt; without it none is sent", async () => {
+  for (const splitUnit of [undefined, "", "customer-1"]) {
+    const clock = new Clock();
+    const w = wire(clock);
+    const client = new SeamClient(w.transport);
+    const agent = new Agent(SEED);
+    const votes: [string, string][] = [["a", "APPROVE"]];
+    await client.runDecision(agent, SID, ["a"], votes, undefined, undefined, { splitUnit });
+    w.refuse.RunDecision = [overloaded()];
+    await client.runDecisionResending(agent, SID, ["a"], votes, { deadlineMs: 5000, resend: policy(clock), splitUnit });
+    assert.deepEqual(w.decisions().map((s) => create(RunDecisionRequestSchema, s.input).splitUnit), [splitUnit, splitUnit, splitUnit]);
+  }
+});

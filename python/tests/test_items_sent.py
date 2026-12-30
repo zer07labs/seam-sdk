@@ -70,3 +70,29 @@ def test_without_items_none_are_sent(h):  # noqa: F811
     client = h.client(wire)
     h.run(client.run_decision(Agent(SEED), SID, ["a"], [("a", "APPROVE")]))
     assert not wire.decisions()[0][1].items
+
+
+@pytest.mark.parametrize("unit", [None, "", "customer-1"])
+def test_the_split_unit_is_sent_as_given_on_every_attempt(h, unit):  # noqa: F811
+    clock = Clock()
+    wire = _FullWire(clock)
+    client = h.client(wire)
+    votes = [("a", "APPROVE")]
+    h.run(client.run_decision(Agent(SEED), SID, ["a"], votes, split_unit=unit))
+    wire.refuse["RunDecision"] = [overloaded()]
+    h.run(
+        client.run_decision_resending(
+            Agent(SEED),
+            SID,
+            ["a"],
+            votes,
+            deadline_s=5.0,
+            resend=_policy(h, clock),
+            split_unit=unit,
+        )
+    )
+    sent = [d[1] for d in wire.decisions()]
+    assert len(sent) == 3
+    for req in sent:
+        assert req.HasField("split_unit") == (unit is not None)
+        assert req.split_unit == (unit or "")

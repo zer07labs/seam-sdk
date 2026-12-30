@@ -450,8 +450,9 @@ def test_the_committed_manifest_is_not_empty_and_names_every_message() -> None:
     # 213 with LearningOutcome/result: right, wrong or not given.
     # 216 with LearningOutcome/source_event_ref, order_number and reporter_id (generated types only).
     # 221 with LearningOutcome 20-24, the answer to a random check (generated types only).
-    assert len(fields) == 221, (
-        f"expected 221 declared event fields, found {len(fields)}"
+    # 232 with OutcomeWithdrawn, SeamEvent 38 and LearningDecision 21-25 (generated types only).
+    assert len(fields) == 232, (
+        f"expected 232 declared event fields, found {len(fields)}"
     )
     messages = {line.split("/")[0] for line in fields}
     assert messages == {
@@ -475,6 +476,7 @@ def test_the_committed_manifest_is_not_empty_and_names_every_message() -> None:
         "HistoryReset",
         "LearningDecision",
         "LearningOutcome",
+        "OutcomeWithdrawn",
         "PolicyKey",
         "SeamEvent",
         "SessionLifecycle",
