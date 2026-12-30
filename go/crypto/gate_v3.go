@@ -220,8 +220,8 @@ func (g GateSealBody) SealableAnswer() ([]byte, error) {
 	return nil, refuse("gate_block_not_answered")
 }
 
-// AnswerFacts are the compact answer's facts, when the block is tag 0x02 with a compact answer that
-// walks. ok is false for an unavailable seal, any other tag, or an unreadable answer.
+// AnswerFacts are the compact answer's facts, when the block holds an answer v4 whose form is right. ok is false
+// for an unavailable seal, any other tag, or an unreadable answer.
 func (g GateSealBody) AnswerFacts() (f GateAnswerFacts, ok bool) {
 	answer, err := g.SealableAnswer()
 	if err != nil {
@@ -229,6 +229,17 @@ func (g GateSealBody) AnswerFacts() (f GateAnswerFacts, ok bool) {
 	}
 	f, err = CompactAnswerFacts(answer)
 	return f, err == nil
+}
+
+// AnswerWord is "read" or "not_read" for a body with an answer, else "".
+func (g GateSealBody) AnswerWord() string {
+	if !g.Answered() {
+		return ""
+	}
+	if _, ok := g.AnswerFacts(); !ok {
+		return "not_read"
+	}
+	return "read"
 }
 
 // DecodeGateSealBody decodes a record's Gate seal body by its first byte: 0x02 a v2 body, 0x03 a v3 body,

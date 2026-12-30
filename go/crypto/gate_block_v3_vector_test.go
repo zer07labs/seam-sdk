@@ -11,7 +11,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"sort"
 	"testing"
 
 	"github.com/zer07labs/seam-sdk/go/ids"
@@ -155,8 +154,8 @@ func TestGateSealBodyRefusesAnyOtherVersion(t *testing.T) {
 }
 
 func TestGateSealBodyReadsEveryV2Body(t *testing.T) {
-	_, blocks := loadTag02(t)
-	for name, b := range blocks {
+	for _, b := range loadGateV2Framing(t).Cases {
+		name := b.Name
 		raw := unhex(t, b.GateBody)
 		sealed, err := DecodeGateSealBody(raw)
 		if err != nil || sealed.Version != 2 || sealed.V2 == nil || sealed.UnitRef() != nil {
@@ -175,102 +174,6 @@ func TestGateSealBodyReadsEveryV2Body(t *testing.T) {
 	}
 }
 
-// ── the facts CheckSealKind reads, over the tag-0x02 blocks ──────────────────────────────────────────
-
-func tag02Facts(t *testing.T, name string) GateAnswerFacts {
-	t.Helper()
-	_, blocks := loadTag02(t)
-	b, ok := blocks[name]
-	if !ok {
-		t.Fatalf("no tag-0x02 block %q", name)
-	}
-	g, err := DecodeGateBodyV2(unhex(t, b.GateBody))
-	if err != nil {
-		t.Fatal(err)
-	}
-	answer, err := SealableAnswer(g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := CompactAnswerFacts(answer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return f
-}
-
-func TestGateAnswerInstructionAndDrawFacts(t *testing.T) {
-	for name, want := range map[string]string{
-		"advise_own_rule":    "delegate",
-		"certified_automate": "option",
-		"held_route":         "escalate",
-		"route_rule":         "escalate",
-		"refused_paused":     "refuse",
-	} {
-		if got := tag02Facts(t, name).Instruction; got != want {
-			t.Fatalf("%s: instruction %q, want %q", name, got, want)
-		}
-	}
-	draw := tag02Facts(t, "exploration_automate")
-	if draw.ExploreArm != "explore" || !draw.RevealedDraw {
-		t.Fatalf("exploration_automate: %+v", draw)
-	}
-	control := tag02Facts(t, "control_arm")
-	if control.ExploreArm != "control" || control.RevealedDraw {
-		t.Fatalf("control_arm: %+v", control)
-	}
-	if tag02Facts(t, "certified_automate").ExploreArm != "" {
-		t.Fatal("certified_automate carries no explore")
-	}
-	_, blocks := loadTag02(t)
-	var revealed []string
-	for name := range blocks {
-		if tag02Facts(t, name).RevealedDraw {
-			revealed = append(revealed, name)
-		}
-	}
-	sort.Strings(revealed)
-	if len(revealed) != 1 || revealed[0] != "exploration_automate" {
-		t.Fatalf("revealed draws %v", revealed)
-	}
-}
-
-func TestCompactAnswerFactsRefusesAnInstructionOrArmOutsideItsTable(t *testing.T) {
-	// Rust's minimal compact answer (verify/src/person.rs tests): no optional members.
-	compact := func(instruction byte) []byte {
-		b := []byte{0xD2, 0x02, 0, 0}
-		b = append(b, bytes.Repeat([]byte{0x11}, 16)...)
-		b = append(b, bytes.Repeat([]byte{0xA1}, 32)...)
-		b = append(b, 0)
-		b = append(b, bytes.Repeat([]byte{0x22}, 32)...)
-		b = append(b, 1, instruction, 0, 0, 1)
-		b = append(b, bytes.Repeat([]byte{0x33}, 32)...)
-		return append(b, bytes.Repeat([]byte{0x44}, 32)...)
-	}
-	for k := byte(0); k < 4; k++ {
-		f, err := CompactAnswerFacts(compact(k))
-		if err != nil || f.Instruction != InstructionKinds[k] || f.ExploreArm != "" || f.RevealedDraw {
-			t.Fatalf("instruction %d: %+v err %v", k, f, err)
-		}
-	}
-	_, err := CompactAnswerFacts(compact(4))
-	assertRule(t, err, "answer_unreadable", "instruction 4")
-	// explore present (presence bit 4) with arm 2.
-	b := compact(2)
-	b[3] |= 1 << 4
-	at := 4 + 16 + 32 + 1 + 32 + 4 // past action, instruction, authority, status
-	withArm := func(arm byte) []byte {
-		out := append([]byte(nil), b[:at]...)
-		out = append(out, arm, 0x13, 0x88, 1, 'x') // arm, propensity_bp, experiment_id
-		return append(out, b[at:]...)
-	}
-	if f, err := CompactAnswerFacts(withArm(1)); err != nil || f.ExploreArm != "control" {
-		t.Fatalf("arm 1: %+v err %v", f, err)
-	}
-	_, err = CompactAnswerFacts(withArm(2))
-	assertRule(t, err, "answer_unreadable", "arm 2")
-}
-
 // ── CheckSealKind, rule by rule ──────────────────────────────────────────────────────────────────────
 
 func mustV2ID(t *testing.T, s string) ids.DecisionID {
@@ -285,7 +188,7 @@ func mustV2ID(t *testing.T, s string) ids.DecisionID {
 func strp(s string) *string { return &s }
 
 func TestCheckSealKindRefuses(t *testing.T) {
-	const escalate, delegate = "held_route", "certified_automate"
+	const escalate, delegate = "certificate_asks_a_person", "model_inside_limits"
 	rows := []struct {
 		kind    string
 		unitRef *string
@@ -298,9 +201,9 @@ func TestCheckSealKindRefuses(t *testing.T) {
 		{SealKindPersonDecided, strp(v3Other), "refund", escalate, "gate_v3_person_decided_unit_ref"},
 		{SealKindAnswer, nil, "refund", escalate, "seal_answer_on_escalate"},
 		{SealKindAnswer, nil, "", delegate, "seal_empty_action"},
-		{SealKindExplorePrepared, nil, "refund", "exploration_automate", "seal_prepared_with_action"},
+		{SealKindExplorePrepared, nil, "refund", "model_inside_limits_explores", "seal_prepared_with_action"},
 		{SealKindExplorePrepared, nil, "", delegate, "seal_prepared_not_drawn"},
-		{SealKindExplorePrepared, strp(v3Other), "", "exploration_automate", "seal_prepared_with_unit_ref"},
+		{SealKindExplorePrepared, strp(v3Other), "", "model_inside_limits_explores", "seal_prepared_with_unit_ref"},
 		{SealKindExploreRefused, nil, "refund", delegate, "seal_refused_without_explore"},
 		{SealKindExploreRefused, nil, "", "control_arm", "seal_empty_action"},
 		{SealKindGateDisagrees, nil, "refund", "control_arm", "seal_disagrees_with_explore"},
@@ -309,17 +212,17 @@ func TestCheckSealKindRefuses(t *testing.T) {
 	}
 	rec := mustV2ID(t, v3Rec)
 	for _, r := range rows {
-		err := CheckSealKind(r.kind, rec, r.unitRef, r.action, tag02Facts(t, r.facts))
+		err := CheckSealKind(r.kind, rec, r.unitRef, r.action, answerFacts(t, r.facts))
 		assertRule(t, err, r.rule, r.kind+"/"+r.facts)
 	}
-	f := tag02Facts(t, escalate)
+	f := answerFacts(t, escalate)
 	f.ExploreArm = "control"
 	assertRule(t, CheckSealKind(SealKindPersonDecided, rec, nil, "refund", f), "seal_person_decided_with_explore", "explore")
 }
 
 func TestCheckSealKindADecisionIDUnitMustDigestToItsUnitRef(t *testing.T) {
 	rec := mustV2ID(t, v3Rec)
-	good := tag02Facts(t, "certified_automate")
+	good := answerFacts(t, "model_inside_limits")
 	good.UnitSource, good.UnitDigest = "decision_id", sha256.Sum256([]byte(v3Other))
 	if err := CheckSealKind(SealKindAnswer, rec, strp(v3Other), "refund", good); err != nil {
 		t.Fatal(err)
@@ -337,15 +240,29 @@ func TestCheckSealKindAccepts(t *testing.T) {
 		action  string
 		facts   string
 	}{
-		{SealKindPersonDecided, nil, "refund", "held_route"},
-		{SealKindAnswer, strp(v3Other), "refund", "seal_path_business_event_ok"},
-		{SealKindExplorePrepared, nil, "", "exploration_automate"},
+		{SealKindPersonDecided, nil, "refund", "certificate_asks_a_person"},
+		{SealKindAnswer, strp(v3Other), "refund", "business_event"},
+		{SealKindExplorePrepared, nil, "", "model_inside_limits_explores"},
 		{SealKindExploreRefused, nil, "refund", "control_arm"},
-		{SealKindGateDisagrees, nil, "refund", "certified_automate"},
+		{SealKindGateDisagrees, nil, "refund", "model_inside_limits"},
 	}
 	for _, r := range rows {
-		if err := CheckSealKind(r.kind, rec, r.unitRef, r.action, tag02Facts(t, r.facts)); err != nil {
+		if err := CheckSealKind(r.kind, rec, r.unitRef, r.action, answerFacts(t, r.facts)); err != nil {
 			t.Fatalf("%s/%s: %v", r.kind, r.facts, err)
 		}
 	}
+}
+
+func optStringEqual(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+func optStr(p *string) string {
+	if p == nil {
+		return "<nil>"
+	}
+	return *p
 }

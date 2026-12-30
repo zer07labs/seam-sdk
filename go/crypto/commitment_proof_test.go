@@ -24,10 +24,11 @@ type fullProofs struct {
 	Cases           []struct {
 		Name   string `json:"name"`
 		Expect struct {
-			Verified  bool     `json:"verified"`
-			Route     *string  `json:"route"`
-			Rule      string   `json:"rule"`
-			RuleAnyOf []string `json:"rule_any_of"`
+			Verified   bool     `json:"verified"`
+			Route      *string  `json:"route"`
+			GateAnswer *string  `json:"gate_answer"`
+			Rule       string   `json:"rule"`
+			RuleAnyOf  []string `json:"rule_any_of"`
 		} `json:"expect"`
 		Proof map[string]any `json:"proof"`
 	} `json:"cases"`
@@ -129,7 +130,7 @@ func assertProofRule(t *testing.T, err error, rule, what string) {
 
 func TestCommitmentProofEveryRecordReadsAsTheRuntimeReadsIt(t *testing.T) {
 	v := loadFullProofs(t)
-	if len(v.Cases) != 15 {
+	if len(v.Cases) != 17 {
 		t.Fatalf("%d cases", len(v.Cases))
 	}
 	for _, c := range v.Cases {
@@ -164,6 +165,9 @@ func TestCommitmentProofEveryRecordReadsAsTheRuntimeReadsIt(t *testing.T) {
 			if !rep.Verified || rep.Route != want || rep.DigestVersion != "v7" || rep.DecisionID != v.DecisionID {
 				t.Fatalf("got %+v, want route %q", rep, want)
 			}
+			if read := c.Expect.GateAnswer; read == nil || rep.GateAnswer != *read {
+				t.Fatalf("got gate answer %q", rep.GateAnswer)
+			}
 		})
 	}
 }
@@ -184,7 +188,7 @@ func TestCommitmentProofReportsThePerson(t *testing.T) {
 	want := CommitmentProofReport{
 		Verified: true, Answer: true, ContentState: ContentComplete,
 		DecisionID: v.DecisionID, Route: PersonRouteDecided, DigestVersion: "v7",
-		SealKind: SealKindPersonDecided, VotersVerified: 1,
+		SealKind: SealKindPersonDecided, GateAnswer: "read", VotersVerified: 1,
 		Participant: entry["participant"].(string), PersonAction: entry["value"].(string),
 	}
 	if !reflect.DeepEqual(rep, want) || rep.PersonAction != proof["action"] {
