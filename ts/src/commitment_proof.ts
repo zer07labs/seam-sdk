@@ -68,6 +68,9 @@ export interface CommitmentProofReport {
   gateAnswer: "read" | "not_read" | null;
   /** How many explanation entries carry a voter record. Every one was re-checked. */
   votersVerified: number;
+  /** One member per explanation entry, in order: `"caller"` for an evaluation or a proposal without a voter
+   * record, which the caller stated, and `null` for every other entry. */
+  statedBy: ("caller" | null)[];
   /** The person who decided, and what they decided. `null` without a person's decision. */
   participant: string | null;
   personAction: string | null;
@@ -348,6 +351,9 @@ export function checkProof(
     sealKind: gate === null ? null : gate.seal_kind,
     gateAnswer: gateAnswerWord(gate),
     votersVerified: entries.filter((e) => !absent(e.voter_verification)).length,
+    statedBy: entries.map((e) =>
+      (e.kind === "evaluation" || e.kind === "proposal") && absent(e.voter_verification) ? "caller" : null,
+    ),
     participant: person?.participant ?? null,
     personAction: person?.value ?? null,
     outage: gate !== null && "case_digest" in gate.body ? gate.body : null,

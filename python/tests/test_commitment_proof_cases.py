@@ -13,6 +13,7 @@ from seam_sdk import CommitmentProofRefused, verify_commitment_proof
 
 V7 = Path(__file__).resolve().parents[2] / "conformance" / "v7"
 FILE = json.loads((V7 / "commitment_proof_cases.json").read_text())
+STATED_BY = json.loads((V7 / "stated_by.json").read_text())
 RECORDS = {
     c["name"]: c["proof"]
     for c in json.loads((V7 / "person_decision_records.json").read_text())["cases"]
@@ -49,6 +50,8 @@ def test_every_case_gets_the_result_every_language_gives_it(case, form):
     if case["expect"] == "verified":
         report = verify_commitment_proof(issuer, proof, **ask)
         assert report.route == case["route"]
+        if case["name"] in STATED_BY:
+            assert list(report.stated_by) == STATED_BY[case["name"]]
         return
     with pytest.raises(CommitmentProofRefused) as refused:
         verify_commitment_proof(issuer, proof, **ask)

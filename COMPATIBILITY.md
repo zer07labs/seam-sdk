@@ -44,7 +44,7 @@ the SDK against the runtime release that **dispatches** it. It cannot see the im
 runs.
 
 This has already happened. The pinned-key admission proof's timestamp changed from big-endian to
-ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2527`). The release gate held that SDK until runtime 0.33.2,
+ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2535`). The release gate held that SDK until runtime 0.33.2,
 the first runtime whose verifier accepts both forms, dispatched `wire_framing_version: 3`. A deployment that
 kept a runtime image built before 0.33.2, while moving to an SDK at or above it, rejects **every**
 admission with `pinned_key signature invalid`. seam-adapters' partner quickstart failed exactly this way
@@ -124,12 +124,12 @@ wire features (`WIRE_FEATURE_AUTHORIZE_RECORDS`) to learn whether a replica serv
 build advert, so listing it does not mean your tenant has records turned on. A tenant without them gets
 the not-found on every id.
 
-- **Every miss is one error.** `AuthorizeRecordNotFoundError` (`python/seam_sdk/errors.py:662`) covers an
+- **Every miss is one error.** `AuthorizeRecordNotFoundError` (`python/seam_sdk/errors.py:753`) covers an
   unknown id, another tenant's id, an id out of your namespace scope, an expired or erased record, a
   crypto-shredded tenant's record, and a tenant whose records are off. The SDK selects it on the status code. The runtime's message is fixed and
   never echoes the id, and the SDK never reads it.
 - **An unavailable record is retryable, but bounded, and may be permanent.**
-  `AuthorizeRecordUnavailableError` (`python/seam_sdk/errors.py:673`, `ts/src/errors.ts:436`) is what the
+  `AuthorizeRecordUnavailableError` (`python/seam_sdk/errors.py:764`, `ts/src/errors.ts:451`) is what the
   runtime answers when the tenant's key custody refuses the open (reason `KEY_ACCESS_DENIED`, no
   `RetryInfo`). `is_retryable` / `isRetryable` count it, so `with_session_retry` / `withSessionRetry`
   re-invoke it within their attempt and time caps, and then raise. A revoked key can come back, but
@@ -467,7 +467,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3540-3567`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3548-3575`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was

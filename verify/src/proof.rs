@@ -109,6 +109,8 @@ pub struct ProofReport {
     pub sealed_at_ms: Option<u64>,
     pub route: PersonRoute,
     pub voters_verified: usize,
+    /// One member per explanation entry, in order ([`crate::commitment::ExplanationEntry::stated_by`]).
+    pub stated_by: Vec<Option<&'static str>>,
     /// `(winner_proposal_id, votes_linked)` when an option-selection block is carried.
     pub selection: Option<(String, usize)>,
     /// What this reader has of the content behind the record.
@@ -356,6 +358,12 @@ fn verify_export(
         sealed_at_ms: Some(v.sealed_at_ms),
         route,
         voters_verified,
+        stated_by: rec
+            .commitment
+            .explanation
+            .iter()
+            .map(ExplanationEntry::stated_by)
+            .collect(),
         selection,
         content_state: state,
         requester_not_shown: false,
@@ -1022,6 +1030,12 @@ fn verify_public_form(
         sealed_at_ms,
         route,
         voters_verified,
+        stated_by: rec
+            .commitment
+            .explanation
+            .iter()
+            .map(ExplanationEntry::stated_by)
+            .collect(),
         selection,
         content_state,
         requester_not_shown,

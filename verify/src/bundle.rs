@@ -109,6 +109,9 @@ pub struct BundleReport {
     /// How many voter verification records re-verified offline (#1687), `None` when no Commitment was
     /// disclosed.
     pub voters_verified: Option<usize>,
+    /// The explanation entries, in order, each with who stated it
+    /// ([`crate::commitment::ExplanationEntry::stated_by`]); `None` when no Commitment was disclosed.
+    pub explanation: Option<Vec<ExplanationEntry>>,
     /// The option-selection outcome (seam-runtime 0.90.0). `None` means "not a selection decision" (no
     /// Commitment disclosed, or one with no `selection` block) and never "passed".
     pub selection: Option<selection::SelectionVerified>,
@@ -1123,6 +1126,7 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
     // 4 + 5. Commitment, then its binding.
     let mut tct_verified = None;
     let mut voters_verified = None;
+    let mut explanation = None;
     let mut selection_outcome = None;
     let mut content = None;
     let mut decided_amount = None;
@@ -1188,6 +1192,7 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
         crate::gate_answer::check_record_seal_kind(gate, Some(&decision_id), &c.action)
             .map_err(|e| failed(4, format!("commitment.json: {e}")))?;
         voters_verified = Some(voters);
+        explanation = Some(c.explanation.clone());
         checks.push(format!(
             "{voters} voter verification record(s) re-verify offline (seam-voter-pop-v1), all addressed to \
              the pinned issuer from this decision's session"
@@ -1392,6 +1397,7 @@ pub fn verify_bundle(dir: &Path, pinned: &str, now_secs: u64) -> Result<BundleRe
         head: w.report.head,
         tct_verified,
         voters_verified,
+        explanation,
         selection: selection_outcome,
         // No Commitment here: the exporter's reason for withholding it says whether the record is erased
         // (the runtime's words, `seamd/src/evidence.rs`). Unsigned text, so it only names which "no" this

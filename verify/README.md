@@ -486,7 +486,9 @@ The steps:
    (`verify_strict`), or P-256 with a low `S`. Records are compared by that key, not by its text: one key
    under two spellings of its AID, or for two participants, is refused, so no voter counts twice. The
    declared-but-unserved `cp_signed` method is refused, not skipped. A record proves **distinct keys, not distinct parties**, and the vote content digest it signs is not
-   re-derived (what it covers is not in the bundle). The JSON output carries `voters_verified`. Then the
+   re-derived (what it covers is not in the bundle). The JSON output carries `voters_verified`, and `stated_by`: one
+   member per explanation entry, in order, `"caller"` for an evaluation or a proposal without a voter record
+   (in the text its line ends in `stated by the caller`) and null for every other. Then the
    self-attestation TCT verifies against the pinned AID through its seal-key certificate (S-4, runtime
    0.123.0: the pinned issuer certifies a seal key, the seal key signs the TCT with `iss == sub == aud` = the
    seal AID, its `iat` lies in the certificate window and equals `floor(sealed_at / 1000)` of the chained

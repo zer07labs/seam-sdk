@@ -12,6 +12,10 @@ const FILE: Row = JSON.parse(
   readFileSync(new URL("../../conformance/v7/commitment_proof_cases.json", import.meta.url), "utf8"),
 );
 
+const STATED_BY: Row = JSON.parse(
+  readFileSync(new URL("../../conformance/v7/stated_by.json", import.meta.url), "utf8"),
+);
+
 test("the case file is whole", () => {
   assert.equal(FILE.cases.length, 179);
 });
@@ -41,6 +45,7 @@ for (const { c, form } of FORMS) {
       });
       result = "verified";
       route = report.route;
+      if (c.name in STATED_BY) assert.deepEqual(report.statedBy, STATED_BY[c.name]);
     } catch (e) {
       assert.ok(e instanceof seam.CommitmentProofRefusedError, `not a refusal: ${String(e)}`);
       result = e.rule;
