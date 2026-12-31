@@ -1730,6 +1730,7 @@ export class SeamClient {
    * checked before the handshake ({@link InvalidGateRequestError}). A runtime that does not implement the
    * lifecycle refuses each with `INVALID_ARGUMENT` `GATE_LIFECYCLE_NOT_BUILT` ({@link isLifecycleNotBuilt},
    * {@link gateRefusalField}). Runtimes after 0.246.0 take `gateCase` and `unit` here and still refuse the other three.
+   * Every vote signs both: give {@link voteContentDigest} the same `gateCase` and `unit`.
    *
    * **A business event is decided once** by such a runtime: when `unit` names an event that was decided before, this
    * call decides nothing, and the response's `earlierDecision` is the id of that first decision.
@@ -1928,7 +1929,8 @@ export class SeamClient {
        * vote, ballot and objection of the session signs both: give {@link voteContentDigest} the same `gateCase` and
        * `unit`. A plain {@link submitCommit} states neither and goes by these; {@link prepareDecision} and a commit
        * with a `prepareId` state the same ones. In a flow with a Gate a plain commit of such a session is refused
-       * (`INVALID_CASE`): call {@link prepareDecision}, then commit with its `prepareId`. A runtime that does not know the two fields ignores them, and refuses
+       * (`INVALID_CASE`): call {@link prepareDecision}, then commit with its `prepareId`. There `unit` without `gateCase` is
+       * refused at the open, with the same reason. A runtime that does not know the two fields ignores them, and refuses
        * votes signed with them. */
       gateCase?: GateCase;
       /** The unit this session's decision belongs to. Fixed and signed as `gateCase`. */
@@ -2193,6 +2195,10 @@ export class SeamClient {
    * Resolves to the answer to act on, the `prepareId` and `decisionId` the commit presents
    * ({@link runDecision} / {@link submitCommit} `prepareId` + `decisionId`), and the act-by `executeByMs`: the
    * commit must be admitted by then, or it is refused `GATE_ANSWER_EXPIRED` and the caller prepares again.
+   *
+   * Give the `gateCase` and `unit` that the session was opened with, or the runtime refuses `INVALID_CASE`. For a
+   * session opened with neither, a case can be stated here only while the session has no signed vote, ballot or
+   * objection, and a vote that lands during the call stops it: open the session with the case instead.
    *
    * A credentialed, replay-guarded write verb, signed like {@link submitCommit} (`body_digest` over the whole
    * request). Without a signer it is sent unsigned, as every credentialed verb is (the peer-certificate

@@ -873,6 +873,7 @@ class SeamClient:
         the challenge. A runtime that does not implement the lifecycle refuses each with ``INVALID_ARGUMENT``
         ``GATE_LIFECYCLE_NOT_BUILT`` (:func:`seam_sdk.is_lifecycle_not_built`, :func:`seam_sdk.gate_refusal_field`).
         Runtimes after 0.246.0 take ``gate_case`` and ``unit`` here and still refuse the other three.
+        Every vote signs both: give :func:`seam_sdk.vote_content_digest` the same ``gate_case`` and ``unit``.
 
         **A business event is decided once** by such a runtime: when ``unit`` names an event that was decided before,
         this call decides nothing, and the response's ``earlier_decision`` is the id of that first decision.
@@ -1119,7 +1120,8 @@ class SeamClient:
         :func:`seam_sdk.vote_content_digest` the same ``gate_case`` and ``unit``. A plain :meth:`submit_commit` states
         neither and goes by these; :meth:`prepare_decision` and a commit with a ``prepare_id`` state the same ones. In a
         flow with a Gate a plain commit of such a session is refused (``INVALID_CASE``): call :meth:`prepare_decision`,
-        then commit with its ``prepare_id``. A runtime that does not know the two fields ignores them, and refuses votes signed with them.
+        then commit with its ``prepare_id``. There ``unit`` without ``gate_case`` is refused at the open, with the same
+        reason. A runtime that does not know the two fields ignores them, and refuses votes signed with them.
 
         ``session_id`` must be a
         UUIDv7 (:func:`seam_sdk.new_session_id`); any other form raises
@@ -1367,6 +1369,9 @@ class SeamClient:
         the caller prepares again.
 
         ``unit`` (:class:`seam_sdk.GateUnit`) names the unit; absent, the decision is its own unit.
+        Give the ``gate_case`` and ``unit`` that the session was opened with, or the runtime refuses ``INVALID_CASE``. For
+        a session opened with neither, a case can be stated here only while the session has no signed vote, ballot or
+        objection, and a vote that lands during the call stops it: open the session with the case instead.
         ``decision_id`` (a v2 id) re-asks for a decision already prepared: after ``GATE_ANSWER_EXPIRED`` or
         ``GATE_ANSWER_LOST``, keep the decision id and send a new ``ask_id`` (or none). ``ask_id`` is a
         lowercase UUIDv7 naming this ask. With none, one is minted, so the call's own re-signed resend after
