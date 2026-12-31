@@ -1,4 +1,8 @@
-<!-- Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ 482b97db3 on runtime main (refreshed 2026-12-29).
+<!-- Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ 709ad1abd on runtime main (refreshed 2026-12-31).
+     `selection` of a session that stated a case or a unit has the statement digest behind its `body` (layout 2).
+     seam-verify reads it from 0.23.0 on.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ 482b97db3 on runtime main (refreshed 2026-12-29).
      A v7 or v8 bundle's `gate_v2` can hold a Gate body v4. seam-verify already reads it.
      Prior pin, kept for history:
      Pinned copy of seam-runtime/docs/specs/evidence-bundle.v1.md @ ba59a903c on runtime main (refreshed 2026-12-22).
@@ -218,7 +222,8 @@ framing reads them (`supersedes` is `null` when absent and `{session_id}/sha256:
 `0.0`; `governing_doc_sha256` is the 64-lowercase-hex v5 field 11, `null` for an ungoverned decision, and
 a verifier refuses any other spelling). `selection` is the sealed option-selection block — its canonical
 `body` ([`selection-rule.v1.md`](selection-rule.v1.md) §4.2) as lowercase hex (uppercase or a sign is refused, as
-for every hex field here), the bytes v5 field 9 hashes —
+for every hex field here), the bytes v5 field 9 hashes. In a session that stated a case or a unit it is
+`body ‖ F(statement_digest)` (layout 2, §4.5; `F` has a big-endian `u64` length): what follows the winner says which —
 or `null` when the decision did not run under selection. A verifier strictly decodes it (refusing what the
 `0x04` trailer would), frames field 9 from it, then re-runs §5 steps 6-9: the winner recomputes from
 `explanation`, `action` is its option, every vote's signed content digest links it to that option, and
