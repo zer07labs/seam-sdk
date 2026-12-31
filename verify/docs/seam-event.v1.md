@@ -1,4 +1,7 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 005afe7e9 on runtime main (refreshed 2026-12-30).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 47b04a2c3 on runtime main (refreshed 2026-12-31).
+     `LearningDecision`: the allocation on the policy row of every sealed decision, and `without_test`. Text only for seam-verify.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 005afe7e9 on runtime main (refreshed 2026-12-30).
      `OutcomeWithdrawn` (`SeamEvent` tag 38, no writer yet) and `LearningDecision` tags 21-25.
      Prior pin, kept for history:
      Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 5857f9fa9 on runtime main (refreshed 2026-12-30).
@@ -971,7 +974,8 @@ not be compared to each other.
 - **Recompute is in-band and audited, never unilateral (#1293).** Confirming that a given subject
   produced a given row requires `k_tenant`, which only the runtime holds. An erasure operator uses
   `POST /v1/erasure/subject-commitments` (scope `erasure:preview`; body `{tenant, subjects[1..16],
-  experiments?[0..16]}`; response `{tenant, kid, results:[{subject_index, commitment, unit_tags?}]}` — raw
+  experiments?[0..16], without_test?}`; response `{tenant, kid, results:[{subject_index, commitment, unit_tags?,
+  unit_tag_without_test?}]}` — raw
   subjects never echoed). Every call chains a `subject_commitments_recomputed` `AUDIT_ENTRY` before it
   answers, and a subject that has been erased in the tenant is **refused** (403 `POLICY_DENIED`, audited as
   `subject_commitment_recompute_refused`). There is no export and no offline recompute. (gRPC parity is a
@@ -981,7 +985,8 @@ not be compared to each other.
   `unit_tag` a split trailer and its `LEARNING_DECISION.unit_tag` carry for that subject. `unit_tags` is
   present iff `experiments` was sent non-empty; without it the response is unchanged. Decision-unit tags are
   not computed. A sink retaining `LEARNING_DECISION` rows purges them by these tags after the experiment's
-  final evidence (`docs/runbooks/gdpr-erasure.md` Step 5).
+  final evidence (`docs/runbooks/gdpr-erasure.md` Step 5). With `without_test: true` each result also has
+  `unit_tag_without_test`: the tag on the rows of that subject's decisions in no test (`none` and `router`).
 
 **Erasure of a subject's commitments — the consumer obligation (#1293 D3).** A GDPR erasure
 (`POST /v1/erasure`) first chains a `subject_commitment_tombstoned` `AUDIT_ENTRY` carrying the subject's
@@ -1145,19 +1150,15 @@ LearningDecision {                         // payload at SeamEvent tag 14
   algorithm_arm: string?  // optional experiment arm         (tag 6)
   features:      double[] // the served x (LinUCB); empty for Thompson (tag 7)
   schema_id:     string?  // the FeatureSchema x was encoded under; None for Thompson (tag 8)
-  propensity:    double?  // P(arm | x) at serve time — for retroactive off-policy eval (IPS/SNIPS/DR).
-                          // Reserved (tag 9); absent until the serving read populates it. Once real
-                          // traffic flows an unlogged propensity is unrecoverable, so the slot is fixed now.
-  // Branchpoint BP-2 (tags 10-14) — 10-13 set by BP-9 on a one-shot split's policy row; 14 by BP-7.
-  intended_action:       string?  // BP-9 (tag 10)
-  allocation_mode:       string?  // BP-9 (tag 11), e.g. "split"
-  unit_tag:              string?  // BP-9 (tag 12), 32 lowercase hex chars (HMAC-derived), never the raw unit
-  allocation_propensity: double?  // BP-9 (tag 13), the variant/arm ALLOCATION probability;
-                                  // `propensity` (tag 9) keeps its within-variant meaning
+  propensity:    double?  // (tag 9) the learned router's own estimate; never the share, see below
+  intended_action:       string?  // (tag 10) not sent any more
+  allocation_mode:       string?  // (tag 11) "none" | "split" | "router"
+  unit_tag:              string?  // (tag 12) 32 lowercase hex chars (HMAC-derived), never the raw unit
+  allocation_propensity: double?  // (tag 13) the share of the option; absent = not known
   outcome_owner_class:   string?  // BP-7 (tag 14), stamped at seal from the governing config; a value
                                   // from the `reporter_class` closed set (`outcome_connector`);
                                   // produced from 0.74.0 (OI-R1)
-  // RT-N2-20 (tags 15-20) — allocation body version 2; nothing emits them yet, see below.
+  // Tags 15-20 — from allocation body version 2, see below.
   option_version:          string?  // (tag 15) the version of the option; the option is `algorithm_arm`
   decision_point:          string?  // (tag 16)
   case_kind:               string?  // (tag 17)
@@ -1265,14 +1266,6 @@ event of each kind with every new field set (JSON and protobuf). Ownership:
   (`operator` is reserved; nothing produces it yet). It is **absent when subject enforcement is off**
   — there is no authenticated identity to classify. Consumers read it open: an unrecognised value is a
   new class, not a malformed event.
-- **`LearningDecision` tags 10-13 — BP-9** (the allocation primitive). Set only on the **policy** row of
-  a `RunDecision` that the governing document allocates through a live `split` experiment (see
-  [`branchpoint-allocation.md`](branchpoint-allocation.md)). That row also carries `algorithm_id`
-  `{base}@{arm}`, `experiment_id` (tag 5) and `algorithm_arm` (tag 6). `intended_action` is the sealed
-  commitment's action; `allocation_mode` is `split`; `unit_tag` is 32 lowercase hex, never the raw
-  unit; `allocation_propensity` is the arm's weight / 10000. Agent rows never carry them. **Absent**
-  on every decision with no admitted experiment, when the `SEAM_BRANCHPOINT_DISABLE` kill switch is on, and on an
-  interactive session seal (BP-16 deferred).
 - **`LearningDecision` tag 14 — BP-7 / OI-R1, produced from 0.74.0.** `RunDecision` stamps it on
   **every** arm row (policy and agent) of the decision, from the governing tenant document's
   `experiments.decision_points[]`: the single `selector: namespace` point on the decision's namespace,
@@ -1281,20 +1274,23 @@ event of each kind with every new field set (JSON and protobuf). Ownership:
   empty) when there is no section, no matching point, a `caller`-owned point (no class), two or more
   `namespace` points on the namespace (ambiguity stamps nothing), or the seal is an interactive session
   (BP-7 matches `RunDecision` only; BP-16 deferred). Rows emitted before a republish are immutable.
-- **`LearningDecision` tags 15-20 — RT-N2-20, read only for now.** Set on the **policy** row of a decision whose
-  record holds allocation body version 2 (`zer07labs/seam` `contract/allocation-v2`); no release writes that body
-  yet. `allocation_mode` is then `none`, `split` or `router`, and `algorithm_arm` is the option. The row has
-  **one** share: `allocation_propensity` (tag 13) = the body's share / 10000, and `propensity` (tag 9) is absent.
-  With `router` both are absent: the share is not known. `no_unit` is always present on such a row; when it is
-  true, `unit_tag` and `bucket_version` are absent. `experiment_id`, and the `@{arm}` end of `algorithm_id`, are there
-  only for `split`. `intended_action` is absent.
+- **`LearningDecision` tags 5, 6, 9, 11-13 and 15-20: the allocation.** The **policy** row of every sealed decision says what its
+  record holds in allocation body version 2 (`zer07labs/seam` `contract/allocation-v2`,
+  [`branchpoint-allocation.md`](branchpoint-allocation.md)). Agent rows never carry it. `allocation_mode` is `none`, `split`
+  or `router`, and `algorithm_arm` is the option.
+  - **The share** is `allocation_propensity` (tag 13): the body's share / 10000. With `router` it is absent: not known.
+  - `propensity` (tag 9) is **never** the share. With `router` it is the router's own estimate; with `none` and `split` it is absent.
+  - `no_unit` is always present; when it is true, `unit_tag` and `bucket_version` are absent. `unit_tag` is 32 lowercase
+    hex, never the raw unit.
+  - `experiment_id`, and the `@{arm}` end of `algorithm_id`, are the test's: only with `split`.
+  - `case_kind` and `case_kind_rules_version` are absent: no flow has rules for kinds yet. `intended_action` (tag 10) is absent.
+  - A row without `allocation_mode` is from an older release, or its allocation could not be made. It says nothing.
 - **`LearningDecision` tags 21-25 — RT-4.8.** Set on the **policy** row only, never on an agent row.
   - `opened_at_ms`: the session's **first** opening. It stays the same when the session moves to another server, after a
     restart, and when a person decides later. Absent on a one-call decision, which has no opening.
   - `features_not_carried`: a session does not keep the features it was routed on, so its row has no `features` and this
     is true. A row with `features` never has it.
-  - `no_routing_opinion`: true when no router, no experiment and no caller chose. The `propensity` of 1.0 on such a row
-    is the runtime's own and says nothing about a choice.
+  - `no_routing_opinion`: true when no router, no experiment and no caller chose. Its `allocation_mode` is `none`.
   - `seal_kind`: the numbers of `GateSeal.kind`. A seal made while the Gate was out is 2, never absent.
   - `settings_id`: the `tenant_snapshot_id` in the `governing_config` of the same decision's `DECISION_SEALED`.
 - **`metrics` is a protobuf map.** Map entries carry no order on the wire, so the runtime fixes one:

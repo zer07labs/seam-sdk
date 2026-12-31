@@ -392,6 +392,11 @@ KEY_ACCESS_DENIED_REASON = "KEY_ACCESS_DENIED"
 #: refusal propagates typed. Any other verb that surfaces it means the session is gone: open a new one.
 #: A runtime that never sends it leaves every call unchanged.
 VERSION_DRAINED_REASON = "VERSION_DRAINED"
+#: ``FAILED_PRECONDITION`` (HTTP 409), no ``RetryInfo``: an earlier release of the runtime opened this session and
+#: did not seal it, and the runtime's stored form has changed since. Every call on the session gets it, and it is
+#: never sealed. **Final** (never :func:`is_retryable`): open a new session with a new id. A session that was sealed
+#: before the upgrade still answers with its record. Runtimes after 0.247.0 send it.
+SESSION_FROM_OLD_RELEASE_REASON = "SESSION_FROM_OLD_RELEASE"
 
 #: ``INVALID_ARGUMENT`` (HTTP 413), no ``RetryInfo``: the decision is over a size limit of the door. Final:
 #: the same request is refused every time. :func:`content_refusal` says which limit.

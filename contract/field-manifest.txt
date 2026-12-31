@@ -492,6 +492,7 @@ OpenSessionRequest/participants
 OpenSessionRequest/presentation
 OpenSessionRequest/requester
 OpenSessionRequest/session_id
+OpenSessionRequest/split_unit
 ParticipantVerdict/agent
 ParticipantVerdict/recommendation
 ParticipantVerdict/vote

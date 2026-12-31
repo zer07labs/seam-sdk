@@ -16,6 +16,20 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — the runtime's contract after 0.247.0
+
+- **`split_unit` / `splitUnit`** on `open_session` / `openSession`, as on `run_decision`: sent as given, fixed at the open, and it never
+  refuses the open. A runtime up to 0.247.0 does not know the field and ignores it. Go, Java and Kotlin have it in the generated types.
+- **`SESSION_FROM_OLD_RELEASE_REASON`** (Python and TypeScript): the runtime refuses a session that an earlier release opened and did
+  not seal (`FAILED_PRECONDITION`, HTTP 409). Final: open a new session with a new id. **Let open sessions end before you upgrade the
+  runtime past 0.247.0.**
+- **A runtime after 0.247.0 writes an allocation on every decision that it seals**, in an experiment or not. `allocation_of` /
+  `allocationOf` then reads `RECORDED` with mode `none` or `router`, where it read `NOT_RECORDED`. To find decisions in an experiment, look at
+  the mode or `experiment_id`, not at the availability.
+- **In the generated types, only the comments changed:** the share of a `LearningDecision` is `allocation_propensity`; `propensity` is the
+  learned router's own estimate and never the share.
+- `verify/docs/seam-event.v1.md` is copied again, word for word.
+
 ## 0.247.0 — 2026-12-31
 
 ### Added — one business event, one decision; and `split_unit`

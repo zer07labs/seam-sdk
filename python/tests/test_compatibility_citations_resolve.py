@@ -957,7 +957,8 @@ QUOTED = [
         # reported right after its decision is tried again, and one key counts as one voter).
         # Then 0.243.0,<0.244 -> 0.246.0,<0.247 on 2026-12-30 by seam-adapters#360 (e1405f0; an outcome says right or
         # wrong in its own field).
-        "seam-sdk>=0.246.0,<0.247",
+        # Then 0.246.0,<0.247 -> 0.247.0,<0.248 on 2026-12-30 by seam-adapters 0.54.0 (#365, a1fd624).
+        "seam-sdk>=0.247.0,<0.248",
     ),
     (
         "COMPATIBILITY.md",

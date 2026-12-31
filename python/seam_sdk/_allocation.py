@@ -24,7 +24,8 @@ The shape and the reading rules are :func:`~seam_sdk.seal_attestation_of`'s, del
 
 3. **Reading absence as zero.** ``allocation`` itself is absent only on a runtime older than the
    field, and :func:`allocation_of` returns ``None`` there — "this record does not answer the
-   question", never "this decision ran outside any experiment" (that is ``"NOT_RECORDED"``).
+   question", never "this decision ran outside any experiment" (that is mode ``"none"``
+   or ``"router"``; before 0.248.0 it was ``"NOT_RECORDED"``).
 
 **There is no raising path.** Unlike the seal attestation, the allocation carries no fail-closed
 enum: every inner field is a plain proto3 scalar. ``mode`` (``split``, ``holdout``, ``none`` or ``router`` today) stays a
@@ -37,10 +38,10 @@ breaks the runtime's own chain re-verify) but **not client-verifiable**: it is n
 checks ``ciphertext_digest`` only (this repository's ``verify/``) never opens it. Treat it as the
 runtime's statement, not as something this SDK checked.
 
-**Live records read ``NOT_RECORDED`` until a runtime writes the trailer.** Runtime 0.76.0 can read
-an Allocation trailer but writes none, so every live record reads ``"NOT_RECORDED"`` (or another
-non-recorded state). That is a normal state, not an error — it also means "ran outside any
-experiment" once a runtime does write them.
+**A runtime after 0.247.0 writes an allocation on every decision that it seals.** Mode ``"none"`` (nothing
+chose) and ``"router"`` (the learned router chose) are decisions in no experiment. ``"NOT_RECORDED"`` stays a
+normal state, not an error: an older runtime sealed the record outside an experiment, or the allocation
+could not be made.
 
 **Clearance.** Opening the allocation goes through the same decrypt gate as ``seal_attestation``.
 Without ``clearance=`` on ``get_decision`` no ``x-seam-clearance`` is sent and the read is at
@@ -90,7 +91,7 @@ class Allocation:
     #: ``"split"``, ``"holdout"``, ``"none"`` or ``"router"`` today. A raw string, not a closed set: the proto declares no enum.
     mode: str
     experiment_id: str
-    #: The arm id; empty for a holdout.
+    #: The option that was used: the arm id for a split, the policy for ``"none"`` and ``"router"``; empty for a holdout.
     variant_id: str
     #: The action the experiment arm chose.
     intended_action: str
@@ -137,8 +138,8 @@ class AllocationView:
     #: ``"RECORDED" | "NOT_RECORDED" | "KEY_UNAVAILABLE" | "ARCHIVED" | "CLEARANCE_DENIED" |
     #: "UNAVAILABLE" | "UNRECOGNIZED"`` — closed set.
     #:
-    #: Only ``"RECORDED"`` means :attr:`allocation` was read. ``"NOT_RECORDED"`` (the decision ran
-    #: outside any experiment, or was sealed by a runtime that wrote none — every 0.76.0 record) is
+    #: Only ``"RECORDED"`` means :attr:`allocation` was read. ``"NOT_RECORDED"`` (sealed by a
+    #: runtime up to 0.247.0 outside any experiment, or the allocation could not be made) is
     #: normal. ``"KEY_UNAVAILABLE"`` is crypto-shred. ``"ARCHIVED"`` means cold storage; cold-replay
     #: the archive bundle. ``"CLEARANCE_DENIED"`` means this read's clearance (PUBLIC unless
     #: ``clearance=`` was sent and honoured) is below the record's decrypt floor. ``"UNAVAILABLE"`` is the runtime saying it

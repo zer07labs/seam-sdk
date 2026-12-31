@@ -181,6 +181,11 @@ export const CONFIG_STALE_REASON = "CONFIG_STALE";
  * `SeamClient.openSession` reopen ONCE by themselves (D-VERSION-DRAINED); a second refusal throws typed. A
  * runtime that never sends it leaves every call unchanged. */
 export const VERSION_DRAINED_REASON = "VERSION_DRAINED";
+/** `ErrorInfo.reason` of a `FAILED_PRECONDITION` (HTTP 409) refusal with no `RetryInfo`: an earlier release of the
+ * runtime opened this session and did not seal it, and the runtime's stored form has changed since. Every call on the
+ * session gets it, and it is never sealed. **Final** (never {@link isRetryable}): open a new session with a new id. A
+ * session that was sealed before the upgrade still answers with its record. Runtimes after 0.247.0 send it. */
+export const SESSION_FROM_OLD_RELEASE_REASON = "SESSION_FROM_OLD_RELEASE";
 /** `ErrorInfo.reason` of an `UNAVAILABLE` (HTTP 503) refusal with no `RetryInfo`: the tenant's key custody
  * refused to open a key (a KEK revoked or disabled, a KMS unreachable). On `getAuthorizeRecord` it surfaces as {@link AuthorizeRecordUnavailableError}.
  * Deliberately **not** {@link isRetryable} on its own: on a write, the refusal's side effects are the call's,

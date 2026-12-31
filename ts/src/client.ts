@@ -780,7 +780,7 @@ export interface Allocation {
   /** `"split"`, `"holdout"`, `"none"` or `"router"` today. A raw string, not a union: the proto declares no enum. */
   readonly mode: string;
   readonly experimentId: string;
-  /** The arm id; empty for a holdout. */
+  /** The option that was used: the arm id for a split, the policy for `"none"` and `"router"`; empty for a holdout. */
   readonly variantId: string;
   /** The action the experiment arm chose. */
   readonly intendedAction: string;
@@ -834,9 +834,9 @@ export interface Allocation {
  * Declared on both sides: this name and the generated `pb.AllocationView` are different types, and
  * at the package root this one is what you get; see the dual-declaration note in `index.ts`. */
 export interface AllocationView {
-  /** Closed set. Only `"RECORDED"` means `allocation` was read. `"NOT_RECORDED"` — the decision ran
-   * outside any experiment, or was sealed by a runtime that wrote none — is normal, and is what
-   * **every 0.76.0 record** reads. `"KEY_UNAVAILABLE"` is crypto-shred. `"ARCHIVED"` means cold
+  /** Closed set. Only `"RECORDED"` means `allocation` was read. `"NOT_RECORDED"` — sealed
+   * by a runtime up to 0.247.0 outside any experiment, or the allocation could not be made — is normal.
+   * A later runtime writes an allocation on every decision that it seals. `"KEY_UNAVAILABLE"` is crypto-shred. `"ARCHIVED"` means cold
    * storage; cold-replay the archive bundle. `"CLEARANCE_DENIED"` means this read's clearance —
    * PUBLIC unless `clearance` was sent and honoured — is below the record's decrypt floor; never
    * an error on the call. `"UNAVAILABLE"` is the runtime saying it could not open or decode it: a
@@ -1883,6 +1883,10 @@ export class SeamClient {
       requester?: string;
       /** What the decision is about ({@link DecisionItemInit}). Fixed at the open. */
       items?: readonly DecisionItemInit[];
+      /** As in {@link RunDecisionOptions}, fixed at the open. It never refuses the open. A runtime up to 0.247.0 does
+       * not know the field here and ignores it. When the unit is erased while the session is open, the session's
+       * commit is refused `SUBJECT_ERASED`; it never gets a record, so open a new one. */
+      splitUnit?: string;
       credential?: Agent;
       timeoutMs?: number;
     },
@@ -1900,6 +1904,7 @@ export class SeamClient {
         onBehalfOf: opts.onBehalfOf ?? [],
         requester,
         items: [...(opts.items ?? [])],
+        splitUnit: opts.splitUnit,
       };
       return this.signedOnce(
         opts.credential,

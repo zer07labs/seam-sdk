@@ -44,7 +44,7 @@ the SDK against the runtime release that **dispatches** it. It cannot see the im
 runs.
 
 This has already happened. The pinned-key admission proof's timestamp changed from big-endian to
-ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2493`). The release gate held that SDK until runtime 0.33.2,
+ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2507`). The release gate held that SDK until runtime 0.33.2,
 the first runtime whose verifier accepts both forms, dispatched `wire_framing_version: 3`. A deployment that
 kept a runtime image built before 0.33.2, while moving to an SDK at or above it, rejects **every**
 admission with `pinned_key signature invalid`. seam-adapters' partner quickstart failed exactly this way
@@ -168,7 +168,7 @@ v6-only (a `seam-commitment-digest:v7` statement there is refused, never verifie
 
 | Consumer | Constraint on `seam-sdk` | Verified at |
 |---|---|---|
-| `seam-adapters` (`seam-agent-core[sdk]`) | `seam-sdk>=0.246.0,<0.247` | `seam-adapters/core/pyproject.toml:216` (seam-adapters 0.53.0, 93e260b) |
+| `seam-adapters` (`seam-agent-core[sdk]`) | `seam-sdk>=0.247.0,<0.248` | `seam-adapters/core/pyproject.toml:220` (seam-adapters 0.54.0, a1fd624) |
 
 **One caveat on this row: the lockfile number is not a real resolution.**
 `seam-adapters/uv.lock:4217` resolved `seam-sdk` **0.17.0** when this row was first verified. That
@@ -444,7 +444,7 @@ block but not that the action is the winner. The live view on every step of a se
 | Seal-tier error re-map (seam-runtime#2761): `CONFIG_STALE` classification (`is_config_stale` / `isConfigStale`, retried by the opt-in load-shed classifier after its `RetryInfo`); a full nonce store read as `RESOURCE_EXHAUSTED` `QUOTA_EXCEEDED`, a store or seal-verb fault as `REFUSAL_UNRECORDED`, a session id in use as `INVALID_ARGUMENT` `COORDINATION` (never retried) | seam-runtime main @ c4e0ab0eb (seam-runtime#2761); the first release that carries it | **compatible** — an earlier runtime still answers `UNAVAILABLE` `CHALLENGE_REFUSED` for a full nonce store, and both clients keep recognising it (`is_overloaded` / `isOverloaded`, and the classifier's one fresh-challenge recovery); it never sends `CONFIG_STALE` | checked against seam-runtime c4e0ab0eb `crates/seam-trust-aitp/src/lib.rs` (`ChallengeRefusal` → `QuotaExceeded` / `RefusalUnrecorded`), `crates/seamd/src/authorize.rs` (`seal_verb_refusal`, id in use → `Coordination`) and `crates/seamd/src/grpc.rs` (codes and `RetryInfo`); SDK `python/seam_sdk/errors.py:368`, `python/seam_sdk/retry.py:175`, `ts/src/errors.ts:166`, `ts/src/retry.ts:83`; pinned by `python/tests/test_client_error_remap.py` and `ts/tests/client_error_remap.test.ts` |
 | Bound (DPoP) operator tokens: Python `dpop_key=`, TS `dpopKey`, Go `mgmtdpop`, Java/Kotlin `MgmtDpop` (seam-sdk#290) | seam-runtime 0.54.0 (seam-runtime#1428, the management plane accepts a DPoP-bound token). The required posture, which refuses an unbound token on a non-loopback listener with no client CA, is 0.55.0 (seam-runtime#1463) | **compatible, opt-in.** Without a key nothing changes: an unbound token is still sent as Bearer. A runtime below 0.54.0 refuses the `DPoP` scheme, so mint unbound tokens for it | runtime `main` @ `7aa16cae` (seam-runtime#1428) and `47f89f3b` (seam-runtime#1463); spec vendored as `docs/specs/mgmt-dpop.md`, bytes pinned by `conformance/mgmt_dpop_vector.json` |
 | Record explain: `policy_enforcement_of`/`policyEnforcementOf` on `DecisionRecordView`, and `seal_attestation_of`/`sealAttestationOf` (seam-sdk#273) | seam-runtime 0.61.0 (seam-runtime#1535, #1361 train A); `RECORDED` attestations from 0.62.0 (train B, no wire change) | **compatible**: on an earlier runtime both decoders return `None`/`undefined` | runtime `main` @ `7d538c54` (seam-runtime#1535) |
-| Experiment allocation on a record: `allocation_of`/`allocationOf` on `DecisionRecordView` (`allocation`, tag 13; Branchpoint BP-8, J3 train 2's AllocationView half) | seam-runtime 0.76.0 (seam-runtime#1652) | **compatible**: on an earlier runtime the decoder returns `None`/`undefined`. On 0.76.0 every live record reads `NOT_RECORDED`, because no runtime writes the allocation trailer yet; that needs no SDK change. Go/Java/Kotlin: generated fields only | runtime `main` @ `3645c10f2` (seam-runtime#1652, seamd-v0.76.0) |
+| Experiment allocation on a record: `allocation_of`/`allocationOf` on `DecisionRecordView` (`allocation`, tag 13; Branchpoint BP-8, J3 train 2's AllocationView half) | seam-runtime 0.76.0 (seam-runtime#1652) | **compatible**: on an earlier runtime the decoder returns `None`/`undefined`. Up to 0.247.0 a record sealed outside an experiment reads `NOT_RECORDED`; a later runtime writes an allocation on every decision (mode `none` or `router` outside an experiment), with no SDK change. Go/Java/Kotlin: generated fields only | runtime `main` @ `3645c10f2` (seam-runtime#1652, seamd-v0.76.0) |
 | `stream_id` on `StreamEvents` / `ReportEventsConsumed` / `SeamEvent` — **required** on both admin helpers (k8s P7) | seam-runtime 0.57.0 (k8s P7, OQ-1) | **compatible** — an earlier runtime ignores the unknown field. **The inverse is not:** runtime 0.57.0 refuses an SDK below 0.57.0 on both verbs with `FAILED_PRECONDITION` (`stream_id_mismatch`), because that SDK sends no stream | runtime `main` @ `2de71b5d` (seam-runtime#1470; BSR `7c8872847e3e45b09baa4b811305601c`; spec §Delivery stream and goldens vendored from it) |
 | Runtime version read: `server_info()` / `serverInfo()` (seam-sdk#307) | seam-runtime 0.63.0 (seam-runtime#1544, #1360) | **compatible, except this verb** — an earlier runtime answers `UNIMPLEMENTED`, surfaced as `UnimplementedError`; nothing else changes | runtime `main` @ `2e29be29` (seam-runtime#1544) |
 | `DecisionSealed.governing_config` (tag 18) = `GoverningConfig{tenant_snapshot_id}` in the generated `seam.event.v1` stubs (D6) | seam-runtime 0.70.0 (seam-runtime#1573, #1340) | **compatible** — additive event field outside every digest; an earlier runtime never sets it, and a consumer reads it as absent. No framing change (`wire-framing.json` `supported` stays 3); vectors unchanged; `seam-verify` neither requires nor attests it | runtime `main` @ `4a7b47c` (seam-runtime#1573; BSR `main` byte-identical to the train pin `756c75ef`) |
@@ -467,7 +467,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3506-3533`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3520-3547`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was
