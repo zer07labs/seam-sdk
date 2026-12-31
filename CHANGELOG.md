@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.250.0 — 2026-12-31
+
 ### Added — a vote covers the case it is given for
 
 - **`gate_case` and `unit`** on `vote_content_digest` (Python), **`gateCase` and `unit`** on `voteContentDigest` (TypeScript, Java, Kotlin),
