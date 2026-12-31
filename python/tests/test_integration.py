@@ -25,7 +25,13 @@ from demo_voters import (
     DemoVotingClient,
     demo_voter_seed,
 )
-from governing_root import default_tenant_doc, write_governance
+from governing_root import (
+    DEMO_POLICY,
+    PERMISSIVE_RULES,
+    default_tenant_doc,
+    policy_entry,
+    write_governance,
+)
 from seam_sdk.client import commitment_view
 from seam_sdk import (
     Agent,
@@ -54,7 +60,9 @@ from seam_sdk import (
     policy_enforcement_of,
     seal_attestation_of,
     sign_voter_pop,
+    verify_selection,
     vote_content_digest,
+    vote_statement_digest,
 )
 from _sids import sid as _sid
 
@@ -217,6 +225,63 @@ def test_a_vote_counts_only_for_the_case_it_is_given_for(server):
         gate_case=case,
     )
     assert sealed.outcome == "Resolved"
+
+
+@pytest.mark.skipif(not os.environ.get("SEAM_GRPC_BIN"), reason="spawns a runtime")
+def test_a_selection_record_says_what_its_votes_were_given_for(tmp_path):
+    """Under a policy with option selection the served block carries the statement digest, and it verifies."""
+    selection = {
+        "rule": "seam.selection.weighted_plurality",
+        "version": 1,
+        "default_weight": 1,
+        "weights": {},
+        "tie": "no_winner",
+        "abstention": "excluded_counts_for_quorum",
+        "min_ballots": 1,
+    }
+    rules = {
+        **PERMISSIVE_RULES,
+        "x-com.zer07labs.seam": {"capture_dissent": False, "selection": selection},
+    }
+    env = write_governance(
+        tmp_path / "selection",
+        tenant_doc=default_tenant_doc(
+            policy_rules=[policy_entry(DEMO_POLICY, rules)],
+            feature_flags={
+                "v": 1,
+                "flags": [
+                    {
+                        "feature": "option_selection",
+                        "tenant": "on",
+                        "use_cases": ["*"],
+                        "policies": ["*"],
+                    }
+                ],
+            },
+        ),
+    )
+    case = GateCase("payments.refund", {"amount": 120})
+    unit = GateUnit.business_event("py-evt-selection")
+    with spawn_server(log_dir=tmp_path, env_extra=env) as srv:
+        client = DemoVotingClient.connect(srv.data_addr)
+        sid = _sid("py-selection")
+        client.open_session(
+            Agent(bytes([42] * 32)), sid, ["lead", "peer"], gate_case=case, unit=unit
+        )
+        client.submit_proposal(sid, "lead", "p1", "BLOCK")
+        client.submit_vote(sid, "peer", "p1", "APPROVE")
+        step = client.submit_commit(sid, "c1", "BLOCK")
+        served = client.get_commitment_proof(step.decision_id).commitment
+        assert client.verify_decision(step.decision_id, client.issuer_aid()) is True
+    view = commitment_view(served)
+    block = view["selection"]
+    assert block["statement_digest"] == vote_statement_digest(case, unit)
+    assert verify_selection(block, view["explanation"], "BLOCK").result == "verified"
+    block["statement_digest"] = vote_statement_digest(case)
+    assert (
+        verify_selection(block, view["explanation"], "BLOCK").result
+        == "selection_content_link_mismatch"
+    )
 
 
 def test_features_do_not_affect_the_record(server):
