@@ -21,7 +21,7 @@ than trusting a summary here.
 - **`gate_case` and `unit`** on `vote_content_digest` (Python), **`gateCase` and `unit`** on `voteContentDigest` (TypeScript, Java, Kotlin),
   **`GateCase` and `Unit`** in `VoteContent` (Go), `statement` in `seam-verify`'s library. Give exactly what the call states. With one of
   them the voter signs `seam-vote-content-v2`, which counts for that case and that unit and no other. With neither it is
-  `seam-vote-content-v1`, as before. **Needs a runtime that checks version 2** (COMPATIBILITY.md, "Runtime ↔ SDK"): an earlier one refuses
+  `seam-vote-content-v1`, as before. **Needs runtime 0.250.0** (COMPATIBILITY.md, "Runtime ↔ SDK"): an earlier one refuses
   such a vote as `voter_proof_invalid`.
 - **`open_session`** (Python, both clients) takes **`gate_case`** and **`unit`**, **`openSession`** (TypeScript) **`gateCase`** and **`unit`**.
   Both are fixed at the open, and every vote, ballot and objection of the session is signed with them.
