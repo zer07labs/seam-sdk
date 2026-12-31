@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.248.0 — 2026-12-31
+
 ### Added — the runtime's contract after 0.247.0
 
 - **`split_unit` / `splitUnit`** on `open_session` / `openSession`, as on `run_decision`: sent as given, fixed at the open, and it never
