@@ -391,6 +391,7 @@ def prepare_request(
     unit: Optional[GateUnit],
     decision_id: Optional[str],
     ask_id: Optional[str],
+    waiting_case_id: Optional[str] = None,
 ) -> "pb.PrepareDecisionRequest":
     """Build a checked ``PrepareDecisionRequest``. With no ``ask_id`` one is minted, so a resend inside the
     call (the one re-signed retry after a refused ticket) repeats the same ask rather than making a second.
@@ -405,6 +406,8 @@ def prepare_request(
     if decision_id is not None:
         req.decision_id = _v2_decision_id(decision_id, "decision_id")
     req.ask_id = new_session_id() if ask_id is None else _uuid7(ask_id, "ask_id")
+    if waiting_case_id is not None:
+        req.waiting_case_id = _v2_decision_id(waiting_case_id, "waiting_case_id")
     return req
 
 

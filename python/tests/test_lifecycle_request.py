@@ -196,6 +196,14 @@ def test_prepare_decision_carries_a_given_ask_unit_and_decision_id(h):
     )
     ((_, r, _),) = wire.of("PrepareDecision")
     assert (r.ask_id, r.decision_id, r.unit.unit_ref) == (ASK, DID, DID2)
+    assert not r.HasField("waiting_case_id"), "not given is not sent"
+
+
+def test_prepare_decision_names_the_waiting_case(h):
+    wire = _Wire()
+    _prepare(h, _client(h, wire), waiting_case_id=DID2)
+    ((_, r, _),) = wire.of("PrepareDecision")
+    assert r.waiting_case_id == DID2 and not r.HasField("decision_id")
 
 
 def test_the_resend_after_a_refused_ticket_is_the_same_ask(h):
@@ -309,10 +317,18 @@ def test_a_wrong_type_is_a_type_error_before_any_rpc(h, args):
         (dict(ask_id="not-a-uuid"), InvalidGateRequestError),
         (dict(ask_id=PREP.upper()), InvalidGateRequestError),
         (dict(decision_id=f"dec:{TENANT}:{sid('s1')}"), InvalidGateRequestError),
+        (dict(waiting_case_id=f"dec:{TENANT}:{sid('s1')}"), InvalidGateRequestError),
         (dict(unit=GateUnit), TypeError),
         (dict(gate_case=("d", {})), TypeError),
     ],
-    ids=["ask_shape", "ask_upper", "v1_decision_id", "unit_class", "case_tuple"],
+    ids=[
+        "ask_shape",
+        "ask_upper",
+        "v1_decision_id",
+        "v1_waiting_case_id",
+        "unit_class",
+        "case_tuple",
+    ],
 )
 def test_prepare_decision_refuses_before_any_rpc(h, args, exc):
     wire = _Wire()

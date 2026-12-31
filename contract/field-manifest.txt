@@ -435,6 +435,7 @@ GateOutcome/seal_status
 GateOutcome/unit_digest
 GateOutcome/unit_key_id
 GateOutcome/unit_ref
+GateOutcome/waiting_case_id
 GateRecord/body
 GateUnit/business_event_id
 GateUnit/unit_ref
@@ -516,6 +517,7 @@ PrepareDecisionRequest/expected_flow
 PrepareDecisionRequest/gate_case
 PrepareDecisionRequest/session_id
 PrepareDecisionRequest/unit
+PrepareDecisionRequest/waiting_case_id
 PrepareDecisionResponse/answer
 PrepareDecisionResponse/decision_context
 PrepareDecisionResponse/decision_id
