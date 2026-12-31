@@ -96,3 +96,15 @@ def test_the_split_unit_is_sent_as_given_on_every_attempt(h, unit):  # noqa: F81
     for req in sent:
         assert req.HasField("split_unit") == (unit is not None)
         assert req.split_unit == (unit or "")
+
+
+@pytest.mark.parametrize("unit", [None, "", "customer-1"])
+def test_open_session_sends_the_split_unit_as_given(h, unit):  # noqa: F811
+    wire = _FullWire(Clock())
+    wire.serve["OpenSession"] = pb.SessionStep(state="Open")
+    client = h.client(wire)
+    given = {} if unit is None else {"split_unit": unit}
+    h.run(client.open_session(Agent(SEED), SID, ["a"], **given))
+    (req,) = [s[1] for s in wire.sent if s[0] == "OpenSession"]
+    assert req.HasField("split_unit") == (unit is not None)
+    assert req.split_unit == (unit or "")

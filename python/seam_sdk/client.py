@@ -1058,6 +1058,7 @@ class SeamClient:
         on_behalf_of: Sequence[str] = (),
         requester: Optional[str] = None,
         items: Sequence[pb.DecisionItem] = (),
+        split_unit: Optional[str] = None,
         credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.SessionStep:
@@ -1070,7 +1071,10 @@ class SeamClient:
         human principal the session was opened for, as the control plane's pseudonymous ``p_…`` id (RT4,
         runtime 0.95.0); it is optional, sent with kind ``REQUESTER_KIND_HUMAN``, and an id the runtime
         would refuse raises ``ValueError`` before any RPC, without echoing it. ``items`` is as in
-        :meth:`run_decision`, fixed at the open. ``session_id`` must be a
+        :meth:`run_decision`, fixed at the open. ``split_unit`` is as in :meth:`run_decision`, fixed at the
+        open too; it never refuses the open. A runtime up to 0.247.0 does not know the field here and ignores it. When the
+        unit is erased while the session is open, the session's commit is refused ``SUBJECT_ERASED``; it never gets
+        a record, so open a new one. ``session_id`` must be a
         UUIDv7 (:func:`seam_sdk.new_session_id`); any other form raises
         :class:`~seam_sdk.InvalidSessionIdError` before any RPC, so it spends no admission challenge.
 
@@ -1091,6 +1095,7 @@ class SeamClient:
                 presentation=self._presentation(agent, timeout),
                 on_behalf_of=list(on_behalf_of),
                 items=items,
+                split_unit=split_unit,
             )
             if limits is not None:
                 req.limits.CopyFrom(limits.to_pb())

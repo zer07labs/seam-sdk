@@ -129,13 +129,17 @@ test("full round trip: admit → decide → seal → read → verify", { skip: S
       if (immediateCollective !== undefined && attestation.collectiveOutcome !== undefined)
         assert.equal(attestation.collectiveOutcome.verdict, immediateCollective.verdict);
     }
-    // Runtime 0.76.0+ (Branchpoint BP-8): an always-present allocation view. No runtime writes the
-    // Allocation trailer before BP-9 and nothing here runs an experiment, so it reads NOT_RECORDED
-    // unconditionally.
+    // Runtime 0.76.0+ (Branchpoint BP-8): an always-present allocation view. A runtime after
+    // 0.247.0 writes an allocation on every decision. Nothing here runs an experiment or a router and the
+    // call names no unit, so nothing chose: mode "none", the whole share, no unit.
     const allocation = allocationOf(record);
     assert.ok(allocation);
-    assert.equal(allocation.availability, "NOT_RECORDED");
-    assert.equal(allocation.allocation, undefined);
+    assert.equal(allocation.availability, "RECORDED");
+    assert.equal(allocation.allocation?.mode, "none");
+    assert.equal(allocation.allocation?.allocationPropensity, 1);
+    assert.ok(allocation.allocation?.optionVersion);
+    assert.equal(allocation.allocation?.noUnit, true);
+    assert.equal(allocation.allocation?.unitTag, "");
     // Runtime 0.63.0+ (seam-sdk#307): the runtime's version, credential-free. Always a semver string;
     // an exact match only when the run says which runtime it built (SEAM_EXPECTED_RUNTIME_VERSION).
     const version = await client.serverInfo();
@@ -300,12 +304,16 @@ test("one event is decided once, and the rest of the Gate request half is refuse
 test("session lifecycle: open → propose → vote → commit seals", { skip: SKIP }, async () => {
   await withServer(8097, async (addr) => {
     const client = demoVoting(SeamClient.connect(`http://${addr}`));
-    await client.openSession(demoAgent(), { sessionId: mintSid("ts-sess"), participants: ["lead", "peer"] });
+    await client.openSession(demoAgent(), { sessionId: mintSid("ts-sess"), participants: ["lead", "peer"], splitUnit: "customer-1" });
     await client.submitProposal(mintSid("ts-sess"), "lead", "p1", "BLOCK");
     await client.submitVote(mintSid("ts-sess"), "peer", "p1", "APPROVE");
     const step = await client.submitCommit(mintSid("ts-sess"), "c1", "BLOCK");
     assert.equal(step.state, "Resolved");
     assert.ok(step.decisionId);
+    // The unit given at the open is in the record as a keyed tag, never as the value.
+    const allocation = allocationOf(await client.getDecision(step.decisionId))?.allocation;
+    assert.equal(allocation?.noUnit, false);
+    assert.match(allocation?.unitTag ?? "", /^[0-9a-f]{32}$/);
   });
 });
 

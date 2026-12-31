@@ -101,13 +101,16 @@ def test_full_round_trip(server):
             )
 
     # Runtime 0.76.0+ (Branchpoint BP-8): the record view carries an always-present allocation view.
-    # No runtime writes the Allocation trailer before BP-9, and nothing here runs an experiment, so it
-    # reads NOT_RECORDED unconditionally — a RECORDED here would be a runtime reading a payload it was
-    # never given.
+    # A runtime after 0.247.0 writes an allocation on every decision. Nothing here runs an experiment or
+    # a router and the call names no unit, so nothing chose: mode "none", the whole share, no unit.
     allocation = allocation_of(record)
     assert allocation is not None
-    assert allocation.availability == "NOT_RECORDED"
-    assert allocation.allocation is None
+    assert allocation.availability == "RECORDED"
+    assert allocation.allocation is not None
+    assert allocation.allocation.mode == "none"
+    assert allocation.allocation.allocation_propensity == 1.0
+    assert allocation.allocation.option_version
+    assert allocation.allocation.no_unit and not allocation.allocation.unit_tag
 
     # Runtime 0.63.0+ (seam-sdk#307): the runtime's version, credential-free. Always a semver string;
     # an exact match only when the run says which runtime it built (SEAM_EXPECTED_RUNTIME_VERSION).
@@ -130,14 +133,21 @@ def test_session_lifecycle_seals(server):
     client = DemoVotingClient.connect(server)
     agent = Agent(bytes([42] * 32))
 
-    client.open_session(agent, _sid("py-sess"), ["lead", "peer"])
+    client.open_session(
+        agent, _sid("py-sess"), ["lead", "peer"], split_unit="customer-1"
+    )
     client.submit_proposal(_sid("py-sess"), "lead", "p1", "BLOCK")
     client.submit_vote(_sid("py-sess"), "peer", "p1", "APPROVE")
     step = client.submit_commit(_sid("py-sess"), "c1", "BLOCK")
 
     assert step.state == "Resolved"
     assert step.decision_id
-    assert client.get_decision(step.decision_id).outcome == "Resolved"
+    record = client.get_decision(step.decision_id)
+    assert record.outcome == "Resolved"
+    # The unit given at the open is in the record as a keyed tag, never as the value.
+    allocation = allocation_of(record).allocation
+    assert allocation is not None and not allocation.no_unit
+    assert re.fullmatch("[0-9a-f]{32}", allocation.unit_tag)
 
 
 def test_features_do_not_affect_the_record(server):

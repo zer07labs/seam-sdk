@@ -331,5 +331,8 @@ test("the split unit is sent as given on every attempt; without it none is sent"
     w.refuse.RunDecision = [overloaded()];
     await client.runDecisionResending(agent, SID, ["a"], votes, { deadlineMs: 5000, resend: policy(clock), splitUnit });
     assert.deepEqual(w.decisions().map((s) => create(RunDecisionRequestSchema, s.input).splitUnit), [splitUnit, splitUnit, splitUnit]);
+    await client.openSession(agent, { sessionId: SID, participants: ["a"], splitUnit });
+    const opened = w.sent.find((s) => s.method === "OpenSession")!;
+    assert.equal(create(OpenSessionRequestSchema, opened.input).splitUnit, splitUnit);
   }
 });

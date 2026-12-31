@@ -731,6 +731,7 @@ class SeamClient:
         on_behalf_of: Sequence[str] = (),
         requester: Optional[str] = None,
         items: Sequence[pb.DecisionItem] = (),
+        split_unit: Optional[str] = None,
         credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.SessionStep:
@@ -748,6 +749,7 @@ class SeamClient:
                 presentation=await self._presentation(agent, timeout),
                 on_behalf_of=list(on_behalf_of),
                 items=items,
+                split_unit=split_unit,
             )
             if limits is not None:
                 req.limits.CopyFrom(limits.to_pb())
