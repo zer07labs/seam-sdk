@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.247.0 — 2026-12-31
+
 ### Added — one business event, one decision; and `split_unit`
 
 - **`split_unit` / `splitUnit`** on `run_decision` / `runDecision` and `run_decision_resending` / `runDecisionResending`: the value of the
