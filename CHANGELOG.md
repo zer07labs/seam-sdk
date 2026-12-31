@@ -24,6 +24,15 @@ than trusting a summary here.
 - **`seam-verify commitment` and `bundle`** print one line per explanation entry; such an entry's line ends in `stated by the caller`.
 - **Java, Kotlin:** the constructor of `CommitmentProofReport` has one more parameter, the last.
 
+### Added — a one-shot decision can name its flow
+
+- **`expected_flow` / `expectedFlow`** on `run_decision` and `run_decision_resending` (Python, sync and async) and on `runDecision` and
+  `runDecisionResending` (TypeScript): the id and the environment (`sandbox` or `live`) of the flow the decision must run in. The whole
+  request is then signed by the deciding agent. The runtime decides nothing when the caller's namespace is of another flow. Another
+  environment name is refused before anything is sent.
+- **`credential`** on the same calls signs the request with the agent you give. With neither option a call is sent as before, unsigned.
+- **`flow_refusal` / `flowRefusal`** gives the name of the refusal: `FLOW_MISMATCH` or `FLOW_ASSERTION_UNSIGNED`.
+
 ## 0.249.0 — 2026-12-31
 
 ### Added — a question can name the case that waits for a person

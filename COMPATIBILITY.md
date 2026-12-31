@@ -44,7 +44,7 @@ the SDK against the runtime release that **dispatches** it. It cannot see the im
 runs.
 
 This has already happened. The pinned-key admission proof's timestamp changed from big-endian to
-ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2526`). The release gate held that SDK until runtime 0.33.2,
+ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2535`). The release gate held that SDK until runtime 0.33.2,
 the first runtime whose verifier accepts both forms, dispatched `wire_framing_version: 3`. A deployment that
 kept a runtime image built before 0.33.2, while moving to an SDK at or above it, rejects **every**
 admission with `pinned_key signature invalid`. seam-adapters' partner quickstart failed exactly this way
@@ -112,8 +112,8 @@ field.
 ### `GetAuthorizeRecord` needs runtime 0.153.0 (seam-runtime R5b, #2174)
 
 `SeamAuthorization/GetAuthorizeRecord` reads back the decision an `Authorize` call recorded. The Python
-client's `get_authorize_record` (`python/seam_sdk/client.py:609`, async twin in `aio.py`) and TypeScript's
-`getAuthorizeRecord` (`ts/src/client.ts:1679`) call it. Go, Java and Kotlin call the generated stub
+client's `get_authorize_record` (`python/seam_sdk/client.py:610`, async twin in `aio.py`) and TypeScript's
+`getAuthorizeRecord` (`ts/src/client.ts:1694`) call it. Go, Java and Kotlin call the generated stub
 directly and classify its errors with `IsAuthorizeRecordNotFound` / `IsAuthorizeRecordUnavailable`
 (`go/routing/routing.go:175`) and the matching `TenantRouting` methods.
 
@@ -124,12 +124,12 @@ wire features (`WIRE_FEATURE_AUTHORIZE_RECORDS`) to learn whether a replica serv
 build advert, so listing it does not mean your tenant has records turned on. A tenant without them gets
 the not-found on every id.
 
-- **Every miss is one error.** `AuthorizeRecordNotFoundError` (`python/seam_sdk/errors.py:646`) covers an
+- **Every miss is one error.** `AuthorizeRecordNotFoundError` (`python/seam_sdk/errors.py:753`) covers an
   unknown id, another tenant's id, an id out of your namespace scope, an expired or erased record, a
   crypto-shredded tenant's record, and a tenant whose records are off. The SDK selects it on the status code. The runtime's message is fixed and
   never echoes the id, and the SDK never reads it.
 - **An unavailable record is retryable, but bounded, and may be permanent.**
-  `AuthorizeRecordUnavailableError` (`python/seam_sdk/errors.py:657`, `ts/src/errors.ts:431`) is what the
+  `AuthorizeRecordUnavailableError` (`python/seam_sdk/errors.py:764`, `ts/src/errors.ts:451`) is what the
   runtime answers when the tenant's key custody refuses the open (reason `KEY_ACCESS_DENIED`, no
   `RetryInfo`). `is_retryable` / `isRetryable` count it, so `with_session_retry` / `withSessionRetry`
   re-invoke it within their attempt and time caps, and then raise. A revoked key can come back, but
@@ -294,7 +294,7 @@ gRPC: the runtime ignores a stale `now_millis` tag and uses its own clock.
 and opt-in load-shed retry hooks. The runtime's next release must be 0.83.0 or later because
 0.82.1 is reserved here. `NOT_GOVERNED_REASON` requires seamd >= 0.82.0; status remains
 INVALID_ARGUMENT and the wire message is unchanged. Recognition checks reason first, then the
-COORDINATION cause metadata (`python/seam_sdk/errors.py:541`, `ts/src/errors.ts:347`).
+COORDINATION cause metadata (`python/seam_sdk/errors.py:547`, `ts/src/errors.ts:352`).
 
 **SDK 0.242.1 pairs with runtime 0.242.0.** It is dispatched directly, with no runtime release, to ship
 the readers and sign helper of a person's decision (Gate seal kind 6) to decision-api and the adapters
@@ -467,7 +467,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3539-3566`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3548-3575`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was
@@ -936,8 +936,8 @@ so it cannot reach the taxonomy. Use `canonicalize_tool_input()`
 
 ### `canonical=` hands you the derivation, and the responsibility with it
 
-`authorize(canonical=…)` (`python/seam_sdk/client.py:519`, `python/seam_sdk/aio.py:291`; `opts.canonical`
-in TypeScript, `ts/src/client.ts:1421`) is additive and keyword-only. The SDK does **not** verify the
+`authorize(canonical=…)` (`python/seam_sdk/client.py:520`, `python/seam_sdk/aio.py:292`; `opts.canonical`
+in TypeScript, `ts/src/client.ts:1436`) is additive and keyword-only. The SDK does **not** verify the
 bytes — re-deriving to check would reinstate the second derivation the parameter exists to remove.
 So two things become possible that were not:
 
@@ -1139,7 +1139,7 @@ covered `{}` — so it did not mean what you thought. Convert at the boundary:
 `date.toISOString()`, `Object.fromEntries(map)`, `[...set]`. The error names the type and the
 conversion.
 
-**This reaches you through `authorize()`, not only through the helper.** `ts/src/client.ts:1174` calls
+**This reaches you through `authorize()`, not only through the helper.** `ts/src/client.ts:1189` calls
 `jcsCanonicalize(toolInput ?? {})` directly, so `authorize({ toolInput: { deadline: new Date() } })`
 now throws where it previously signed a digest over `{"deadline":{}}`. That is the case worth
 checking in your own code, because it is the one where the aliased digest was being *signed*.

@@ -336,3 +336,13 @@ test("the split unit is sent as given on every attempt; without it none is sent"
     assert.equal(create(OpenSessionRequestSchema, opened.input).splitUnit, splitUnit);
   }
 });
+
+test("an asserted flow outside sandbox and live is refused before anything is sent", async () => {
+  const w = wire(new Clock());
+  const client = new SeamClient(w.transport);
+  const expectedFlow = { flowId: "fraud", env: "prod" as "live" };
+  const votes: [string, string][] = [["a", "APPROVE"]];
+  await assert.rejects(client.runDecision(new Agent(SEED), SID, ["a"], votes, undefined, undefined, { expectedFlow }), RangeError);
+  await assert.rejects(client.runDecisionResending(new Agent(SEED), SID, ["a"], votes, { deadlineMs: 5000, expectedFlow }), RangeError);
+  assert.equal(w.sent.length, 0);
+});

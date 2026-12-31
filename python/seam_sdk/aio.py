@@ -58,6 +58,7 @@ from .client import (
     _REPLAY_GUARDED,
 )
 from .crypto import CallSigDecision, build_presentation, verify_tct
+from ._flow import ExpectedFlow, _decision_signer
 from .ids import validate_session_id
 from ._lifecycle import AnswerLike, GateCase, GateUnit, gate_fields, prepare_request
 from ._lifecycle import person_decisions_pb as _person_decisions_pb
@@ -551,13 +552,15 @@ class SeamClient:
         prepare_id: Optional[str] = None,
         prepared_answer: Optional[AnswerLike] = None,
         decision_id: Optional[str] = None,
+        expected_flow: Optional[ExpectedFlow] = None,
+        credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.DecisionResponse:
         """Admit (the PoP handshake) → run a coordinated decision → seal, in one call.
         See :meth:`seam_sdk.SeamClient.run_decision` for ``votes`` (per-vote ``reason``),
         ``features``, ``on_behalf_of``, ``split_unit`` and the decision-lifecycle parameters (``gate_case``, ``unit``,
-        ``prepare_id``, ``prepared_answer``, ``decision_id``; dark, absent by default), and for the one
-        automatic reopen on ``VERSION_DRAINED``."""
+        ``prepare_id``, ``prepared_answer``, ``decision_id``; dark, absent by default), ``expected_flow`` and
+        ``credential``, and for the one automatic reopen on ``VERSION_DRAINED``."""
         validate_session_id(
             session_id
         )  # before the challenge: a refused id spends no nonce
@@ -581,6 +584,8 @@ class SeamClient:
             items,
             split_unit,
             gate,
+            expected_flow,
+            _decision_signer(agent, expected_flow, credential),
             lambda: timeout,
         )
 
@@ -595,6 +600,8 @@ class SeamClient:
         items,
         split_unit,
         gate,
+        expected_flow,
+        signer,
         rpc_timeout: Callable[[], float],
     ) -> pb.DecisionResponse:
         """See :meth:`seam_sdk.SeamClient._run_decision_once`."""
@@ -612,7 +619,22 @@ class SeamClient:
             if features:
                 req.features.update(features)
             gate.apply(req)
-            return await self._coord.RunDecision(req, timeout=rpc_timeout())
+            if expected_flow is not None:
+                req.expected_flow.CopyFrom(expected_flow.to_pb())
+
+            def send(md):
+                return self._coord.RunDecision(req, timeout=rpc_timeout(), metadata=md)
+
+            if signer is None:
+                return await send(None)
+            return await self._signed_once(
+                signer,
+                "/seam.api.v1.SeamCoordination/RunDecision",
+                "",
+                req,
+                send,
+                timeout=rpc_timeout(),
+            )
 
         return await _reopen_once_on_drain(attempt)
 
@@ -676,6 +698,8 @@ class SeamClient:
         prepare_id: Optional[str] = None,
         prepared_answer: Optional[AnswerLike] = None,
         decision_id: Optional[str] = None,
+        expected_flow: Optional[ExpectedFlow] = None,
+        credential: Optional[Agent] = None,
     ) -> pb.DecisionResponse:
         """:meth:`run_decision`, resent with the same ``session_id`` while the runtime refuses it for
         overload, until ``deadline_s`` seconds from now (opt-in). See
@@ -694,6 +718,7 @@ class SeamClient:
             decision_id=decision_id,
         )
         sleep = policy.sleep if policy.sleep is not None else asyncio.sleep
+        signer = _decision_signer(agent, expected_flow, credential)
         attempt = 1
         while True:
             try:
@@ -707,6 +732,8 @@ class SeamClient:
                     items,
                     split_unit,
                     gate,
+                    expected_flow,
+                    signer,
                     deadline.rpc_timeout,
                 )
             except Exception as exc:
