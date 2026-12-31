@@ -19,7 +19,12 @@ import pytest
 
 from live_server import spawn_server
 
-from demo_voters import DEMO_NAMESPACE, DemoVotingClient
+from demo_voters import (
+    DECISION_MODE,
+    DEMO_NAMESPACE,
+    DemoVotingClient,
+    demo_voter_seed,
+)
 from governing_root import default_tenant_doc, write_governance
 from seam_sdk.client import commitment_view
 from seam_sdk import (
@@ -30,6 +35,8 @@ from seam_sdk import (
     ExpectedFlow,
     FLOW_ASSERTION_UNSIGNED,
     FLOW_MISMATCH,
+    GateCase,
+    GateUnit,
     InvalidArgumentError,
     PermissionDeniedError,
     IssuerMismatchError,
@@ -46,6 +53,8 @@ from seam_sdk import (
     flow_refusal,
     policy_enforcement_of,
     seal_attestation_of,
+    sign_voter_pop,
+    vote_content_digest,
 )
 from _sids import sid as _sid
 
@@ -153,6 +162,61 @@ def test_session_lifecycle_seals(server):
     allocation = allocation_of(record).allocation
     assert allocation is not None and not allocation.no_unit
     assert re.fullmatch("[0-9a-f]{32}", allocation.unit_tag)
+
+
+def test_a_vote_counts_only_for_the_case_it_is_given_for(server):
+    """The same vote, given once for another case and once for the case that the call states."""
+    client = DemoVotingClient.connect(server)
+    agent = Agent(bytes([42] * 32))
+    case = GateCase("payments.refund", {"amount": 120})
+    other = GateCase("payments.refund", {"amount": 9000})
+    unit = GateUnit.business_event("py-evt-case")
+
+    sid = _sid("py-case-sess")
+    client.open_session(agent, sid, ["lead", "peer"], gate_case=case, unit=unit)
+    client.submit_proposal(sid, "lead", "p1", "BLOCK")
+    stated = client._demo_sessions[sid]["stated"]
+    for wrong in (
+        {"gate_case": other},
+        {"unit": GateUnit.business_event("py-evt-other")},
+        {"gate_case": None, "unit": None},
+    ):
+        client._demo_sessions[sid]["stated"] = {**stated, **wrong}
+        with pytest.raises(PermissionDeniedError, match="voter_proof_invalid"):
+            client.submit_vote(sid, "peer", "p1", "APPROVE")
+    client._demo_sessions[sid]["stated"] = stated
+    client.submit_vote(sid, "peer", "p1", "APPROVE")
+    step = client.submit_commit(sid, "c1", "BLOCK")
+    assert step.state == "Resolved"
+    assert client.verify_decision(step.decision_id, client.issuer_aid()) is True
+
+    # In one call: the votes are signed for `other`, the call states `case`.
+    one, voters = _sid("py-case-one"), ["fraud-v3"]
+    content = vote_content_digest(
+        DECISION_MODE, "p1", "APPROVE", voters, [], features={}, gate_case=other
+    )
+    entry = {
+        "kind": "vote",
+        "participant": "fraud-v3",
+        "proposal_id": "p1",
+        "value": "APPROVE",
+        "reason": "",
+    }
+    pop = sign_voter_pop(
+        demo_voter_seed("fraud-v3"), client._target(one, 0), content, entry
+    )
+    with pytest.raises(PermissionDeniedError, match="voter_proof_invalid"):
+        client.run_decision(
+            agent, one, voters, [("fraud-v3", "APPROVE", "", pop)], gate_case=case
+        )
+    sealed = client.run_decision(
+        agent,
+        _sid("py-case-one-ok"),
+        voters,
+        [("fraud-v3", "APPROVE")],
+        gate_case=case,
+    )
+    assert sealed.outcome == "Resolved"
 
 
 def test_features_do_not_affect_the_record(server):

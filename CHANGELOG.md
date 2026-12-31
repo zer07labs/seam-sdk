@@ -23,8 +23,11 @@ than trusting a summary here.
   them the voter signs `seam-vote-content-v2`, which counts for that case and that unit and no other. With neither it is
   `seam-vote-content-v1`, as before. **Needs a runtime that checks version 2** (COMPATIBILITY.md, "Runtime ↔ SDK"): an earlier one refuses
   such a vote as `voter_proof_invalid`.
+- **`open_session`** (Python, both clients) takes **`gate_case`** and **`unit`**, **`openSession`** (TypeScript) **`gateCase`** and **`unit`**.
+  Both are fixed at the open, and every vote, ballot and objection of the session is signed with them.
 - **`vote_statement_digest`** and its spellings: the digest of the case and the unit alone. The bytes of the case count as sent.
-- **Selection blocks of layout 2.** A block's new last member `statement_digest` says what its votes were given for. The verifiers compute
+- **Selection blocks of layout 2.** A block's new last member `statement_digest` says what its votes were given for; the Python and
+  TypeScript clients read it from a served record. The verifiers compute
   every vote again with it, and refuse a vote for something else. `selection_block_digest` (Java, Kotlin: `selectionDigest(block)`; Rust:
   `block_digest`) takes a block of either layout.
 - **`seam-verify` 0.23.0** has these changes. In its library `vote_content_digest` has one more parameter, the last, and `SelectionBlock` one more field.

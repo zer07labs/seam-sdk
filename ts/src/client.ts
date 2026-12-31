@@ -1924,6 +1924,14 @@ export class SeamClient {
        * not know the field here and ignores it. When the unit is erased while the session is open, the session's
        * commit is refused `SUBJECT_ERASED`; it never gets a record, so open a new one. */
       splitUnit?: string;
+      /** The case this session decides, fixed at the open and checked before the handshake. With it or `unit`, every
+       * vote, ballot and objection of the session signs both: give {@link voteContentDigest} the same `gateCase` and
+       * `unit`. A plain {@link submitCommit} states neither and goes by these; {@link prepareDecision} and a commit
+       * with a `prepareId` state the same ones. A runtime that does not know the two fields ignores them, and refuses
+       * votes signed with them. */
+      gateCase?: GateCase;
+      /** The unit this session's decision belongs to. Fixed and signed as `gateCase`. */
+      unit?: GateUnit;
       credential?: Agent;
       timeoutMs?: number;
     },
@@ -1931,6 +1939,7 @@ export class SeamClient {
     // Stage B (D2): a non-UUIDv7 session id is refused before the handshake spends a challenge.
     validateSessionId(opts.sessionId);
     const requester = requesterMessage(opts.requester);
+    const gate = gateFields({ gateCase: opts.gateCase, unit: opts.unit });
     return reopenOnceOnDrain(async () => {
       const init = {
         sessionId: opts.sessionId,
@@ -1942,6 +1951,7 @@ export class SeamClient {
         requester,
         items: [...(opts.items ?? [])],
         splitUnit: opts.splitUnit,
+        ...gate,
       };
       return this.signedOnce(
         opts.credential,
@@ -1997,7 +2007,8 @@ export class SeamClient {
 
   /**
    * Cast a vote on a proposal. `opts.proof` is the voter's `seam-voter-pop-v1` proof ({@link signVoterPop}
-   * over {@link voteContentDigest} of the accepted proposal, addressed to `SessionStep.openedAtMillis`
+   * over {@link voteContentDigest} of the accepted proposal, with the `gateCase` and `unit` that the session was
+   * opened with, if any; addressed to `SessionStep.openedAtMillis`
    * from the open); runtime 0.87.0 (#1687) refuses a vote without one (`voter_proof_required`). The same
    * `opts.proof` is taken by {@link submitObjection} and {@link submitBallot}.
    *
@@ -2864,6 +2875,7 @@ export function commitmentView(c: Commitment): CommitmentView {
             on_behalf_of: [...c.selection.onBehalfOf],
             context: c.selection.context.map((x) => ({ ctx_ref: x.ctxRef, content_hash: x.contentHash })),
             winner_proposal_id: c.selection.winnerProposalId,
+            statement_digest: c.selection.statementDigest ?? null,
           },
     explanation_digest: c.explanationDigest,
     explanation: c.explanation.map((e) => ({

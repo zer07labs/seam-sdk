@@ -91,6 +91,8 @@ class DemoVotingClient(SeamClient):
                 list(kwargs.get("on_behalf_of", ())),
                 # One-shot: the request features, canonical; policy 0x00 (server-resolved).
                 features=dict(kwargs.get("features") or {}),
+                gate_case=kwargs.get("gate_case"),
+                unit=kwargs.get("unit"),
             )
             signed = []
             for v in votes:
@@ -124,6 +126,7 @@ class DemoVotingClient(SeamClient):
             "opened_at_millis": step.opened_at_millis,
             # Session path: the policy the session bound at open, exactly as the open step reports it.
             "policy": step.vote_policy if step.HasField("vote_policy") else None,
+            "stated": {k: kwargs.get(k) for k in ("gate_case", "unit")},
             "proposals": {},
             "proofs": {},
         }
@@ -157,6 +160,7 @@ class DemoVotingClient(SeamClient):
                 s["participants"],
                 s["on_behalf_of"],
                 policy=s["policy"],
+                **s["stated"],
             )
             entry = {
                 "kind": "vote",
@@ -167,7 +171,7 @@ class DemoVotingClient(SeamClient):
             }
             # One proof per logical vote, as a real caller's retry re-sends the SAME bytes: a fresh
             # `issued_at` per call would make an app-level resend a different request, not a replay.
-            key = (voter, proposal_id, value, entry["reason"])
+            key = (voter, proposal_id, value, entry["reason"], content)
             if key not in s["proofs"]:
                 s["proofs"][key] = sign_voter_pop(
                     demo_voter_seed(voter),

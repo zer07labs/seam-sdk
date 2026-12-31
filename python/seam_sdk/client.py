@@ -1094,6 +1094,8 @@ class SeamClient:
         requester: Optional[str] = None,
         items: Sequence[pb.DecisionItem] = (),
         split_unit: Optional[str] = None,
+        gate_case: Optional[GateCase] = None,
+        unit: Optional[GateUnit] = None,
         credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.SessionStep:
@@ -1109,7 +1111,16 @@ class SeamClient:
         :meth:`run_decision`, fixed at the open. ``split_unit`` is as in :meth:`run_decision`, fixed at the
         open too; it never refuses the open. A runtime up to 0.247.0 does not know the field here and ignores it. When the
         unit is erased while the session is open, the session's commit is refused ``SUBJECT_ERASED``; it never gets
-        a record, so open a new one. ``session_id`` must be a
+        a record, so open a new one.
+
+        ``gate_case`` (:class:`seam_sdk.GateCase`) is the case this session decides and ``unit``
+        (:class:`seam_sdk.GateUnit`) the unit its decision belongs to. Both are fixed at the open and checked before the
+        challenge. With one of them, every vote, ballot and objection of the session signs both: give
+        :func:`seam_sdk.vote_content_digest` the same ``gate_case`` and ``unit``. A plain :meth:`submit_commit` states
+        neither and goes by these; :meth:`prepare_decision` and a commit with a ``prepare_id`` state the same ones. A
+        runtime that does not know the two fields ignores them, and refuses votes signed with them.
+
+        ``session_id`` must be a
         UUIDv7 (:func:`seam_sdk.new_session_id`); any other form raises
         :class:`~seam_sdk.InvalidSessionIdError` before any RPC, so it spends no admission challenge.
 
@@ -1121,6 +1132,13 @@ class SeamClient:
         )  # before the challenge: a refused id spends no nonce
         requester_msg = requester_pb(requester)
         items = tuple(items)  # kept for a second attempt
+        gate = gate_fields(
+            gate_case=gate_case,
+            unit=unit,
+            prepare_id=None,
+            prepared_answer=None,
+            decision_id=None,
+        )
 
         def attempt() -> pb.SessionStep:
             req = pb.OpenSessionRequest(
@@ -1136,6 +1154,7 @@ class SeamClient:
                 req.limits.CopyFrom(limits.to_pb())
             if requester_msg is not None:
                 req.requester.CopyFrom(requester_msg)
+            gate.apply(req)
             return self._signed_once(
                 credential,
                 "/seam.api.v1.SeamCoordination/OpenSession",
@@ -1200,7 +1219,8 @@ class SeamClient:
         proof: :func:`seam_sdk.sign_voter_pop` with the ``voter`` key enrolled for ``voter``, over
         ``VoterPopTarget(issuer, tenant, namespace, session_id, opened_at_millis)`` (the open's
         ``SessionStep.opened_at_millis``), the :func:`seam_sdk.vote_content_digest` of the accepted
-        proposal's option, and the entry ``{"kind": "vote", "participant": voter, "proposal_id":
+        proposal's option (with the ``gate_case`` and ``unit`` that the session was opened with, if any), and the
+        entry ``{"kind": "vote", "participant": voter, "proposal_id":
         proposal_id, "value": value, "reason": reason}``. A :class:`~seam_sdk.VoterPop` or a generated
         ``VoterProof``. Without a valid one the runtime refuses ``voter_proof_required`` /
         ``voter_proof_invalid`` (``PermissionDeniedError``).

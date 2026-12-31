@@ -169,6 +169,12 @@ test("commitmentView frames field 9 from the served selection, with explicit pre
   const plain = commitmentView(servedProto(false));
   assert.equal(plain.selection, null);
   assert.equal(seamCommitmentDigest(plain), stripped.commitment_digest);
+  // A served statement digest is part of the block; an absent one is null.
+  assert.equal(view.selection!.statement_digest, null);
+  const two = servedProto(true);
+  two.selection!.statementDigest = new Uint8Array(32).fill(7);
+  assert.deepEqual(commitmentView(two).selection!.statement_digest, new Uint8Array(32).fill(7));
+  assert.notEqual(seamCommitmentDigest(commitmentView(two)), governed.commitment_digest);
   // An edited weight moves the digest (a TCT holder sees it).
   const m = servedProto(true);
   m.selection!.weights[0].weight = 3;

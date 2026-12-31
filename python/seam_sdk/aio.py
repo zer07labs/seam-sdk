@@ -759,6 +759,8 @@ class SeamClient:
         requester: Optional[str] = None,
         items: Sequence[pb.DecisionItem] = (),
         split_unit: Optional[str] = None,
+        gate_case: Optional[GateCase] = None,
+        unit: Optional[GateUnit] = None,
         credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.SessionStep:
@@ -767,6 +769,13 @@ class SeamClient:
         )  # before the challenge: a refused id spends no nonce
         requester_msg = requester_pb(requester)
         items = tuple(items)  # kept for a second attempt
+        gate = gate_fields(
+            gate_case=gate_case,
+            unit=unit,
+            prepare_id=None,
+            prepared_answer=None,
+            decision_id=None,
+        )
 
         async def attempt() -> pb.SessionStep:
             req = pb.OpenSessionRequest(
@@ -782,6 +791,7 @@ class SeamClient:
                 req.limits.CopyFrom(limits.to_pb())
             if requester_msg is not None:
                 req.requester.CopyFrom(requester_msg)
+            gate.apply(req)
             return await self._signed_once(
                 credential,
                 "/seam.api.v1.SeamCoordination/OpenSession",

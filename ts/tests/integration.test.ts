@@ -15,7 +15,7 @@ import {
   allocationOf,
 } from "../src/client.js";
 import { SeamAdminClient } from "../src/admin.js";
-import { requestSig } from "../src/crypto.js";
+import { requestSig, signVoterPop, voteContentDigest } from "../src/crypto.js";
 import {
   AuthorizeRecordNotFoundError,
   InvalidArgumentError,
@@ -36,7 +36,7 @@ import {
   WIRE_FEATURE_OUTCOME_REWARD_METRICS,
 } from "../src/outcome.js";
 import { SeamCoordination } from "../gen/seam/api/v1/seam_pb.js";
-import { demoVoting } from "./demo_voters.js";
+import { DECISION_MODE, DEMO_NAMESPACE, DEMO_TENANT, demoVoterSeed, demoVoting } from "./demo_voters.js";
 import { governanceEnv, mintOperatorToken } from "./operator_token.js";
 import { sid as mintSid } from "./_sids.js";
 
@@ -318,6 +318,39 @@ test("session lifecycle: open → propose → vote → commit seals", { skip: SK
     const allocation = allocationOf(await client.getDecision(step.decisionId))?.allocation;
     assert.equal(allocation?.noUnit, false);
     assert.match(allocation?.unitTag ?? "", /^[0-9a-f]{32}$/);
+  });
+});
+
+test("a vote counts only for the case it is given for", { skip: SKIP }, async () => {
+  await withServer(8096, async (addr) => {
+    const client = demoVoting(SeamClient.connect(`http://${addr}`));
+    const gateCase = new GateCase("payments.refund", { amount: 120 });
+    const unit = GateUnit.businessEvent("ts-evt-case");
+    const sessionId = mintSid("ts-case-sess");
+    const participants = ["lead", "peer"];
+    const open = await client.openSession(demoAgent(), { sessionId, participants, gateCase, unit });
+    await client.submitProposal(sessionId, "lead", "p1", "BLOCK");
+    const target = {
+      issuer: await client.issuerAid(),
+      tenant: DEMO_TENANT,
+      namespace: DEMO_NAMESPACE,
+      sessionId,
+      openedAtMillis: open.openedAtMillis!,
+    };
+    const vote = { kind: "vote", participant: "peer", proposalId: "p1", value: "APPROVE", reason: "" } as const;
+    for (const stated of [{ gateCase: new GateCase("payments.refund", { amount: 9000 }), unit }, { gateCase }, {}]) {
+      const content = voteContentDigest(DECISION_MODE, "p1", "BLOCK", participants, [], [], { policy: open.votePolicy ?? null, ...stated });
+      const proof = signVoterPop(demoVoterSeed("peer"), target, content, vote);
+      await assert.rejects(client.submitVote(sessionId, "peer", "p1", "APPROVE", undefined, { proof }), (e: unknown) => {
+        assert.ok(e instanceof PermissionDeniedError, String(e));
+        assert.match(`${e.reason ?? ""} ${e.message}`, /voter_proof_invalid/);
+        return true;
+      });
+    }
+    await client.submitVote(sessionId, "peer", "p1", "APPROVE");
+    const step = await client.submitCommit(sessionId, "c1", "BLOCK");
+    assert.equal(step.state, "Resolved");
+    assert.equal(await client.verifyDecision(step.decisionId!, await client.issuerAid()), true);
   });
 });
 
