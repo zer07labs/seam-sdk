@@ -1927,7 +1927,8 @@ export class SeamClient {
       /** The case this session decides, fixed at the open and checked before the handshake. With it or `unit`, every
        * vote, ballot and objection of the session signs both: give {@link voteContentDigest} the same `gateCase` and
        * `unit`. A plain {@link submitCommit} states neither and goes by these; {@link prepareDecision} and a commit
-       * with a `prepareId` state the same ones. A runtime that does not know the two fields ignores them, and refuses
+       * with a `prepareId` state the same ones. In a flow with a Gate a plain commit of such a session is refused
+       * (`INVALID_CASE`): call {@link prepareDecision}, then commit with its `prepareId`. A runtime that does not know the two fields ignores them, and refuses
        * votes signed with them. */
       gateCase?: GateCase;
       /** The unit this session's decision belongs to. Fixed and signed as `gateCase`. */

@@ -1117,8 +1117,9 @@ class SeamClient:
         (:class:`seam_sdk.GateUnit`) the unit its decision belongs to. Both are fixed at the open and checked before the
         challenge. With one of them, every vote, ballot and objection of the session signs both: give
         :func:`seam_sdk.vote_content_digest` the same ``gate_case`` and ``unit``. A plain :meth:`submit_commit` states
-        neither and goes by these; :meth:`prepare_decision` and a commit with a ``prepare_id`` state the same ones. A
-        runtime that does not know the two fields ignores them, and refuses votes signed with them.
+        neither and goes by these; :meth:`prepare_decision` and a commit with a ``prepare_id`` state the same ones. In a
+        flow with a Gate a plain commit of such a session is refused (``INVALID_CASE``): call :meth:`prepare_decision`,
+        then commit with its ``prepare_id``. A runtime that does not know the two fields ignores them, and refuses votes signed with them.
 
         ``session_id`` must be a
         UUIDv7 (:func:`seam_sdk.new_session_id`); any other form raises
