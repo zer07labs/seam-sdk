@@ -1299,6 +1299,7 @@ class SeamClient:
         unit: Optional[GateUnit] = None,
         decision_id: Optional[str] = None,
         ask_id: Optional[str] = None,
+        waiting_case_id: Optional[str] = None,
         credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.PrepareDecisionResponse:
@@ -1314,6 +1315,10 @@ class SeamClient:
         ``GATE_ANSWER_LOST``, keep the decision id and send a new ``ask_id`` (or none). ``ask_id`` is a
         lowercase UUIDv7 naming this ask. With none, one is minted, so the call's own re-signed resend after
         a refused ticket repeats the same ask instead of making a second one.
+        ``waiting_case_id`` says that this question is about a case that already waits for a person: the
+        decision id of the first question about it. The runtime checks that it is the same case, and refuses
+        ``INVALID_CASE`` one whose first question it does not know. Send it only when every server of the
+        runtime is newer than 0.248.0: an older one ignores the field.
 
         A credentialed, replay-guarded write verb, signed like :meth:`submit_commit` (``body_digest`` over
         the whole request). Without a signer it is sent unsigned, as every credentialed verb is (the
@@ -1323,7 +1328,12 @@ class SeamClient:
         """
         validate_session_id(session_id)
         req = prepare_request(
-            session_id, gate_case, unit=unit, decision_id=decision_id, ask_id=ask_id
+            session_id,
+            gate_case,
+            unit=unit,
+            decision_id=decision_id,
+            ask_id=ask_id,
+            waiting_case_id=waiting_case_id,
         )
         return self._credentialed_call(
             credential,

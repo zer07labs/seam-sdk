@@ -395,7 +395,7 @@ export function gateFields(opts: GateRequestOptions | undefined): GateFieldsInit
 export function prepareRequestInit(
   sessionId: string,
   gateCase: GateCase,
-  opts: { unit?: GateUnit; decisionId?: string; askId?: string },
+  opts: { unit?: GateUnit; decisionId?: string; askId?: string; waitingCaseId?: string },
 ): MessageInitShape<typeof PrepareDecisionRequestSchema> {
   const init: MessageInitShape<typeof PrepareDecisionRequestSchema> = {
     sessionId,
@@ -404,6 +404,7 @@ export function prepareRequestInit(
   if (opts.unit != null) init.unit = unitPart(opts.unit);
   if (opts.decisionId != null) init.decisionId = v2DecisionId(opts.decisionId, "decisionId");
   init.askId = opts.askId == null ? newSessionId() : uuid7(opts.askId, "askId");
+  if (opts.waitingCaseId != null) init.waitingCaseId = v2DecisionId(opts.waitingCaseId, "waitingCaseId");
   // Built once here so a malformed init fails now, not inside the transport.
   create(PrepareDecisionRequestSchema, init);
   return init;

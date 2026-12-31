@@ -1,4 +1,7 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 47b04a2c3 on runtime main (refreshed 2026-12-31).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 116d3c94e on runtime main (refreshed 2026-12-31).
+     The event tag and `waiting_case_id` are written now. Text only for seam-verify.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 47b04a2c3 on runtime main (refreshed 2026-12-31).
      `LearningDecision`: the allocation on the policy row of every sealed decision, and `without_test`. Text only for seam-verify.
      Prior pin, kept for history:
      Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 005afe7e9 on runtime main (refreshed 2026-12-30).
@@ -2183,7 +2186,7 @@ GateSeal {
 }
 ```
 
-**The event tag (tags 22-24, and `waiting_case_id`) is contract only: no release sets it yet.** The values come from the
+**The event tag (tags 22-24) and `waiting_case_id`.** The values come from the
 record's clear header version 3 (`zer07labs/seam` `contract/event-tag`). Tags 22 to 24 are set together, or absent when the
 record names no event and no case. The log's chain covers them; the decision's signature does not.
 

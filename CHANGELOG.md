@@ -16,6 +16,13 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — a question can name the case that waits for a person
+
+- **`waiting_case_id` / `waitingCaseId`** on `prepare_decision` / `prepareDecision`: the decision id of the first question about a case
+  that already waits for a person. It must be a v2 decision id; anything else is refused before any call. The runtime checks that it is
+  the same case (`INVALID_CASE` otherwise). A runtime up to 0.248.0 ignores the field, so send it only when every server is newer.
+- **`GateOutcome.waiting_case_id`**: the waiting case that the sealed record names. Go, Java and Kotlin have both in the generated types.
+
 ## 0.248.0 — 2026-12-31
 
 ### Added — the runtime's contract after 0.247.0

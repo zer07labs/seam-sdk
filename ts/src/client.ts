@@ -265,6 +265,10 @@ export interface PrepareDecisionOptions extends CredentialedCallOptions {
   /** A lowercase UUIDv7 naming this ask. Absent, one is minted, so the call's own re-signed resend after a
    * refused ticket repeats the same ask instead of making a second one. */
   askId?: string;
+  /** This question is about a case that already waits for a person: the decision id of the first question about
+   * it. The runtime checks that it is the same case, and refuses `INVALID_CASE` one whose first question it does
+   * not know. Send it only when every server of the runtime is newer than 0.248.0: an older one ignores the field. */
+  waitingCaseId?: string;
 }
 
 /** {@link CredentialedCallOptions} plus `submitCommit`'s write-side override hint (#141) —
@@ -2157,6 +2161,7 @@ export class SeamClient {
       unit: opts?.unit,
       decisionId: opts?.decisionId,
       askId: opts?.askId,
+      waitingCaseId: opts?.waitingCaseId,
     });
     // Refresh-once over the SAME `init`: the resend re-signs the identical body, the same askId, the same ask.
     return this.credentialedCall(

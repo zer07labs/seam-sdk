@@ -205,6 +205,15 @@ test("prepareDecision carries a given ask, unit and decision id", async () => {
   assert.equal(r.askId, ASK);
   assert.equal(r.decisionId, DID);
   assert.deepEqual(r.unit, { unit: { case: "unitRef", value: DID2 } });
+  assert.equal(r.waitingCaseId, undefined, "not given is not sent");
+});
+
+test("prepareDecision names the waiting case", async () => {
+  const w = wire();
+  await prepare(client(w), CASE, { waitingCaseId: DID2 });
+  const r = w.of("PrepareDecision")[0]!.input;
+  assert.equal(r.waitingCaseId, DID2);
+  assert.equal(r.decisionId, undefined);
 });
 
 test("the resend after a refused ticket is the same ask, re-signed under the new ticket", async () => {
@@ -263,6 +272,7 @@ test("prepareDecision refuses before any RPC", async () => {
     [{ askId: "not-a-uuid" }, CASE, InvalidGateRequestError],
     [{ askId: PREP.toUpperCase() }, CASE, InvalidGateRequestError],
     [{ decisionId: `dec:acme:${sid("s1")}` }, CASE, InvalidGateRequestError],
+    [{ waitingCaseId: `dec:acme:${sid("s1")}` }, CASE, InvalidGateRequestError],
     [{ unit: GateUnit as never }, CASE, TypeError],
     [{}, ["d", {}], TypeError],
   ];
