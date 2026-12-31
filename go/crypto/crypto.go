@@ -128,7 +128,7 @@ type Commitment struct {
 	CertificateDigest  []byte             `json:"-"`
 	GoverningDocSha256 []byte             `json:"-"`
 	// Selection is the sealed option-selection block (runtime 0.90.0, `Commitment.selection`): when set,
-	// field 9 is SelectionDigest(SelectionBody(*Selection)). nil = "not a selection decision". Setting both
+	// field 9 is SelectionBlockDigest(*Selection). nil = "not a selection decision". Setting both
 	// it and SelectionDigest is refused. When set, VerifyTCT also recomputes the winner from Explanation
 	// (VerifySelection) and fails closed when Explanation is nil.
 	Selection *SelectionBlock `json:"-"`

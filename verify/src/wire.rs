@@ -1692,6 +1692,8 @@ pub struct SelectionPb {
     pub context: Vec<SelectionContextPb>,
     #[prost(string, tag = "13")]
     pub winner_proposal_id: String,
+    #[prost(bytes = "vec", optional, tag = "14")]
+    pub statement_digest: Option<Vec<u8>>,
 }
 
 #[derive(Clone, PartialEq, Message)]

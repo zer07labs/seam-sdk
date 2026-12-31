@@ -306,7 +306,10 @@ def _selection_block(commitment: dict) -> dict | None:
     body = (
         bytes(v) if isinstance(v, (bytes, bytearray, memoryview)) else selection_body(v)
     )
-    return decode_selection_body(body)
+    blk = decode_selection_body(body)
+    if not isinstance(v, (bytes, bytearray, memoryview)):
+        blk["statement_digest"] = selection_block_of(v)["statement_digest"]
+    return blk
 
 
 def _selection_slot(commitment: dict) -> bytes:
@@ -316,7 +319,7 @@ def _selection_slot(commitment: dict) -> bytes:
     blk = _selection_block(commitment)
     if blk is None:
         return _digest_slot(commitment, "selection_digest")
-    d = selection_digest(selection_body(blk))
+    d = selection_block_digest(blk)
     given = commitment.get("selection_digest")
     if given is not None:
         g = bytes.fromhex(given) if isinstance(given, str) else bytes(given)
@@ -1762,6 +1765,9 @@ def verify_enroll_pop(
 
 VOTER_POP_V1_DOMAIN = b"seam-voter-pop-v1"
 VOTE_CONTENT_V1_DOMAIN = b"seam-vote-content-v1"
+#: Version 2 also covers the case and the unit that the call states, through their statement digest.
+VOTE_CONTENT_V2_DOMAIN = b"seam-vote-content-v2"
+VOTE_STATEMENT_V1_DOMAIN = b"seam-vote-statement-v1"
 #: The proof lifetime and clock skew the runtime enforces: ``expires_at - issued_at <= 15 min``,
 #: ``issued_at <= now + 60 s``, ``now <= expires_at``.
 VOTER_POP_MAX_LIFETIME_MS = 15 * 60 * 1000
@@ -1835,10 +1841,20 @@ def vote_content_digest(
     context=(),
     features=(),
     policy=None,
+    *,
+    gate_case=None,
+    unit=None,
 ) -> bytes:
-    """``seam-vote-content-v1``: what the vote is about (32 raw bytes). The runtime derives this from its
-    own session state and never accepts it from a client; this is the same function, so a voter can
-    compute what it signs.
+    """What the vote is about (32 raw bytes). The runtime derives this from its own session state and never
+    accepts it from a client; this is the same function, so a voter can compute what it signs.
+
+    ``gate_case`` and ``unit`` are what the call states (:func:`vote_statement_digest` says in which forms):
+    the one-shot request itself, or the session's open. With one of them stated the digest is
+    ``seam-vote-content-v2``, which covers both; with neither it is ``seam-vote-content-v1``. The call fixes
+    the version, so give here exactly what the call states: a vote for one case does not count for another. The runtime
+    refuses a digest that is not the call's own as ``voter_proof_invalid``
+    (:class:`~seam_sdk.PermissionDeniedError`), and so does a runtime that does not check version 2 yet
+    (COMPATIBILITY.md).
 
     ``mode`` is the session's canonical mode id (``macp.mode.decision.v1`` / ``macp.mode.quorum.v1``;
     always decision on the one-shot path). ``proposal_id`` is the vote's/objection's proposal, or the
@@ -1853,11 +1869,89 @@ def vote_content_digest(
     none. ``policy`` is the session's ``SessionStep.vote_policy`` from open (a generated ``VotePolicyRef``,
     a mapping with ``policy_version`` and ``rules_digest`` / ``rules_digest_hex``, or a pair), framed
     ``0x01‖F(policy_version)‖F(rules_digest)``; ``None`` frames ``0x00`` (the one-shot: server-resolved)."""
+    statement = (
+        None
+        if gate_case is None and unit is None
+        else vote_statement_digest(gate_case, unit)
+    )
+    return _vote_content(
+        mode,
+        proposal_id,
+        content,
+        participants,
+        on_behalf_of,
+        context,
+        features,
+        policy,
+        statement,
+    )
+
+
+def vote_statement_digest(gate_case=None, unit=None) -> bytes:
+    """``seam-vote-statement-v1``: the 32-byte digest of the case and the unit a call states.
+
+    ``gate_case`` is a :class:`seam_sdk.GateCase`, a generated ``GateCase`` or a ``(domain, case_json)``
+    pair. The bytes of ``case_json`` count as sent: they are not parsed, so voter and caller need the same
+    bytes. An empty case is there and is not ``None``. ``unit`` is a :class:`seam_sdk.GateUnit`, a generated
+    ``GateUnit`` or a mapping with ``business_event_id`` or ``unit_ref``. Refuses (``ValueError``) a call
+    that states neither, which has no statement digest, and a unit without exactly one member."""
+    if gate_case is None and unit is None:
+        raise ValueError("neither a case nor a unit is stated: no statement digest")
+    out = [_frame(VOTE_STATEMENT_V1_DOMAIN)]
+    if gate_case is None:
+        out.append(b"\x00")
+    else:
+        domain, case_json = (
+            gate_case
+            if isinstance(gate_case, (tuple, list))
+            else (gate_case.domain, gate_case.case_json)
+        )
+        if not isinstance(case_json, (bytes, bytearray, memoryview)):
+            raise TypeError("case_json must be the bytes that are sent")
+        out += [b"\x01", _frame(domain.encode()), _frame(bytes(case_json))]
+    if unit is None:
+        out.append(b"\x00")
+    else:
+        event, ref = _unit_members(unit)
+        if (event is None) == (ref is None):
+            raise ValueError("a unit is exactly one of business_event_id or unit_ref")
+        out += (
+            [b"\x01", _frame(event.encode())]
+            if event is not None
+            else [b"\x02", _frame(ref.encode())]
+        )
+    return hashlib.sha256(b"".join(out)).digest()
+
+
+def _unit_members(unit) -> tuple[Optional[str], Optional[str]]:
+    if hasattr(unit, "WhichOneof"):  # a generated GateUnit reads an unset member as ""
+        which = unit.WhichOneof("unit")
+        return tuple(
+            getattr(unit, k) if which == k else None
+            for k in ("business_event_id", "unit_ref")
+        )
+    if hasattr(unit, "get"):
+        return unit.get("business_event_id"), unit.get("unit_ref")
+    return unit.business_event_id, unit.unit_ref
+
+
+def _vote_content(
+    mode,
+    proposal_id,
+    content,
+    participants,
+    on_behalf_of,
+    context,
+    features,
+    policy,
+    statement: Optional[bytes],
+) -> bytes:
+    """:func:`vote_content_digest` over a statement digest (version 2) or ``None`` (version 1)."""
     participants = list(participants)
     on_behalf_of = list(on_behalf_of)
     ctx = [_ctx_pair(c) for c in context]
     out = [
-        _frame(VOTE_CONTENT_V1_DOMAIN),
+        _frame(VOTE_CONTENT_V1_DOMAIN if statement is None else VOTE_CONTENT_V2_DOMAIN),
         _frame(mode.encode()),
         _frame(proposal_id.encode()),
         _frame(content.encode()),
@@ -1874,6 +1968,8 @@ def vote_content_digest(
     for k, v in feats:
         out += [_frame(k), _frame(v)]
     out.append(_vote_policy_slot(policy))
+    if statement is not None:
+        out.append(statement)
     return hashlib.sha256(b"".join(out)).digest()
 
 
@@ -2374,6 +2470,8 @@ def context_digest_v4(bindings) -> bytes:
 
 #: The domain tag of v5 field 9.
 SELECTION_DIGEST_DOMAIN = b"seam-selection-digest:v1"
+#: The same for a block of layout 2, which also carries the statement digest of its votes.
+SELECTION_DIGEST_V2_DOMAIN = b"seam-selection-digest:v2"
 #: The one rule v1 defines, and its parameters' only v1 values.
 SELECTION_RULE = "seam.selection.weighted_plurality"
 SELECTION_RULE_VERSION = 1
@@ -2384,6 +2482,11 @@ SELECTION_MODE = "macp.mode.decision.v1"
 #: The ``0x04`` trailer marker and its body version byte (§4.3).
 SELECTION_TRAILER_MARKER = 0x04
 SELECTION_BODY_V1 = 0x01
+SELECTION_BODY_V2 = 0x02
+#: The statement digest over "no case, no unit". A block never carries it: that is layout 1.
+_STATEMENT_OF_NOTHING = hashlib.sha256(
+    _frame(VOTE_STATEMENT_V1_DOMAIN) + b"\x00\x00"
+).digest()
 VOTE_VALUES = ("APPROVE", "REJECT", "ABSTAIN")
 
 _U32_MAX = 2**32 - 1
@@ -2392,7 +2495,8 @@ _U32_MAX = 2**32 - 1
 class SelectionDecodeError(ValueError):
     """A selection block (or ``0x04`` trailer) that does not strictly decode. ``reason`` is the spec's
     name: ``truncated``, ``u32_overflow``, ``weights_not_canonical``, ``rules_digest_not_32``,
-    ``invalid_utf8``, ``empty_winner``, ``trailing_bytes``, and for the trailer ``zero_length_body``,
+    ``invalid_utf8``, ``empty_winner``, ``trailing_bytes``, ``statement_digest_not_32``,
+    ``statement_of_nothing``, and for the trailer ``zero_length_body``,
     ``unknown_version``, ``wrong_marker``. The whole commitment is refused."""
 
     def __init__(self, reason: str) -> None:
@@ -2452,6 +2556,18 @@ def _rules_digest(v) -> bytes:
     return b
 
 
+def _statement_digest(v) -> Optional[bytes]:
+    """A block's statement digest: ``None`` is layout 1; there but not a digest of something is refused."""
+    if v is None:
+        return None
+    b = _digest_bytes(v)
+    if len(b) != 32:
+        raise SelectionDecodeError("statement_digest_not_32")
+    if b == _STATEMENT_OF_NOTHING:
+        raise SelectionDecodeError("statement_of_nothing")
+    return b
+
+
 def _pair(item, a: str, b: str) -> tuple:
     if isinstance(item, dict):
         return item[a], item[b]
@@ -2463,7 +2579,8 @@ def _pair(item, a: str, b: str) -> tuple:
 
 def selection_block_of(record) -> dict:
     """A selection block as a plain dict (the vector's ``block`` shape, ``rules_digest`` as 32 raw bytes),
-    from a generated ``SelectionRecord`` or a mapping with the same field names."""
+    from a generated ``SelectionRecord`` or a mapping with the same field names. ``statement_digest`` is
+    ``None`` for a block of layout 1."""
     get = record.get if isinstance(record, dict) else (lambda k: getattr(record, k))
     return {
         "rule": get("rule"),
@@ -2485,6 +2602,9 @@ def selection_block_of(record) -> dict:
             for r, h in (_pair(x, "ctx_ref", "content_hash") for x in get("context"))
         ],
         "winner_proposal_id": get("winner_proposal_id"),
+        "statement_digest": _statement_digest(
+            record.get("statement_digest") if isinstance(record, dict) else None
+        ),
     }
 
 
@@ -2493,7 +2613,8 @@ def selection_body(record) -> bytes:
 
     Refuses (``ValueError``) a block the runtime could not have sealed rather than hashing it: weights not
     strictly ascending by the participant's UTF-8 bytes, a ``rules_digest`` that is not 32 bytes, an empty
-    winner. The result always round-trips through :func:`decode_selection_body`."""
+    winner. The result always round-trips through :func:`decode_selection_body`. A ``statement_digest`` is
+    checked but is no part of the body: :func:`selection_block_digest` covers it."""
     blk = selection_block_of(record)
     out = [
         _F(blk["rule"].encode()),
@@ -2526,9 +2647,22 @@ def selection_body(record) -> bytes:
 
 
 def selection_digest(body: bytes) -> bytes:
-    """v5 field 9's 32 bytes: ``SHA-256(F("seam-selection-digest:v1") ‖ body)``. The trailer's version byte
-    is not hashed."""
+    """v5 field 9's 32 bytes for a block of layout 1: ``SHA-256(F("seam-selection-digest:v1") ‖ body)``. The
+    trailer's version byte is not hashed. :func:`selection_block_digest` takes a block of either layout."""
     return hashlib.sha256(_F(SELECTION_DIGEST_DOMAIN) + bytes(body)).digest()
+
+
+def selection_block_digest(record) -> bytes:
+    """v5 field 9's 32 bytes for a selection block. A block without ``statement_digest`` has layout 1
+    (:func:`selection_digest`); with one it has layout 2:
+    ``SHA-256(F("seam-selection-digest:v2") ‖ body ‖ F(statement_digest))``."""
+    blk = selection_block_of(record)
+    body, statement = selection_body(blk), blk["statement_digest"]
+    if statement is None:
+        return selection_digest(body)
+    return hashlib.sha256(
+        _F(SELECTION_DIGEST_V2_DOMAIN) + body + _F(statement)
+    ).digest()
 
 
 class _Reader:
@@ -2568,11 +2702,16 @@ class _Reader:
 
 
 def decode_selection_body(body: bytes) -> dict:
-    """Strictly decode a selection block body (§4.2) to a block dict (``rules_digest`` as 32 raw bytes).
+    """Strictly decode a selection block body (§4.2) to a block dict (``rules_digest`` as 32 raw bytes,
+    ``statement_digest`` ``None``: a body alone is layout 1).
 
     Raises :class:`SelectionDecodeError` on anything the runtime could not have sealed. Semantic checks
     (rule name, version, electorate, …) are :func:`decide`'s, not the decoder's."""
-    r = _Reader(bytes(body))
+    return _decode_selection(bytes(body), with_statement=False)
+
+
+def _decode_selection(body: bytes, with_statement: bool) -> dict:
+    r = _Reader(body)
     blk: dict = {
         "rule": r.text(),
         "rule_version": r.u32(),
@@ -2600,13 +2739,15 @@ def decode_selection_body(body: bytes) -> dict:
     blk["winner_proposal_id"] = r.text()
     if blk["winner_proposal_id"] == "":
         raise SelectionDecodeError("empty_winner")
+    blk["statement_digest"] = _statement_digest(r.raw()) if with_statement else None
     if r.i != len(r.b):
         raise SelectionDecodeError("trailing_bytes")
     return blk
 
 
 def decode_selection_trailer(trailer: bytes) -> dict:
-    """Strictly decode a whole ``0x04`` trailer (``0x04 ‖ u32_LE(1 + len(body)) ‖ 0x01 ‖ body``, §4.3)."""
+    """Strictly decode a whole ``0x04`` trailer (§4.3): ``0x04 ‖ u32_LE(n) ‖ 0x01 ‖ body``, or for layout 2
+    ``0x04 ‖ u32_LE(n) ‖ 0x02 ‖ body ‖ F(statement_digest)``."""
     t = bytes(trailer)
     if len(t) < 5:
         raise SelectionDecodeError("truncated")
@@ -2619,9 +2760,9 @@ def decode_selection_trailer(trailer: bytes) -> dict:
         raise SelectionDecodeError("truncated")
     if len(t) - 5 > n:
         raise SelectionDecodeError("trailing_bytes")
-    if t[5] != SELECTION_BODY_V1:
+    if t[5] not in (SELECTION_BODY_V1, SELECTION_BODY_V2):
         raise SelectionDecodeError("unknown_version")
-    return decode_selection_body(t[6:])
+    return _decode_selection(t[6:], with_statement=t[5] == SELECTION_BODY_V2)
 
 
 # ── decide() (§3) ────────────────────────────────────────────────────────────────────────────────────
@@ -2766,10 +2907,10 @@ def verify_selection(record, entries, action: str) -> SelectionResult:
     """§5 steps 6-9 over a decoded selection record, the sealed entries and ``Commitment.action``.
 
     Step 6 recomputes the winner (:func:`decide`) and checks it is the sealed one; step 7 checks the
-    winner's sealed option is ``action`` byte for byte; step 8 re-derives every vote's
-    ``seam-vote-content-v1`` digest from sealed inputs alone and checks it is the one the voter signed
-    (the record's ``content_digest``); step 9 checks participant ↔ principal is one-to-one across the
-    votes. It does not re-check signatures or the TCT: that is :func:`~seam_sdk.crypto.verify_tct`'s
+    winner's sealed option is ``action`` byte for byte; step 8 re-derives every vote's content digest from
+    sealed inputs alone and checks it is the one the voter signed (the record's ``content_digest``): version
+    2 over the block's ``statement_digest`` when it has one, else version 1, and never the other; step 9
+    checks participant ↔ principal is one-to-one across the votes. It does not re-check signatures or the TCT: that is :func:`~seam_sdk.crypto.verify_tct`'s
     (steps 1-3 and 5), which calls this when the commitment carries a block."""
     blk = (
         record
@@ -2792,6 +2933,7 @@ def verify_selection(record, entries, action: str) -> SelectionResult:
         e["proposal_id"]: e["value"] for e in entries if e["kind"] == "proposal"
     }
     policy = (blk["policy_version"], _rules_digest(blk["rules_digest"]))
+    statement = _statement_digest(blk.get("statement_digest"))
     linked = 0
     for i, e in enumerate(entries):
         if e["kind"] != "vote":
@@ -2799,7 +2941,7 @@ def verify_selection(record, entries, action: str) -> SelectionResult:
         vv = e.get("voter_verification")
         if vv is None:
             return SelectionResult("selection_vote_unverified", at=i)
-        want = vote_content_digest(
+        want = _vote_content(
             SELECTION_MODE,
             e["proposal_id"],
             proposals[e["proposal_id"]],
@@ -2808,6 +2950,7 @@ def verify_selection(record, entries, action: str) -> SelectionResult:
             blk["context"],
             (),
             policy,
+            statement,
         )
         if _digest_bytes(vv["content_digest"]) != want:
             return SelectionResult("selection_content_link_mismatch", at=i)

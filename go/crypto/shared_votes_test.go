@@ -4,6 +4,8 @@ import (
 	"encoding/hex"
 	"strings"
 	"testing"
+
+	"github.com/zer07labs/seam-sdk/go/lifecycle"
 )
 
 // The shared examples of conformance/votes/vectors.json: votes, a person's decisions and whole records,
@@ -25,33 +27,111 @@ type sharedPop struct {
 	ExpiresAtMs uint64 `json:"expires_at_ms"`
 }
 
+type sharedVote struct {
+	Name             string           `json:"name"`
+	Because          string           `json:"because"`
+	Target           sharedAddress    `json:"target"`
+	Entry            ExplanationEntry `json:"entry"`
+	Pop              sharedPop        `json:"pop"`
+	NowMs            uint64           `json:"now_ms"`
+	ContentDigestHex string           `json:"content_digest_hex"`
+	SignatureHex     string           `json:"signature_hex"`
+	Content          struct {
+		sharedStatement
+		Mode         string   `json:"mode"`
+		ProposalID   string   `json:"proposal_id"`
+		Content      string   `json:"content"`
+		Participants []string `json:"participants"`
+		OnBehalfOf   []string `json:"on_behalf_of"`
+		Context      []struct {
+			CtxRef      string `json:"ctx_ref"`
+			ContentHash string `json:"content_hash"`
+		} `json:"context"`
+		Features map[string]string `json:"features"`
+		Policy   *struct {
+			PolicyVersion  string `json:"policy_version"`
+			RulesDigestHex string `json:"rules_digest_hex"`
+		} `json:"policy"`
+	} `json:"content"`
+}
+
+type sharedStatement struct {
+	GateCase *struct {
+		Name    string `json:"domain"`
+		JSONHex string `json:"case_json_hex"`
+	} `json:"gate_case"`
+	Unit *votesUnit `json:"unit"`
+}
+
+type votesCase struct {
+	domain string
+	json   []byte
+}
+
+func (c votesCase) Domain() string   { return c.domain }
+func (c votesCase) CaseJSON() []byte { return c.json }
+
+type votesUnit struct {
+	Event *string `json:"business_event_id"`
+	Ref   *string `json:"unit_ref"`
+}
+
+func (u votesUnit) BusinessEventID() (string, bool) { return orEmpty(u.Event), u.Event != nil }
+func (u votesUnit) UnitRef() (string, bool)         { return orEmpty(u.Ref), u.Ref != nil }
+
+func orEmpty(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func (s sharedStatement) stated(t *testing.T) (c StatedCase, u StatedUnit) {
+	t.Helper()
+	if s.GateCase != nil {
+		c = votesCase{s.GateCase.Name, mustHex(t, s.GateCase.JSONHex)}
+	}
+	if s.Unit != nil {
+		u = *s.Unit
+	}
+	return c, u
+}
+
 type sharedVotes struct {
-	Votes []struct {
-		Name             string           `json:"name"`
-		Because          string           `json:"because"`
-		Target           sharedAddress    `json:"target"`
-		Entry            ExplanationEntry `json:"entry"`
-		Pop              sharedPop        `json:"pop"`
-		NowMs            uint64           `json:"now_ms"`
-		ContentDigestHex string           `json:"content_digest_hex"`
-		SignatureHex     string           `json:"signature_hex"`
-		Content          struct {
-			Mode         string   `json:"mode"`
-			ProposalID   string   `json:"proposal_id"`
-			Content      string   `json:"content"`
-			Participants []string `json:"participants"`
-			OnBehalfOf   []string `json:"on_behalf_of"`
-			Context      []struct {
-				CtxRef      string `json:"ctx_ref"`
-				ContentHash string `json:"content_hash"`
-			} `json:"context"`
-			Features map[string]string `json:"features"`
-			Policy   *struct {
-				PolicyVersion  string `json:"policy_version"`
-				RulesDigestHex string `json:"rules_digest_hex"`
-			} `json:"policy"`
-		} `json:"content"`
-	} `json:"votes"`
+	Statements []struct {
+		sharedStatement
+		Name               string `json:"name"`
+		Because            string `json:"because"`
+		Answer             string `json:"answer"`
+		StatementDigestHex string `json:"statement_digest_hex"`
+	} `json:"statements"`
+	Sessions []struct {
+		Name      string          `json:"name"`
+		Answer    string          `json:"answer"`
+		Open      sharedStatement `json:"open"`
+		LaterCall sharedStatement `json:"later_call"`
+	} `json:"sessions"`
+	Selections []struct {
+		Name    string `json:"name"`
+		Because string `json:"because"`
+		Block   struct {
+			SelectionBlock
+			RulesDigestHex     string  `json:"rules_digest_hex"`
+			StatementDigestHex *string `json:"statement_digest_hex"`
+		} `json:"block"`
+		Entries []struct {
+			ExplanationEntry
+			VV *struct {
+				Method           string `json:"method"`
+				Principal        string `json:"principal"`
+				ContentDigestHex string `json:"content_digest_hex"`
+			} `json:"voter_verification"`
+		} `json:"entries"`
+		TrailerBodyHex     string `json:"trailer_body_hex"`
+		SelectionDigestHex string `json:"selection_digest_hex"`
+	} `json:"selections"`
+	VotesV2         []sharedVote `json:"votes_v2"`
+	Votes           []sharedVote `json:"votes"`
 	PersonDecisions []struct {
 		Name    string `json:"name"`
 		Because string `json:"because"`
@@ -121,7 +201,7 @@ func TestSharedVotes(t *testing.T) {
 	}
 	var v sharedVotes
 	readConformance(t, "votes/vectors.json", &v)
-	if len(v.Votes) == 0 || len(v.PersonDecisions) == 0 || len(v.Records) == 0 {
+	if len(v.Votes) == 0 || len(v.VotesV2) == 0 || len(v.PersonDecisions) == 0 || len(v.Records) == 0 {
 		t.Fatal("the file lost a list")
 	}
 	check := func(name, because string, entries []ExplanationEntry, issuer string, d VoterDecision) {
@@ -135,7 +215,7 @@ func TestSharedVotes(t *testing.T) {
 			}
 		})
 	}
-	for _, c := range v.Votes {
+	for _, c := range append(v.Votes, v.VotesV2...) {
 		e := c.Entry
 		e.VoterVerification = c.Target.record(c.Pop, mustHex(t, c.ContentDigestHex), mustHex(t, c.SignatureHex), c.NowMs)
 		check("vote/"+c.Name, c.Because, []ExplanationEntry{e}, c.Target.Issuer, VoterDecision{c.Target.Tenant, c.Target.SessionID})
@@ -151,6 +231,7 @@ func TestSharedVotes(t *testing.T) {
 		if k.Policy != nil {
 			content.Policy = &VotePolicyRef{PolicyVersion: k.Policy.PolicyVersion, RulesDigest: mustHex(t, k.Policy.RulesDigestHex)}
 		}
+		content.GateCase, content.Unit = k.stated(t)
 		got, err := VoteContentDigest(content)
 		if err != nil || hex.EncodeToString(got[:]) != c.ContentDigestHex {
 			t.Fatalf("vote/%s: content digest %x (%v), want %s", c.Name, got, err, c.ContentDigestHex)
@@ -194,5 +275,103 @@ func TestSharedVotes(t *testing.T) {
 	}
 	if !derived {
 		t.Fatal("the file lost the record with two spellings")
+	}
+}
+
+func TestSharedStatements(t *testing.T) {
+	var v sharedVotes
+	readConformance(t, "votes/vectors.json", &v)
+	if len(v.Statements) == 0 || len(v.Sessions) == 0 {
+		t.Fatal("the file lost a list")
+	}
+	for _, c := range v.Statements {
+		got, err := VoteStatementDigest(c.stated(t))
+		if (err != nil) != (c.Because == "nothing_stated") {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		if err == nil && (hex.EncodeToString(got[:]) == c.StatementDigestHex) != (c.Answer == "good") {
+			t.Fatalf("%s (%s): got %x", c.Name, c.Because, got)
+		}
+	}
+	for _, c := range v.Sessions {
+		if c.Open.GateCase == nil && c.Open.Unit == nil {
+			continue // the answer hangs on the votes that are there: the runtime's to say
+		}
+		open, err := VoteStatementDigest(c.Open.stated(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		later, err := VoteStatementDigest(c.LaterCall.stated(t))
+		if (err == nil && open == later) != (c.Answer == "good") {
+			t.Fatalf("%s: open %x, later %x (%v)", c.Name, open, later, err)
+		}
+	}
+	gateCase, err := lifecycle.GateCaseFromJSON("refunds", []byte(`{"amount":120}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit, err := lifecycle.BusinessEvent("r-17")
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := "r-17"
+	got, err := VoteStatementDigest(gateCase, unit)
+	want, _ := VoteStatementDigest(votesCase{"refunds", []byte(`{"amount":120}`)}, votesUnit{Event: &event})
+	if err != nil || got != want {
+		t.Fatalf("the checked helpers state %x (%v), want %x", got, err, want)
+	}
+	if _, err := VoteStatementDigest(gateCase, lifecycle.GateUnit{}); err == nil {
+		t.Fatal("a unit without a member was taken")
+	}
+}
+
+func TestSharedSelections(t *testing.T) {
+	// digest agrees, digest refused, the check's result, its reason
+	type answer struct {
+		sealed, refused bool
+		result, reason  string
+	}
+	want := map[string]answer{
+		"verifies":                        {true, false, SelectionVerified, ""},
+		"selection_digest_does_not_match": {false, false, SelectionVerified, ""},
+		"vote_is_for_another_content":     {true, false, SelectionContentLinkMismatch, ""},
+		"statement_digest_not_32_bytes":   {false, true, SelectionMalformed, "statement_digest_not_32"},
+		"nothing_stated":                  {false, true, SelectionMalformed, "statement_of_nothing"},
+	}
+	var v sharedVotes
+	readConformance(t, "votes/vectors.json", &v)
+	if len(v.Selections) == 0 {
+		t.Fatal("the file lost a list")
+	}
+	for _, c := range v.Selections {
+		block := c.Block.SelectionBlock
+		block.RulesDigest = mustHex(t, c.Block.RulesDigestHex)
+		if c.Block.StatementDigestHex != nil {
+			block.StatementDigest = append([]byte{}, mustHex(t, *c.Block.StatementDigestHex)...)
+		}
+		if c.Because == "layout_does_not_fit" {
+			// The version byte is in the sealed bytes, which this SDK does not read; as fields the block has one layout.
+			if (mustHex(t, c.TrailerBodyHex)[4] == 2) != (block.StatementDigest == nil) {
+				t.Fatalf("%s: the layout fits", c.Name)
+			}
+			continue
+		}
+		w, known := want[c.Because]
+		if !known {
+			t.Fatalf("no word for %q", c.Because)
+		}
+		var entries []ExplanationEntry
+		for _, e := range c.Entries {
+			entry := e.ExplanationEntry
+			if e.VV != nil {
+				entry.VoterVerification = &VoterVerification{Method: e.VV.Method, Principal: e.VV.Principal, ContentDigest: mustHex(t, e.VV.ContentDigestHex)}
+			}
+			entries = append(entries, entry)
+		}
+		d, err := SelectionBlockDigest(block)
+		r := VerifySelection(block, entries, "Release the held payment")
+		if got := (answer{err == nil && hex.EncodeToString(d[:]) == c.SelectionDigestHex, err != nil, r.Result, r.Reason}); got != w {
+			t.Fatalf("%s: got %+v (%v), want %+v", c.Name, got, err, w)
+		}
 	}
 }

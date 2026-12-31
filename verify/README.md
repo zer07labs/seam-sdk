@@ -507,13 +507,14 @@ The steps:
    ungoverned decision, and any other spelling is refused, never read as ungoverned — seam-runtime#1711),
    and `supersedes` matches
    the chained record. Then **option selection** (seam-runtime 0.90.0, D-047): `commitment.json`'s
-   `selection` is the sealed block's canonical body as lowercase hex, or `null`/absent. Absent is reported as
+   `selection` is the sealed block's canonical body as lowercase hex (followed by `F(statement_digest)` when
+   the votes were given for a stated case or unit), or `null`/absent. Absent is reported as
    `selection : not a selection decision` (JSON `"selection": null`) — never as passed. A present block is
    strictly decoded (uppercase hex, a non-string, or a body that does not decode is refused, never read as
    absent), and `selection-rule.v1` §5 steps 6-9 re-run: the winner recomputes from the sealed explanation
    (`selection_malformed`, `selection_no_winner_sealed`, `selection_winner_mismatch`), the action is the
    winner's option byte for byte (`selection_action_mismatch`), every vote's signed content digest links to
-   the sealed option it credits (`selection_vote_unverified`, `selection_content_link_mismatch`), and
+   the sealed option it credits, and to the stated case and unit when the block has their digest (`selection_vote_unverified`, `selection_content_link_mismatch`), and
    participants and principals pair one-to-one (`selection_principal_not_one_to_one`). The output names the
    winner and how many votes linked. A Commitment with no TCT (`identity: local-sealed`) is bound
    by step 5 alone, and the output says so.

@@ -518,6 +518,7 @@ fn selection_block(v: &Value) -> seam_verify::selection::SelectionBlock {
             })
             .collect(),
         winner_proposal_id: text("winner_proposal_id"),
+        statement_digest: None,
     }
 }
 

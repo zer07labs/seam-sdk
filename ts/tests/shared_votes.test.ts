@@ -5,7 +5,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { commitmentVotersFailure, verifyCommitmentVoters, verifyEnrollPop, voteContentDigest } from "../src/crypto.js";
+import {
+  commitmentVotersFailure,
+  selectionBlockDigest,
+  verifyCommitmentVoters,
+  verifyEnrollPop,
+  verifySelection,
+  voteContentDigest,
+  voteStatementDigest,
+  type SelectionBlock,
+} from "../src/crypto.js";
+import { GateCase, GateUnit } from "../src/lifecycle.js";
 
 type Row = Record<string, any>;
 const VOTES = JSON.parse(readFileSync(new URL("../../conformance/votes/vectors.json", import.meta.url), "utf8")) as Row;
@@ -47,7 +57,7 @@ function record(name: string, c: Row, address: Row, entry: Row, session: string)
 }
 
 const CASES: Case[] = [
-  ...(VOTES.votes as Row[]).map((c) => record(`vote:${c.name}`, c, c.target, c.entry, c.target.session_id)),
+  ...([...VOTES.votes, ...VOTES.votes_v2] as Row[]).map((c) => record(`vote:${c.name}`, c, c.target, c.entry, c.target.session_id)),
   ...(VOTES.person_decisions as Row[]).map((c) =>
     record(
       `person:${c.name}`,
@@ -94,7 +104,16 @@ test("a bad signature comes before the spelling, and a short spelling alone is g
   assert.equal(failure([short]), null);
 });
 
-for (const c of VOTES.votes as Row[]) {
+const stated = (k: Row) => ({
+  gateCase: k.gate_case ? { domain: k.gate_case.domain as string, caseJson: unhex(k.gate_case.case_json_hex) } : null,
+  unit: k.unit ? { businessEventId: k.unit.business_event_id, unitRef: k.unit.unit_ref } : null,
+});
+const statementHex = (k: Row) => {
+  const { gateCase, unit } = stated(k);
+  return Buffer.from(voteStatementDigest(gateCase, unit)).toString("hex");
+};
+
+for (const c of [...VOTES.votes, ...VOTES.votes_v2] as Row[]) {
   test(`shared example vote:${c.name}: what the vote is about is rebuilt`, () => {
     const k = c.content;
     const got = voteContentDigest(
@@ -104,7 +123,7 @@ for (const c of VOTES.votes as Row[]) {
       k.participants,
       k.on_behalf_of,
       k.context.map((x: Row) => ({ ctxRef: x.ctx_ref, contentHash: x.content_hash })),
-      { features: k.features, policy: k.policy ? { policyVersion: k.policy.policy_version, rulesDigest: unhex(k.policy.rules_digest_hex) } : null },
+      { features: k.features, policy: k.policy ? { policyVersion: k.policy.policy_version, rulesDigest: unhex(k.policy.rules_digest_hex) } : null, ...stated(k) },
     );
     assert.equal(Buffer.from(got).toString("hex"), c.content_digest_hex);
   });
@@ -122,5 +141,67 @@ for (const c of VOTES.enrolments as Row[]) {
     };
     // Who signed what; how old a proof may be is the runtime's to say.
     assert.equal(verifyEnrollPop(fields, unhex(c.signature_hex)), ["verifies", "outside_its_time"].includes(c.because));
+  });
+}
+
+for (const c of VOTES.statements as Row[]) {
+  test(`shared example statement:${c.name}: ${c.because}`, () => {
+    if (c.because === "nothing_stated") assert.throws(() => statementHex(c), /neither/);
+    else assert.equal(statementHex(c) === c.statement_digest_hex, c.answer === "good");
+  });
+}
+
+test("a later call states the same exactly when the statement digest is the same", () => {
+  // Where the open stated nothing, the answer hangs on the votes that are there: the runtime's to say.
+  const sessions = (VOTES.sessions as Row[]).filter((c) => c.open.gate_case || c.open.unit);
+  assert.ok(sessions.length > 0);
+  for (const c of sessions) {
+    const later = c.later_call.gate_case || c.later_call.unit ? statementHex(c.later_call) : null;
+    assert.equal(statementHex(c.open) === later, c.answer === "good", c.name);
+  }
+});
+
+test("the checked helpers state the same, and a unit without a member is refused", () => {
+  const gateCase = new GateCase("refunds", { amount: 120 });
+  assert.deepEqual(
+    voteStatementDigest(gateCase, GateUnit.businessEvent("r-17")),
+    voteStatementDigest({ domain: "refunds", caseJson: gateCase.caseJson }, { businessEventId: "r-17" }),
+  );
+  assert.throws(() => voteStatementDigest(gateCase, {}), /exactly one/);
+});
+
+for (const c of VOTES.selections as Row[]) {
+  test(`shared example selection:${c.name}: ${c.because}`, () => {
+    const { rules_digest_hex, statement_digest_hex, ...rest } = c.block;
+    const block = {
+      ...rest,
+      rules_digest: unhex(rules_digest_hex),
+      statement_digest: statement_digest_hex === null ? null : unhex(statement_digest_hex),
+    } as SelectionBlock;
+    const entries = (c.entries as Row[]).map((e) => {
+      const vv = e.voter_verification;
+      return vv ? { ...e, voter_verification: { ...vv, content_digest: unhex(vv.content_digest_hex) } } : e;
+    }) as any[];
+    const sealed = () => Buffer.from(selectionBlockDigest(block)).toString("hex") === c.selection_digest_hex;
+    const checked = () => verifySelection(block, entries, "Release the held payment").result;
+    switch (c.because) {
+      case "verifies":
+        return assert.deepEqual([sealed(), checked()], [true, "verified"]);
+      case "selection_digest_does_not_match":
+        return assert.deepEqual([sealed(), checked()], [false, "verified"]);
+      case "vote_is_for_another_content":
+        return assert.deepEqual([sealed(), checked()], [true, "selection_content_link_mismatch"]);
+      case "layout_does_not_fit":
+        // The version byte is in the sealed bytes, which this SDK does not read; as fields the block has one layout.
+        return assert.equal(Number(c.trailer_body_hex.slice(8, 10)) === 2, block.statement_digest === null);
+      case "statement_digest_not_32_bytes":
+        assert.throws(checked, /statement_digest_not_32/);
+        return assert.throws(sealed, /statement_digest_not_32/);
+      case "nothing_stated":
+        assert.throws(checked, /statement_of_nothing/);
+        return assert.throws(sealed, /statement_of_nothing/);
+      default:
+        assert.fail(`no word for ${c.because}`);
+    }
   });
 }

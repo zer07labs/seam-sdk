@@ -603,18 +603,17 @@ fn get_voter_trailer(b: &[u8], p: &mut usize, entries: &mut [ExplanationEntry]) 
     Some(())
 }
 
-/// `0x04` selection: `0x04 ‖ u32le(n ≥ 1) ‖ 0x01 ‖ body`; returns the selection digest over `body`.
+/// `0x04` selection: `0x04 ‖ u32le(n ≥ 1) ‖ (0x01 ‖ body | 0x02 ‖ body ‖ F(statement_digest))`; returns the block
+/// and its selection digest.
 fn get_selection(b: &[u8], p: &mut usize) -> Option<(SelectionBlock, [u8; 32])> {
     if take_byte(b, p)? != crate::selection::SELECTION_TRAILER {
         return None;
     }
     let inner = u32le_get(b, p)?;
     let (&v, body) = inner.split_first()?;
-    if v != crate::selection::SELECTION_BODY_V1 {
-        return None;
-    }
-    let block = crate::selection::decode_body(body).ok()?;
-    Some((block, crate::selection::selection_digest(body)))
+    let block = crate::selection::decode_sealed(v, body).ok()?;
+    let digest = crate::selection::block_digest(&block);
+    Some((block, digest))
 }
 
 /// `0x07` cancellation: `0x07 ‖ u32le(len) ‖ 0x01 ‖ i64le ‖ str reason (non-empty) ‖ opt str actor

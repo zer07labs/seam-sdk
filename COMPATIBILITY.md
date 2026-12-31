@@ -44,7 +44,7 @@ the SDK against the runtime release that **dispatches** it. It cannot see the im
 runs.
 
 This has already happened. The pinned-key admission proof's timestamp changed from big-endian to
-ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2535`). The release gate held that SDK until runtime 0.33.2,
+ASCII-decimal in **SDK 0.33.2** (`CHANGELOG.md:2548`). The release gate held that SDK until runtime 0.33.2,
 the first runtime whose verifier accepts both forms, dispatched `wire_framing_version: 3`. A deployment that
 kept a runtime image built before 0.33.2, while moving to an SDK at or above it, rejects **every**
 admission with `pinned_key signature invalid`. seam-adapters' partner quickstart failed exactly this way
@@ -81,10 +81,10 @@ older. Move the SDK pin and the runtime image pin together across this boundary.
 ### `Authorize` `call_sig` v4 replaces v3, with no v3 path, and needs the R5 runtime (seam-runtime #2076)
 
 This SDK signs every `Authorize` call with `call_sig` **v4** (`seam-authorize-call-v4`) and can no
-longer sign v3. The tag is pinned in all five languages: `python/seam_sdk/crypto.py:1488`,
-`ts/src/crypto.ts:1627`, `go/crypto/crypto.go:735`,
-`java/src/main/java/com/zer07labs/seam/SeamCrypto.java:2336` and
-`kotlin/src/main/kotlin/com/zer07labs/seam/SeamCrypto.kt:236`. The framing is the runtime's
+longer sign v3. The tag is pinned in all five languages: `python/seam_sdk/crypto.py:1491`,
+`ts/src/crypto.ts:1661`, `go/crypto/crypto.go:735`,
+`java/src/main/java/com/zer07labs/seam/SeamCrypto.java:2402` and
+`kotlin/src/main/kotlin/com/zer07labs/seam/SeamCrypto.kt:241`. The framing is the runtime's
 `docs/specs/authorize.v1.md` "`call_sig` v4". Each port reproduces
 `conformance/call_sig_v4_payload_vector.json`, a byte-identical copy of the runtime's fixture, case for
 case. v4 is the v3 body without the retired `subject` slot, plus two frames that bind
@@ -456,6 +456,7 @@ block but not that the action is the winner. The live view on every step of a se
 | decision-api's deferred ask, value layer only (`decision-api-gate-deferred.v1`, **draft, not pinned**): `check_deferred_request` / `check_deferred_ack` / `verify_deferred_ack` / `check_decided_link` (Python) and `checkDeferredRequest` / `checkDeferredAck` / `verifyDeferredAck` / `checkDecidedLink` (TS). Go, Java, Kotlin and the Rust verifier are not ported this round: they have no session client, and nothing seals a deferred record yet | none: no runtime reads or seals the format (the `requested` / `decided` records are the runtime half, PLAN-LATER), and decision-api serves it only with its `deferred.enabled` flag on (off by default) | **compatible**: additive values with no client call, stub, proto or wire change. decision-api may still revise the format before the hub freezes it; a revision is a new vector bundle here | decision-api `server/tests/fixtures/gate_deferred_v1_vectors.json` @ `eff3eb4` (decision-api main, PR #156) (bundle `decision_api_gate_deferred_v1` v1, generator `server/src/gate_deferred_vectors.rs`), copied byte for byte as `conformance/gate_deferred_v1_vectors.json`, sha256 `eb97a5614e5d1ef80a51fc34bae97b91a25c11c627ef63b2e66d20b1a8b945c9`; replayed in full by `python/tests/test_gate_deferred_vectors.py` and `ts/tests/gate_deferred_vectors.test.ts` |
 | Full reader of decision-api's answer v4 (`decision-api-gate-response.v4`), both forms, in all six ports: `read_gate_answer_v4` / `read_compact_gate_answer_v4` and their spellings in each language; `seam-verify`'s library has it too (`gate_answer_v4` module) | none: a reader of values | **compatible**: additive values with no client call, stub, proto or wire change | hub `contract/answer-v4/vectors.json` (`answer_v4_vectors`), copied byte for byte as `conformance/answer-v4/vectors.json`; `answers` and `compact_only` are replayed in all six languages. `questions`, `against_question` and `admission` are not: they are checks on the question, which decision-api and the runtime make before a seal |
 | A record's answer is read only as version 4 (block tag `0x04`), in all six ports and `seam-verify`; the readers of version 2 are gone. The proof report says `gate_answer` / `gateAnswer` / `GateAnswer`: `read` or `not_read` | a runtime that seals answers of version 4, for the answer in its records to be read | **breaking. 0.246.0 (`seam-verify` 0.21.0) is the last version that reads an answer of version 2.** A record with an older answer still verifies and says `not_read`, except a person's decision, which is refused (`seal_person_decided_unchecked`). `GateAnswer(compact=…)` refuses bytes that do not start `0xD2 0x04` | hub `contract/sealed-entry-v8/vectors.json` and `kind-vectors.json`, `contract/gate-v4/vectors.json`, `contract/answer-v4/vectors.json`, copied byte for byte |
+| A vote covers the case and the unit that its call states: `gate_case` / `unit` on `vote_content_digest` and their spellings in all six ports (`seam-vote-content-v2`), and selection blocks of layout 2 in the record readers | the first runtime that checks votes of version 2 (seam-runtime#3280; its number comes here when it is released) | **compatible for a vote without them**: it signs `seam-vote-content-v1` as before. An earlier runtime refuses a vote signed with a case or a unit: `PERMISSION_DENIED`, `voter_proof_invalid`, nothing is decided. From that runtime on, a call that states a case or a unit needs votes signed with them | hub `contract/votes/vectors.json`, copied byte for byte |
 
 The protocol pass has no compatibility window in either direction: an earlier runtime refuses this
 SDK's derived PoP `message_id`, and this SDK treats an earlier runtime's v1-v3 records as
@@ -467,7 +468,7 @@ the proto are vendored byte-identical from the commit above.
 ## 3. Known-bad versions — permanent, and this document is the only barrier
 
 **The first two bands were yanked on 2026-09-05; the third was not.** The original no-yank
-decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3548-3575`) was re-litigated and reversed by
+decision covering 0.7.13–0.7.19 (`CHANGELOG.md:3561-3588`) was re-litigated and reversed by
 [#43](https://github.com/zer07labs/seam-sdk/issues/43). The reversal turned on a
 distinction the original call did not draw: those two bands are *unconditionally* broken — an
 unimportable wheel, or a clear auth error on every `authorize()` — so the blast-radius argument was
@@ -900,7 +901,7 @@ patch, so the callouts have to live here rather than in a version number.
 ### The accepted integer set widened, and that is irreversible
 
 `jcs_canonicalize` previously refused any `int` with `|v| > 2^53`. It now accepts an integer iff JCS
-renders it as itself (`python/seam_sdk/crypto.py:523`, `ts/src/bytes.ts:150`). Practically:
+renders it as itself (`python/seam_sdk/crypto.py:526`, `ts/src/bytes.ts:150`). Practically:
 
 | value | before | now | why |
 |---|---|---|---|
@@ -966,16 +967,16 @@ values reached one digest. Measured against the pre-fix build, `recordDigestV2({
 only thing a digest does.
 
 The guard is `uintSlot` (`ts/src/bytes.ts:72`), which already governed the v3 record digest;
-`u64le`/`u32le` (`ts/src/crypto.ts:1105`) now route through it, so v2 and the attestation framing get
+`u64le`/`u32le` (`ts/src/crypto.ts:1139`) now route through it, so v2 and the attestation framing get
 the rule that was always written for them. Python got the same treatment: `_uint_slot`
-(`python/seam_sdk/crypto.py:1124`) was `_v3_uint`, and `record_digest_v2` shared it (both v2 and v3
+(`python/seam_sdk/crypto.py:1127`) was `_v3_uint`, and `record_digest_v2` shared it (both v2 and v3
 are now deleted; `record_digest_v4` uses it). Every
 "before" below was measured against the pre-fix build, not inferred.
 
 **Read the `now` column as the record-digest arm.** In the chain-head **attestation** arm every one
 of these refusals was observed as `false` rather than as a thrown error, because
 `verifyChainHeadAttestation` wrapped its whole body in a catch that returned `false`
-(`const digest = chainHeadAttestationDigest({ ...a, attestedHead, issuerAid }, framingTenant);`, `ts/src/crypto.ts:1613`). The
+(`const digest = chainHeadAttestationDigest({ ...a, attestedHead, issuerAid }, framingTenant);`, `ts/src/crypto.ts:1647`). The
 distinction mattered for the `true` row in particular, where the attestation arm showed no
 caller-visible change at all — `false` before, `false` after — even though what it was refusing had
 changed. **§10 closed that**: the type checks now run before the `try`, so a wrong type throws there
@@ -1002,7 +1003,7 @@ Python never had it. What Python had was three smaller defects in the same code:
 
 - `verify_chain_head_attestation` let that `struct.error` escape a function documented to return
   `False` on any tamper, so an out-of-range length **crashed** a caller instead of being rejected. It
-  now returns `False` (`python/seam_sdk/crypto.py:1329-1455`).
+  now returns `False` (`python/seam_sdk/crypto.py:1332-1458`).
 - `attested_len`, `attested_at` and `digest_schema` are now required to be `int`. Previously
   `True` was digested as `1` (`bool` subclasses `int`) and `5.0` raised `struct.error` — a *third*
   answer from a function that should only ever give two. Both now raise `TypeError`.
@@ -1127,7 +1128,7 @@ writes without thinking about it.
 
 The guard is a rule, not a denylist: an object is accepted iff its prototype is a root — `null`, or
 something whose own prototype is `null` (`function isPlainObject(v: object): boolean {`,
-`ts/src/crypto.ts:915`). An enumeration of
+`ts/src/crypto.ts:949`). An enumeration of
 `Date | Map | Set | ...` is only correct until the next exotic type. Testing the prototype chain's
 *depth* rather than `proto === Object.prototype` is also what keeps objects from other realms (`vm`
 contexts, iframes) working — they have their own `Object.prototype`, and an identity check would

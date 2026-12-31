@@ -80,6 +80,7 @@ fn every_voter_pop_case_reproduces_byte_for_byte() {
             &context,
             &features,
             policy,
+            None,
         )
         .unwrap();
         assert_eq!(

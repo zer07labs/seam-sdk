@@ -175,6 +175,7 @@ function selection(v: unknown): SelectionBlock | null {
       content_hash: textOr(x, "content_hash", ""),
     })),
     winner_proposal_id: textOr(v, "winner_proposal_id", ""),
+    statement_digest: bytes(v.statement_digest, "statement_digest"),
   };
 }
 

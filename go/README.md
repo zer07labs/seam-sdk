@@ -57,6 +57,9 @@ Also, outside `vectors.json`:
   - A **one-shot** `RunDecision` is addressed with `OpenedAtMillis: 0` and signs the request `Features`
     with no policy.
 
+  A call that states a case or a unit also needs them in `VoteContent.GateCase` and `VoteContent.Unit`
+  (`lifecycle.GateCase`, `lifecycle.GateUnit`): the vote then counts for that case and no other.
+
   `VerifyVoterPop`, `VerifyVoterRecord` and `VerifyCommitmentVoters` re-check proofs and sealed
   records offline.
 

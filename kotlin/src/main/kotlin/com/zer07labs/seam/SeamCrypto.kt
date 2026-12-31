@@ -142,7 +142,11 @@ data class SelectionContext(val ctxRef: String, val contentHash: String)
  * `SelectionRecord` (`Commitment.selection = 12`) maps onto it one to one. [weights] are strictly
  * ascending by participant UTF-8 bytes, [rulesDigest] is the 32-byte bound `policy_rules_digest`, and
  * [winnerProposalId] is never empty. Field 9 of `seam-commitment-digest:v5` is
- * `SeamCrypto.selectionDigest(SeamCrypto.selectionBody(block))`: pass it as [Commitment.selectionDigest].
+ * `SeamCrypto.selectionDigest(block)`: pass it as [Commitment.selectionDigest].
+ *
+ * [statementDigest] makes it a block of layout 2: the 32-byte [SeamCrypto.voteStatementDigest] of the case
+ * and the unit that the votes were given for. `null` is layout 1; there with another length, empty too, is
+ * refused.
  */
 data class SelectionBlock(
     val rule: String,
@@ -158,6 +162,7 @@ data class SelectionBlock(
     val onBehalfOf: List<String>,
     val context: List<SelectionContext>,
     val winnerProposalId: String,
+    val statementDigest: ByteArray? = null,
 )
 
 /** One proposal's score in a [SelectionDecision], in sealed proposal order. */
@@ -349,6 +354,9 @@ object SeamCrypto {
     /** Domain tag of the option-selection block digest v5 field 9 binds. */
     const val SELECTION_DIGEST_DOMAIN = "seam-selection-digest:v1"
 
+    /** The same for a block of layout 2, which also carries the statement digest of its votes. */
+    const val SELECTION_DIGEST_V2_DOMAIN = "seam-selection-digest:v2"
+
     /**
      * The canonical selection block `body` (selection-rule.v1 §4.2), framed only with `F(x) =
      * be64(len) ‖ x` and `U(n) = be64(n)`. The winner is recomputed by [decide] and checked by
@@ -402,7 +410,7 @@ object SeamCrypto {
     const val SELECTION_TIE = "no_winner"
     const val SELECTION_ABSTENTION = "excluded_counts_for_quorum"
 
-    /** The `mode` a selection vote's `seam-vote-content-v1` digest frames. */
+    /** The `mode` a selection vote's content digest frames. */
     const val SELECTION_MODE = "macp.mode.decision.v1"
 
     /** The vote values a selection `vote` entry may carry. */
@@ -504,8 +512,9 @@ object SeamCrypto {
      * selection-rule.v1 §5 steps 6-9 over a selection block, the sealed entries and `Commitment.action`.
      * Step 6 recomputes the winner ([decide]) and checks it is the sealed one; step 7 checks the
      * winner's sealed option is [action] byte for byte; step 8 re-derives every vote's
-     * `seam-vote-content-v1` digest ([SELECTION_MODE]) from sealed inputs alone and checks it is the one
-     * the voter signed (the record's `contentDigest`); step 9 checks participant ↔ principal is
+     * content digest ([SELECTION_MODE]) from sealed inputs alone and checks it is the one the voter signed
+     * (the record's `contentDigest`): version 2 over the block's `statementDigest` when it has one, else
+     * version 1, and never the other; step 9 checks participant ↔ principal is
      * one-to-one across the votes. It does not re-check signatures or the TCT: signatures are
      * [verifyCommitmentVoters]'s, the TCT [verifyTct]'s (which calls this when the commitment carries a
      * block). Never throws for a malformed block or entries: they are a non-`verified` result. Twin of
@@ -524,13 +533,14 @@ object SeamCrypto {
         val proposals = entries.filter { it.kind == "proposal" }.associate { it.proposalId to it.value }
         // A sealed block always carries a 32-byte rules digest (selectionBody refuses any other).
         if (block.rulesDigest.size != 32) return SelectionResult("selection_malformed", reason = "rules_digest_not_32")
+        statementMalformed(block.statementDigest)?.let { return SelectionResult("selection_malformed", reason = it) }
         val policy = VotePolicyRef(block.policyVersion, block.rulesDigest)
         val context = block.context.map { VoteContext(it.ctxRef, it.contentHash) }
         var linked = 0
         entries.forEachIndexed { i, e ->
             if (e.kind != "vote") return@forEachIndexed
             val vv = e.voterVerification ?: return SelectionResult("selection_vote_unverified", at = i)
-            val want = voteContentDigest(
+            val want = voteContent(
                 SELECTION_MODE,
                 e.proposalId,
                 proposals.getValue(e.proposalId),
@@ -539,6 +549,7 @@ object SeamCrypto {
                 context,
                 emptyList(),
                 policy,
+                block.statementDigest,
             )
             if (!vv.contentDigest.contentEquals(want)) return SelectionResult("selection_content_link_mismatch", at = i)
             linked++
@@ -556,12 +567,44 @@ object SeamCrypto {
         return SelectionResult("verified", winnerProposalId = d.winnerProposalId, votesLinked = linked)
     }
 
-    /** `SHA-256(F("seam-selection-digest:v1") ‖ body)`: the 32 bytes v5 field 9 binds. */
+    /**
+     * `SHA-256(F("seam-selection-digest:v1") ‖ body)`: the 32 bytes v5 field 9 binds for a block of layout 1.
+     * The overload takes a block of either layout.
+     */
     fun selectionDigest(body: ByteArray): ByteArray {
         val out = ByteArrayOutputStream()
         out.frame(SELECTION_DIGEST_DOMAIN.toByteArray(Charsets.UTF_8))
         out.writeBytes(body)
         return sha256(out.toByteArray())
+    }
+
+    /**
+     * The 32 bytes v5 field 9 binds for a selection block. Without a `statementDigest` it has layout 1; with
+     * one it has layout 2: `SHA-256(F("seam-selection-digest:v2") ‖ body ‖ F(statementDigest))`.
+     *
+     * @throws IllegalArgumentException for a block [selectionBody] refuses, a statement digest that is not 32
+     *   bytes, and the one over "no case, no unit": such a session has layout 1.
+     */
+    fun selectionDigest(b: SelectionBlock): ByteArray {
+        val body = selectionBody(b)
+        val statement = b.statementDigest ?: return selectionDigest(body)
+        val bad = statementMalformed(statement)
+        require(bad == null) { "selection statement_digest cannot be sealed ($bad)" }
+        val out = ByteArrayOutputStream()
+        out.frame(SELECTION_DIGEST_V2_DOMAIN.toByteArray(Charsets.UTF_8))
+        out.writeBytes(body)
+        out.frame(statement)
+        return sha256(out.toByteArray())
+    }
+
+    /** `null` for no statement digest or a good one, else the reason word. */
+    private fun statementMalformed(statement: ByteArray?): String? {
+        if (statement == null) return null
+        if (statement.size != 32) return "statement_digest_not_32"
+        val nothing = ByteArrayOutputStream()
+        nothing.frameLE(VOTE_STATEMENT_V1_DOMAIN.toByteArray(Charsets.UTF_8))
+        nothing.writeBytes(ByteArray(2))
+        return if (statement.contentEquals(sha256(nothing.toByteArray()))) "statement_of_nothing" else null
     }
 
     private fun be64(n: Long): ByteArray = ByteBuffer.allocate(8).putLong(n).array()
@@ -1704,7 +1747,7 @@ object SeamCrypto {
     /** The field-9 digest: of the selection block when there is one (a digest beside it must agree). */
     private fun selectionOf(c: Commitment): ByteArray? {
         val blk = c.selection ?: return c.selectionDigest
-        val d = selectionDigest(selectionBody(blk))
+        val d = selectionDigest(blk)
         require(c.selectionDigest == null || c.selectionDigest.contentEquals(d)) {
             "selection_digest does not match the selection block"
         }
@@ -2187,6 +2230,10 @@ object SeamCrypto {
     /** Domain tag of the vote content digest. */
     const val VOTE_CONTENT_V1_DOMAIN = "seam-vote-content-v1"
 
+    /** Version 2 also covers the case and the unit that the call states, through their statement digest. */
+    const val VOTE_CONTENT_V2_DOMAIN = "seam-vote-content-v2"
+    const val VOTE_STATEMENT_V1_DOMAIN = "seam-vote-statement-v1"
+
     /** The longest window the runtime accepts: `expires - issued <= 15 min`. */
     const val VOTER_POP_MAX_LIFETIME_MS: Long = 15L * 60 * 1000
 
@@ -2211,13 +2258,18 @@ object SeamCrypto {
     }
 
     /**
-     * `seam-vote-content-v1`: what the vote is about (32 raw bytes). [content] is the accepted
+     * What the vote is about (32 raw bytes). [content] is the accepted
      * proposal's `option` (vote, objection), the approval request's `action` (ballot), or
      * `votes[0].value` (one-shot); [participants] / [onBehalfOf] as opened, in request order; [context]
      * the sealed provenance in sealed order. [features] is the one-shot `RunDecisionRequest.features` in
      * any order — framed sorted by UTF-8 key bytes, and a repeated key is REFUSED, never deduplicated; a
      * session vote has none. [policy] is the session's bound `vote_policy`; `null` frames `0x00` (the
      * one-shot, server-resolved).
+     *
+     * [gateCase] and [unit] are what the call states: the one-shot request itself, or the session's open.
+     * With one of them it is `seam-vote-content-v2`, which covers both; with neither it is
+     * `seam-vote-content-v1`. Give exactly what the call states: a vote for one case does not count for
+     * another.
      */
     fun voteContentDigest(
         mode: String,
@@ -2228,9 +2280,63 @@ object SeamCrypto {
         context: List<VoteContext> = emptyList(),
         features: List<Pair<String, String>> = emptyList(),
         policy: VotePolicyRef? = null,
+        gateCase: GateRequest.GateCase? = null,
+        unit: GateRequest.GateUnit? = null,
+    ): ByteArray {
+        val statement = if (gateCase == null && unit == null) null else voteStatementDigest(gateCase, unit)
+        return voteContent(mode, proposalId, content, participants, onBehalfOf, context, features, policy, statement)
+    }
+
+    /**
+     * `seam-vote-statement-v1`: the 32-byte digest of the case and the unit a call states. The bytes of the
+     * case count as sent: they are not parsed, so voter and caller need the same bytes.
+     *
+     * @throws IllegalArgumentException for a call that states neither, which has no statement digest
+     */
+    fun voteStatementDigest(gateCase: GateRequest.GateCase? = null, unit: GateRequest.GateUnit? = null): ByteArray =
+        voteStatement(gateCase?.let { it.domain to it.caseJson }, unit?.businessEventId, unit?.unitRef)
+
+    /** [voteStatementDigest] over unchecked fields; an empty case is there and is not absent. */
+    internal fun voteStatement(case: Pair<String, ByteArray>?, businessEventId: String?, unitRef: String?): ByteArray {
+        require(case != null || businessEventId != null || unitRef != null) {
+            "neither a case nor a unit is stated: no statement digest"
+        }
+        val out = ByteArrayOutputStream()
+        out.frameLE(VOTE_STATEMENT_V1_DOMAIN.toByteArray(Charsets.UTF_8))
+        if (case == null) {
+            out.write(0)
+        } else {
+            out.write(1)
+            out.frameLE(case.first.toByteArray(Charsets.UTF_8))
+            out.frameLE(case.second)
+        }
+        if (businessEventId != null) {
+            out.write(1)
+            out.frameLE(businessEventId.toByteArray(Charsets.UTF_8))
+        } else if (unitRef != null) {
+            out.write(2)
+            out.frameLE(unitRef.toByteArray(Charsets.UTF_8))
+        } else {
+            out.write(0)
+        }
+        return sha256(out.toByteArray())
+    }
+
+    /** [voteContentDigest] over a statement digest (version 2) or `null` (version 1). */
+    internal fun voteContent(
+        mode: String,
+        proposalId: String,
+        content: String,
+        participants: List<String>,
+        onBehalfOf: List<String>,
+        context: List<VoteContext>,
+        features: List<Pair<String, String>>,
+        policy: VotePolicyRef?,
+        statement: ByteArray?,
     ): ByteArray {
         val out = ByteArrayOutputStream()
-        out.frameLE(VOTE_CONTENT_V1_DOMAIN.toByteArray(Charsets.UTF_8))
+        val version = if (statement == null) VOTE_CONTENT_V1_DOMAIN else VOTE_CONTENT_V2_DOMAIN
+        out.frameLE(version.toByteArray(Charsets.UTF_8))
         out.frameLE(mode.toByteArray(Charsets.UTF_8))
         out.frameLE(proposalId.toByteArray(Charsets.UTF_8))
         out.frameLE(content.toByteArray(Charsets.UTF_8))
@@ -2264,6 +2370,7 @@ object SeamCrypto {
             out.frameLE(policy.policyVersion.toByteArray(Charsets.UTF_8))
             out.frameLE(rules)
         }
+        if (statement != null) out.writeBytes(statement)
         return sha256(out.toByteArray())
     }
 

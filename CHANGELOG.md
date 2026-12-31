@@ -16,6 +16,19 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — a vote covers the case it is given for
+
+- **`gate_case` and `unit`** on `vote_content_digest` (Python), **`gateCase` and `unit`** on `voteContentDigest` (TypeScript, Java, Kotlin),
+  **`GateCase` and `Unit`** in `VoteContent` (Go), `statement` in `seam-verify`'s library. Give exactly what the call states. With one of
+  them the voter signs `seam-vote-content-v2`, which counts for that case and that unit and no other. With neither it is
+  `seam-vote-content-v1`, as before. **Needs a runtime that checks version 2** (COMPATIBILITY.md, "Runtime ↔ SDK"): an earlier one refuses
+  such a vote as `voter_proof_invalid`.
+- **`vote_statement_digest`** and its spellings: the digest of the case and the unit alone. The bytes of the case count as sent.
+- **Selection blocks of layout 2.** A block's new last member `statement_digest` says what its votes were given for. The verifiers compute
+  every vote again with it, and refuse a vote for something else. `selection_block_digest` (Java, Kotlin: `selectionDigest(block)`; Rust:
+  `block_digest`) takes a block of either layout.
+- **`seam-verify` 0.23.0** has these changes. In its library `vote_content_digest` has one more parameter, the last, and `SelectionBlock` one more field.
+
 ### Added — a verified record says which entries the caller stated
 
 - **`stated_by`** (Python, `seam-verify`), **`statedBy`** (TypeScript, Java, Kotlin), **`StatedBy`** (Go) on the commitment proof report:

@@ -422,8 +422,9 @@ fn governing_doc(c: &serde_json::Value) -> Result<Option<Vec<u8>>, String> {
 }
 
 /// `commitment.json`'s `selection` (option selection, seam-runtime 0.90.0): the sealed block's canonical
-/// `body` as lowercase hex, or `null`/absent when the decision did not run under selection. Returns the
-/// strictly decoded block and the `selection_digest` v5 field 9 frames. Absent is "not a selection
+/// `body` as lowercase hex, or `null`/absent when the decision did not run under selection. A block of layout
+/// 2 has `F(statement_digest)` after its `body`, as in the sealed bytes; the body says where it ends itself. Returns
+/// the strictly decoded block and the `selection_digest` v5 field 9 frames. Absent is "not a selection
 /// decision" and nothing else; a present value that is not a non-empty lowercase-hex string, or whose bytes
 /// do not strictly decode, is refused, never downgraded to absent.
 pub fn parse_selection(
@@ -444,10 +445,20 @@ pub fn parse_selection(
         );
     }
     let body = hex_decode(h).ok_or("commitment.json: 'selection' is not hex")?;
-    let block = selection::decode_body(&body).map_err(|r| {
+    let block = match selection::decode_body(&body) {
+        Err(trailing @ selection::DecodeRefusal::TrailingBytes) => {
+            match selection::decode_body_v2(&body) {
+                Err(selection::DecodeRefusal::Truncated) => Err(trailing),
+                layout_2 => layout_2,
+            }
+        }
+        layout_1 => layout_1,
+    }
+    .map_err(|r| {
         format!("commitment.json: 'selection' does not decode as a selection block: {r}")
     })?;
-    Ok(Some((block, selection::selection_digest(&body))))
+    let digest = selection::block_digest(&block);
+    Ok(Some((block, digest)))
 }
 
 /// One Gate body of `commitment.json` (`gate`, `gate_v2`): the exact body as a hex string, or `null`/absent.
