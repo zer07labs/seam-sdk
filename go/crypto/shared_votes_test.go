@@ -320,6 +320,20 @@ func TestSharedStatements(t *testing.T) {
 	if err != nil || got != want {
 		t.Fatalf("the checked helpers state %x (%v), want %x", got, err, want)
 	}
+	// The members of a GateFields go in as they are: an unset one is a nil pointer.
+	fields := lifecycle.GateFields{GateCase: &gateCase}
+	alone, err := VoteContentDigest(VoteContent{GateCase: fields.GateCase, Unit: fields.Unit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if caseOnly, _ := VoteContentDigest(VoteContent{GateCase: gateCase}); alone != caseOnly {
+		t.Fatal("an unset unit changed the digest")
+	}
+	fields.GateCase = nil
+	neither, err := VoteContentDigest(VoteContent{GateCase: fields.GateCase, Unit: fields.Unit})
+	if v1, _ := VoteContentDigest(VoteContent{}); err != nil || neither != v1 {
+		t.Fatalf("two unset members are not version 1 (%v)", err)
+	}
 	if _, err := VoteStatementDigest(gateCase, lifecycle.GateUnit{}); err == nil {
 		t.Fatal("a unit without a member was taken")
 	}

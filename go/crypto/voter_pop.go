@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -174,6 +175,15 @@ func countFrameLE(out []byte, n int) []byte {
 	return frameLE(out, binary.LittleEndian.AppendUint32(nil, uint32(n)))
 }
 
+// isStated is false for nil and for a nil pointer in the interface, such as an unset lifecycle.GateFields member.
+func isStated(v any) bool {
+	if v == nil {
+		return false
+	}
+	p := reflect.ValueOf(v)
+	return p.Kind() != reflect.Pointer || !p.IsNil()
+}
+
 // VoteStatementDigest is `seam-vote-statement-v1`, the 32-byte digest of the case and the unit a call states:
 //
 //	SHA-256( framed(domain) ‖ CASE ‖ UNIT )
@@ -184,18 +194,19 @@ func countFrameLE(out []byte, n int) []byte {
 // case is there and is not absent. It refuses a call that states neither, which has no statement digest, and
 // a unit without exactly one member.
 func VoteStatementDigest(gateCase StatedCase, unit StatedUnit) ([32]byte, error) {
-	if gateCase == nil && unit == nil {
+	hasCase, hasUnit := isStated(gateCase), isStated(unit)
+	if !hasCase && !hasUnit {
 		return [32]byte{}, errors.New("neither a case nor a unit is stated: no statement digest")
 	}
 	out := frameLE(nil, []byte(VoteStatementV1Domain))
-	if gateCase == nil {
+	if !hasCase {
 		out = append(out, 0x00)
 	} else {
 		out = append(out, 0x01)
 		out = frameLE(out, []byte(gateCase.Domain()))
 		out = frameLE(out, gateCase.CaseJSON())
 	}
-	if unit == nil {
+	if !hasUnit {
 		return sha256.Sum256(append(out, 0x00)), nil
 	}
 	event, isEvent := unit.BusinessEventID()
@@ -221,7 +232,7 @@ func VoteStatementDigest(gateCase StatedCase, unit StatedUnit) ([32]byte, error)
 //
 // It refuses a repeated feature key, a rules digest that is not 32 bytes and what VoteStatementDigest refuses.
 func VoteContentDigest(c VoteContent) ([32]byte, error) {
-	if c.GateCase == nil && c.Unit == nil {
+	if !isStated(c.GateCase) && !isStated(c.Unit) {
 		return voteContent(c, nil)
 	}
 	statement, err := VoteStatementDigest(c.GateCase, c.Unit)

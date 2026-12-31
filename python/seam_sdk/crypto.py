@@ -2577,6 +2577,17 @@ def _pair(item, a: str, b: str) -> tuple:
     return getattr(item, a), getattr(item, b)
 
 
+def _stated_digest(record):
+    """A record's ``statement_digest`` in any form, ``None`` when it has none. A generated message reads an
+    unset one as ``b""``, so there its presence counts."""
+    if isinstance(record, dict):
+        return record.get("statement_digest")
+    v = getattr(record, "statement_digest", None)
+    if v is not None and hasattr(record, "HasField"):
+        return v if record.HasField("statement_digest") else None
+    return v
+
+
 def selection_block_of(record) -> dict:
     """A selection block as a plain dict (the vector's ``block`` shape, ``rules_digest`` as 32 raw bytes),
     from a generated ``SelectionRecord`` or a mapping with the same field names. ``statement_digest`` is
@@ -2602,9 +2613,7 @@ def selection_block_of(record) -> dict:
             for r, h in (_pair(x, "ctx_ref", "content_hash") for x in get("context"))
         ],
         "winner_proposal_id": get("winner_proposal_id"),
-        "statement_digest": _statement_digest(
-            record.get("statement_digest") if isinstance(record, dict) else None
-        ),
+        "statement_digest": _statement_digest(_stated_digest(record)),
     }
 
 

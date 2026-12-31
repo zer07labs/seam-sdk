@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -241,7 +242,7 @@ def test_every_selection_gets_its_answer(c):
         "selection_digest_does_not_match": (False, "verified"),
         "vote_is_for_another_content": (True, "selection_content_link_mismatch"),
     }[c["because"]]
-    for blk in (read, block):
+    for blk in (read, block, SimpleNamespace(**block)):
         digest = selection_block_digest(blk).hex()
         result = verify_selection(blk, entries, "Release the held payment").result
         assert (digest == c["selection_digest_hex"], result) == want
