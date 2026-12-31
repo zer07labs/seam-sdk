@@ -16,6 +16,8 @@ than trusting a summary here.
 
 ## Unreleased
 
+## 0.249.0 — 2026-12-31
+
 ### Added — a question can name the case that waits for a person
 
 - **`waiting_case_id` / `waitingCaseId`** on `prepare_decision` / `prepareDecision`: the decision id of the first question about a case
