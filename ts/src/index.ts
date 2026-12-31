@@ -63,7 +63,7 @@ export {
 // decision-api-gate-deferred.v1 (draft, dark): the deferred ask, its signed acknowledgement, the decided link.
 export * from "./gate_deferred.js";
 // Flows W2 (A7): the event's flow attribution — attributed, unsealed; absence is normal.
-export { flowRefOf, type FlowRefCarrier } from "./flow.js";
+export { flowRefOf, type ExpectedFlow, type FlowRefCarrier } from "./flow.js";
 // Stage B (SB-F1): the unsealed log position (chain, flow_seq) and a step's server-assigned position.
 export {
   chainKeyRefusal,

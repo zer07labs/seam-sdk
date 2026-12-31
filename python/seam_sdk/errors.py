@@ -398,6 +398,12 @@ VERSION_DRAINED_REASON = "VERSION_DRAINED"
 #: before the upgrade still answers with its record. Runtimes after 0.247.0 send it.
 SESSION_FROM_OLD_RELEASE_REASON = "SESSION_FROM_OLD_RELEASE"
 
+#: The flow that the caller asserted is not the flow of its namespace, or the namespace has none. Never names
+#: the real flow. Read it with :func:`flow_refusal`.
+FLOW_MISMATCH = "FLOW_MISMATCH"
+#: A flow was asserted, but the call is not signed by the agent that decides. Read it with :func:`flow_refusal`.
+FLOW_ASSERTION_UNSIGNED = "FLOW_ASSERTION_UNSIGNED"
+
 #: ``INVALID_ARGUMENT`` (HTTP 413), no ``RetryInfo``: the decision is over a size limit of the door. Final:
 #: the same request is refused every time. :func:`content_refusal` says which limit.
 TOO_LARGE_REASON = "TOO_LARGE"
@@ -611,6 +617,16 @@ def is_not_governed(exc: BaseException) -> bool:
         exc.reason == "COORDINATION"
         and (exc.error_metadata or {}).get("cause") == NOT_GOVERNED_REASON
     )
+
+
+def flow_refusal(exc: BaseException) -> Optional[str]:
+    """:data:`FLOW_MISMATCH` or :data:`FLOW_ASSERTION_UNSIGNED` when ``exc`` refuses an asserted flow, else
+    ``None``. Nothing was decided. The runtime sends both as ``PERMISSION_DENIED`` ``SCOPE_DENIED``, with the
+    name as the whole message."""
+    if not isinstance(exc, PermissionDeniedError) or exc.reason != "SCOPE_DENIED":
+        return None
+    text = exc.details()
+    return text if text in (FLOW_MISMATCH, FLOW_ASSERTION_UNSIGNED) else None
 
 
 def is_session_unavailable(exc: BaseException) -> bool:
