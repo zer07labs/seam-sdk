@@ -14,13 +14,18 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use ed25519_dalek::{Signer, SigningKey};
 use seam_verify::bundle::{
-    evidence_binding_digest, parse_commitment, verify_bundle, BundleError, BundleReport,
+    evidence_binding_digest, parse_commitment, parse_selection, verify_bundle, BundleError,
+    BundleReport,
 };
 use seam_verify::commitment::{
     commitment_digest_under, decode_commitment_trailers, explanation_digest, tct_jti,
     CommitmentDigestVersion,
 };
 use seam_verify::record_v8::{commitment_digest_v8, ContentState, DigestV8, SealedDigest};
+use seam_verify::voter::{
+    entry_bytes, signed_input, vote_content_digest, vote_statement_digest, StatedUnit, Target,
+    VotePolicy,
+};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -1198,6 +1203,102 @@ fn a_selection_is_read_from_lowercase_hex() {
         4,
         "'selection' is not a string or null",
     );
+}
+
+/// A v8 bundle of a session that stated a case and a unit: the shared selection record with the digest of
+/// `stated` behind the block's body, and every vote signed for `signed_for`.
+fn stated_selection_case(stated: &[u8; 32], signed_for: Option<&[u8; 32]>) -> Case {
+    let mut case = shared_case("selection_as_hex");
+    let (block, _) = parse_selection(&case.commitment).unwrap().unwrap();
+    let entries = parse_commitment(&case.commitment).unwrap().explanation;
+    for (i, e) in entries.iter().enumerate() {
+        let Some(r) = &e.voter_verification else {
+            continue;
+        };
+        let option = entries
+            .iter()
+            .find(|p| p.kind == "proposal" && p.proposal_id == e.proposal_id)
+            .unwrap();
+        let content = vote_content_digest(
+            "macp.mode.decision.v1",
+            &e.proposal_id,
+            &option.value,
+            &block
+                .participants
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            &block
+                .on_behalf_of
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            &block.context,
+            &[],
+            Some(VotePolicy {
+                policy_version: &block.policy_version,
+                rules_digest: &block.rules_digest,
+            }),
+            signed_for,
+        )
+        .unwrap();
+        let key = SigningKey::from_bytes(&Sha256::digest(e.participant.as_bytes()).into());
+        let aid = aid_of(&key);
+        let target = Target {
+            issuer: &r.issuer,
+            audience: &r.audience,
+            tenant: &r.tenant,
+            namespace: &r.namespace,
+            session_id: &r.session_id,
+            opened_at_millis: r.opened_at_millis,
+        };
+        let entry = entry_bytes(e);
+        let input = signed_input(
+            &target,
+            &aid,
+            &content,
+            r.issued_at_ms,
+            r.expires_at_ms,
+            &entry,
+        );
+        let record = &mut case.commitment["explanation"][i]["voter_verification"];
+        record["principal"] = aid.into();
+        record["content_digest"] = json!(content.to_vec());
+        record["signature"] = json!(key.sign(&input).to_bytes().to_vec());
+    }
+    let body = case.commitment["selection"].as_str().unwrap();
+    case.commitment["selection"] = format!("{body}{:016x}{}", stated.len(), hex(stated)).into();
+    v8_of(case, &[], None)
+}
+
+/// A session that stated a case or a unit: `selection` is `body ‖ F(statement_digest)`, and every vote counts
+/// only for what that digest names.
+#[test]
+fn a_selection_of_layout_2_is_read_and_its_votes_are_checked_for_the_stated_case() {
+    let unit = Some(StatedUnit::BusinessEvent("evt-42"));
+    let of = |case: &str| vote_statement_digest(Some(("rates", case.as_bytes())), unit).unwrap();
+    let (a, b) = (of(r#"{"pct":7}"#), of(r#"{"pct":9}"#));
+
+    let r = passes(
+        "selection-stated",
+        &stated_selection_case(&a, Some(&a)),
+        "v8",
+    );
+    assert_eq!(r.selection.unwrap().winner_proposal_id, "p2");
+
+    for (tag, signed_for) in [("another-case", Some(&b)), ("no-case", None)] {
+        refused(
+            tag,
+            &stated_selection_case(&a, signed_for),
+            4,
+            "selection_content_link_mismatch",
+        );
+    }
+    // The digest is sealed: another one behind the same body is another commitment.
+    let mut swapped = stated_selection_case(&a, Some(&a));
+    let s = swapped.commitment["selection"].as_str().unwrap();
+    swapped.commitment["selection"] = s.replace(&hex(&a), &hex(&b)).into();
+    refused("swapped", &swapped, 4, "commitment_digest_mismatch");
 }
 
 // ----- the runtime's own bundle -------------------------------------------------------------------
