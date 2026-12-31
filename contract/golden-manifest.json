@@ -128,7 +128,7 @@
     },
     {
       "name": "votes_vectors",
-      "sha256": "67bb7ad9fef2f3a1397613ff42ed033415bae70e17b2e280939c1791ee7d1adf",
+      "sha256": "13c2710b3e8f51cba2421ffe2a435ddf1e394b1f371d7bd21afd5d3349a6f329",
       "copies": {
         "seam-sdk": [
           "conformance/votes/vectors.json"
