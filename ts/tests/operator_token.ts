@@ -70,13 +70,13 @@ export function tamperSignature(token: string): string {
 // python/tests/governing_root.py `STREAM_ID`.
 export const STREAM_ID = "sdk-test";
 
-export function governanceEnv(): NodeJS.ProcessEnv {
-  if (process.env.SEAM_CONFIG_ROOT_URL) return {};
+export function governanceEnv(sections?: Record<string, unknown>): NodeJS.ProcessEnv {
+  if (process.env.SEAM_CONFIG_ROOT_URL && !sections) return {};
   const script = fileURLToPath(new URL("../../python/tests/governing_root.py", import.meta.url));
   const venv = fileURLToPath(new URL("../../python/.venv/bin/python", import.meta.url));
   const python = existsSync(venv) ? venv : "python3";
   const dir = mkdtempSync(join(tmpdir(), "seam-governance-"));
-  const out = execFileSync(python, [script, dir], { encoding: "utf8" });
+  const out = execFileSync(python, [script, dir, ...(sections ? [JSON.stringify(sections)] : [])], { encoding: "utf8" });
   const env: NodeJS.ProcessEnv = {};
   for (const line of out.split("\n")) {
     const i = line.indexOf("=");

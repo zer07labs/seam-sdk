@@ -186,6 +186,11 @@ export const VERSION_DRAINED_REASON = "VERSION_DRAINED";
  * session gets it, and it is never sealed. **Final** (never {@link isRetryable}): open a new session with a new id. A
  * session that was sealed before the upgrade still answers with its record. Runtimes after 0.247.0 send it. */
 export const SESSION_FROM_OLD_RELEASE_REASON = "SESSION_FROM_OLD_RELEASE";
+/** The flow that the caller asserted is not the flow of its namespace, or the namespace has none. Never names the
+ * real flow. Read it with {@link flowRefusal}. */
+export const FLOW_MISMATCH = "FLOW_MISMATCH";
+/** A flow was asserted, but the call is not signed by the agent that decides. Read it with {@link flowRefusal}. */
+export const FLOW_ASSERTION_UNSIGNED = "FLOW_ASSERTION_UNSIGNED";
 /** `ErrorInfo.reason` of an `UNAVAILABLE` (HTTP 503) refusal with no `RetryInfo`: the tenant's key custody
  * refused to open a key (a KEK revoked or disabled, a KMS unreachable). On `getAuthorizeRecord` it surfaces as {@link AuthorizeRecordUnavailableError}.
  * Deliberately **not** {@link isRetryable} on its own: on a write, the refusal's side effects are the call's,
@@ -714,4 +719,12 @@ export function errorMappingInterceptor(): Interceptor {
       throw toSeamError(e);
     }
   };
+}
+
+/** {@link FLOW_MISMATCH} or {@link FLOW_ASSERTION_UNSIGNED} when `e` refuses an asserted flow, else `undefined`.
+ * Nothing was decided. The runtime sends both as `PERMISSION_DENIED` `SCOPE_DENIED`, with the name as the whole message. */
+export function flowRefusal(e: unknown): typeof FLOW_MISMATCH | typeof FLOW_ASSERTION_UNSIGNED | undefined {
+  if (!(e instanceof PermissionDeniedError) || e.reason !== "SCOPE_DENIED") return undefined;
+  const text = e.rawMessage;
+  return text === FLOW_MISMATCH || text === FLOW_ASSERTION_UNSIGNED ? text : undefined;
 }

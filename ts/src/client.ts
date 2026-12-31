@@ -10,6 +10,7 @@ import { ed25519 } from "@noble/curves/ed25519";
 
 import { requesterMessage } from "./requester.js";
 import { decisionOf } from "./_decision.js";
+import { flowAssertion, type ExpectedFlow } from "./flow.js";
 import { validateSessionId } from "./ids.js";
 import { Deadline, resolveResend, waitBeforeNext, type ResendWhenFull } from "./resend.js";
 import {
@@ -35,6 +36,7 @@ import {
   IssueChallengeRequestSchema,
   ObjectionRequestSchema,
   OpenSessionRequestSchema,
+  RunDecisionRequestSchema,
   ProposalRequestSchema,
   RegisterContextRequestSchema,
   ReportOutcomeRequestSchema,
@@ -230,6 +232,15 @@ export interface RunDecisionOptions extends UnaryCallOptions, GateRequestOptions
    * bytes never refuses the decision, which is then in no comparison. The runtime keeps a keyed tag of it, never the
    * value. A voter's signature does not cover it. A runtime up to 0.246.0 does not know the field and ignores it. */
   splitUnit?: string;
+  /** The flow this decision must run in. The runtime checks it against the flow of the caller's namespace and
+   * decides nothing when it is another one: {@link PermissionDeniedError}, {@link flowRefusal} `FLOW_MISMATCH`. The
+   * assertion counts only when the whole request is signed by the agent that decides, so the call is then signed by
+   * that agent. */
+  expectedFlow?: ExpectedFlow;
+  /** Sign the call with this agent instead, with or without `expectedFlow`. One that is not the deciding agent cannot
+   * assert a flow (`FLOW_ASSERTION_UNSIGNED`). With neither option the call is not signed, also on a client with a
+   * bound agent: the presentation alone proves who decides. */
+  credential?: Agent;
 }
 
 /** One thing a decision is about, as {@link SeamClient.runDecision} and {@link SeamClient.openSession} send it: the
@@ -253,6 +264,10 @@ export interface RunDecisionResendingOptions extends GateRequestOptions {
   items?: readonly DecisionItemInit[];
   /** As in {@link RunDecisionOptions}. */
   splitUnit?: string;
+  /** As in {@link RunDecisionOptions}. */
+  expectedFlow?: ExpectedFlow;
+  /** As in {@link RunDecisionOptions}. Each attempt is signed anew. */
+  credential?: Agent;
 }
 
 /** Options for {@link SeamClient.prepareDecision} (L0.5c, dark). */
@@ -1740,7 +1755,11 @@ export class SeamClient {
     // Before the handshake too: a refused Gate argument spends no challenge.
     const gate = gateFields(opts);
     const timeoutMs = call(opts).timeoutMs;
-    return this.runDecisionOnce(agent, sessionId, participants, voteMsgs, gate, features, onBehalfOf, opts?.items, opts?.splitUnit, () => timeoutMs);
+    const expectedFlow = opts?.expectedFlow && flowAssertion(opts.expectedFlow);
+    const signer = opts?.credential ?? (expectedFlow && agent);
+    return this.runDecisionOnce(
+      agent, sessionId, participants, voteMsgs, gate, features, onBehalfOf, opts?.items, opts?.splitUnit, expectedFlow, signer, () => timeoutMs,
+    );
   }
 
   /** One decision attempt (with its one `VERSION_DRAINED` reopen). `rpcTimeoutMs()` is read before each
@@ -1755,25 +1774,35 @@ export class SeamClient {
     onBehalfOf: string[] | undefined,
     items: readonly DecisionItemInit[] | undefined,
     splitUnit: string | undefined,
+    expectedFlow: ReturnType<typeof flowAssertion> | undefined,
+    signer: Agent | undefined,
     rpcTimeoutMs: () => number,
   ) {
     return reopenOnceOnDrain(async () => {
       const presentation = await this.presentation(agent, { timeoutMs: rpcTimeoutMs() });
-      return this.coord.runDecision(
-        {
-          sessionId,
-          participants,
-          votes: voteMsgs,
-          ...gate,
-          presentation,
-          features: features ?? {},
-          // Phase 0b: end-user data subjects. The engine never reads them; the kernel folds each into
-          // the sealed record's participation as an inert `subject:<i>` declaration (GDPR-erasure join).
-          onBehalfOf: onBehalfOf ?? [],
-          items: [...(items ?? [])],
-          splitUnit,
-        },
+      const init = {
+        sessionId,
+        participants,
+        votes: voteMsgs,
+        ...gate,
+        presentation,
+        features: features ?? {},
+        // Phase 0b: end-user data subjects. The engine never reads them; the kernel folds each into
+        // the sealed record's participation as an inert `subject:<i>` declaration (GDPR-erasure join).
+        onBehalfOf: onBehalfOf ?? [],
+        items: [...(items ?? [])],
+        splitUnit,
+        ...(expectedFlow && { expectedFlow }),
+      };
+      const send = (headers?: Record<string, string>) => this.coord.runDecision(init, { timeoutMs: rpcTimeoutMs(), headers });
+      if (!signer) return send();
+      return this.signedOnce(
+        signer,
+        "/seam.api.v1.SeamCoordination/RunDecision",
+        "",
         { timeoutMs: rpcTimeoutMs() },
+        send,
+        { schema: RunDecisionRequestSchema, init },
       );
     });
   }
@@ -1837,6 +1866,8 @@ export class SeamClient {
     validateSessionId(sessionId);
     const voteMsgs = voteMessages(votes);
     const gate = gateFields(opts);
+    const expectedFlow = opts.expectedFlow && flowAssertion(opts.expectedFlow);
+    const signer = opts.credential ?? (expectedFlow && agent);
     for (let attempt = 1; ; attempt++) {
       try {
         return await this.runDecisionOnce(
@@ -1849,6 +1880,8 @@ export class SeamClient {
           opts.onBehalfOf,
           opts.items,
           opts.splitUnit,
+          expectedFlow,
+          signer,
           deadline.rpcTimeoutMs,
         );
       } catch (e) {

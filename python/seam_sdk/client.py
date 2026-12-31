@@ -59,6 +59,7 @@ from ._outcome import (
     check_outcome_fields,
 )
 from ._requester import requester_pb
+from ._flow import ExpectedFlow, _decision_signer
 from .ids import InvalidDecisionIdError, parse_decision_id, validate_session_id
 from ._lifecycle import AnswerLike, GateCase, GateUnit, gate_fields, prepare_request
 from ._lifecycle import person_decisions_pb as _person_decisions_pb
@@ -839,6 +840,8 @@ class SeamClient:
         prepare_id: Optional[str] = None,
         prepared_answer: Optional[AnswerLike] = None,
         decision_id: Optional[str] = None,
+        expected_flow: Optional[ExpectedFlow] = None,
+        credential: Optional[Agent] = None,
         timeout: float = DEFAULT_TIMEOUT_S,
     ) -> pb.DecisionResponse:
         """Admit (the PoP handshake) → run a coordinated decision → seal, in one call.
@@ -888,6 +891,14 @@ class SeamClient:
         keeps a keyed tag of it, never the value. A voter's signature does not cover it. A runtime up to 0.246.0
         does not know the field and ignores it.
 
+        ``expected_flow`` (:class:`seam_sdk.ExpectedFlow`) names the flow this decision must run in. The runtime
+        checks it against the flow of the caller's namespace and decides nothing when it is another one:
+        :class:`~seam_sdk.PermissionDeniedError`, :func:`seam_sdk.flow_refusal` ``FLOW_MISMATCH``. The assertion counts
+        only when the whole request is signed by the agent that decides, so the call is then signed by ``agent``.
+        ``credential`` signs the call with that agent instead, with or without ``expected_flow``; one that is not
+        ``agent`` cannot assert a flow (``FLOW_ASSERTION_UNSIGNED``). With neither argument the call is not signed, also
+        on a client with a bound agent: the presentation alone proves who decides.
+
         A ``VERSION_DRAINED`` refusal (the version this decision was admitted under was drained before it
         sealed; nothing sealed) is answered by ONE automatic reopen — a fresh challenge and the same
         request, which the runtime admits on the current version. A second one propagates typed
@@ -916,6 +927,8 @@ class SeamClient:
             items,
             split_unit,
             gate,
+            expected_flow,
+            _decision_signer(agent, expected_flow, credential),
             lambda: timeout,
         )
 
@@ -930,6 +943,8 @@ class SeamClient:
         items,
         split_unit,
         gate,
+        expected_flow,
+        signer,
         rpc_timeout: Callable[[], float],
     ) -> pb.DecisionResponse:
         """One decision attempt (with its one ``VERSION_DRAINED`` reopen). ``rpc_timeout()`` is read
@@ -948,7 +963,22 @@ class SeamClient:
             if features:
                 req.features.update(features)
             gate.apply(req)
-            return self._coord.RunDecision(req, timeout=rpc_timeout())
+            if expected_flow is not None:
+                req.expected_flow.CopyFrom(expected_flow.to_pb())
+
+            def send(md):
+                return self._coord.RunDecision(req, timeout=rpc_timeout(), metadata=md)
+
+            if signer is None:
+                return send(None)
+            return self._signed_once(
+                signer,
+                "/seam.api.v1.SeamCoordination/RunDecision",
+                "",
+                req,
+                send,
+                timeout=rpc_timeout(),
+            )
 
         return _reopen_once_on_drain(attempt)
 
@@ -994,6 +1024,8 @@ class SeamClient:
         prepare_id: Optional[str] = None,
         prepared_answer: Optional[AnswerLike] = None,
         decision_id: Optional[str] = None,
+        expected_flow: Optional[ExpectedFlow] = None,
+        credential: Optional[Agent] = None,
     ) -> pb.DecisionResponse:
         """:meth:`run_decision`, sent again with the same ``session_id`` while the runtime refuses it for
         overload, until ``deadline_s`` seconds from now (opt-in; :mod:`seam_sdk.resend` has the rules).
@@ -1016,6 +1048,7 @@ class SeamClient:
             decision_id=decision_id,
         )
         sleep = policy.sleep if policy.sleep is not None else time.sleep
+        signer = _decision_signer(agent, expected_flow, credential)
         attempt = 1
         while True:
             try:
@@ -1029,6 +1062,8 @@ class SeamClient:
                     items,
                     split_unit,
                     gate,
+                    expected_flow,
+                    signer,
                     deadline.rpc_timeout,
                 )
             except Exception as exc:

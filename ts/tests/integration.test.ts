@@ -8,6 +8,7 @@ import {
   Agent,
   IssuerMismatchError,
   SeamClient,
+  type RunDecisionOptions,
   collectiveOutcomeOf,
   policyEnforcementOf,
   sealAttestationOf,
@@ -19,7 +20,10 @@ import {
   AuthorizeRecordNotFoundError,
   InvalidArgumentError,
   PermissionDeniedError,
+  FLOW_ASSERTION_UNSIGNED,
+  FLOW_MISMATCH,
   UnauthenticatedError,
+  flowRefusal,
   gateRefusalField,
   gateRetryClass,
   isLifecycleNotBuilt,
@@ -83,12 +87,12 @@ function waitPort(port: number, timeoutMs = 5000): Promise<void> {
  * SEAM_DEV_INSECURE lets the dev binary boot with the public dev seed AND enrol the demo tenant
  * (the [42;32] agent these tests admit as) — both required since the server refuses a public
  * identity by default (runtime security hardening). Distinct ports avoid cross-test collisions. */
-async function withServer(port: number, fn: (addr: string) => Promise<void>): Promise<void> {
+async function withServer(port: number, fn: (addr: string) => Promise<void>, sections?: Record<string, unknown>): Promise<void> {
   const addr = process.env.SEAM_GRPC_ADDR ?? `127.0.0.1:${port}`;
   let proc: ReturnType<typeof spawn> | undefined;
   if (BIN && !process.env.SEAM_GRPC_ADDR) {
     proc = spawn(BIN, {
-      env: { ...process.env, ...governanceEnv(), SEAM_LISTEN: "127.0.0.1:0", SEAM_GRPC_LISTEN: addr, SEAM_DEV_INSECURE: "1", SEAM_ENFORCE_SUBJECT: "0" },
+      env: { ...process.env, ...governanceEnv(sections), SEAM_LISTEN: "127.0.0.1:0", SEAM_GRPC_LISTEN: addr, SEAM_DEV_INSECURE: "1", SEAM_ENFORCE_SUBJECT: "0" },
       stdio: "ignore",
     });
     await waitPort(Number(addr.split(":")[1]));
@@ -568,4 +572,23 @@ test("#275 P2 deny plane: the refreshed vote is debited (exactly once, with the 
       client.close();
     }
   });
+});
+
+// Needs a server with the flow below, so a running SEAM_GRPC_ADDR does not do.
+test("a signed one-shot call names its flow, and another one is refused by name", { skip: !BIN || !!process.env.SEAM_GRPC_ADDR }, async () => {
+  const flows = { v: 1, namespaces: [{ namespace: "design-partner/fraud", flow_id: "fraud", env: "live", rev: 1, version: 1 }] };
+  await withServer(8067, async (addr) => {
+    const client = demoVoting(SeamClient.connect(`http://${addr}`));
+    const decide = (name: string, opts: RunDecisionOptions) =>
+      client.runDecision(demoAgent(), mintSid(name), ["a", "b"], [["a", "APPROVE"]], { amount_band: "high", region: "eu" }, undefined, opts);
+    const right = { flowId: "fraud", env: "live" } as const;
+    const first = await decide("flow-right", { expectedFlow: right });
+    assert.equal(first.outcome, "Resolved");
+    assert.equal((await decide("flow-right", { expectedFlow: right })).decisionId, first.decisionId);
+    const refused = (name: string, opts: RunDecisionOptions, want: string) =>
+      assert.rejects(decide(name, opts), (e) => e instanceof PermissionDeniedError && flowRefusal(e) === want);
+    await refused("flow-id", { expectedFlow: { flowId: "other", env: "live" } }, FLOW_MISMATCH);
+    await refused("flow-env", { expectedFlow: { flowId: "fraud", env: "sandbox" } }, FLOW_MISMATCH);
+    await refused("flow-signer", { expectedFlow: right, credential: new Agent(new Uint8Array(32).fill(9)) }, FLOW_ASSERTION_UNSIGNED);
+  }, { flows });
 });
