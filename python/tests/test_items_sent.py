@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from seam_sdk import Agent
+from seam_sdk import Agent, GateCase, GateUnit
 from seam_sdk._gen.seam.api.v1 import seam_pb2 as pb
 
 from test_credential_wiring import SEED
@@ -108,3 +108,29 @@ def test_open_session_sends_the_split_unit_as_given(h, unit):  # noqa: F811
     (req,) = [s[1] for s in wire.sent if s[0] == "OpenSession"]
     assert req.HasField("split_unit") == (unit is not None)
     assert req.split_unit == (unit or "")
+
+
+CASE = GateCase("refunds", b'{"amount": 120}')
+EVENT = GateUnit.business_event("r-17")
+
+
+@pytest.mark.parametrize("unit", [None, EVENT])
+@pytest.mark.parametrize("case", [None, CASE])
+def test_open_session_sends_the_case_and_the_unit_as_given(h, case, unit):  # noqa: F811
+    wire = _FullWire(Clock())
+    wire.serve["OpenSession"] = pb.SessionStep(state="Open")
+    client = h.client(wire)
+    h.run(client.open_session(Agent(SEED), SID, ["a"], gate_case=case, unit=unit))
+    (req,) = [s[1] for s in wire.sent if s[0] == "OpenSession"]
+    assert req.HasField("gate_case") == (case is not None)
+    assert req.gate_case.case_json == (b'{"amount": 120}' if case else b"")
+    assert req.HasField("unit") == (unit is not None)
+    assert req.unit.business_event_id == ("r-17" if unit else "")
+
+
+def test_a_wrong_case_is_refused_before_anything_is_sent(h):  # noqa: F811
+    wire = _FullWire(Clock())
+    client = h.client(wire)
+    with pytest.raises(TypeError, match="gate_case must be a GateCase"):
+        h.run(client.open_session(Agent(SEED), SID, ["a"], gate_case={"amount": 120}))
+    assert not wire.sent

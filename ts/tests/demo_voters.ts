@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 
 import { SeamClient, type RunDecisionVote } from "../src/client.js";
 import { signVoterPop, voteContentDigest, type VoterPopTarget } from "../src/crypto.js";
+import type { GateCase, GateUnit } from "../src/lifecycle.js";
 import { type UnsignedVote, orderOneCallVotes } from "../src/one_shot.js";
 
 export const DEMO_TENANT = "design-partner";
@@ -41,6 +42,7 @@ interface SessionAddress {
   mode: string;
   openedAtMillis: bigint;
   policy: { policyVersion: string; rulesDigest: Uint8Array } | null;
+  stated: { gateCase?: GateCase; unit?: GateUnit };
   proposals: Map<string, string>;
 }
 
@@ -67,7 +69,11 @@ export function demoVoting<C extends SeamClient>(client: C): C {
       const ordered = orderOneCallVotes(votes as readonly UnsignedVote[]);
       const t = await target(sessionId, 0n);
       // One-shot: the request features, canonical; policy 0x00 (server-resolved).
-      const content = voteContentDigest(DECISION_MODE, "p1", ordered[0]![1], participants, onBehalfOf ?? [], [], { features: features ?? {} });
+      const content = voteContentDigest(DECISION_MODE, "p1", ordered[0]![1], participants, onBehalfOf ?? [], [], {
+        features: features ?? {},
+        gateCase: opts?.gateCase,
+        unit: opts?.unit,
+      });
       signed = ordered.map((v) => {
         const [agentId, value] = v;
         const reason = v.length === 3 ? v[2] : "";
@@ -88,6 +94,7 @@ export function demoVoting<C extends SeamClient>(client: C): C {
       openedAtMillis: step.openedAtMillis ?? 0n,
       // Session path: the policy the session bound at open, exactly as the open step reports it.
       policy: step.votePolicy ? { policyVersion: step.votePolicy.policyVersion, rulesDigest: step.votePolicy.rulesDigest } : null,
+      stated: { gateCase: opts.gateCase, unit: opts.unit },
       proposals: new Map(),
     });
     return step;
@@ -109,7 +116,7 @@ export function demoVoting<C extends SeamClient>(client: C): C {
       const key = JSON.stringify([sessionId, voter, proposalId, value, opts?.reason ?? ""]);
       const cached = proofs.get(key);
       if (cached !== undefined) return submitVote(sessionId, voter, proposalId, value, usage, { ...opts, proof: cached });
-      const content = voteContentDigest(s.mode, proposalId, option, s.participants, s.onBehalfOf, [], { policy: s.policy });
+      const content = voteContentDigest(s.mode, proposalId, option, s.participants, s.onBehalfOf, [], { policy: s.policy, ...s.stated });
       const proof = signVoterPop(demoVoterSeed(voter), await target(sessionId, s.openedAtMillis), content, {
         kind: "vote",
         participant: voter,

@@ -19,8 +19,19 @@ import pytest
 
 from live_server import spawn_server
 
-from demo_voters import DEMO_NAMESPACE, DemoVotingClient
-from governing_root import default_tenant_doc, write_governance
+from demo_voters import (
+    DECISION_MODE,
+    DEMO_NAMESPACE,
+    DemoVotingClient,
+    demo_voter_seed,
+)
+from governing_root import (
+    DEMO_POLICY,
+    PERMISSIVE_RULES,
+    default_tenant_doc,
+    policy_entry,
+    write_governance,
+)
 from seam_sdk.client import commitment_view
 from seam_sdk import (
     Agent,
@@ -30,6 +41,8 @@ from seam_sdk import (
     ExpectedFlow,
     FLOW_ASSERTION_UNSIGNED,
     FLOW_MISMATCH,
+    GateCase,
+    GateUnit,
     InvalidArgumentError,
     PermissionDeniedError,
     IssuerMismatchError,
@@ -46,6 +59,10 @@ from seam_sdk import (
     flow_refusal,
     policy_enforcement_of,
     seal_attestation_of,
+    sign_voter_pop,
+    verify_selection,
+    vote_content_digest,
+    vote_statement_digest,
 )
 from _sids import sid as _sid
 
@@ -153,6 +170,118 @@ def test_session_lifecycle_seals(server):
     allocation = allocation_of(record).allocation
     assert allocation is not None and not allocation.no_unit
     assert re.fullmatch("[0-9a-f]{32}", allocation.unit_tag)
+
+
+def test_a_vote_counts_only_for_the_case_it_is_given_for(server):
+    """The same vote, given once for another case and once for the case that the call states."""
+    client = DemoVotingClient.connect(server)
+    agent = Agent(bytes([42] * 32))
+    case = GateCase("payments.refund", {"amount": 120})
+    other = GateCase("payments.refund", {"amount": 9000})
+    unit = GateUnit.business_event("py-evt-case")
+
+    sid = _sid("py-case-sess")
+    client.open_session(agent, sid, ["lead", "peer"], gate_case=case, unit=unit)
+    client.submit_proposal(sid, "lead", "p1", "BLOCK")
+    stated = client._demo_sessions[sid]["stated"]
+    for wrong in (
+        {"gate_case": other},
+        {"unit": GateUnit.business_event("py-evt-other")},
+        {"gate_case": None, "unit": None},
+    ):
+        client._demo_sessions[sid]["stated"] = {**stated, **wrong}
+        with pytest.raises(PermissionDeniedError, match="voter_proof_invalid"):
+            client.submit_vote(sid, "peer", "p1", "APPROVE")
+    client._demo_sessions[sid]["stated"] = stated
+    client.submit_vote(sid, "peer", "p1", "APPROVE")
+    step = client.submit_commit(sid, "c1", "BLOCK")
+    assert step.state == "Resolved"
+    assert client.verify_decision(step.decision_id, client.issuer_aid()) is True
+
+    # In one call: the votes are signed for `other`, the call states `case`.
+    one, voters = _sid("py-case-one"), ["fraud-v3"]
+    content = vote_content_digest(
+        DECISION_MODE, "p1", "APPROVE", voters, [], features={}, gate_case=other
+    )
+    entry = {
+        "kind": "vote",
+        "participant": "fraud-v3",
+        "proposal_id": "p1",
+        "value": "APPROVE",
+        "reason": "",
+    }
+    pop = sign_voter_pop(
+        demo_voter_seed("fraud-v3"), client._target(one, 0), content, entry
+    )
+    with pytest.raises(PermissionDeniedError, match="voter_proof_invalid"):
+        client.run_decision(
+            agent, one, voters, [("fraud-v3", "APPROVE", "", pop)], gate_case=case
+        )
+    sealed = client.run_decision(
+        agent,
+        _sid("py-case-one-ok"),
+        voters,
+        [("fraud-v3", "APPROVE")],
+        gate_case=case,
+    )
+    assert sealed.outcome == "Resolved"
+
+
+@pytest.mark.skipif(not os.environ.get("SEAM_GRPC_BIN"), reason="spawns a runtime")
+def test_a_selection_record_says_what_its_votes_were_given_for(tmp_path):
+    """Under a policy with option selection the served block carries the statement digest, and it verifies."""
+    selection = {
+        "rule": "seam.selection.weighted_plurality",
+        "version": 1,
+        "default_weight": 1,
+        "weights": {},
+        "tie": "no_winner",
+        "abstention": "excluded_counts_for_quorum",
+        "min_ballots": 1,
+    }
+    rules = {
+        **PERMISSIVE_RULES,
+        "x-com.zer07labs.seam": {"capture_dissent": False, "selection": selection},
+    }
+    env = write_governance(
+        tmp_path / "selection",
+        tenant_doc=default_tenant_doc(
+            policy_rules=[policy_entry(DEMO_POLICY, rules)],
+            feature_flags={
+                "v": 1,
+                "flags": [
+                    {
+                        "feature": "option_selection",
+                        "tenant": "on",
+                        "use_cases": ["*"],
+                        "policies": ["*"],
+                    }
+                ],
+            },
+        ),
+    )
+    case = GateCase("payments.refund", {"amount": 120})
+    unit = GateUnit.business_event("py-evt-selection")
+    with spawn_server(log_dir=tmp_path, env_extra=env) as srv:
+        client = DemoVotingClient.connect(srv.data_addr)
+        sid = _sid("py-selection")
+        client.open_session(
+            Agent(bytes([42] * 32)), sid, ["lead", "peer"], gate_case=case, unit=unit
+        )
+        client.submit_proposal(sid, "lead", "p1", "BLOCK")
+        client.submit_vote(sid, "peer", "p1", "APPROVE")
+        step = client.submit_commit(sid, "c1", "BLOCK")
+        served = client.get_commitment_proof(step.decision_id).commitment
+        assert client.verify_decision(step.decision_id, client.issuer_aid()) is True
+    view = commitment_view(served)
+    block = view["selection"]
+    assert block["statement_digest"] == vote_statement_digest(case, unit)
+    assert verify_selection(block, view["explanation"], "BLOCK").result == "verified"
+    block["statement_digest"] = vote_statement_digest(case)
+    assert (
+        verify_selection(block, view["explanation"], "BLOCK").result
+        == "selection_content_link_mismatch"
+    )
 
 
 def test_features_do_not_affect_the_record(server):

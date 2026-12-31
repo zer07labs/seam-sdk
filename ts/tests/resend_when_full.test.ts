@@ -337,6 +337,19 @@ test("the split unit is sent as given on every attempt; without it none is sent"
   }
 });
 
+test("openSession sends the case and the unit as given; without them none is sent", async () => {
+  const caseJson = new TextEncoder().encode('{"amount": 120}');
+  for (const gateCase of [undefined, new sdk.GateCase("refunds", caseJson)]) {
+    for (const unit of [undefined, sdk.GateUnit.businessEvent("r-17")]) {
+      const w = wire(new Clock());
+      await new SeamClient(w.transport).openSession(new Agent(SEED), { sessionId: SID, participants: ["a"], gateCase, unit });
+      const req = create(OpenSessionRequestSchema, w.sent.find((s) => s.method === "OpenSession")!.input);
+      assert.deepEqual(req.gateCase?.caseJson, gateCase && caseJson);
+      assert.equal(req.unit?.unit.value, unit && "r-17");
+    }
+  }
+});
+
 test("an asserted flow outside sandbox and live is refused before anything is sent", async () => {
   const w = wire(new Clock());
   const client = new SeamClient(w.transport);

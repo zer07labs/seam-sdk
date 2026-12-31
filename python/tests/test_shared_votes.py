@@ -242,7 +242,19 @@ def test_every_selection_gets_its_answer(c):
         "selection_digest_does_not_match": (False, "verified"),
         "vote_is_for_another_content": (True, "selection_content_link_mismatch"),
     }[c["because"]]
-    for blk in (read, block, SimpleNamespace(**block)):
+    served = pb.SelectionRecord(
+        **{**block, "rules_digest": bytes.fromhex(b["rules_digest_hex"])}
+    )
+    for blk in (read, block, SimpleNamespace(**block), served):
         digest = selection_block_digest(blk).hex()
         result = verify_selection(blk, entries, "Release the held payment").result
         assert (digest == c["selection_digest_hex"], result) == want
+
+
+def test_a_served_statement_digest_counts_when_it_is_there():
+    b = next(c for c in VOTES["selections"] if c["name"] == "statement-digest-empty")
+    block = {k: v for k, v in b["block"].items() if not k.endswith("_hex")}
+    block["rules_digest"] = bytes.fromhex(b["block"]["rules_digest_hex"])
+    selection_block_digest(pb.SelectionRecord(**block))
+    with pytest.raises(SelectionDecodeError, match="statement_digest_not_32"):
+        selection_block_digest(pb.SelectionRecord(**block, statement_digest=b""))

@@ -921,8 +921,12 @@ parameters on `submit_commit`, are refused until the runtime has them switched o
 from seam_sdk import GateCase, GateUnit, SeamRpcError, gate_retry_class, is_lifecycle_not_built
 
 case = GateCase("payments.refund", {"amount_minor": 1250, "currency": "EUR", "first_party": True})
+unit = GateUnit.business_event("evt-42")
+# The open states both, and every vote is signed with them: vote_content_digest(…, gate_case=case, unit=unit).
+client.open_session(agent, session_id, participants, gate_case=case, unit=unit)
+...  # proposals and votes
 try:
-    prepared = client.prepare_decision(session_id, case, unit=GateUnit.business_event("evt-42"),
+    prepared = client.prepare_decision(session_id, case, unit=unit,
                                        decision_id=decision_id, credential=agent)
 except SeamRpcError as e:
     if is_lifecycle_not_built(e):
