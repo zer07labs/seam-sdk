@@ -254,6 +254,7 @@ object CommitmentProof {
             onBehalfOf = texts("on_behalf_of"),
             context = objects("context").map { SelectionContext(it.text("ctx_ref"), it.text("content_hash")) },
             winnerProposalId = o.text("winner_proposal_id"),
+            statementDigest = o.bytes("statement_digest"),
         )
     }
 

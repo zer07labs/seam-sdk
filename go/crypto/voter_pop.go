@@ -16,8 +16,10 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -27,6 +29,10 @@ import (
 const (
 	VoterPopV1Domain    = "seam-voter-pop-v1"
 	VoteContentV1Domain = "seam-vote-content-v1"
+	// VoteContentV2Domain also covers the case and the unit that the call states, through their statement
+	// digest.
+	VoteContentV2Domain   = "seam-vote-content-v2"
+	VoteStatementV1Domain = "seam-vote-statement-v1"
 )
 
 // The window the runtime enforces: `expires - issued <= 15 min`, `issued <= now + 60 s`, `now <= expires`.
@@ -126,12 +132,26 @@ type VotePolicyRef struct {
 	RulesDigest   []byte
 }
 
+// StatedCase is the case a call states: a lifecycle.GateCase, or its domain and the exact bytes of its JSON.
+type StatedCase interface {
+	Domain() string
+	CaseJSON() []byte
+}
+
+// StatedUnit is the unit a call states: a lifecycle.GateUnit. Exactly one of its two members is there.
+type StatedUnit interface {
+	BusinessEventID() (string, bool)
+	UnitRef() (string, bool)
+}
+
 // VoteContent is what a vote is about, the input of VoteContentDigest. Content is the accepted proposal's
 // option (vote, objection), the approval request's action (ballot), or votes[0].value (one-shot).
 // Participants and OnBehalfOf are as opened, in request order; Context is the sealed provenance in sealed
 // order. Features is the one-shot `RunDecisionRequest.features` as (key, value) pairs in any order: they
 // are framed sorted by key bytes, and a repeated key is refused, never deduplicated. A session vote has
 // none. Policy is the session's bound vote policy; nil frames 0x00 (the one-shot, server-resolved).
+// GateCase and Unit are what the call states, nil for neither: the one-shot request itself, or the session's
+// open. Give exactly what the call states: a vote for one case does not count for another.
 type VoteContent struct {
 	Mode         string
 	ProposalID   string
@@ -141,6 +161,8 @@ type VoteContent struct {
 	Context      []VoteContext
 	Features     [][2]string
 	Policy       *VotePolicyRef
+	GateCase     StatedCase
+	Unit         StatedUnit
 }
 
 // frameLE appends framed(x) = u32le(len(x)) ‖ x.
@@ -153,18 +175,81 @@ func countFrameLE(out []byte, n int) []byte {
 	return frameLE(out, binary.LittleEndian.AppendUint32(nil, uint32(n)))
 }
 
-// VoteContentDigest is `seam-vote-content-v1` (32 raw bytes):
+// isStated is false for nil and for a nil pointer in the interface, such as an unset lifecycle.GateFields member.
+func isStated(v any) bool {
+	if v == nil {
+		return false
+	}
+	p := reflect.ValueOf(v)
+	return p.Kind() != reflect.Pointer || !p.IsNil()
+}
+
+// VoteStatementDigest is `seam-vote-statement-v1`, the 32-byte digest of the case and the unit a call states:
+//
+//	SHA-256( framed(domain) ‖ CASE ‖ UNIT )
+//	CASE = 0x00 | 0x01 ‖ framed(case domain) ‖ framed(case_json)
+//	UNIT = 0x00 | 0x01 ‖ framed(business_event_id) | 0x02 ‖ framed(unit_ref)
+//
+// The bytes of the case count as sent: they are not parsed, so voter and caller need the same bytes. An empty
+// case is there and is not absent. It refuses a call that states neither, which has no statement digest, and
+// a unit without exactly one member.
+func VoteStatementDigest(gateCase StatedCase, unit StatedUnit) ([32]byte, error) {
+	hasCase, hasUnit := isStated(gateCase), isStated(unit)
+	if !hasCase && !hasUnit {
+		return [32]byte{}, errors.New("neither a case nor a unit is stated: no statement digest")
+	}
+	out := frameLE(nil, []byte(VoteStatementV1Domain))
+	if !hasCase {
+		out = append(out, 0x00)
+	} else {
+		out = append(out, 0x01)
+		out = frameLE(out, []byte(gateCase.Domain()))
+		out = frameLE(out, gateCase.CaseJSON())
+	}
+	if !hasUnit {
+		return sha256.Sum256(append(out, 0x00)), nil
+	}
+	event, isEvent := unit.BusinessEventID()
+	ref, isRef := unit.UnitRef()
+	if isEvent == isRef {
+		return [32]byte{}, errors.New("a unit is exactly one of business_event_id or unit_ref")
+	}
+	if isEvent {
+		return sha256.Sum256(frameLE(append(out, 0x01), []byte(event))), nil
+	}
+	return sha256.Sum256(frameLE(append(out, 0x02), []byte(ref))), nil
+}
+
+// VoteContentDigest is what the vote is about (32 raw bytes). With a GateCase or a Unit it is
+// `seam-vote-content-v2`, which covers both; with neither it is `seam-vote-content-v1`:
 //
 //	SHA-256( framed(domain) ‖ framed(mode) ‖ framed(proposal_id) ‖ framed(content) ‖
 //	         framed(u32le(n)) ‖ framed(participant_i)… ‖ framed(u32le(m)) ‖ framed(on_behalf_of_i)… ‖
 //	         framed(u32le(k)) ‖ (framed(ctx_ref_i) ‖ framed(content_hash_i))… ‖
-//	         framed(u32le(f)) ‖ (framed(key_j) ‖ framed(value_j))… ‖ POLICY )
+//	         framed(u32le(f)) ‖ (framed(key_j) ‖ framed(value_j))… ‖ POLICY ‖ STATEMENT )
 //	POLICY = 0x00 | 0x01 ‖ framed(policy_version) ‖ framed(rules_digest[32])
+//	STATEMENT = nothing in v1 | the 32 bytes of VoteStatementDigest in v2
 //
-// It refuses a repeated feature key and a rules digest that is not 32 bytes.
+// It refuses a repeated feature key, a rules digest that is not 32 bytes and what VoteStatementDigest refuses.
 func VoteContentDigest(c VoteContent) ([32]byte, error) {
+	if !isStated(c.GateCase) && !isStated(c.Unit) {
+		return voteContent(c, nil)
+	}
+	statement, err := VoteStatementDigest(c.GateCase, c.Unit)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	return voteContent(c, statement[:])
+}
+
+// voteContent is VoteContentDigest over a statement digest (version 2) or nil (version 1).
+func voteContent(c VoteContent, statement []byte) ([32]byte, error) {
+	domain := VoteContentV1Domain
+	if statement != nil {
+		domain = VoteContentV2Domain
+	}
 	var out []byte
-	out = frameLE(out, []byte(VoteContentV1Domain))
+	out = frameLE(out, []byte(domain))
 	out = frameLE(out, []byte(c.Mode))
 	out = frameLE(out, []byte(c.ProposalID))
 	out = frameLE(out, []byte(c.Content))
@@ -205,7 +290,7 @@ func VoteContentDigest(c VoteContent) ([32]byte, error) {
 		out = frameLE(out, []byte(c.Policy.PolicyVersion))
 		out = frameLE(out, c.Policy.RulesDigest)
 	}
-	return sha256.Sum256(out), nil
+	return sha256.Sum256(append(out, statement...)), nil
 }
 
 // VoteEntryBytes is the frozen `entry_bytes` a voter signs (F(x) = be64(len(x)) ‖ x):

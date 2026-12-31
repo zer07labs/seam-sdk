@@ -559,6 +559,7 @@ func (r *proofReader) selection(root map[string]json.RawMessage) *SelectionBlock
 		Participants:     texts("participants"),
 		OnBehalfOf:       texts("on_behalf_of"),
 		WinnerProposalID: r.text(obj, "winner_proposal_id"),
+		StatementDigest:  r.bytes(obj, "statement_digest"),
 	}
 	r.bad = r.bad || len(b.RulesDigest) != sha256.Size
 	for _, raw := range r.array(obj, "weights") {

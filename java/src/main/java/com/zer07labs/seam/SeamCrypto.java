@@ -490,6 +490,9 @@ public final class SeamCrypto {
    */
   public static final String SELECTION_DIGEST_DOMAIN = "seam-selection-digest:v1";
 
+  /** The same for a block of layout 2, which also carries the statement digest of its votes. */
+  public static final String SELECTION_DIGEST_V2_DOMAIN = "seam-selection-digest:v2";
+
   /** One weight override of a {@link SelectionBlock}; {@code weight} is a u32. */
   public record SelectionWeight(String participant, long weight) {}
 
@@ -500,6 +503,10 @@ public final class SeamCrypto {
    * The sealed {@code seam.selection.weighted_plurality} block (selection-rule.v1 §4.2), field for
    * field in {@code body} order; the generated {@code SelectionRecord} ({@code Commitment.selection =
    * 12}) maps onto it one to one. Integer fields are u32 carried as {@code long}.
+   *
+   * <p>{@code statementDigest} makes it a block of layout 2: the 32-byte {@link #voteStatementDigest}
+   * of the case and the unit that the votes were given for. {@code null} is layout 1; there with
+   * another length, empty too, is refused.
    */
   public record SelectionBlock(
       String rule,
@@ -514,7 +521,28 @@ public final class SeamCrypto {
       List<String> participants,
       List<String> onBehalfOf,
       List<SelectionContext> context,
-      String winnerProposalId) {}
+      String winnerProposalId,
+      byte[] statementDigest) {
+    /** A block of layout 1. */
+    public SelectionBlock(
+        String rule,
+        long ruleVersion,
+        long defaultWeight,
+        List<SelectionWeight> weights,
+        String tie,
+        String abstention,
+        long minBallots,
+        String policyVersion,
+        byte[] rulesDigest,
+        List<String> participants,
+        List<String> onBehalfOf,
+        List<SelectionContext> context,
+        String winnerProposalId) {
+      this(
+          rule, ruleVersion, defaultWeight, weights, tie, abstention, minBallots, policyVersion,
+          rulesDigest, participants, onBehalfOf, context, winnerProposalId, null);
+    }
+  }
 
   private static void u32(ByteArrayOutputStream out, String name, long v) {
     if (v < 0 || v > 0xFFFF_FFFFL) {
@@ -530,8 +558,7 @@ public final class SeamCrypto {
   /**
    * The canonical selection block {@code body} (selection-rule.v1 §4.2), framed only with {@code F(x)
    * = be64(len) ‖ x} and {@code U(n) = be64(n)}. Field 9 of {@code seam-commitment-digest:v5} is
-   * {@link #selectionDigest}{@code (selectionBody(block))}: pass it as {@link
-   * Commitment#selectionDigest()}.
+   * {@link #selectionDigest(SelectionBlock)}: pass it as {@link Commitment#selectionDigest()}.
    *
    * <p>Framing the block is not checking it: {@link #verifySelection} recomputes the winner offline
    * (selection-rule.v1 §5 steps 6-9), and {@link #verifyTct(String, String, Commitment, long,
@@ -592,13 +619,46 @@ public final class SeamCrypto {
   }
 
   /**
-   * {@code SHA-256(F("seam-selection-digest:v1") ‖ body)}: the 32 bytes v5 field 9 binds.
+   * {@code SHA-256(F("seam-selection-digest:v1") ‖ body)}: the 32 bytes v5 field 9 binds for a block
+   * of layout 1. {@link #selectionDigest(SelectionBlock)} takes a block of either layout.
    */
   public static byte[] selectionDigest(byte[] body) {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     be64Frame(out, SELECTION_DIGEST_DOMAIN.getBytes(StandardCharsets.UTF_8));
     out.writeBytes(body);
     return sha256(out.toByteArray());
+  }
+
+  /**
+   * The 32 bytes v5 field 9 binds for a selection block. Without a {@code statementDigest} it has
+   * layout 1 ({@link #selectionDigest(byte[])}); with one it has layout 2: {@code
+   * SHA-256(F("seam-selection-digest:v2") ‖ body ‖ F(statementDigest))}.
+   *
+   * @throws IllegalArgumentException for a block {@link #selectionBody} refuses, a statement digest
+   *     that is not 32 bytes, and the one over "no case, no unit": such a session has layout 1.
+   */
+  public static byte[] selectionDigest(SelectionBlock b) {
+    byte[] body = selectionBody(b);
+    if (b.statementDigest() == null) return selectionDigest(body);
+    String bad = statementMalformed(b.statementDigest());
+    if (bad != null) {
+      throw new IllegalArgumentException("selection statement_digest cannot be sealed (" + bad + ")");
+    }
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    be64Frame(out, SELECTION_DIGEST_V2_DOMAIN.getBytes(StandardCharsets.UTF_8));
+    out.writeBytes(body);
+    be64Frame(out, b.statementDigest());
+    return sha256(out.toByteArray());
+  }
+
+  /** {@code null} for no statement digest or a good one, else the reason word. */
+  private static String statementMalformed(byte[] statement) {
+    if (statement == null) return null;
+    if (statement.length != 32) return "statement_digest_not_32";
+    ByteArrayOutputStream nothing = new ByteArrayOutputStream();
+    frame(nothing, VOTE_STATEMENT_V1_DOMAIN.getBytes(StandardCharsets.UTF_8));
+    nothing.writeBytes(new byte[2]);
+    return Arrays.equals(statement, sha256(nothing.toByteArray())) ? "statement_of_nothing" : null;
   }
 
   // ── decide() (selection-rule.v1 §3) and the verifier's selection steps (§5 steps 6-9) ─────────
@@ -615,7 +675,7 @@ public final class SeamCrypto {
   /** The one abstention policy v1 knows. */
   public static final String SELECTION_ABSTENTION = "excluded_counts_for_quorum";
 
-  /** The mode a selection session's votes sign ({@code seam-vote-content-v1}'s {@code mode}). */
+  /** The mode a selection session's votes sign (the {@code mode} of their content digest). */
   public static final String SELECTION_MODE = "macp.mode.decision.v1";
 
   /** The vote values a selection vote may carry. */
@@ -800,8 +860,9 @@ public final class SeamCrypto {
    * Selection-rule.v1 §5 steps 6-9 over a selection block, the sealed entries and {@code
    * Commitment.action}. Step 6 recomputes the winner ({@link #decide}) and checks it is the sealed
    * one; step 7 checks the winner's sealed option is {@code action} byte for byte; step 8 re-derives
-   * every vote's {@code seam-vote-content-v1} digest from sealed inputs alone and checks it is the
-   * record's {@code contentDigest}; step 9 checks participant ↔ principal is one-to-one across the
+   * every vote's content digest from sealed inputs alone and checks it is the record's {@code
+   * contentDigest}: version 2 over the block's {@code statementDigest} when it has one, else version
+   * 1, and never the other; step 9 checks participant ↔ principal is one-to-one across the
    * votes. Signatures and the TCT are {@link #verifyTct}'s. Twin of Python {@code verify_selection}.
    */
   public static SelectionResult verifySelection(
@@ -829,6 +890,10 @@ public final class SeamCrypto {
     for (SelectionContext c : b.context() == null ? List.<SelectionContext>of() : b.context()) {
       ctx.add(new VoteContext(c.ctxRef(), c.contentHash()));
     }
+    String badStatement = statementMalformed(b.statementDigest());
+    if (badStatement != null) {
+      return new SelectionResult("selection_malformed", null, 0, null, badStatement, null);
+    }
     int linked = 0;
     for (int i = 0; i < entries.size(); i++) {
       ExplanationEntry e = entries.get(i);
@@ -836,7 +901,7 @@ public final class SeamCrypto {
       VoterVerification vv = e.voterVerification();
       if (vv == null) return SelectionResult.at("selection_vote_unverified", i);
       byte[] want =
-          voteContentDigest(
+          voteContent(
               SELECTION_MODE,
               e.proposalId(),
               proposals.get(e.proposalId()),
@@ -844,7 +909,8 @@ public final class SeamCrypto {
               b.onBehalfOf(),
               ctx,
               List.of(),
-              policy);
+              policy,
+              b.statementDigest());
       if (!Arrays.equals(vv.contentDigest(), want)) {
         return SelectionResult.at("selection_content_link_mismatch", i);
       }
@@ -1541,7 +1607,7 @@ public final class SeamCrypto {
       SealedFor sealed) {
     if (selection == null) return verifyTctAt(issuerAid, tctJws, c, nowS, sealed, null);
     try {
-      byte[] field9 = selectionDigest(selectionBody(selection));
+      byte[] field9 = selectionDigest(selection);
       if (c.selectionDigest() != null && !Arrays.equals(c.selectionDigest(), field9)) return false;
       return verifyTctAt(issuerAid, tctJws, c.withSelectionDigest(field9), nowS, sealed, selection);
     } catch (RuntimeException | StackOverflowError e) {
@@ -2940,6 +3006,11 @@ public final class SeamCrypto {
   /** Domain tag of the vote content digest. */
   public static final String VOTE_CONTENT_V1_DOMAIN = "seam-vote-content-v1";
 
+  /** Version 2 also covers the case and the unit that the call states, through their statement digest. */
+  public static final String VOTE_CONTENT_V2_DOMAIN = "seam-vote-content-v2";
+
+  public static final String VOTE_STATEMENT_V1_DOMAIN = "seam-vote-statement-v1";
+
   /** The longest window the runtime accepts: {@code expires - issued <= 15 min}. */
   public static final long VOTER_POP_MAX_LIFETIME_MS = 15L * 60 * 1000;
 
@@ -3127,7 +3198,8 @@ public final class SeamCrypto {
   }
 
   /**
-   * {@code seam-vote-content-v1}: what the vote is about (32 raw bytes). {@code content} is the
+   * What the vote is about (32 raw bytes) for a call that states neither a case nor a unit: {@code
+   * seam-vote-content-v1}. For one that does, use the overload with both. {@code content} is the
    * accepted proposal's {@code option} (vote, objection), the approval request's {@code action}
    * (ballot), or {@code votes[0].value} (one-shot); {@code participants} / {@code onBehalfOf} as
    * opened, in request order; {@code context} the sealed provenance in sealed order. {@code features}
@@ -3145,11 +3217,94 @@ public final class SeamCrypto {
       List<VoteContext> context,
       List<Feature> features,
       VotePolicyRef policy) {
+    return voteContentDigest(
+        mode, proposalId, content, participants, onBehalfOf, context, features, policy, null, null);
+  }
+
+  /**
+   * {@link #voteContentDigest(String, String, String, List, List, List, List, VotePolicyRef)} with the
+   * case and the unit that the call states, {@code null} for neither: the one-shot request itself, or
+   * the session's open. With one of them it is {@code seam-vote-content-v2}, which covers both; with
+   * neither it is {@code seam-vote-content-v1}. Give exactly what the call states: a vote for one case
+   * does not count for another.
+   */
+  public static byte[] voteContentDigest(
+      String mode,
+      String proposalId,
+      String content,
+      List<String> participants,
+      List<String> onBehalfOf,
+      List<VoteContext> context,
+      List<Feature> features,
+      VotePolicyRef policy,
+      GateRequest.GateCase gateCase,
+      GateRequest.GateUnit unit) {
+    byte[] statement =
+        gateCase == null && unit == null ? null : voteStatementDigest(gateCase, unit);
+    return voteContent(
+        mode, proposalId, content, participants, onBehalfOf, context, features, policy, statement);
+  }
+
+  /**
+   * {@code seam-vote-statement-v1}: the 32-byte digest of the case and the unit a call states. The
+   * bytes of the case count as sent: they are not parsed, so voter and caller need the same bytes.
+   *
+   * @throws IllegalArgumentException for a call that states neither, which has no statement digest
+   */
+  public static byte[] voteStatementDigest(
+      GateRequest.GateCase gateCase, GateRequest.GateUnit unit) {
+    return voteStatement(
+        gateCase == null ? null : gateCase.domain(),
+        gateCase == null ? null : gateCase.caseJson(),
+        unit == null ? null : unit.businessEventId(),
+        unit == null ? null : unit.unitRef());
+  }
+
+  /** {@link #voteStatementDigest} over unchecked fields; an empty case is there and is not absent. */
+  static byte[] voteStatement(
+      String domain, byte[] caseJson, String businessEventId, String unitRef) {
+    if (domain == null && businessEventId == null && unitRef == null) {
+      throw new IllegalArgumentException(
+          "neither a case nor a unit is stated: no statement digest");
+    }
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    frame(out, VOTE_STATEMENT_V1_DOMAIN.getBytes(StandardCharsets.UTF_8));
+    if (domain == null) {
+      out.write(0);
+    } else {
+      out.write(1);
+      frame(out, utf8(domain, "domain"));
+      frame(out, caseJson);
+    }
+    if (businessEventId != null) {
+      out.write(1);
+      frame(out, utf8(businessEventId, "businessEventId"));
+    } else if (unitRef != null) {
+      out.write(2);
+      frame(out, utf8(unitRef, "unitRef"));
+    } else {
+      out.write(0);
+    }
+    return sha256(out.toByteArray());
+  }
+
+  /** The vote content digest over a statement digest (version 2) or {@code null} (version 1). */
+  static byte[] voteContent(
+      String mode,
+      String proposalId,
+      String content,
+      List<String> participants,
+      List<String> onBehalfOf,
+      List<VoteContext> context,
+      List<Feature> features,
+      VotePolicyRef policy,
+      byte[] statement) {
     List<String> ps = participants == null ? List.of() : participants;
     List<String> obo = onBehalfOf == null ? List.of() : onBehalfOf;
     List<VoteContext> ctx = context == null ? List.of() : context;
     ByteArrayOutputStream out = new ByteArrayOutputStream();
-    frame(out, VOTE_CONTENT_V1_DOMAIN.getBytes(StandardCharsets.UTF_8));
+    String version = statement == null ? VOTE_CONTENT_V1_DOMAIN : VOTE_CONTENT_V2_DOMAIN;
+    frame(out, version.getBytes(StandardCharsets.UTF_8));
     frame(out, utf8(mode, "mode"));
     frame(out, utf8(proposalId, "proposalId"));
     frame(out, utf8(content, "content"));
@@ -3169,6 +3324,7 @@ public final class SeamCrypto {
       frame(out, kv[1]);
     }
     out.writeBytes(votePolicySlot(policy));
+    if (statement != null) out.writeBytes(statement);
     return sha256(out.toByteArray());
   }
 

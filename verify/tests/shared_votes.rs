@@ -6,8 +6,12 @@
 //! Excluded from the published package (see `Cargo.toml`): it reads the one copy of the file.
 
 use seam_verify::commitment::{ExplanationEntry, VoterVerification};
+use seam_verify::selection::{
+    block_digest, decode_trailer, encode_body, verify_selection, SelectionBlock,
+};
 use seam_verify::voter::{
-    verify_commitment_voters_with_person, vote_content_digest, ContentContext, VotePolicy,
+    verify_commitment_voters_with_person, vote_content_digest, vote_statement_digest,
+    ContentContext, StatedUnit, VotePolicy,
 };
 use serde_json::{json, Value};
 
@@ -192,8 +196,12 @@ fn every_vote_decision_and_record_gets_its_answer() {
 
 #[test]
 fn what_a_vote_is_about_is_rebuilt() {
-    for c in load()["votes"].as_array().unwrap() {
+    let v = load();
+    let (v1, v2) = (&v["votes"], &v["votes_v2"]);
+    assert!(!v2.as_array().unwrap().is_empty());
+    for c in v1.as_array().unwrap().iter().chain(v2.as_array().unwrap()) {
         let k = &c["content"];
+        let statement = (!states_nothing(k)).then(|| statement(k).unwrap());
         let context: Vec<_> = k["context"]
             .as_array()
             .unwrap()
@@ -225,6 +233,7 @@ fn what_a_vote_is_about_is_rebuilt() {
             &context,
             &features,
             policy,
+            statement.as_ref(),
         );
         assert_eq!(
             digest.unwrap().to_vec(),
@@ -232,6 +241,150 @@ fn what_a_vote_is_about_is_rebuilt() {
             "{}",
             c["name"]
         );
+    }
+}
+
+fn states_nothing(k: &Value) -> bool {
+    k["gate_case"].is_null() && k["unit"].is_null()
+}
+
+fn statement(k: &Value) -> Result<[u8; 32], String> {
+    let (case, unit) = (&k["gate_case"], &k["unit"]);
+    let json = case.get("case_json_hex").map(unhex);
+    vote_statement_digest(
+        json.as_ref().map(|j| (s(&case["domain"]), j.as_slice())),
+        match (unit.get("business_event_id"), unit.get("unit_ref")) {
+            (Some(Value::String(id)), _) => Some(StatedUnit::BusinessEvent(id)),
+            (_, Some(Value::String(id))) => Some(StatedUnit::EarlierDecision(id)),
+            _ => None,
+        },
+    )
+}
+
+#[test]
+fn what_a_call_states_is_rebuilt() {
+    let v = load();
+    for c in v["statements"].as_array().unwrap() {
+        let got = statement(c);
+        if c["because"] == "nothing_stated" {
+            assert!(got.is_err(), "{}", c["name"]);
+            continue;
+        }
+        let same = got.unwrap().to_vec() == unhex(&c["statement_digest_hex"]);
+        assert_eq!(same, c["answer"] == "good", "{}", c["name"]);
+    }
+    for c in v["sessions"].as_array().unwrap() {
+        // Where the open stated nothing, the answer hangs on the votes that are there: the runtime's to say.
+        if !states_nothing(&c["open"]) {
+            let same = statement(&c["open"]).ok() == statement(&c["later_call"]).ok();
+            assert_eq!(same, c["answer"] == "good", "{}", c["name"]);
+        }
+    }
+}
+
+fn selection_block(b: &Value) -> SelectionBlock {
+    let u32_of = |x: &Value| x.as_u64().unwrap() as u32;
+    let texts = |x: &Value| strs(x).into_iter().map(str::to_owned).collect();
+    SelectionBlock {
+        rule: s(&b["rule"]).into(),
+        rule_version: u32_of(&b["rule_version"]),
+        default_weight: u32_of(&b["default_weight"]),
+        weights: (b["weights"].as_array().unwrap().iter())
+            .map(|w| (s(&w["participant"]).into(), u32_of(&w["weight"])))
+            .collect(),
+        tie: s(&b["tie"]).into(),
+        abstention: s(&b["abstention"]).into(),
+        min_ballots: u32_of(&b["min_ballots"]),
+        policy_version: s(&b["policy_version"]).into(),
+        rules_digest: unhex(&b["rules_digest_hex"]).try_into().unwrap(),
+        participants: texts(&b["participants"]),
+        on_behalf_of: texts(&b["on_behalf_of"]),
+        context: (b["context"].as_array().unwrap().iter())
+            .map(|x| ContentContext {
+                ctx_ref: s(&x["ctx_ref"]).into(),
+                content_hash: s(&x["content_hash"]).into(),
+            })
+            .collect(),
+        winner_proposal_id: s(&b["winner_proposal_id"]).into(),
+        statement_digest: None,
+    }
+}
+
+/// The sealed bytes, the served form and the bundle's form of every selection example.
+#[test]
+fn every_selection_gets_its_answer() {
+    for c in load()["selections"].as_array().unwrap() {
+        let name = s(&c["name"]);
+        let mut block = selection_block(&c["block"]);
+        let trailer = [vec![0x04], unhex(&c["trailer_body_hex"])].concat();
+        let decoded = decode_trailer(&trailer);
+        let refused = match s(&c["because"]) {
+            "statement_digest_not_32_bytes" => Some(&["statement_digest_not_32"][..]),
+            "nothing_stated" => Some(&["statement_of_nothing"][..]),
+            // The version byte says the other layout: a digest too many, or none.
+            "layout_does_not_fit" => Some(&["trailing_bytes", "truncated"][..]),
+            _ => None,
+        };
+        if let Some(words) = refused {
+            let word = decoded.unwrap_err().name();
+            assert!(words.contains(&word), "{name}: {word}");
+            continue;
+        }
+        let statement = &c["block"]["statement_digest_hex"];
+        block.statement_digest =
+            (!statement.is_null()).then(|| unhex(statement).try_into().unwrap());
+        assert_eq!(decoded.as_ref(), Ok(&block), "{name}");
+
+        let digest = block_digest(&block);
+        let sealed = digest.to_vec() == unhex(&c["selection_digest_hex"]);
+        assert_eq!(
+            sealed,
+            c["because"] != "selection_digest_does_not_match",
+            "{name}"
+        );
+
+        let mut disclosed = encode_body(&block);
+        if let Some(d) = &block.statement_digest {
+            disclosed.extend_from_slice(&32u64.to_be_bytes());
+            disclosed.extend_from_slice(d);
+        }
+        let hex: String = disclosed.iter().map(|b| format!("{b:02x}")).collect();
+        let parsed = seam_verify::bundle::parse_selection(&json!({ "selection": hex }));
+        assert_eq!(parsed, Ok(Some((block.clone(), digest))), "{name}");
+
+        let blank = json!({
+            "method": "pop", "issued_at_ms": 0, "expires_at_ms": 0, "signature_hex": "",
+            "signer_certificate_hex": "", "tenant": "", "namespace": "", "session_id": "",
+            "opened_at_millis": 0, "issuer": "", "audience": "", "accepted_at_ms": 0,
+        });
+        let entries: Vec<_> = (c["entries"].as_array().unwrap().iter())
+            .map(|e| {
+                let mut vv = blank.clone();
+                let given = e["voter_verification"].as_object();
+                for (k, x) in given.into_iter().flatten() {
+                    vv[k] = x.clone();
+                }
+                if given.is_none() {
+                    vv["principal"] = json!("");
+                    vv["content_digest_hex"] = json!("");
+                }
+                let mut out = entry(e, &vv);
+                out.voter_verification = out.voter_verification.filter(|_| given.is_some());
+                out
+            })
+            .collect();
+        let got = verify_selection(&block, &entries, "Release the held payment");
+        match s(&c["because"]) {
+            "verifies" | "selection_digest_does_not_match" => assert!(got.is_ok(), "{name}"),
+            "vote_is_for_another_content" => {
+                assert_eq!(
+                    got.unwrap_err().name(),
+                    "selection_content_link_mismatch",
+                    "{name}"
+                )
+            }
+            other => panic!("no word for {other}"),
+        }
     }
 }
 

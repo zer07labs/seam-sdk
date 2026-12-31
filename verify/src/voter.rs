@@ -26,6 +26,9 @@ use std::collections::HashMap;
 pub const VOTER_POP_DOMAIN: &[u8] = b"seam-voter-pop-v1";
 /// The content digest's domain tag.
 pub const VOTE_CONTENT_DOMAIN: &[u8] = b"seam-vote-content-v1";
+/// Version 2 also covers the case and the unit that the call states, through their statement digest.
+pub const VOTE_CONTENT_V2_DOMAIN: &[u8] = b"seam-vote-content-v2";
+pub const VOTE_STATEMENT_DOMAIN: &[u8] = b"seam-vote-statement-v1";
 /// The longest a proof may live: `expires_at − issued_at ≤ 15 min`.
 pub const MAX_LIFETIME_MS: u64 = 15 * 60 * 1000;
 /// How far ahead of the clock a proof may be issued: `issued_at ≤ now + 60 s`.
@@ -81,7 +84,58 @@ pub struct VotePolicy<'a> {
     pub rules_digest: &'a [u8; 32],
 }
 
-/// `seam-vote-content-v1`: what a vote is about. The runtime derives it from its own session state; it is
+/// The unit a call states: exactly one of the two.
+#[derive(Clone, Copy, Debug)]
+pub enum StatedUnit<'a> {
+    BusinessEvent(&'a str),
+    EarlierDecision(&'a str),
+}
+
+/// `seam-vote-statement-v1`: the digest of the case (its domain and the bytes of its JSON) and the unit a call
+/// states. The bytes of the case count as sent: they are not parsed. An empty case is there and is not absent.
+/// A call that states neither has no statement digest.
+pub fn vote_statement_digest(
+    case: Option<(&str, &[u8])>,
+    unit: Option<StatedUnit<'_>>,
+) -> Result<[u8; 32], String> {
+    if case.is_none() && unit.is_none() {
+        return Err("neither a case nor a unit is stated: no statement digest".into());
+    }
+    Ok(statement_digest(case, unit))
+}
+
+fn statement_digest(case: Option<(&str, &[u8])>, unit: Option<StatedUnit<'_>>) -> [u8; 32] {
+    let mut m = Vec::new();
+    framed(&mut m, VOTE_STATEMENT_DOMAIN);
+    match case {
+        None => m.push(0),
+        Some((domain, case_json)) => {
+            m.push(1);
+            framed(&mut m, domain.as_bytes());
+            framed(&mut m, case_json);
+        }
+    }
+    match unit {
+        None => m.push(0),
+        Some(StatedUnit::BusinessEvent(id)) => {
+            m.push(1);
+            framed(&mut m, id.as_bytes());
+        }
+        Some(StatedUnit::EarlierDecision(id)) => {
+            m.push(2);
+            framed(&mut m, id.as_bytes());
+        }
+    }
+    Sha256::digest(&m).into()
+}
+
+/// The digest over "no case, no unit", which nothing may carry: such a session has votes of version 1.
+pub(crate) fn statement_of_nothing() -> [u8; 32] {
+    statement_digest(None, None)
+}
+
+/// What a vote is about: `seam-vote-content-v2` over a `statement` digest ([`vote_statement_digest`]), and
+/// `seam-vote-content-v1` without one. The runtime derives it from its own session state; it is
 /// here so the vector can pin it, not because a verifier can re-derive it from a record.
 ///
 /// `features` (one-shot only) are framed in ascending order of the key's UTF-8 bytes whatever order they
@@ -97,6 +151,7 @@ pub fn vote_content_digest(
     context: &[ContentContext],
     features: &[(&str, &str)],
     policy: Option<VotePolicy<'_>>,
+    statement: Option<&[u8; 32]>,
 ) -> Result<[u8; 32], String> {
     let mut sorted = features.to_vec();
     sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
@@ -104,7 +159,13 @@ pub fn vote_content_digest(
         return Err(format!("feature key {:?} is given twice", w[0].0));
     }
     let mut m = Vec::new();
-    framed(&mut m, VOTE_CONTENT_DOMAIN);
+    framed(
+        &mut m,
+        match statement {
+            None => VOTE_CONTENT_DOMAIN,
+            Some(_) => VOTE_CONTENT_V2_DOMAIN,
+        },
+    );
     framed(&mut m, mode.as_bytes());
     framed(&mut m, proposal_id.as_bytes());
     framed(&mut m, content.as_bytes());
@@ -133,6 +194,9 @@ pub fn vote_content_digest(
             framed(&mut m, p.policy_version.as_bytes());
             framed(&mut m, p.rules_digest);
         }
+    }
+    if let Some(d) = statement {
+        m.extend_from_slice(d);
     }
     Ok(Sha256::digest(&m).into())
 }
@@ -486,7 +550,8 @@ mod tests {
 
     #[test]
     fn features_are_canonical_and_a_duplicate_key_is_refused() {
-        let d = |f: &[(&str, &str)]| vote_content_digest("m", "p", "c", &[], &[], &[], f, None);
+        let d =
+            |f: &[(&str, &str)]| vote_content_digest("m", "p", "c", &[], &[], &[], f, None, None);
         assert_eq!(
             d(&[("b", "1"), ("a", "2")]).unwrap(),
             d(&[("a", "2"), ("b", "1")]).unwrap()

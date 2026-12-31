@@ -13,6 +13,10 @@ import (
 // `seam-commitment-digest:v5` binds as field 9 (runtime 0.90.0, seam-runtime docs/specs/selection-rule.v1.md).
 const SelectionDigestDomain = "seam-selection-digest:v1"
 
+// SelectionDigestV2Domain is the same for a block of layout 2, which also carries the statement digest of its
+// votes.
+const SelectionDigestV2Domain = "seam-selection-digest:v2"
+
 // SelectionWeight is one weight override of a SelectionBlock.
 type SelectionWeight struct {
 	Participant string `json:"participant"`
@@ -30,6 +34,9 @@ type SelectionContext struct {
 // for field in `body` order — the generated `SelectionRecord` (`Commitment.selection = 12`) maps onto it
 // one to one. Weights are strictly ascending by the participant's UTF-8 bytes; RulesDigest is the 32-byte
 // bound `policy_rules_digest`; WinnerProposalID is never empty.
+//
+// StatementDigest makes it a block of layout 2: the 32-byte VoteStatementDigest of the case and the unit that
+// the votes were given for. nil is layout 1; there with another length, empty too, is refused.
 type SelectionBlock struct {
 	Rule             string             `json:"rule"`
 	RuleVersion      uint32             `json:"rule_version"`
@@ -44,6 +51,7 @@ type SelectionBlock struct {
 	OnBehalfOf       []string           `json:"on_behalf_of"`
 	Context          []SelectionContext `json:"context"`
 	WinnerProposalID string             `json:"winner_proposal_id"`
+	StatementDigest  []byte             `json:"-"`
 }
 
 // SelectionBody is the canonical selection block `body` (selection-rule.v1 §4.2), framed only with
@@ -97,9 +105,43 @@ func SelectionBody(b SelectionBlock) ([]byte, error) {
 	return out, nil
 }
 
-// SelectionDigest is SHA-256(F("seam-selection-digest:v1") ‖ body): the 32 bytes v5 field 9 binds.
+// SelectionDigest is SHA-256(F("seam-selection-digest:v1") ‖ body): the 32 bytes v5 field 9 binds for a block
+// of layout 1. SelectionBlockDigest takes a block of either layout.
 func SelectionDigest(body []byte) [32]byte {
 	return sha256.Sum256(append(be64Frame(nil, []byte(SelectionDigestDomain)), body...))
+}
+
+// SelectionBlockDigest is the 32 bytes v5 field 9 binds for a selection block. Without a StatementDigest it has
+// layout 1 (SelectionDigest); with one it has layout 2:
+// SHA-256(F("seam-selection-digest:v2") ‖ body ‖ F(StatementDigest)).
+func SelectionBlockDigest(b SelectionBlock) ([32]byte, error) {
+	body, err := SelectionBody(b)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	if b.StatementDigest == nil {
+		return SelectionDigest(body), nil
+	}
+	if bad := statementMalformed(b); bad != "" {
+		return [32]byte{}, fmt.Errorf("selection statement_digest is not one a session can seal (%s)", bad)
+	}
+	out := append(be64Frame(nil, []byte(SelectionDigestV2Domain)), body...)
+	return sha256.Sum256(be64Frame(out, b.StatementDigest)), nil
+}
+
+// statementMalformed is "" for a block without a statement digest or with a good one, else the reason word.
+// The digest over "no case, no unit" is refused: such a session has layout 1.
+func statementMalformed(b SelectionBlock) string {
+	nothing := sha256.Sum256(append(frameLE(nil, []byte(VoteStatementV1Domain)), 0, 0))
+	switch {
+	case b.StatementDigest == nil:
+		return ""
+	case len(b.StatementDigest) != sha256.Size:
+		return "statement_digest_not_32"
+	case bytes.Equal(b.StatementDigest, nothing[:]):
+		return "statement_of_nothing"
+	}
+	return ""
 }
 
 // selectionSlot is field 9's 32 bytes: from Selection when set (giving both it and SelectionDigest is
@@ -111,11 +153,10 @@ func selectionSlot(c Commitment) ([]byte, error) {
 	if c.SelectionDigest != nil {
 		return nil, errors.New("give Selection or SelectionDigest, not both")
 	}
-	body, err := SelectionBody(*c.Selection)
+	d, err := SelectionBlockDigest(*c.Selection)
 	if err != nil {
 		return nil, err
 	}
-	d := SelectionDigest(body)
 	return d[:], nil
 }
 
@@ -125,7 +166,7 @@ const (
 	SelectionRuleVersion = 1
 	SelectionTie         = "no_winner"
 	SelectionAbstention  = "excluded_counts_for_quorum"
-	// SelectionMode is the canonical mode id a selection vote's `seam-vote-content-v1` digest frames.
+	// SelectionMode is the canonical mode id a selection vote's content digest frames.
 	SelectionMode = "macp.mode.decision.v1"
 )
 
@@ -356,8 +397,9 @@ func (r SelectionResult) OK() bool { return r.Result == SelectionVerified }
 // VerifySelection is selection-rule.v1 §5 steps 6-9 over a sealed selection block, the sealed entries
 // and `Commitment.action`. Step 6 recomputes the winner (Decide) and checks it is the sealed one; step 7
 // checks the winner's option is action byte for byte; step 8 re-derives every vote's
-// `seam-vote-content-v1` digest (SelectionMode, the proposal's option, the block's participants,
-// on_behalf_of, context and policy) and checks it is the record's ContentDigest; step 9 checks
+// content digest (SelectionMode, the proposal's option, the block's participants, on_behalf_of, context and
+// policy) and checks it is the record's ContentDigest: version 2 over the block's StatementDigest when it has
+// one, else version 1, and never the other; step 9 checks
 // participant <-> principal is one-to-one across the votes. It does not re-check signatures or the TCT:
 // that is VerifyTCT's, which calls this when the commitment carries a block. Twin of Python
 // `verify_selection`.
@@ -386,6 +428,9 @@ func VerifySelection(block SelectionBlock, entries []ExplanationEntry, action st
 		ctx[i] = VoteContext{CtxRef: c.CtxRef, ContentHash: c.ContentHash}
 	}
 	policy := &VotePolicyRef{PolicyVersion: block.PolicyVersion, RulesDigest: block.RulesDigest}
+	if bad := statementMalformed(block); bad != "" {
+		return SelectionResult{Result: SelectionMalformed, Reason: bad, At: -1}
+	}
 	linked := 0
 	for i, e := range entries {
 		if e.Kind != "vote" {
@@ -395,7 +440,7 @@ func VerifySelection(block SelectionBlock, entries []ExplanationEntry, action st
 		if vv == nil {
 			return SelectionResult{Result: SelectionVoteUnverified, At: i}
 		}
-		want, err := VoteContentDigest(VoteContent{
+		want, err := voteContent(VoteContent{
 			Mode:         SelectionMode,
 			ProposalID:   e.ProposalID,
 			Content:      proposals[e.ProposalID],
@@ -403,7 +448,7 @@ func VerifySelection(block SelectionBlock, entries []ExplanationEntry, action st
 			OnBehalfOf:   block.OnBehalfOf,
 			Context:      ctx,
 			Policy:       policy,
-		})
+		}, block.StatementDigest)
 		if err != nil || !bytes.Equal(vv.ContentDigest, want[:]) {
 			return SelectionResult{Result: SelectionContentLinkMismatch, At: i}
 		}

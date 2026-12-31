@@ -8,7 +8,8 @@ winner and checks that the committed action is that winner's option, and that ev
 * :func:`selection_body` / :func:`decode_selection_body` — the one canonical encoding (§4.2), hashed and
   stored. The decoder is strict: anything the runtime could not have sealed is a
   :class:`SelectionDecodeError`, never a guess.
-* :func:`selection_digest` — v5 field 9, ``SHA-256(F("seam-selection-digest:v1") ‖ body)``.
+* :func:`selection_block_digest` — v5 field 9 of a block, by its layout; :func:`selection_digest` is layout
+  1 over a body, ``SHA-256(F("seam-selection-digest:v1") ‖ body)``.
 * :func:`decide` — the rule (§3), a pure function of the record and the sealed entries.
 * :func:`verify_selection` — the verifier's selection steps (§5 steps 4 and 6-9).
 
@@ -33,6 +34,7 @@ from .crypto import (  # noqa: F401 -- the public home of the selection API
     SelectionResult,
     selection_block_of,
     selection_body,
+    selection_block_digest,
     selection_digest,
     decode_selection_body,
     decode_selection_trailer,
@@ -54,6 +56,7 @@ __all__ = [
     "SelectionResult",
     "selection_block_of",
     "selection_body",
+    "selection_block_digest",
     "selection_digest",
     "decode_selection_body",
     "decode_selection_trailer",

@@ -98,6 +98,7 @@ fn block(v: &Value) -> SelectionBlock {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned(),
+        statement_digest: None,
     }
 }
 
@@ -172,9 +173,14 @@ fn every_trailer_refusal_is_refused_by_name() {
     let refusals = v["codec"]["trailer_refusals"].as_array().unwrap();
     assert_eq!(refusals.len(), 12);
     for r in refusals {
-        let got = decode_trailer(&unhex(&s(r, "trailer")))
-            .map(|_| ())
-            .map_err(|e| e.name());
+        let mut trailer = unhex(&s(r, "trailer"));
+        let refused = |t: &[u8]| decode_trailer(t).map(|_| ()).map_err(|e| e.name());
+        if s(r, "name") == "unknown_version" {
+            // The example says 2, which is layout 2 now (without its digest); 3 is the first unknown one.
+            assert_eq!((trailer[5], refused(&trailer)), (2, Err("truncated")));
+            trailer[5] = 3;
+        }
+        let got = refused(&trailer);
         assert_eq!(got, Err(r["reason"].as_str().unwrap()), "{}", s(r, "name"));
     }
 }

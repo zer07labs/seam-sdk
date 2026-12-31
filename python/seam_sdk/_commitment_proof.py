@@ -286,6 +286,7 @@ def _selection(v: Any) -> Optional[dict]:
             for x in _list(v, "context", dict)
         ],
         "winner_proposal_id": _text(v, "winner_proposal_id"),
+        "statement_digest": _bytes(v.get("statement_digest"), "statement_digest"),
     }
 
 

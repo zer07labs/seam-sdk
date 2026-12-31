@@ -80,8 +80,15 @@ def test_the_decoded_body_round_trips_to_the_block():
     "case", V["codec"]["trailer_refusals"], ids=lambda c: c["name"]
 )
 def test_every_trailer_refusal_is_refused_by_name(case):
+    trailer = bytearray.fromhex(case["trailer"])
     with pytest.raises(SelectionDecodeError) as e:
-        decode_selection_trailer(bytes.fromhex(case["trailer"]))
+        decode_selection_trailer(trailer)
+    if case["name"] == "unknown_version":
+        # The example says 2, which is layout 2 now (without its digest); 3 is the first unknown one.
+        assert (trailer[5], e.value.reason) == (2, "truncated")
+        trailer[5] = 3
+        with pytest.raises(SelectionDecodeError) as e:
+            decode_selection_trailer(trailer)
     assert e.value.reason == case["reason"]
 
 

@@ -128,6 +128,7 @@ from .selection import (
     decide as selection_decide,
     decode_selection_body,
     selection_body,
+    selection_block_digest,
     selection_digest,
     verify_selection,
 )
@@ -147,6 +148,7 @@ from .crypto import (
     verify_voter_record,
     verify_commitment_voters,
     vote_content_digest,
+    vote_statement_digest,
     vote_entry_bytes,
     voter_pop_payload,
     explanation_digest,
@@ -584,9 +586,11 @@ __all__ = [
     "selection_decide",
     "decode_selection_body",
     "selection_body",
+    "selection_block_digest",
     "selection_digest",
     "verify_selection",
     "vote_content_digest",
+    "vote_statement_digest",
     "vote_entry_bytes",
     "voter_pop_payload",
     # Decrypt clearance on the decision reads (#384) — clearance= on get_decision/replay_decision/

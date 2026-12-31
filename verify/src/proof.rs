@@ -39,7 +39,7 @@ use crate::record_v8::{
     content_state, json_items_and_requester, public_field_needs_v8, ContentState, DecidedAmount,
     JsonBytes, PartOutcome, ReadAs, Shown, ShownItems, ShownRequester, AMOUNT_CURRENCY_UNKNOWN,
 };
-use crate::selection::{encode_body, selection_digest, SelectionBlock};
+use crate::selection::{block_digest, encode_body, statement_digest, SelectionBlock};
 use crate::stage_b::{
     verify_record_entry_v7, DecisionIdV2, ErasureTag, EventRole, RecordEntryV7Refusal,
 };
@@ -583,6 +583,13 @@ fn selection_of(c: &Value) -> Result<Option<SelectionBlock>, ProofError> {
             })
         })?,
         winner_proposal_id: str_field(s, "winner_proposal_id")?,
+        statement_digest: match s.get("statement_digest") {
+            None | Some(Value::Null) => None,
+            Some(_) => Some(
+                statement_digest(&bytes_field(s, "statement_digest")?)
+                    .map_err(|e| malformed(e.name()))?,
+            ),
+        },
     }))
 }
 
@@ -662,9 +669,7 @@ fn public_form_of_json(c: &Value) -> Result<PublicForm, ProofError> {
         trust_basis: required_str(c, "trust_basis")?,
         committer: str_field(c, "committer")?,
         explanation,
-        selection_digest: selection
-            .as_ref()
-            .map(|b| selection_digest(&encode_body(b)).to_vec()),
+        selection_digest: selection.as_ref().map(|b| block_digest(b).to_vec()),
         certificate_digest: None,
         governing_doc_sha256,
         signed_artifact,
@@ -765,6 +770,11 @@ fn public_form_of_protobuf(raw: &[u8]) -> Result<PublicForm, ProofError> {
                 })
                 .collect(),
             winner_proposal_id: s.winner_proposal_id,
+            statement_digest: s
+                .statement_digest
+                .map(|d| statement_digest(&d))
+                .transpose()
+                .map_err(|e| failed(format!("selection_body: {e}")))?,
         }),
     };
     Ok(PublicForm {
@@ -777,9 +787,7 @@ fn public_form_of_protobuf(raw: &[u8]) -> Result<PublicForm, ProofError> {
             trust_basis: c.trust_basis,
             committer: c.committer,
             explanation,
-            selection_digest: selection
-                .as_ref()
-                .map(|b| selection_digest(&encode_body(b)).to_vec()),
+            selection_digest: selection.as_ref().map(|b| block_digest(b).to_vec()),
             certificate_digest: None,
             governing_doc_sha256: c.governing_doc_sha256,
             signed_artifact: String::from_utf8(c.signed_artifact)

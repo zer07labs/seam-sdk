@@ -1,13 +1,19 @@
 package com.zer07labs.seam;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.ToNumberPolicy;
 import com.google.gson.reflect.TypeToken;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
@@ -113,12 +119,16 @@ class SharedVotesTest {
   @TestFactory
   List<DynamicTest> everyExampleGetsItsAnswer() throws Exception {
     Map<String, Object> v =
-        new Gson()
+        new GsonBuilder()
+            .setObjectToNumberStrategy(ToNumberPolicy.LONG_OR_DOUBLE)
+            .create()
             .fromJson(
                 Files.readString(Path.of("..", "conformance", "votes", "vectors.json")),
                 new TypeToken<Map<String, Object>>() {}.getType());
     List<DynamicTest> out = new ArrayList<>();
-    for (Map<String, Object> c : rows(v.get("votes"))) {
+    List<Map<String, Object>> votes = new ArrayList<>(rows(v.get("votes")));
+    votes.addAll(rows(v.get("votes_v2")));
+    for (Map<String, Object> c : votes) {
       Map<String, Object> t = map(c.get("target"));
       var e = entry(map(c.get("entry")), record(c, t));
       String name = "vote/" + c.get("name");
@@ -200,7 +210,150 @@ class SharedVotesTest {
             two.get("issuer"),
             two.get("tenant"),
             two.get("session_id")));
+    statements(rows(v.get("statements")), out);
+    selections(rows(v.get("selections")), out);
+    // Where the open stated nothing, the answer hangs on the votes that are there: the runtime's to say.
+    for (Map<String, Object> c : rows(v.get("sessions"))) {
+      Map<String, Object> open = map(c.get("open"));
+      Map<String, Object> later = map(c.get("later_call"));
+      if (statesNothing(open)) continue;
+      out.add(
+          DynamicTest.dynamicTest(
+              "session/" + c.get("name"),
+              () ->
+                  assertEquals(
+                      "good".equals(c.get("answer")),
+                      !statesNothing(later) && Arrays.equals(statement(open), statement(later)))));
+    }
     return out;
+  }
+
+  private static boolean statesNothing(Map<String, Object> k) {
+    return k.get("gate_case") == null && k.get("unit") == null;
+  }
+
+  private static GateRequest.GateUnit unit(Map<String, Object> k) {
+    Map<String, Object> u = map(k.get("unit"));
+    if (u == null) return null;
+    return u.get("unit_ref") != null
+        ? GateRequest.GateUnit.firstDecision((String) u.get("unit_ref"))
+        : GateRequest.GateUnit.businessEvent((String) u.get("business_event_id"));
+  }
+
+  private static GateRequest.GateCase gateCase(Map<String, Object> k) {
+    Map<String, Object> g = map(k.get("gate_case"));
+    return g == null
+        ? null
+        : GateRequest.GateCase.fromJson((String) g.get("domain"), hex(g.get("case_json_hex")));
+  }
+
+  /** The digest of what {@code k} states, also of a case that {@code GateCase} would not build. */
+  private static byte[] statement(Map<String, Object> k) {
+    try {
+      return SeamCrypto.voteStatementDigest(gateCase(k), unit(k));
+    } catch (GateRequest.InvalidGateRequestException e) {
+      Map<String, Object> g = map(k.get("gate_case"));
+      GateRequest.GateUnit u = unit(k);
+      return SeamCrypto.voteStatement(
+          (String) g.get("domain"),
+          hex(g.get("case_json_hex")),
+          u == null ? null : u.businessEventId(),
+          u == null ? null : u.unitRef());
+    }
+  }
+
+  private static void statements(List<Map<String, Object>> rows, List<DynamicTest> out) {
+    for (Map<String, Object> c : rows) {
+      out.add(
+          DynamicTest.dynamicTest(
+              "statement/" + c.get("name"),
+              () -> {
+                if ("nothing_stated".equals(c.get("because"))) {
+                  assertThrows(IllegalArgumentException.class, () -> statement(c));
+                } else {
+                  assertEquals(
+                      "good".equals(c.get("answer")),
+                      Arrays.equals(statement(c), hex(c.get("statement_digest_hex"))));
+                }
+              }));
+    }
+  }
+
+  /** What each word means for the digest (agrees, or refused as null) and for the check. */
+  private static final Map<String, List<Object>> SELECTION = new HashMap<>();
+
+  static {
+    SELECTION.put("verifies", Arrays.asList(true, "verified", null));
+    SELECTION.put("selection_digest_does_not_match", Arrays.asList(false, "verified", null));
+    SELECTION.put(
+        "vote_is_for_another_content",
+        Arrays.asList(true, "selection_content_link_mismatch", null));
+    SELECTION.put(
+        "statement_digest_not_32_bytes",
+        Arrays.asList(null, "selection_malformed", "statement_digest_not_32"));
+    SELECTION.put(
+        "nothing_stated", Arrays.asList(null, "selection_malformed", "statement_of_nothing"));
+  }
+
+  private static void selections(List<Map<String, Object>> rows, List<DynamicTest> out) {
+    for (Map<String, Object> c : rows) {
+      out.add(DynamicTest.dynamicTest("selection/" + c.get("name"), () -> selection(c)));
+    }
+  }
+
+  private static void selection(Map<String, Object> c) {
+    Map<String, Object> b = map(c.get("block"));
+    if ("layout_does_not_fit".equals(c.get("because"))) {
+      // The version byte is in the sealed bytes, which this SDK does not read; as fields the block has
+      // one layout.
+      assertEquals(
+          hex(c.get("trailer_body_hex"))[4] == 2, b.get("statement_digest_hex") == null);
+      return;
+    }
+    JsonObject served = new Gson().toJsonTree(b).getAsJsonObject();
+    for (String name : List.of("rules_digest", "statement_digest")) {
+      if (b.get(name + "_hex") == null) continue;
+      served.addProperty(name, Base64.getEncoder().encodeToString(hex(b.get(name + "_hex"))));
+    }
+    var block = CommitmentProof.selectionOf(served);
+    List<SeamCrypto.ExplanationEntry> entries = new ArrayList<>();
+    for (Map<String, Object> e : rows(c.get("entries"))) {
+      Map<String, Object> vv = map(e.get("voter_verification"));
+      entries.add(
+          new SeamCrypto.ExplanationEntry(
+              (String) e.get("kind"),
+              (String) e.get("participant"),
+              (String) e.get("proposal_id"),
+              (String) e.get("value"),
+              (String) e.get("reason"),
+              null,
+              null,
+              vv == null
+                  ? null
+                  : new SeamCrypto.VoterVerification(
+                      "pop",
+                      (String) vv.get("principal"),
+                      hex(vv.get("content_digest_hex")),
+                      0,
+                      0,
+                      new byte[0],
+                      new byte[0],
+                      "",
+                      "",
+                      "",
+                      0,
+                      "",
+                      "",
+                      0)));
+    }
+    Object sealed;
+    try {
+      sealed = Arrays.equals(SeamCrypto.selectionDigest(block), hex(c.get("selection_digest_hex")));
+    } catch (IllegalArgumentException refused) {
+      sealed = null;
+    }
+    var r = SeamCrypto.verifySelection(block, entries, "Release the held payment");
+    assertEquals(SELECTION.get(c.get("because")), Arrays.asList(sealed, r.result(), r.reason()));
   }
 
   private static byte[] contentDigest(Map<String, Object> k) {
@@ -212,17 +365,23 @@ class SharedVotesTest {
     List<SeamCrypto.Feature> features = new ArrayList<>();
     map(k.get("features")).forEach((n, x) -> features.add(new SeamCrypto.Feature(n, (String) x)));
     Map<String, Object> p = map(k.get("policy"));
-    return SeamCrypto.voteContentDigest(
-        (String) k.get("mode"),
-        (String) k.get("proposal_id"),
-        (String) k.get("content"),
-        (List<String>) k.get("participants"),
-        (List<String>) k.get("on_behalf_of"),
-        context,
-        features,
+    String mode = (String) k.get("mode");
+    String proposal = (String) k.get("proposal_id");
+    String content = (String) k.get("content");
+    var participants = (List<String>) k.get("participants");
+    var onBehalfOf = (List<String>) k.get("on_behalf_of");
+    var policy =
         p == null
             ? null
             : new SeamCrypto.VotePolicyRef(
-                (String) p.get("policy_version"), hex(p.get("rules_digest_hex"))));
+                (String) p.get("policy_version"), hex(p.get("rules_digest_hex")));
+    try {
+      return SeamCrypto.voteContentDigest(
+          mode, proposal, content, participants, onBehalfOf, context, features, policy, gateCase(k),
+          unit(k));
+    } catch (GateRequest.InvalidGateRequestException e) {
+      return SeamCrypto.voteContent(
+          mode, proposal, content, participants, onBehalfOf, context, features, policy, statement(k));
+    }
   }
 }

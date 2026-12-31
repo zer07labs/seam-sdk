@@ -12,15 +12,17 @@
 //! "absent": it fails closed.
 //!
 //! Framing is the commitment digest's: `F(x) = be64(len(x)) ‖ x`, `U(n) = be64(n)`. The vote content digest
-//! (step 8) is `seam-vote-content-v1`, which frames with `u32_LE(len) ‖ x` instead ([`crate::voter`]).
+//! (step 8) is [`vote_content_digest`], which frames with `u32_LE(len) ‖ x` instead ([`crate::voter`]).
 
 use sha2::{Digest, Sha256};
 
 use crate::commitment::ExplanationEntry;
-use crate::voter::{vote_content_digest, ContentContext, VotePolicy};
+use crate::voter::{statement_of_nothing, vote_content_digest, ContentContext, VotePolicy};
 
 /// The selection digest's domain tag (`seam-commitment-digest.v5.md` § Field 9).
 pub const SELECTION_DIGEST_DOMAIN: &[u8] = b"seam-selection-digest:v1";
+/// The same for a block of layout 2, which also carries the statement digest of its votes.
+pub const SELECTION_DIGEST_V2_DOMAIN: &[u8] = b"seam-selection-digest:v2";
 /// The one rule v1 defines.
 pub const RULE: &str = "seam.selection.weighted_plurality";
 /// The one rule version v1 defines.
@@ -35,6 +37,8 @@ pub const DECISION_MODE: &str = "macp.mode.decision.v1";
 pub const SELECTION_TRAILER: u8 = 0x04;
 /// The `0x04` trailer body's version byte (not a presence byte, and not hashed).
 pub const SELECTION_BODY_V1: u8 = 0x01;
+/// The same for layout 2, whose trailer body ends with `F(statement_digest)`.
+pub const SELECTION_BODY_V2: u8 = 0x02;
 
 /// The sealed selection block (`body`, spec §4.2), field for field in body order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +63,9 @@ pub struct SelectionBlock {
     pub context: Vec<ContentContext>,
     /// Never empty: a no-winner session cannot commit.
     pub winner_proposal_id: String,
+    /// Layout 2: the digest of the case and the unit that the votes were given for
+    /// ([`crate::voter::vote_statement_digest`]). `None` is layout 1.
+    pub statement_digest: Option<[u8; 32]>,
 }
 
 impl SelectionBlock {
@@ -77,7 +84,7 @@ fn put_u(b: &mut Vec<u8>, n: u64) {
     b.extend_from_slice(&n.to_be_bytes());
 }
 
-/// The canonical `body` (spec §4.2). Encodes what it is given; [`decode_body`] is where order and
+/// The canonical `body` (spec §4.2), the same in both layouts: `statement_digest` is outside it. Encodes what it is given; [`decode_body`] is where order and
 /// presence are refused, so a caller holding a block from an untrusted transport re-decodes the bytes.
 pub fn encode_body(s: &SelectionBlock) -> Vec<u8> {
     let mut b = Vec::new();
@@ -111,13 +118,38 @@ pub fn encode_body(s: &SelectionBlock) -> Vec<u8> {
     b
 }
 
-/// `selection_digest = SHA-256(F("seam-selection-digest:v1") ‖ body)`: the 32 bytes v5 field 9 frames.
+/// `SHA-256(F("seam-selection-digest:v1") ‖ body)`: the 32 bytes v5 field 9 frames for a block of layout 1.
+/// [`block_digest`] takes a block of either layout.
 pub fn selection_digest(body: &[u8]) -> [u8; 32] {
-    let mut h = Sha256::new();
-    h.update((SELECTION_DIGEST_DOMAIN.len() as u64).to_be_bytes());
-    h.update(SELECTION_DIGEST_DOMAIN);
-    h.update(body);
-    h.finalize().into()
+    let mut m = Vec::new();
+    put_f(&mut m, SELECTION_DIGEST_DOMAIN);
+    m.extend_from_slice(body);
+    Sha256::digest(&m).into()
+}
+
+/// The 32 bytes v5 field 9 frames for a block: [`selection_digest`] without a `statement_digest`, and with one
+/// `SHA-256(F("seam-selection-digest:v2") ‖ body ‖ F(statement_digest))`.
+pub fn block_digest(s: &SelectionBlock) -> [u8; 32] {
+    let body = encode_body(s);
+    let Some(statement) = &s.statement_digest else {
+        return selection_digest(&body);
+    };
+    let mut m = Vec::new();
+    put_f(&mut m, SELECTION_DIGEST_V2_DOMAIN);
+    m.extend_from_slice(&body);
+    put_f(&mut m, statement);
+    Sha256::digest(&m).into()
+}
+
+/// A block's statement digest from its bytes: exactly 32, and not the digest over "no case, no unit".
+pub fn statement_digest(b: &[u8]) -> Result<[u8; 32], DecodeRefusal> {
+    let d: [u8; 32] = b
+        .try_into()
+        .map_err(|_| DecodeRefusal::StatementDigestNot32)?;
+    if d == statement_of_nothing() {
+        return Err(DecodeRefusal::StatementOfNothing);
+    }
+    Ok(d)
 }
 
 /// Why a block (or its `0x04` trailer) does not decode. Each refuses the whole commitment.
@@ -131,6 +163,10 @@ pub enum DecodeRefusal {
     WeightsNotCanonical,
     /// `rules_digest` is not exactly 32 bytes.
     RulesDigestNot32,
+    /// `statement_digest` is there and is not exactly 32 bytes.
+    StatementDigestNot32,
+    /// `statement_digest` is the one of a call that states neither a case nor a unit.
+    StatementOfNothing,
     /// A string is not UTF-8.
     InvalidUtf8,
     /// `winner_proposal_id` is empty.
@@ -141,7 +177,7 @@ pub enum DecodeRefusal {
     WrongMarker,
     /// Trailer only: the declared length is zero.
     ZeroLengthBody,
-    /// Trailer only: the body version byte is not `0x01`.
+    /// Trailer only: the body version byte is neither `0x01` nor `0x02`.
     UnknownVersion,
 }
 
@@ -153,6 +189,8 @@ impl DecodeRefusal {
             Self::U32Overflow => "u32_overflow",
             Self::WeightsNotCanonical => "weights_not_canonical",
             Self::RulesDigestNot32 => "rules_digest_not_32",
+            Self::StatementDigestNot32 => "statement_digest_not_32",
+            Self::StatementOfNothing => "statement_of_nothing",
             Self::InvalidUtf8 => "invalid_utf8",
             Self::EmptyWinner => "empty_winner",
             Self::TrailingBytes => "trailing_bytes",
@@ -213,8 +251,27 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// The strict structural decode (spec §4.2 *Strict decode*). Semantic checks are [`decide`]'s.
+/// The strict structural decode of a block of layout 1 (spec §4.2 *Strict decode*). Semantic checks are
+/// [`decide`]'s.
 pub fn decode_body(b: &[u8]) -> Result<SelectionBlock, DecodeRefusal> {
+    decode_layout(b, false)
+}
+
+/// The strict decode of layout 2: `body ‖ F(statement_digest)`.
+pub fn decode_body_v2(b: &[u8]) -> Result<SelectionBlock, DecodeRefusal> {
+    decode_layout(b, true)
+}
+
+/// A sealed block after its version byte, which says the layout.
+pub(crate) fn decode_sealed(version: u8, b: &[u8]) -> Result<SelectionBlock, DecodeRefusal> {
+    match version {
+        SELECTION_BODY_V1 => decode_body(b),
+        SELECTION_BODY_V2 => decode_body_v2(b),
+        _ => Err(DecodeRefusal::UnknownVersion),
+    }
+}
+
+fn decode_layout(b: &[u8], with_statement: bool) -> Result<SelectionBlock, DecodeRefusal> {
     let mut r = Reader { b, i: 0 };
     let rule = r.text()?;
     let rule_version = r.u32()?;
@@ -260,6 +317,11 @@ pub fn decode_body(b: &[u8]) -> Result<SelectionBlock, DecodeRefusal> {
     if winner_proposal_id.is_empty() {
         return Err(DecodeRefusal::EmptyWinner);
     }
+    let statement_digest = if with_statement {
+        Some(statement_digest(r.f()?)?)
+    } else {
+        None
+    };
     if r.i != b.len() {
         return Err(DecodeRefusal::TrailingBytes);
     }
@@ -277,10 +339,11 @@ pub fn decode_body(b: &[u8]) -> Result<SelectionBlock, DecodeRefusal> {
         on_behalf_of,
         context,
         winner_proposal_id,
+        statement_digest,
     })
 }
 
-/// `trailer_0x04 = 0x04 ‖ u32_LE(1 + len(body)) ‖ 0x01 ‖ body` (spec §4.3).
+/// `trailer_0x04 = 0x04 ‖ u32_LE(1 + len(body)) ‖ 0x01 ‖ body` (spec §4.3), layout 1.
 pub fn encode_trailer(body: &[u8]) -> Vec<u8> {
     let mut t = vec![SELECTION_TRAILER];
     t.extend_from_slice(&((body.len() + 1) as u32).to_le_bytes());
@@ -309,10 +372,7 @@ pub fn decode_trailer(t: &[u8]) -> Result<SelectionBlock, DecodeRefusal> {
     if rest.len() > n {
         return Err(DecodeRefusal::TrailingBytes);
     }
-    if rest[0] != SELECTION_BODY_V1 {
-        return Err(DecodeRefusal::UnknownVersion);
-    }
-    decode_body(&rest[1..])
+    decode_sealed(rest[0], &rest[1..])
 }
 
 /// The tally behind a [`Decision`]: each proposal's score in proposal order, and the ballot count.
@@ -591,7 +651,8 @@ impl std::fmt::Display for SelectionFailure {
 }
 
 /// The offline verifier's selection steps (spec §5 steps 6-9), over a strictly decoded block, the sealed
-/// entries and the committed action. Steps 1-3 and 5 (decode, digests, TCT, voter records) are the caller's.
+/// entries and the committed action. Every vote's content digest is computed again: version 2 over the block's
+/// `statement_digest` when it has one, else version 1, and never the other. Steps 1-3 and 5 (decode, digests, TCT, voter records) are the caller's.
 pub fn verify_selection(
     s: &SelectionBlock,
     entries: &[ExplanationEntry],
@@ -628,6 +689,12 @@ pub fn verify_selection(
         policy_version: &s.policy_version,
         rules_digest: &s.rules_digest,
     };
+    if s.statement_digest == Some(statement_of_nothing()) {
+        return Err(SelectionFailure::Malformed {
+            reason: DecodeRefusal::StatementOfNothing.name(),
+            at: None,
+        });
+    }
     let mut linked = 0;
     for (at, e) in entries.iter().enumerate() {
         if e.kind != "vote" {
@@ -647,6 +714,7 @@ pub fn verify_selection(
             &s.context,
             &[],
             Some(policy),
+            s.statement_digest.as_ref(),
         )
         .map_err(|_| SelectionFailure::ContentLinkMismatch { at })?;
         if vv.content_digest.as_slice() != want.as_slice() {
@@ -698,6 +766,7 @@ mod tests {
             on_behalf_of: vec![],
             context: vec![],
             winner_proposal_id: "p2".into(),
+            statement_digest: None,
         }
     }
 

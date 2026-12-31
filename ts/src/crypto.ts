@@ -364,6 +364,8 @@ export function seamCommitmentDigest(c: Commitment): string {
 
 /** Domain tag of the option-selection block digest (v5 field 9). */
 export const SELECTION_DIGEST_DOMAIN = "seam-selection-digest:v1";
+/** The same for a block of layout 2, which also carries the statement digest of its votes. */
+export const SELECTION_DIGEST_V2_DOMAIN = "seam-selection-digest:v2";
 
 /** The sealed `seam.selection.weighted_plurality` block (`selection-rule.v1.md` §4.2), field for field in
  * `body` order. Integers are u32 (`rule_version`, `default_weight`, each weight, `min_ballots`). */
@@ -385,6 +387,9 @@ export interface SelectionBlock {
   context: readonly { ctx_ref: string; content_hash: string }[];
   /** Never empty: a no-winner session cannot commit. */
   winner_proposal_id: string;
+  /** Layout 2: the 32-byte {@link voteStatementDigest} of the case and the unit that the votes were given for.
+   * Absent (`undefined` or `null`) is layout 1; there with another length, empty too, is refused. */
+  statement_digest?: DigestBytes | null;
 }
 
 function u32be64(name: string, n: number | bigint): Uint8Array {
@@ -429,9 +434,31 @@ export function selectionBody(b: SelectionBlock): Uint8Array {
   return concat(...parts);
 }
 
-/** `selection_digest = SHA-256(F("seam-selection-digest:v1") ‖ body)` — the 32 bytes v5 field 9 binds. */
+/** `selection_digest = SHA-256(F("seam-selection-digest:v1") ‖ body)` — the 32 bytes v5 field 9 binds for a
+ * block of layout 1. {@link selectionBlockDigest} takes a block of either layout. */
 export function selectionDigest(body: Uint8Array): Uint8Array {
   return sha256(concat(frame(enc.encode(SELECTION_DIGEST_DOMAIN)), body));
+}
+
+/** The 32 bytes v5 field 9 binds for a selection block. Without `statement_digest` it has layout 1
+ * ({@link selectionDigest}); with one it has layout 2:
+ * `SHA-256(F("seam-selection-digest:v2") ‖ body ‖ F(statement_digest))`. */
+export function selectionBlockDigest(b: SelectionBlock): Uint8Array {
+  const body = selectionBody(b);
+  const statement = blockStatement(b);
+  if (statement === null) return selectionDigest(body);
+  return sha256(concat(frame(enc.encode(SELECTION_DIGEST_V2_DOMAIN)), body, frame(statement)));
+}
+
+/** A block's statement digest: `null` is layout 1. The digest over "no case, no unit" is refused: such a
+ * session has layout 1. */
+function blockStatement(b: Pick<SelectionBlock, "statement_digest">): Uint8Array | null {
+  if (b.statement_digest === undefined || b.statement_digest === null) return null;
+  const d = digestBytes(b.statement_digest, "selection.statement_digest");
+  if (d.length !== 32) throw new Error(`selection.statement_digest must be 32 bytes, got ${d.length} (statement_digest_not_32)`);
+  if (bytesEqual(d, sha256(concat(frameLE(enc.encode(VOTE_STATEMENT_V1_DOMAIN)), new Uint8Array(2)))))
+    throw new Error("selection.statement_digest states neither a case nor a unit (statement_of_nothing)");
+  return d;
 }
 
 // ── decide() (§3) and the verifier's selection steps (§5 steps 6-9) ──────────────────────────────────
@@ -589,9 +616,9 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 /** §5 steps 6-9 over a selection block, the sealed entries and `Commitment.action`.
  *
  * Step 6 recomputes the winner ({@link decide}) and checks it is the sealed one; step 7 checks the
- * winner's sealed option is `action` byte for byte; step 8 re-derives every vote's `seam-vote-content-v1`
- * digest from sealed inputs alone and checks it is the one the voter signed (the record's
- * `content_digest`); step 9 checks participant ↔ principal is one-to-one across the votes. It does not
+ * winner's sealed option is `action` byte for byte; step 8 re-derives every vote's content digest
+ * from sealed inputs alone and checks it is the one the voter signed (the record's `content_digest`): version
+ * 2 over the block's `statement_digest` when it has one, else version 1, and never the other; step 9 checks participant ↔ principal is one-to-one across the votes. It does not
  * re-check signatures or the TCT: that is {@link verifyTct}'s, which calls this when the commitment
  * carries a block. Throws only on an input the codec itself refuses (e.g. a `rules_digest` that is not
  * 32 bytes); `verifyTct` folds that to `false`. */
@@ -605,16 +632,23 @@ export function verifySelection(block: SelectionBlock, entries: readonly Explana
   const proposals = new Map(entries.filter((e) => e.kind === "proposal").map((e) => [e.proposal_id, e.value]));
   const policy = { policyVersion: block.policy_version, rulesDigest: selectionRulesDigest(block.rules_digest) };
   const context = block.context.map((c): [string, string] => [c.ctx_ref, c.content_hash]);
+  const statement = blockStatement(block);
   let linked = 0;
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i]!;
     if (e.kind !== "vote") continue;
     const vv = e.voter_verification;
     if (vv === undefined || vv === null) return selectionResult("selection_vote_unverified", { at: i });
-    const want = voteContentDigest(SELECTION_MODE, e.proposal_id, proposals.get(e.proposal_id)!, block.participants, block.on_behalf_of, context, {
-      features: [],
-      policy,
-    });
+    const want = voteContent(
+      SELECTION_MODE,
+      e.proposal_id,
+      proposals.get(e.proposal_id)!,
+      block.participants,
+      block.on_behalf_of,
+      context,
+      { features: [], policy },
+      statement,
+    );
     if (!bytesEqual(digestBytes(vv.content_digest, "voter_verification.content_digest"), want))
       return selectionResult("selection_content_link_mismatch", { at: i });
     linked++;
@@ -1810,7 +1844,7 @@ export function enrollProofToRest(p: EnrollProof): { issued_at_ms: number; nonce
   return { issued_at_ms: Number(p.issuedAtMs), nonce: p.nonce, signature: b64urlNoPad(p.signature) };
 }
 
-// ── Voter proofs — seam-voter-pop-v1 / seam-vote-content-v1 (seam-runtime #1687, runtime 0.87.0) ─────
+// ── Voter proofs — seam-voter-pop-v1 / seam-vote-content-v1 and v2 (seam-runtime #1687, runtime 0.87.0) ─────
 //
 // Every binding vote, quorum ballot and objection is accepted only with a proof signed by the participant's
 // own enrolled `voter` key (`docs/specs/voter-verification.v1.md`). Byte-exact against
@@ -1818,6 +1852,9 @@ export function enrollProofToRest(p: EnrollProof): { issued_at_ms: number; nonce
 
 export const VOTER_POP_V1_DOMAIN = "seam-voter-pop-v1";
 export const VOTE_CONTENT_V1_DOMAIN = "seam-vote-content-v1";
+/** Version 2 also covers the case and the unit that the call states, through their statement digest. */
+export const VOTE_CONTENT_V2_DOMAIN = "seam-vote-content-v2";
+export const VOTE_STATEMENT_V1_DOMAIN = "seam-vote-statement-v1";
 /** The lifetime and skew the runtime enforces: `expires - issued <= 15 min`, `issued <= now + 60 s`,
  * `now <= expires`. */
 export const VOTER_POP_MAX_LIFETIME_MS = 15 * 60 * 1000;
@@ -1866,7 +1903,8 @@ function countFrame(n: number): Uint8Array {
   return frameLE(u32le("count", n));
 }
 
-/** `seam-vote-content-v1`: what the vote is about (32 raw bytes). `content` is the accepted proposal's
+/** What the vote is about (32 raw bytes). With a case or a unit stated in `opts` it is `seam-vote-content-v2`,
+ * which covers both; with neither it is `seam-vote-content-v1`. `content` is the accepted proposal's
  * `option` (vote, objection), the approval request's `action` (ballot), or `votes[0].value` (one-shot);
  * participants / onBehalfOf as opened, in request order; `context` the sealed provenance in sealed
  * order (`contentHash` `""` when the binding carries none). */
@@ -1879,11 +1917,50 @@ export function voteContentDigest(
   context: readonly VoteContextInput[] = [],
   opts: VoteContentExtras = {},
 ): Uint8Array {
+  const { gateCase, unit } = opts;
+  const statement = (gateCase ?? null) === null && (unit ?? null) === null ? null : voteStatementDigest(gateCase, unit);
+  return voteContent(mode, proposalId, content, participants, onBehalfOf, context, opts, statement);
+}
+
+/** `seam-vote-statement-v1`: the 32-byte digest of the case and the unit a call states. The bytes of the case
+ * count as sent: they are not parsed, so voter and caller need the same bytes. An empty case is there and is
+ * not absent. Throws for a call that states neither, which has no statement digest, and for a unit without
+ * exactly one member. */
+export function voteStatementDigest(gateCase?: StatedCase | null, unit?: StatedUnit | null): Uint8Array {
+  const [c, u] = [gateCase ?? null, unit ?? null];
+  if (c === null && u === null) throw new Error("neither a case nor a unit is stated: no statement digest");
+  const parts = [frameLE(enc.encode(VOTE_STATEMENT_V1_DOMAIN))];
+  if (c === null) parts.push(new Uint8Array([0]));
+  else {
+    if (typeof c.domain !== "string" || !(c.caseJson instanceof Uint8Array))
+      throw new TypeError("a case is its domain and the bytes of its JSON that are sent");
+    parts.push(new Uint8Array([1]), frameLE(enc.encode(c.domain)), frameLE(c.caseJson));
+  }
+  if (u === null) parts.push(new Uint8Array([0]));
+  else {
+    const [event, ref] = [u.businessEventId ?? null, u.unitRef ?? null];
+    if ((event === null) === (ref === null)) throw new Error("a unit is exactly one of businessEventId or unitRef");
+    parts.push(new Uint8Array([event !== null ? 1 : 2]), frameLE(enc.encode((event ?? ref)!)));
+  }
+  return sha256(concat(...parts));
+}
+
+/** {@link voteContentDigest} over a statement digest (version 2) or `null` (version 1). */
+function voteContent(
+  mode: string,
+  proposalId: string,
+  content: string,
+  participants: readonly string[],
+  onBehalfOf: readonly string[],
+  context: readonly VoteContextInput[],
+  opts: Pick<VoteContentExtras, "features" | "policy">,
+  statement: Uint8Array | null,
+): Uint8Array {
   const ctx = context.map((c): [string, string] =>
     Array.isArray(c) ? [c[0] as string, (c[1] as string) ?? ""] : [(c as { ctxRef: string }).ctxRef, (c as { contentHash?: string | null }).contentHash ?? ""],
   );
   const parts: Uint8Array[] = [
-    frameLE(enc.encode(VOTE_CONTENT_V1_DOMAIN)),
+    frameLE(enc.encode(statement === null ? VOTE_CONTENT_V1_DOMAIN : VOTE_CONTENT_V2_DOMAIN)),
     frameLE(enc.encode(mode)),
     frameLE(enc.encode(proposalId)),
     frameLE(enc.encode(content)),
@@ -1898,6 +1975,7 @@ export function voteContentDigest(
   parts.push(countFrame(feats.length));
   for (const [k, v] of feats) parts.push(frameLE(k), frameLE(v));
   parts.push(votePolicySlot(opts.policy ?? null));
+  if (statement !== null) parts.push(statement);
   return sha256(concat(...parts));
 }
 
@@ -1906,10 +1984,27 @@ export function voteContentDigest(
  * bytes, and a repeated key is refused, never deduplicated; a session vote has none. `policy` is the
  * session's `SessionStep.votePolicy` from open (`{ policyVersion, rulesDigest }`, 32 raw bytes), framed
  * `0x01‖F(policyVersion)‖F(rulesDigest)`. Absent or null frames `0x00`, which is the one-shot,
- * server-resolved. */
+ * server-resolved. `gateCase` and `unit` are what the call states: the one-shot request itself, or the
+ * session's open. Give exactly what the call states: a vote for one case does not count for another. The
+ * runtime refuses a digest that is not the call's own as `voter_proof_invalid` (`PERMISSION_DENIED`), and so
+ * does a runtime that does not check version 2 yet (COMPATIBILITY.md). */
 export interface VoteContentExtras {
   features?: Readonly<Record<string, string>> | readonly (readonly [string, string])[];
   policy?: { policyVersion: string; rulesDigest: Uint8Array } | null;
+  gateCase?: StatedCase | null;
+  unit?: StatedUnit | null;
+}
+
+/** The case a call states: a `GateCase`, or its domain and the exact bytes of its JSON. */
+export interface StatedCase {
+  readonly domain: string;
+  readonly caseJson: Uint8Array;
+}
+
+/** The unit a call states: a `GateUnit`, or exactly one of its two members. */
+export interface StatedUnit {
+  readonly businessEventId?: string | undefined;
+  readonly unitRef?: string | undefined;
 }
 
 function canonicalFeatures(f: NonNullable<VoteContentExtras["features"]>): [Uint8Array, Uint8Array][] {

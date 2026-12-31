@@ -361,8 +361,7 @@ public final class CommitmentProof {
   }
 
   private static byte[] selectionDigest(SelectionBlock b) {
-    return orRule(
-        "commitment_unreadable", () -> SeamCrypto.selectionDigest(SeamCrypto.selectionBody(b)));
+    return orRule("commitment_unreadable", () -> SeamCrypto.selectionDigest(b));
   }
 
   /** The millisecond of the {@code iat} second at which {@code jti} names this decision, if any. */
@@ -536,7 +535,8 @@ public final class CommitmentProof {
             o,
             "context",
             x -> new SelectionContext(text(object(x), "ctx_ref"), text(object(x), "content_hash"))),
-        text(o, "winner_proposal_id"));
+        text(o, "winner_proposal_id"),
+        bytes(o, "statement_digest"));
   }
 
   /** The token, from its UTF-8 bytes; {@code ""} when absent. */

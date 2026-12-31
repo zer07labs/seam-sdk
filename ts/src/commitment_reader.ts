@@ -34,8 +34,7 @@ import {
   ed25519VerifyStrict,
   explanationDigest,
   sealAid,
-  selectionBody,
-  selectionDigest,
+  selectionBlockDigest,
   servedCommitmentTrailers,
   tctJti,
   verifyCommitmentVoters,
@@ -107,7 +106,7 @@ export function selectionSlot(c: Commitment): Uint8Array {
   if (c.selection === undefined || c.selection === null) return optDigest32(c.selection_digest, "selection_digest");
   if (c.selection_digest !== undefined && c.selection_digest !== null)
     throw new Error("give selection or selection_digest, not both");
-  return optDigest32(selectionDigest(selectionBody(c.selection)), "selection_digest");
+  return optDigest32(selectionBlockDigest(c.selection), "selection_digest");
 }
 
 export function envOfString(env: unknown): FlowEnv {
