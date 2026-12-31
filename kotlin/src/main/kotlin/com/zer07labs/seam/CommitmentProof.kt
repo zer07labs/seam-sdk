@@ -120,6 +120,9 @@ object CommitmentProof {
             outage = content.gate?.v4,
             contexts = c.selection?.context?.map { it.ctxRef },
             gateAnswer = GateBlockV3.answerWordOf(content.gate),
+            statedBy = entries.map {
+                if (it.voterVerification == null && it.kind in setOf("evaluation", "proposal")) "caller" else null
+            },
         )
     }
 
@@ -343,6 +346,9 @@ object CommitmentProof {
  *
  * [gateAnswer] is `read` when the sealed answer was read, `not_read` when this SDK cannot read it (an older or
  * unknown answer: the seal kind was not checked against it), and `null` for a record without an answer.
+ *
+ * [statedBy] has one member per explanation entry, in order: `caller` for an evaluation or a proposal without a voter
+ * record, which the caller stated, and `null` for every other entry.
  */
 data class CommitmentProofReport(
     val verified: Boolean,
@@ -359,6 +365,7 @@ data class CommitmentProofReport(
     val outage: GateBodyV4?,
     val contexts: List<String>?,
     val gateAnswer: String?,
+    val statedBy: List<String?>,
 ) {
     /** The record verifies and nothing of its content is left unshown. */
     val answer: Boolean get() = verified && contentState == ContentState.COMPLETE

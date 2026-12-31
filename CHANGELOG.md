@@ -16,6 +16,14 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Added — a verified record says which entries the caller stated
+
+- **`stated_by`** (Python, `seam-verify`), **`statedBy`** (TypeScript, Java, Kotlin), **`StatedBy`** (Go) on the commitment proof report:
+  one member per explanation entry, in order. It is `"caller"` for an evaluation or a proposal without a voter record, and null (Go: `""`)
+  for every other entry. No verdict changes.
+- **`seam-verify commitment` and `bundle`** print one line per explanation entry; such an entry's line ends in `stated by the caller`.
+- **Java, Kotlin:** the constructor of `CommitmentProofReport` has one more parameter, the last.
+
 ## 0.249.0 — 2026-12-31
 
 ### Added — a question can name the case that waits for a person

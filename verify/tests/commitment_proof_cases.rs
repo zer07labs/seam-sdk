@@ -9,6 +9,7 @@ use serde_json::Value;
 
 const CASES: &str = include_str!("../../conformance/v7/commitment_proof_cases.json");
 const RECORDS: &str = include_str!("../../conformance/v7/person_decision_records.json");
+const STATED_BY: &str = include_str!("../../conformance/v7/stated_by.json");
 
 /// The one rule a refusal names: the name it opens with, after the part of the proof it is about, or, for
 /// the two digest refusals, the name in brackets it ends with. Never a name found somewhere in the prose.
@@ -35,6 +36,7 @@ fn rule_of(message: &str) -> &str {
 fn every_case_gets_the_result_every_language_gives_it() {
     let file: Value = serde_json::from_str(CASES).unwrap();
     let records: Value = serde_json::from_str(RECORDS).unwrap();
+    let stated_by: Value = serde_json::from_str(STATED_BY).unwrap();
     let mut wrong = Vec::new();
     let cases = file["cases"].as_array().unwrap();
     assert_eq!(cases.len(), 179);
@@ -81,10 +83,14 @@ fn every_case_gets_the_result_every_language_gives_it() {
         );
         let rule = case["expect"].as_str().unwrap();
         let (right, got) = match got {
-            Ok(r) => (
-                rule == "verified" && r.route.word() == case["route"].as_str(),
-                format!("verified {:?}", r.route.word()),
-            ),
+            Ok(r) => {
+                let labels = &stated_by[case["name"].as_str().unwrap()];
+                let same = labels.is_null() || *labels == serde_json::json!(r.stated_by);
+                (
+                    rule == "verified" && r.route.word() == case["route"].as_str() && same,
+                    format!("verified {:?} {:?}", r.route.word(), r.stated_by),
+                )
+            }
             Err(
                 ProofError::Usage(m)
                 | ProofError::Failed(m)

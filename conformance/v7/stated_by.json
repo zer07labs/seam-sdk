@@ -1,0 +1,9 @@
+{
+  "$comment": [
+    "Who stands behind each explanation entry, for these cases of commitment_proof_cases.json: one member per entry, in order.",
+    "`caller` is an evaluation or a proposal without a voter record: the caller stated it. null is every other entry."
+  ],
+  "valid": [null],
+  "confidence_6_of_13": ["caller"],
+  "selection_object": ["caller", "caller", "caller", null, null, null, null]
+}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -31,6 +32,14 @@ func TestCommitmentProofCases(t *testing.T) {
 	}
 	if len(file.Cases) != 179 {
 		t.Fatal("no cases")
+	}
+	var statedBy map[string][]*string
+	raw, err = os.ReadFile(filepath.Join("..", "..", "conformance", "v7", "stated_by.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &statedBy); err != nil {
+		t.Fatal(err)
 	}
 	records := loadFullProofs(t)
 	for _, rawCase := range file.Cases {
@@ -84,6 +93,17 @@ func TestCommitmentProofCases(t *testing.T) {
 				}
 				if err != nil || got.Route != want {
 					t.Fatalf("want verified with route %q, got %+v, %v", want, got, err)
+				}
+				if labels, ok := statedBy[c.Name]; ok {
+					want := make([]string, len(labels))
+					for i, l := range labels {
+						if l != nil {
+							want[i] = *l
+						}
+					}
+					if !slices.Equal(got.StatedBy, want) {
+						t.Fatalf("StatedBy: want %q, got %q", want, got.StatedBy)
+					}
 				}
 				return
 			}

@@ -70,6 +70,9 @@ public final class CommitmentProof {
    * <p>{@code gateAnswer} is {@code "read"} when the sealed answer was read, {@code "not_read"} when this SDK
    * cannot read it (an older or unknown answer: the seal kind was not checked against it), and {@code null}
    * for a record without an answer.
+   *
+   * <p>{@code statedBy} has one member per explanation entry, in order: {@code "caller"} for an evaluation or
+   * a proposal without a voter record, which the caller stated, and {@code null} for every other entry.
    */
   public record CommitmentProofReport(
       boolean verified,
@@ -86,7 +89,8 @@ public final class CommitmentProof {
       SealedItems.DecidedAmount decidedAmount,
       GateBodyV4 outage,
       List<String> contexts,
-      String gateAnswer) {}
+      String gateAnswer,
+      List<String> statedBy) {}
 
   /** What {@link #checkContent} read: the Gate body ({@code null} under v5/v6) and the route. */
   record Content(GateSealBody gate, String route) {}
@@ -333,7 +337,14 @@ public final class CommitmentProof {
         selection == null
             ? null
             : selection.context().stream().map(SelectionContext::ctxRef).toList(),
-        PersonDecision.answerWord(content.gate()));
+        PersonDecision.answerWord(content.gate()),
+        // `toList` keeps a null, which `List.of` refuses.
+        c.explanation().stream().map(CommitmentProof::statedBy).toList());
+  }
+
+  private static String statedBy(ExplanationEntry e) {
+    boolean unproved = e.voterVerification() == null;
+    return unproved && (e.kind().equals("evaluation") || e.kind().equals("proposal")) ? "caller" : null;
   }
 
   /** A proof never carries a held part, so a record with one is not shown whole. */

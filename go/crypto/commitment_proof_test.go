@@ -190,6 +190,7 @@ func TestCommitmentProofReportsThePerson(t *testing.T) {
 		DecisionID: v.DecisionID, Route: PersonRouteDecided, DigestVersion: "v7",
 		SealKind: SealKindPersonDecided, GateAnswer: "read", VotersVerified: 1,
 		Participant: entry["participant"].(string), PersonAction: entry["value"].(string),
+		StatedBy: []string{""},
 	}
 	if !reflect.DeepEqual(rep, want) || rep.PersonAction != proof["action"] {
 		t.Fatalf("got %+v, want %+v", rep, want)

@@ -93,7 +93,10 @@ class CommitmentProofReport:
     ``gate_answer`` is ``"not_read"`` when the record holds an answer of decision-api that this reader cannot
     read, such as one of version 1, 2 or 3. **The seal kind was then not checked against the answer.** It is
     ``"read"`` for an answer whose form is right, and ``None`` for a record without an answer. The answer's own
-    signature is not checked here (:func:`seam_sdk.read_compact_gate_answer_v4`)."""
+    signature is not checked here (:func:`seam_sdk.read_compact_gate_answer_v4`).
+
+    ``stated_by`` has one member per explanation entry, in order: ``"caller"`` for an evaluation or a proposal
+    without a voter record, which the caller stated, and ``None`` for every other entry."""
 
     verified: bool
     decision_id: Optional[str]
@@ -109,6 +112,7 @@ class CommitmentProofReport:
     outage: Optional[GateBodyV4] = None
     contexts: Optional[tuple[str, ...]] = None
     gate_answer: Optional[str] = None
+    stated_by: tuple[Optional[str], ...] = ()
 
     @property
     def answer(self) -> bool:
@@ -626,4 +630,11 @@ def _report(
         if selection is None
         else tuple(x["ctx_ref"] for x in selection["context"]),
         gate_answer=gate_answer,
+        stated_by=tuple(
+            "caller"
+            if e["kind"] in ("evaluation", "proposal")
+            and e.get("voter_verification") is None
+            else None
+            for e in entries
+        ),
     )

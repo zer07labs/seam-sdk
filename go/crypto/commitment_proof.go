@@ -52,6 +52,9 @@ type CommitmentProofOptions struct {
 // outage of the model (seal kind 7): its own statement, which nothing here proves. Contexts are the names of the
 // documents sent with the decision (CompareStamp), nil for a decision without a selection, whose contexts only
 // the seal event covers.
+//
+// StatedBy has one member per explanation entry, in order: "caller" for an evaluation or a proposal without a voter
+// record, which the caller stated, and "" for every other entry.
 type CommitmentProofReport struct {
 	Verified          bool
 	Answer            bool
@@ -68,6 +71,7 @@ type CommitmentProofReport struct {
 	DecidedAmount     *DecidedAmount
 	Outage            *GateBodyV4
 	Contexts          []string
+	StatedBy          []string
 }
 
 // VerifyCommitmentProof verifies seamd's REST commitment proof (`{"commitment": {...}, "issuer_aid": ...}`, or
@@ -175,9 +179,12 @@ func reportProof(version CommitmentVersion, c Commitment, issuerAID, bound strin
 			report.Contexts = append(report.Contexts, x.CtxRef)
 		}
 	}
-	for _, e := range c.Explanation {
+	report.StatedBy = make([]string, len(c.Explanation))
+	for i, e := range c.Explanation {
 		if e.VoterVerification != nil {
 			report.VotersVerified++
+		} else if e.Kind == "evaluation" || e.Kind == "proposal" {
+			report.StatedBy[i] = "caller"
 		}
 		if route != "" && e.Kind == PersonDecisionKind {
 			report.Participant, report.PersonAction = e.Participant, e.Value

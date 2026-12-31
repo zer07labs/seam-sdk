@@ -63,6 +63,15 @@ pub struct ExplanationEntry {
     pub voter_verification: Option<VoterVerification>,
 }
 
+impl ExplanationEntry {
+    /// `caller` for an evaluation or a proposal without a voter record, which the caller stated; `None` for
+    /// every other entry.
+    pub fn stated_by(&self) -> Option<&'static str> {
+        let unproved = self.voter_verification.is_none();
+        (unproved && matches!(self.kind.as_str(), "evaluation" | "proposal")).then_some("caller")
+    }
+}
+
 /// The method words a `VV` block may frame — lowercase ASCII, exactly. `cp_signed` is declared by the
 /// spec but not yet served: it digests, and [`crate::voter`] refuses to re-check it.
 pub const VOTER_METHODS: &[&str] = &["pop", "cp_signed"];

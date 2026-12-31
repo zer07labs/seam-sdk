@@ -972,7 +972,7 @@ fn cmd_bundle(dir: &str, issuer: &str, shown: Option<&[u8]>, json: bool) -> Exit
                 println!(
                     "{{\"verified\":{},\"format\":{},\"decision_id\":{},\"tenant\":{},\
                      \"events\":{},\"links\":{},\"attestations\":{},\"covering_attestations\":{},\
-                     \"base_len\":{},\"head\":\"{}\",\"tct\":{},\"voters_verified\":{},\"selection\":{},\
+                     \"base_len\":{},\"head\":\"{}\",\"tct\":{},\"voters_verified\":{},\"stated_by\":{},\"selection\":{},\
                      \"content_state\":{},\"requester_not_shown\":{},\"decided_amount\":{},\"outage\":{},{},\"answer\":{},\"checks\":{},\
                      \"withheld\":[{}]}}",
                     // v8 SPEC §10: "erased" is not "verified"; as a boolean it is false.
@@ -993,6 +993,9 @@ fn cmd_bundle(dir: &str, issuer: &str, shown: Option<&[u8]>, json: bool) -> Exit
                     },
                     r.voters_verified
                         .map_or_else(|| "null".to_owned(), |n| n.to_string()),
+                    r.explanation
+                        .as_deref()
+                        .map_or_else(|| "null".to_owned(), stated_by_json),
                     // `null` = not a selection decision (or no Commitment disclosed), never "passed".
                     r.selection.as_ref().map_or_else(
                         || "null".to_owned(),
@@ -1038,6 +1041,10 @@ fn cmd_bundle(dir: &str, issuer: &str, shown: Option<&[u8]>, json: bool) -> Exit
                     (None, Some(_)) => println!("  selection : not a selection decision"),
                     (None, None) => {}
                 }
+                if let Some(entries) = &r.explanation {
+                    println!("  explained : {} entr(y/ies)", entries.len());
+                    print_entries(entries);
+                }
                 if let Some(state) = r.content_state {
                     print_content("  content   : ", state, r.requester_not_shown);
                 }
@@ -1060,6 +1067,25 @@ fn cmd_bundle(dir: &str, issuer: &str, shown: Option<&[u8]>, json: bool) -> Exit
                 ExitCode::from(NOT_AN_ANSWER)
             }
         }
+    }
+}
+
+/// One member per explanation entry, in order: `"caller"` or null.
+fn stated_by_json(entries: &[seam_verify::commitment::ExplanationEntry]) -> String {
+    serde_json::json!(entries.iter().map(|e| e.stated_by()).collect::<Vec<_>>()).to_string()
+}
+
+/// One line per explanation entry. The texts are the record's own, so they are quoted.
+fn print_entries(entries: &[seam_verify::commitment::ExplanationEntry]) {
+    for e in entries {
+        let by = match e.stated_by() {
+            Some(who) => format!(": stated by the {who}"),
+            None => String::new(),
+        };
+        println!(
+            "  - {} {:?} by {:?}{by}",
+            e.kind, e.proposal_id, e.participant
+        );
     }
 }
 
@@ -1110,7 +1136,7 @@ fn cmd_commitment(
     if json {
         println!(
             "{{\"verified\":true,\"input\":{},\"id\":{},\"committer\":{},\"explanation_entries\":{},\
-             \"voters_verified\":{},\"explanation_digest\":\"{}\",\"governing_doc_sha256\":{},\
+             \"voters_verified\":{},\"stated_by\":{},\"explanation_digest\":\"{}\",\"governing_doc_sha256\":{},\
              \"selection\":{},\"env\":{},\"decision_id\":{},\"sealed_at_ms\":{},\"gate_v2\":{},\"gate_answer\":{},\
              \"route\":{},\"content_state\":{},\"requester_not_shown\":{},\"decided_amount\":{},\"outage\":{},\
              \"event\":{},\"waiting_case\":{},\"allocation\":{},{},\"answer\":{}}}",
@@ -1119,6 +1145,7 @@ fn cmd_commitment(
             q(&c.committer),
             c.explanation.len(),
             r.voters_verified,
+            stated_by_json(&c.explanation),
             verify::hex(&r.explanation_digest),
             c.governing_doc_sha256
                 .as_deref()
@@ -1208,6 +1235,7 @@ fn cmd_commitment(
         print_amount("  amount      : ", r.decided_amount.as_ref());
         print_stamp("  contexts    : ", stamp);
         println!("  explanation : {} entr(y/ies)", c.explanation.len());
+        print_entries(&c.explanation);
         println!(
             "  voters      : {} record(s) verified (one key, one voter; distinct keys, not distinct \
              parties)",

@@ -195,6 +195,7 @@ fn a_full_runtime_bundle_verifies_every_step() {
         "TCT verifies against the pinned issuer",
         "signed binding ties this Commitment",
         "context.json recomputes the chained context_digest",
+        ": stated by the caller\n",
         "SHA-256(policy.json) is the chained policy_rules_digest",
         "withheld: participation",
     ] {
@@ -218,6 +219,10 @@ fn json_output_reports_the_verdict_and_the_withheld_items() {
     assert_eq!(v["tct"], "verified");
     // #1687: the fixture's two votes each carry a voter record that re-verifies offline.
     assert_eq!(v["voters_verified"], 2);
+    assert_eq!(
+        v["stated_by"],
+        serde_json::json!(["caller", "caller", null, null])
+    );
     // No `selection` block: "not a selection decision", reported as null, never as passed.
     assert_eq!(v["selection"], serde_json::Value::Null);
     assert_eq!(v["base_len"], 2);
