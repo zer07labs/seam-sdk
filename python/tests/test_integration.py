@@ -19,13 +19,17 @@ import pytest
 
 from live_server import spawn_server
 
-from demo_voters import DemoVotingClient
+from demo_voters import DEMO_NAMESPACE, DemoVotingClient
+from governing_root import default_tenant_doc, write_governance
 from seam_sdk.client import commitment_view
 from seam_sdk import (
     Agent,
     AuthorizeRecordNotFoundError,
     BudgetLimits,
     CallSigDecision,
+    ExpectedFlow,
+    FLOW_ASSERTION_UNSIGNED,
+    FLOW_MISMATCH,
     InvalidArgumentError,
     PermissionDeniedError,
     IssuerMismatchError,
@@ -39,6 +43,7 @@ from seam_sdk import (
     WIRE_FEATURE_OUTCOME_REWARD_METRICS,
     allocation_of,
     collective_outcome_of,
+    flow_refusal,
     policy_enforcement_of,
     seal_attestation_of,
 )
@@ -878,3 +883,49 @@ def test_one_event_is_decided_once_and_the_rest_of_the_gate_half_is_refused(serv
         ),
         "gate_case",
     )
+
+
+def test_a_signed_one_shot_call_names_its_flow(tmp_path):
+    """The right flow seals, a resend of it returns the same decision, and another flow, another environment
+    or another signer is refused by name with nothing decided."""
+    flows = {
+        "v": 1,
+        "namespaces": [
+            {
+                "namespace": DEMO_NAMESPACE,
+                "flow_id": "fraud",
+                "env": "live",
+                "rev": 1,
+                "version": 1,
+            }
+        ],
+    }
+    env = write_governance(
+        tmp_path / "flow", tenant_doc=default_tenant_doc(flows=flows)
+    )
+    agent, right = Agent(bytes([42] * 32)), ExpectedFlow("fraud", "live")
+    with spawn_server(env_extra=env, log_dir=tmp_path) as live:
+        client = DemoVotingClient.connect(live.data_addr)
+
+        def decide(name, **kw):
+            return client.run_decision(
+                agent, _sid(name), ["a", "b"], [("a", "APPROVE")], **kw
+            )
+
+        first = decide("flow-right", expected_flow=right)
+        assert first.outcome == "Resolved"
+        again = decide("flow-right", expected_flow=right)
+        assert again.decision_id == first.decision_id
+
+        for name, kw, want in (
+            ("id", {"expected_flow": ExpectedFlow("other", "live")}, FLOW_MISMATCH),
+            ("env", {"expected_flow": ExpectedFlow("fraud", "sandbox")}, FLOW_MISMATCH),
+            (
+                "signer",
+                {"expected_flow": right, "credential": Agent(bytes([9] * 32))},
+                FLOW_ASSERTION_UNSIGNED,
+            ),
+        ):
+            with pytest.raises(PermissionDeniedError) as e:
+                decide(f"flow-{name}", **kw)
+            assert flow_refusal(e.value) == want

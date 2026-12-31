@@ -326,7 +326,10 @@ def write_governance(
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("usage: governing_root.py <dir>")
-    for k, v in write_governance(sys.argv[1]).items():
+    if len(sys.argv) not in (2, 3):
+        sys.exit("usage: governing_root.py <dir> [<tenant sections as JSON>]")
+    sections = json.loads(sys.argv[2]) if len(sys.argv) == 3 else {}
+    for k, v in write_governance(
+        sys.argv[1], tenant_doc=default_tenant_doc(**sections)
+    ).items():
         print(f"{k}={v}")

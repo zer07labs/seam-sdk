@@ -220,7 +220,7 @@ from ._commitment_proof import (
     CommitmentProofReport,
     verify_commitment_proof,
 )
-from ._flow import flow_ref_of
+from ._flow import ExpectedFlow, flow_ref_of
 from ._locator import (
     ChainLocator,
     MalformedLocatorError,
@@ -298,7 +298,10 @@ from .errors import (
     TOO_LARGE_REASON,
     ContentRefusal,
     content_refusal,
+    FLOW_ASSERTION_UNSIGNED,
+    FLOW_MISMATCH,
     SESSION_FROM_OLD_RELEASE_REASON,
+    flow_refusal,
     VERSION_DRAINED_REASON,
     WRONG_CELL_REASON,
     is_authorize_record_unavailable,
@@ -529,6 +532,7 @@ __all__ = [
     "select_commitment_version",
     # Flows A7 (S4): SeamEvent.flow_ref, attributed and UNSEALED; absence is normal
     "flow_ref_of",
+    "ExpectedFlow",
     "ChainLocator",
     "MalformedLocatorError",
     "StepPosition",
@@ -735,6 +739,9 @@ __all__ = [
     "AioTenantInterceptor",
     "aio_tenant_interceptors",
     "TENANT_MOVING_REASON",
+    "FLOW_ASSERTION_UNSIGNED",
+    "FLOW_MISMATCH",
+    "flow_refusal",
     "SESSION_FROM_OLD_RELEASE_REASON",
     "VERSION_DRAINED_REASON",
     "WRONG_CELL_REASON",
