@@ -12,7 +12,9 @@
 import { ed25519 } from "@noble/curves/ed25519";
 import { sha256 } from "@noble/hashes/sha256";
 
-/** The runtime's operator audience when `SEAM_RUNTIME_AUD` is unset — the authority of every gRPC `htu`. */
+/** The operator audience of a development runtime (`SEAM_RUNTIME_AUD` unset). Any other runtime has its own,
+ * `seam-runtime:<cell>`, and takes only tokens and proofs that name it. The audience is the authority of every
+ * gRPC `htu`. */
 export const DEFAULT_OPERATOR_AUD = "seam-runtime";
 /** The runtime refuses a proof larger than this. */
 export const MGMT_DPOP_MAX_PROOF_BYTES = 8 * 1024;
@@ -240,8 +242,8 @@ export function mgmtDpopProof(key: OperatorDpopKey, token: string, input: MgmtDp
 }
 
 /** `grpc://<aud><full method>` for a gRPC management call, e.g.
- * `grpc://seam-runtime/seam.api.v1.SeamAdmin/EnrollTenant`. `aud` is the runtime's operator audience,
- * not the dialled address. */
+ * `grpc://seam-runtime:prd/seam.api.v1.SeamAdmin/EnrollTenant`. `aud` is the runtime's operator audience,
+ * not the dialled address; the default is a development runtime's. */
 export function mgmtDpopGrpcHtu(method: string, aud: string = DEFAULT_OPERATOR_AUD): string {
   if (typeof method !== "string" || !method.startsWith("/") || !PRINTABLE.test(method)) {
     throw new DpopError('method must be a full gRPC method path such as "/pkg.Service/Method"');

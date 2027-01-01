@@ -28,8 +28,9 @@ import (
 )
 
 const (
-	// DefaultOperatorAud is the runtime's operator audience when SEAM_RUNTIME_AUD is unset — the
-	// authority of every gRPC htu.
+	// DefaultOperatorAud is the operator audience of a development runtime (SEAM_RUNTIME_AUD unset). Any
+	// other runtime has its own, seam-runtime:<cell>, and takes only tokens and proofs that name it. The
+	// audience is the authority of every gRPC htu.
 	DefaultOperatorAud = "seam-runtime"
 	// MaxProofBytes: the runtime refuses a larger proof.
 	MaxProofBytes = 8 * 1024
@@ -314,7 +315,7 @@ func Proof(key *Key, token, htm, htu string, body []byte, opts ...Option) (strin
 	return proof, nil
 }
 
-// GRPCHTU returns grpc://<aud><full method>, e.g. grpc://seam-runtime/seam.api.v1.SeamAdmin/EnrollTenant.
+// GRPCHTU returns grpc://<aud><full method>, e.g. grpc://seam-runtime:prd/seam.api.v1.SeamAdmin/EnrollTenant.
 // aud is the runtime's operator audience, not the dialled address.
 func GRPCHTU(method, aud string) (string, error) {
 	if !strings.HasPrefix(method, "/") || !printable.MatchString(method) {

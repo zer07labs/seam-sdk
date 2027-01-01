@@ -16,6 +16,12 @@ than trusting a summary here.
 
 ## Unreleased
 
+### Docs: a runtime takes only operator tokens made for its own audience (seam-runtime#3296)
+
+- Nothing changes in the clients. Every signer names the token's own `aud`, `seam-runtime:<cell>`. `seam-runtime`, the
+  default for a token without one and of the bare `htu` helpers, is a development runtime's audience; the docs now say so.
+- `docs/specs/mgmt-dpop.md` is re-pinned verbatim at runtime `add4b451`; the grammar and Golden vectors are unchanged.
+
 ## 0.250.0 — 2026-12-31
 
 ### Added — a vote covers the case it is given for

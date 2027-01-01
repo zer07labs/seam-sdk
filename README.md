@@ -623,7 +623,9 @@ because the runtime would refuse every call with the same opaque 401:
 - a key that is not the one the token names;
 - a token whose `aud` is a list (pass `aud` explicitly).
 
-`aud` defaults to the token's own `aud`, else `seam-runtime`. It must equal the runtime's `SEAM_RUNTIME_AUD`.
+`aud` defaults to the token's own `aud`, which is right for every token made for the runtime you call. It must equal
+that runtime's `SEAM_RUNTIME_AUD`, `seam-runtime:<cell>`: a runtime takes only tokens made for its own audience. A
+token without an `aud` signs for `seam-runtime`, the audience of a development runtime.
 
 **Other rules:**
 - **Clock.** The runtime accepts a proof whose `iat` is within **60 s** of its own clock. A host that has

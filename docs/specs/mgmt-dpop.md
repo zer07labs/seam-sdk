@@ -1,7 +1,8 @@
-<!-- Pinned copy of seam-runtime/docs/specs/mgmt-dpop.md @ 94d906e on runtime main (refreshed 2026-12-03).
-     Movement since 2dd36d2a: the gRPC htu authority is the operator audience the token verified under, now
-     per cell (`seam-runtime:<cell>`, legacy `seam-runtime` accepted until the strict flip; seam-runtime#2337,
-     0.178.0). Every SDK signer already takes the audience as an argument; the grammar and Golden vectors are unchanged.
+<!-- Pinned copy of seam-runtime/docs/specs/mgmt-dpop.md @ add4b451 on runtime main (refreshed 2027-01-01).
+     Movement since 94d906e: a runtime takes only tokens made for its own audience, so the proof names
+     `grpc://seam-runtime:<cell>/...`; `grpc://seam-runtime/...` is a development runtime's (seam-runtime#3296).
+     The grammar and Golden vectors are unchanged.
+     Prior pin: 94d906e (refreshed 2026-12-03; the gRPC htu authority became the token's operator audience).
      Prior pin: 2dd36d2a (refreshed 2026-11-25; source anchors only since b0b8f140).
      Pinned copy of seam-runtime/docs/specs/mgmt-dpop.md @ b0b8f140 (vendored 2026-10-27 for seam-sdk#290).
      The normative grammar for the operator DPoP signer every SDK ships (`OperatorDpopKey`, the proof
@@ -112,9 +113,8 @@ grpc://seam-runtime/seam.api.v1.SeamAdmin/EnrollTenant
 
 The authority is the operator audience the token verified under, not the address the client dialled, which
 varies by network. A cell sets `SEAM_RUNTIME_AUD=seam-runtime:<cell>` (`seam-runtime:prd`,
-`seam-runtime:partner`); until the strict flip it also accepts tokens for the legacy `seam-runtime` (#960). So a
-per-cell token's proof names `grpc://seam-runtime:prd/…`, and a legacy token's proof keeps
-`grpc://seam-runtime/…`. A proof naming the other one is refused `htu_mismatch`.
+`seam-runtime:partner`) and takes only tokens made for it, so the proof names `grpc://seam-runtime:prd/…`. A proof
+naming another audience is refused `htu_mismatch`. `grpc://seam-runtime/…` is a development runtime's.
 
 ### `seam_bd`
 
