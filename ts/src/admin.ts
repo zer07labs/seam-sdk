@@ -239,7 +239,8 @@ export interface AdminConnectOptions {
   /** The key a DPoP-bound token was minted for — the JWK the console revealed with it, loaded with
    * {@link OperatorDpopKey.fromJwk}. Required for a bound token, refused for an unbound one. */
   dpopKey?: OperatorDpopKey;
-  /** The runtime's `SEAM_RUNTIME_AUD`. Defaults to the token's own `aud` claim, else `"seam-runtime"`. */
+  /** The runtime's `SEAM_RUNTIME_AUD`. Defaults to the token's own `aud` claim; a token without one signs for
+   * `"seam-runtime"`, a development runtime's. */
   aud?: string;
   /** Integer seconds; overrides the local clock for each proof's `iat`. Tests only. */
   clock?: () => number;

@@ -508,8 +508,8 @@ class SeamAdminClient:
 
         Every call then carries ``authorization: DPoP <token>`` and a fresh ``dpop`` proof signed over
         that call's request. ``aud`` is the runtime's ``SEAM_RUNTIME_AUD``; it defaults to the token's
-        own ``aud`` claim, else ``"seam-runtime"``. The proof's ``iat`` must be within 60 s of the
-        runtime's clock. ``clock`` (``() -> int`` seconds) overrides the local clock, for tests only.
+        own ``aud`` claim; a token without one signs for ``"seam-runtime"``, a development runtime's. The
+        proof's ``iat`` must be within 60 s of the runtime's clock. ``clock`` (``() -> int`` seconds) overrides the local clock, for tests only.
 
         Raises :class:`~seam_sdk.dpop.DpopKeyError` — before any connection — for a pairing the runtime
         is guaranteed to refuse: ``dpop_key`` without ``token``, a token with no ``cnf.jkt``, a key that is

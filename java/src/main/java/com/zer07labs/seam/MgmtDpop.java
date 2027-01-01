@@ -60,7 +60,11 @@ import org.bouncycastle.crypto.signers.Ed25519Signer;
 public final class MgmtDpop {
     private MgmtDpop() {}
 
-    /** The runtime's operator audience when SEAM_RUNTIME_AUD is unset: the authority of every gRPC htu. */
+    /**
+     * The operator audience of a development runtime (SEAM_RUNTIME_AUD unset). Any other runtime has its own,
+     * seam-runtime:&lt;cell&gt;, and takes only tokens and proofs that name it. The audience is the authority of
+     * every gRPC htu.
+     */
     public static final String DEFAULT_OPERATOR_AUD = "seam-runtime";
     /** The runtime refuses a larger proof. */
     public static final int MAX_PROOF_BYTES = 8 * 1024;
@@ -355,7 +359,7 @@ public final class MgmtDpop {
     }
 
     /**
-     * {@code grpc://<aud><full method>}, e.g. {@code grpc://seam-runtime/seam.api.v1.SeamAdmin/EnrollTenant}.
+     * {@code grpc://<aud><full method>}, e.g. {@code grpc://seam-runtime:prd/seam.api.v1.SeamAdmin/EnrollTenant}.
      * aud is the runtime's operator audience, not the dialled address; null means
      * {@link #DEFAULT_OPERATOR_AUD}.
      */

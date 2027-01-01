@@ -46,7 +46,11 @@ import org.bouncycastle.crypto.signers.Ed25519Signer
  * ASCII, and Gson runs with HTML escaping off, so this JSON is byte-identical to every other SDK's.
  */
 object MgmtDpop {
-    /** The runtime's operator audience when SEAM_RUNTIME_AUD is unset: the authority of every gRPC htu. */
+    /**
+     * The operator audience of a development runtime (SEAM_RUNTIME_AUD unset). Any other runtime has its own,
+     * `seam-runtime:<cell>`, and takes only tokens and proofs that name it. The audience is the authority of
+     * every gRPC htu.
+     */
     const val DEFAULT_OPERATOR_AUD = "seam-runtime"
 
     /** The runtime refuses a larger proof. */
@@ -251,7 +255,7 @@ object MgmtDpop {
     }
 
     /**
-     * `grpc://<aud><full method>`, e.g. `grpc://seam-runtime/seam.api.v1.SeamAdmin/EnrollTenant`. aud is the
+     * `grpc://<aud><full method>`, e.g. `grpc://seam-runtime:prd/seam.api.v1.SeamAdmin/EnrollTenant`. aud is the
      * runtime's operator audience, not the dialled address.
      */
     @JvmStatic

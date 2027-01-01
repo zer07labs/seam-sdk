@@ -100,7 +100,8 @@ key, err := mgmtdpop.ParseJWK([]byte(os.Getenv("SEAM_OPERATOR_DPOP_JWK")))
 if err != nil {
 	return err
 }
-// aud "" means the token's own aud, else "seam-runtime". Misuse fails here, before any call:
+// aud "" means the token's own aud, "seam-runtime:<cell>" (a token without one: "seam-runtime", a
+// development runtime's). Misuse fails here, before any call:
 // an unbound token, a token bound to another key, or a list aud with no override.
 opts, err := mgmtdpop.DialOptions(key, os.Getenv("SEAM_OPERATOR_TOKEN"), "")
 if err != nil {
