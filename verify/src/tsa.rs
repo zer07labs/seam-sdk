@@ -799,7 +799,7 @@ mod tests {
             ("sha1", "unsupported"),
         ] {
             let said = verify(&file(&format!("{name}.tst"))).unwrap_err();
-            assert!(said.to_string().contains(why), "{name}: {said}");
+            assert!(said.to_string().contains(why), "{name}: not {why:?}");
         }
         // No fixture is left out.
         let dir = format!("{}/fixtures/tsa", env!("CARGO_MANIFEST_DIR"));
