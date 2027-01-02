@@ -12,7 +12,7 @@
 //! seam-verify bundle <DIR> --issuer <AID>          # a seam-evidence-bundle.v3 directory, end to end
 //! seam-verify commitment <FILE> --issuer <AID> [--decision <ID>] [--namespace <NS>]
 //!                                                  # one sealed record: a REST proof or a record export
-//! seam-verify decision <FILE> --archive-key <HEX> --issuer <AID> [--attachments <DIR>]
+//! seam-verify decision <FILE> --archive-key <HEX> --issuer <AID> [--tsa-ca <PEM>] [--attachments <DIR>]
 //!                                                  # one decision file: in the archive, and by whom
 //! ```
 //!
@@ -56,7 +56,7 @@ fn usage() -> ! {
              seam-verify erasure-cert <FILE> --issuer <AID> [--json]\n    \
              seam-verify bundle <DIR> --issuer <AID> [--stamp <FILE>] [--json]\n    \
              seam-verify commitment <FILE> --issuer <AID> [--decision <ID>] [--namespace <NS>] [--stamp <FILE>] [--json]\n    \
-             seam-verify decision <FILE> --archive-key <HEX> [--archive-key <HEX>] --issuer <AID> [--attachments <DIR>]\n\
+             seam-verify decision <FILE> --archive-key <HEX> [--archive-key <HEX>] --issuer <AID> [--tsa-ca <PEM>] [--attachments <DIR>]\n\
          \n\
          chain <FILE>\n    \
              Verify the seam-event.v1 hash chain from the stream ALONE. One event per line: the JSON\n    \
@@ -168,10 +168,13 @@ fn usage() -> ! {
          decision <FILE> --archive-key <HEX> --issuer <AID>\n    \
              Verify ONE decision from its decision file (seam.decision-file.v1): that the archive's signed\n    \
              statement covers it, and everything `commitment` checks of a record. The file holds the key of this\n    \
-             one decision, so whoever has it can read the decision. The token of a time stamp in it is not checked.\n\
+             one decision, so whoever has it can read the decision.\n\
          \n    \
              --archive-key <HEX>  A key of the archive, 64 lowercase hex digits. Repeatable. Take it and the issuer\n                      \
                        from the operator by another way than the file.\n    \
+             --tsa-ca <PEM>  The roots of the time stamp authority, a PEM file of certificates. Repeatable. With it the\n                      \
+                       time stamp in the file is checked and its time shown. Revocation is not checked. Without it\n                      \
+                       a time stamp is reported as not checked. Take it by another way than the file too.\n    \
              --attachments <DIR>  The decision's attachments as <DIR>/<decision id>/<item>. Without it a decision\n                      \
                        with attachments is reported as not checked.\n\
          \n\
@@ -1265,11 +1268,12 @@ fn cmd_commitment(
     verdict_code(r.content_state)
 }
 
-/// `decision <FILE> --archive-key <HEX>… --issuer <AID> [--attachments <DIR>]`.
+/// `decision <FILE> --archive-key <HEX>… --issuer <AID> [--tsa-ca <PEM>] [--attachments <DIR>]`.
 fn cmd_decision(args: &[String]) -> ExitCode {
     use seam_verify::decision_file;
     let (mut file, mut issuer, mut attachments) = (None, None, None);
     let mut archive_keys = std::collections::BTreeSet::new();
+    let mut tsa_roots: Option<Vec<Vec<u8>>> = None;
     let refuse = |why: &str| -> ! {
         eprintln!("seam-verify: {why}");
         usage()
@@ -1278,7 +1282,7 @@ fn cmd_decision(args: &[String]) -> ExitCode {
     while let Some(a) = it.next() {
         let slot = match a.as_str() {
             "-h" | "--help" => usage(),
-            "--archive-key" | "--issuer" | "--attachments" => {
+            "--archive-key" | "--issuer" | "--tsa-ca" | "--attachments" => {
                 let Some(v) = it.next() else {
                     refuse(&format!("{a} requires a value"))
                 };
@@ -1288,6 +1292,23 @@ fn cmd_decision(args: &[String]) -> ExitCode {
                             return io_error("--archive-key takes 64 lowercase hex digits", false);
                         };
                         archive_keys.insert(key);
+                        continue;
+                    }
+                    "--tsa-ca" => {
+                        let roots = std::fs::read_to_string(v)
+                            .map_err(|e| e.to_string())
+                            .and_then(|pem| {
+                                seam_verify::tsa::pem_certificates(&pem).map_err(|e| e.to_string())
+                            });
+                        match roots {
+                            Ok(r) if !r.is_empty() => {
+                                tsa_roots.get_or_insert_with(Vec::new).extend(r)
+                            }
+                            Ok(_) => {
+                                return io_error(&format!("--tsa-ca {v}: no certificate"), false)
+                            }
+                            Err(e) => return io_error(&format!("--tsa-ca {v}: {e}"), false),
+                        }
                         continue;
                     }
                     "--issuer" => (&mut issuer, v),
@@ -1328,6 +1349,7 @@ fn cmd_decision(args: &[String]) -> ExitCode {
     let pins = decision_file::Pins {
         archive_keys,
         issuer,
+        tsa_roots,
         attachments,
     };
     let report = decision_file::check(&bytes, &pins, now_secs());

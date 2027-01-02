@@ -57,6 +57,8 @@ seam-verify
 ├── prost          decode protobuf
 ├── sha2           SHA-256 — the chain link, and the certificate's signed digest
 ├── ed25519-dalek  verify the issuer's signature
+├── cms, der, x509-cert  read a time stamp token (RFC 3161) and its certificates
+├── rustls-webpki  the path from its certificate to your roots, and its signature (with ring)
 ├── base64         the AID's key encoding, and the JSON projection's bytes
 └── serde_json     the JSON projection
 ```
@@ -677,7 +679,7 @@ as this subcommand. An evidence bundle's
 `tests/person_decision_v1_vectors.rs` and `tests/gate_block_v3_vectors.rs` (not shipped in the crate
 package), and by unit tests in `src/person.rs`, `src/gate_v3.rs` and `src/gate_answer.rs`, which ship.
 
-### 6. One decision file — `decision <FILE> --archive-key <HEX> --issuer <AID> [--attachments <DIR>]`
+### 6. One decision file — `decision <FILE> --archive-key <HEX> --issuer <AID> [--tsa-ca <PEM>] [--attachments <DIR>]`
 
 A decision file holds one decision, taken out of the archive, with everything that is needed to check it offline: no service,
 no account, and not the rest of the archive.
@@ -714,14 +716,31 @@ record is whole, but an attachment or other content is not).
 
 - **Attachments** are never in the file. Put them in a folder as `<DIR>/<decision id>/<item>` and give `--attachments <DIR>`.
   Each is compared with the signed record. One that is not given, and a file that the record does not name, is `NOT CHECKED`.
-- **A time stamp** in the file is checked up to its token: the statements that lead from the decision to the stamped one, and the
-  form of the way to what was stamped. Something wrong there is a `FAIL: stamp:`. The token itself, which says the time, is not
-  read by this version, so a good stamp is `NOT CHECKED`, exit 3.
+- **A time stamp** in the file says by when the decision was in the archive. A time stamp authority signed it, so you don't have
+  to ask us. Give its root certificates with `--tsa-ca <PEM>` (repeatable), and take them by another way than the file as well.
+  When the stamp holds, the answer has the line `time stamp: OK, the decision was in the archive by <time> (revocation not
+  checked)`. Anything wrong in it is a `FAIL: stamp:`. Without `--tsa-ca` the stamp is `NOT CHECKED`, exit 3. With `--tsa-ca` and
+  a file without a stamp the answer is the same.
+
+Try it on an example, whose stamp was made by a throw-away authority for this test:
+
+```bash
+cargo run -- decision fixtures/decision-file-stamped/stamped.json \
+  --archive-key b533d8ad9fcfbdde0b481c1b334ddc3c53412fd614564e7e5afd020368d382c3 \
+  --issuer aid:pubkey:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw \
+  --tsa-ca fixtures/decision-file-stamped/tsa-root.pem
+```
+
+The time is the authority's own, in whole seconds (a part of a second is dropped). An authority may also state in its token how
+exact its clock is, for example to one second; the program does not add that to the time it shows. A stamp is judged at its own time, so it still holds when the authority's certificate has expired since. That a certificate was
+revoked is not looked up, because the check is offline. Which tokens are accepted is written out in `src/tsa.rs`.
 
 What the file can't prove is printed each time as a `note:`: that the archive key was admitted and not withdrawn, that no later
-decision or erasure undid this one, and when it was made.
+decision or erasure undid this one, and when it was made. A time stamp that is shown as OK says by when it was
+in the archive, not the moment it was decided.
 
-The form of the file is written out in `src/decision_file.rs`. Pinned by `tests/decision_file.rs` over `fixtures/decision-file/`.
+The form of the file is written out in `src/decision_file.rs`. Pinned by `tests/decision_file.rs` over `fixtures/decision-file/` and
+`fixtures/decision-file-stamped/`, and by the tokens in `fixtures/tsa/`.
 
 ---
 
@@ -737,6 +756,8 @@ The form of the file is written out in `src/decision_file.rs`. Pinned by `tests/
 | `fixtures/erasure_certificate_vector.json` | a real signed certificate to check against |
 | `fixtures/evidence-bundle/` | four real bundles from the runtime's exporter (byte-exact: `.gitattributes` keeps git off them) |
 | `fixtures/decision-file/` | decision files from the runtime, one good and one bad for each part, with the answer for each in `EXPECTED.json` (byte-exact as well). |
+| `fixtures/decision-file-stamped/` | `good.json` from there with a time stamp that holds, and the root of the throw-away authority that made it |
+| `fixtures/tsa/` | time stamp tokens over `data.bin`, good and bad, and their roots (test keys only) |
 | `src/` | the reference implementation |
 
 ## Drift

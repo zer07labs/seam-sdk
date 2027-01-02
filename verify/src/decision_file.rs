@@ -21,8 +21,12 @@
 //! A stamp `path.v1` has the members `at_line`, `form`, `later`, `lines`, `path`, `salt`, `token`: statements are stamped
 //! many at a time, as the lines of one tree. `later` are the statements from the entry's to the stamped one, each linked to
 //! the one before; `salt`, `at_line` (from 0), `lines` and `path` lead from that statement's line to what the `token` is over.
+//! With `key` the stamped statement's name in the archive, `raft/<cell>/<chain>/<from, 20 digits>.<signer>.att`, the line is
+//! `SHA-256(00 ‖ "seam.raft.archive.stamp-line.v1" ‖ salt ‖ P(key) ‖ SHA-256(statement))`, and the token is over
+//! `SHA-256("seam.raft.archive.stamp.v2" ‖ root ‖ be64 lines)`.
 //!
-//! Two pins come from outside the file, never from it: the archive's key and the issuer.
+//! The pins come from outside the file, never from it: the archive's key, the issuer and the roots of the time stamp
+//! authority.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -75,6 +79,8 @@ pub struct Pins {
     pub archive_keys: BTreeSet<[u8; 32]>,
     /// The issuer AID, in the spelling its certificates use.
     pub issuer: String,
+    /// The roots of the time stamp authority ([`crate::tsa::pem_certificates`]). `None`: no token is checked.
+    pub tsa_roots: Option<Vec<Vec<u8>>>,
     /// A folder with the decision's attachments, `<decision id>/<item>`.
     pub attachments: Option<PathBuf>,
 }
@@ -174,14 +180,15 @@ enum Stamp {
     Unknown,
 }
 
-/// The way from the stamped statement's line to what the token is over. The salt and the token are not kept: only a check
-/// of the token needs them.
+/// The way from the stamped statement's line to what the token is over.
 struct StampPath {
+    salt: [u8; 32],
     at_line: u64,
     lines: u64,
     path: Vec<Vec<u8>>,
     /// The statements after the entry's, up to the stamped one.
     later: Vec<Vec<u8>>,
+    token: Vec<u8>,
 }
 
 fn why_no_stamp(code: &str) -> Option<&'static str> {
@@ -257,24 +264,30 @@ impl StampPath {
             let n = stamp[name].as_u64();
             n.ok_or_else(|| format!("`{name}` is not a number"))
         };
-        bytes("salt")
-            .filter(|s| s.len() == 32 && s.iter().any(|b| *b != 0))
-            .ok_or("`salt` is not 32 random bytes of hex")?;
-        bytes("token").ok_or("`token` is not lowercase hex")?;
         Ok(Self {
+            salt: bytes("salt")
+                .and_then(|s| s.try_into().ok())
+                .filter(|s| *s != [0; 32])
+                .ok_or("`salt` is not 32 random bytes of hex")?,
             at_line: number("at_line")?,
             lines: number("lines")?,
             path: hashes(&stamp["path"]).ok_or("`path` is not a list of 32-byte hashes in hex")?,
             later: list(&stamp["later"]).ok_or("`later` is not a list of hex")?,
+            token: bytes("token").ok_or("`token` is not lowercase hex")?,
         })
     }
 
-    /// Everything but the token: the later statements lead from the entry's statement to the stamped one, and the path
-    /// has the length that the line's place asks for.
-    fn check(&self, first: &Statement, keys: &BTreeSet<[u8; 32]>) -> Result<(), String> {
-        let mut later = Vec::new();
+    /// What the token must be over: the later statements lead from the entry's statement to the stamped one, and its line
+    /// with the path leads to the top of the stamped tree. `first` is read from `first_bytes`.
+    fn digest(
+        &self,
+        first: &Statement,
+        first_bytes: &[u8],
+        keys: &BTreeSet<[u8; 32]>,
+    ) -> Result<[u8; 32], String> {
+        let (mut stamped, mut stamped_bytes) = (None, first_bytes);
         for bytes in &self.later {
-            let last = later.last().unwrap_or(first);
+            let last = stamped.as_ref().unwrap_or(first);
             let next = Statement::signed_by(bytes, keys)
                 .map_err(|why| format!("a later statement: {why}"))?;
             if next.cell != last.cell
@@ -284,21 +297,29 @@ impl StampPath {
             {
                 return Err("a later statement does not follow the one before it".into());
             }
-            later.push(next);
+            (stamped, stamped_bytes) = (Some(next), bytes);
         }
         if self.at_line >= self.lines {
             return Err("its line is not one of the stamped lines".into());
         }
-        // A hash for each level on which the way up has a neighbour. The last node of a level can have none.
-        let (mut at, mut last, mut hashes) = (self.at_line, self.lines - 1, 0);
-        while last > 0 {
-            hashes += usize::from(at % 2 == 1 || at < last);
-            (at, last) = (at / 2, last / 2);
-        }
-        if self.path.len() != hashes {
-            return Err("its path has not the length that the number of lines asks for".into());
-        }
-        Ok(())
+        let key = stamped.as_ref().unwrap_or(first).object_key();
+        let line = Sha256::new()
+            .chain_update(b"\x00seam.raft.archive.stamp-line.v1")
+            .chain_update(self.salt)
+            // A cell, tenant and flow name are each far below 4 GiB, as the file is.
+            .chain_update((key.len() as u32).to_le_bytes())
+            .chain_update(&key)
+            .chain_update(Sha256::digest(stamped_bytes))
+            .finalize()
+            .into();
+        let root = crate::merkle::root_from_path(&line, self.at_line, self.lines, &self.path)
+            .ok_or("its path has not the length that the number of lines asks for")?;
+        Ok(Sha256::new()
+            .chain_update(b"seam.raft.archive.stamp.v2")
+            .chain_update(root)
+            .chain_update(self.lines.to_be_bytes())
+            .finalize()
+            .into())
     }
 }
 
@@ -331,16 +352,17 @@ struct Statement {
     prev_link: [u8; 32],
     head_link: [u8; 32],
     batch_digest: [u8; 32],
+    signer: [u8; 32],
 }
 
 impl Statement {
     /// Reads a statement and verifies it under one of the pinned keys.
     fn signed_by(bytes: &[u8], keys: &BTreeSet<[u8; 32]>) -> Result<Self, &'static str> {
-        let (st, signer, signature) = Self::decode(bytes)?;
-        if !keys.contains(&signer) {
+        let (st, signature) = Self::decode(bytes)?;
+        if !keys.contains(&st.signer) {
             return Err("signed by an archive key that is not pinned (--archive-key)");
         }
-        let key = ed25519_dalek::VerifyingKey::from_bytes(&signer)
+        let key = ed25519_dalek::VerifyingKey::from_bytes(&st.signer)
             .map_err(|_| "the archive key is not an Ed25519 key")?;
         let signed = &bytes[..bytes.len() - signature.len()];
         let message = [&b"seam.raft.archive.statement.v1\n"[..], signed].concat();
@@ -350,8 +372,8 @@ impl Statement {
         Ok(st)
     }
 
-    /// The statement, its signer and its signature, which are the last bytes.
-    fn decode(b: &[u8]) -> Result<(Self, [u8; 32], [u8; 64]), &'static str> {
+    /// The statement and its signature, which is the last bytes.
+    fn decode(b: &[u8]) -> Result<(Self, [u8; 64]), &'static str> {
         const SHORT: &str = "it is cut short";
         if b.first() != Some(&0x01) {
             return Err("it is not a statement version 1");
@@ -392,8 +414,31 @@ impl Statement {
             prev_link,
             head_link,
             batch_digest,
+            signer,
         };
-        Ok((st, signer, signature))
+        Ok((st, signature))
+    }
+
+    /// The chain's name, as the archive spells it.
+    fn chain_name(&self) -> String {
+        let c = &self.chain;
+        let env = match c.env() {
+            ChainEnv::None => "_control",
+            env => env.as_str(),
+        };
+        let (tenant, flow) = (c.tenant(), c.flow_id());
+        format!("{tenant}/{flow}/{env}/v{}/s{}", c.version(), c.stripe())
+    }
+
+    /// The name of the statement's object in the archive.
+    fn object_key(&self) -> String {
+        format!(
+            "raft/{}/{}/{:020}.{}.att",
+            self.cell,
+            self.chain_name(),
+            self.from,
+            hex(&self.signer)
+        )
     }
 
     /// The entry is the leaf that this statement covers at the entry's own position.
@@ -415,8 +460,7 @@ impl Statement {
             .chain_update(Sha256::digest(entry))
             .finalize()
             .into();
-        // Both are below 4096 + 1.
-        let root = crate::merkle::root_from_path(&leaf, at as u32, last as u32 + 1, path)
+        let root = crate::merkle::root_from_path(&leaf, at, last + 1, path)
             .ok_or("the path has not the length that the statement asks for")?;
         let digest: [u8; 32] = Sha256::new()
             .chain_update(b"seam.raft.archive.batch.v1")
@@ -466,35 +510,18 @@ fn check_parts(f: &DecisionFile, pins: &Pins, now_secs: u64, r: &mut Report) {
         check_contents(v, pins.attachments.as_deref(), r);
     }
     if let (Some(st), Some(Ok(()))) = (&st, placed) {
-        let c = &st.chain;
         r.lines.push(format!(
-            "archive: OK, entry {} of {}/{}/{}/v{}/s{} in cell {}, in a signed statement over entries {}..={}",
+            "archive: OK, entry {} of {} in cell {}, in a signed statement over entries {}..={}",
             env.flow_seq,
-            c.tenant(),
-            c.flow_id(),
-            c.env().as_str(),
-            c.version(),
-            c.stripe(),
+            st.chain_name(),
             st.cell,
             st.from,
             st.upto
         ));
     }
-    match &f.stamp {
-        Stamp::None(why) => r.lines.push(format!(
-            "time stamp: none; the file's writer says: {why}"
-        )),
-        Stamp::Unknown => r
-            .unchecked
-            .push("time stamp: of a form that this version does not read".into()),
-        // Without its statement there is nothing that it could be the stamp of.
-        Stamp::Path(p) => match st.as_ref().map(|st| p.check(st, &pins.archive_keys)) {
-            None => {}
-            Some(Err(why)) => r.fail("stamp", why),
-            Some(Ok(())) => r.unchecked.push(
-                "time stamp: its token was not checked, so the time is not proved: this version reads no token".into(),
-            ),
-        },
+    // Without its statement there is nothing that a stamp could be the stamp of.
+    if let Some(st) = &st {
+        check_stamp(f, st, placed == Some(Ok(())), pins, r);
     }
     if let Some(v) = record.filter(|_| r.failures.is_empty()) {
         show(&v, r);
@@ -502,6 +529,53 @@ fn check_parts(f: &DecisionFile, pins: &Pins, now_secs: u64, r: &mut Report) {
             .push(format!("record: OK, signed for issuer {}", pins.issuer));
     }
     r.lines.extend(NOT_PROVED.map(|n| format!("note: {n}")));
+}
+
+/// `placed`: the entry is under the statement, so a stamp of the statement is one of the decision.
+fn check_stamp(f: &DecisionFile, st: &Statement, placed: bool, pins: &Pins, r: &mut Report) {
+    let stamp = match &f.stamp {
+        Stamp::None(why) => {
+            r.lines
+                .push(format!("time stamp: none; the file's writer says: {why}"));
+            if pins.tsa_roots.is_some() {
+                r.unchecked
+                    .push("time stamp: --tsa-ca asks for one, and the file has none".into());
+            }
+            return;
+        }
+        Stamp::Unknown => {
+            return r
+                .unchecked
+                .push("time stamp: of a form that this version does not read".into())
+        }
+        Stamp::Path(p) => p,
+    };
+    let digest = match stamp.digest(st, &f.statement, &pins.archive_keys) {
+        Ok(d) => d,
+        Err(why) => return r.fail("stamp", why),
+    };
+    let Some(roots) = &pins.tsa_roots else {
+        return r.unchecked.push(
+            "time stamp: its token was not checked, so the time is not proved (give the roots of the time stamp \
+             authority with --tsa-ca)"
+                .into(),
+        );
+    };
+    match crate::tsa::verify_token(&stamp.token, &digest, roots) {
+        Ok(at) if placed => r.lines.push(format!(
+            "time stamp: OK, the decision was in the archive by {} (revocation not checked)",
+            utc(at)
+        )),
+        Ok(_) => r.lines.push(
+            "time stamp: its token holds, but the entry is not under the stamped statement, so it says nothing of this \
+             decision"
+                .into(),
+        ),
+        Err(why) => r.fail(
+            "stamp",
+            format!("the token does not verify over what the line and its path lead to: {why}"),
+        ),
+    }
 }
 
 enum Refusal {
@@ -875,19 +949,26 @@ mod tests {
             b
         };
         let pinned = BTreeSet::from([key.verifying_key().to_bytes()]);
-        let first = Statement::signed_by(&statement("acme", 0, 0, 1), &pinned).unwrap();
+        let first_bytes = statement("acme", 0, 0, 1);
+        let first = Statement::signed_by(&first_bytes, &pinned).unwrap();
+        let stamp = |later| StampPath {
+            salt: [3; 32],
+            at_line: 0,
+            lines: 1,
+            path: Vec::new(),
+            later,
+            token: Vec::new(),
+        };
         let check = |later: Vec<Vec<u8>>, keys: &BTreeSet<[u8; 32]>| {
-            let stamp = StampPath {
-                at_line: 0,
-                lines: 1,
-                path: Vec::new(),
-                later,
-            };
-            stamp.check(&first, keys)
+            stamp(later).digest(&first, &first_bytes, keys)
         };
         let next = statement("acme", 2, 1, 2);
         let after = statement("acme", 4, 2, 3);
-        assert_eq!(check(vec![next.clone(), after.clone()], &pinned), Ok(()));
+        // The token is over the last statement alone, whatever leads to it.
+        let last = Statement::signed_by(&after, &pinned).unwrap();
+        let alone = stamp(vec![]).digest(&last, &after, &pinned);
+        assert!(alone.is_ok());
+        assert_eq!(check(vec![next.clone(), after.clone()], &pinned), alone);
         for wrong in [
             after,                       // one is left out
             statement("acme", 2, 9, 2),  // another link
