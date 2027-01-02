@@ -26,7 +26,7 @@ fn b64(b: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(b)
 }
 
-/// The minimal payload each of the eleven known kinds must carry (spec §Ordering & integrity, "payload
+/// The minimal payload each of the twelve known kinds must carry (spec §Ordering & integrity, "payload
 /// binds to kind": "a known kind carries it"), as `(payload key, stub suffix)`. Integrity mode never
 /// reads a payload's content, only its presence, so a stub is enough; an unknown kind gets none.
 fn stub_payload(kind: &str) -> Option<(&'static str, &'static str)> {
@@ -50,6 +50,10 @@ fn stub_payload(kind: &str) -> Option<(&'static str, &'static str)> {
         ),
         "AUTHORIZE_EVALUATED" => ("authorize_evaluated", r#","authorize_evaluated":{}"#),
         "EVENT_REDRIVEN" => ("event_redriven", r#","event_redriven":{}"#),
+        "AUTHORIZE_OUTCOME_RECORDED" => (
+            "authorize_outcome_recorded",
+            r#","authorize_outcome_recorded":{}"#,
+        ),
         _ => return None,
     })
 }
