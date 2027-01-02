@@ -1,0 +1,64 @@
+{
+  "about": "Examples of docs/specs/decision-file.v1.md, made from test keys by tests/decision_file.rs. Each file is read with the two pins; `attachments` is the folder for --attachments, as hex.",
+  "archive_key": "b533d8ad9fcfbdde0b481c1b334ddc3c53412fd614564e7e5afd020368d382c3",
+  "issuer": "aid:pubkey:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+  "files": {
+    "good.json": {
+      "attachments": {},
+      "exit_code": 0,
+      "says": "RESULT: VERIFIED"
+    },
+    "attachment_not_given.json": {
+      "attachments": {},
+      "exit_code": 3,
+      "says": "attachments not given, not checked"
+    },
+    "stamp_list_v1.json": {
+      "attachments": {},
+      "exit_code": 3,
+      "says": "NOT CHECKED: time stamp: its token"
+    },
+    "bad_attachment.json": {
+      "attachments": {
+        "dec:design-partner:_default:l:01a29a86-b7a7-730d-8287-5f7727d0ea91/3": "6f74686572"
+      },
+      "exit_code": 2,
+      "says": "FAIL: record dec:"
+    },
+    "bad_file.json": {
+      "attachments": {},
+      "exit_code": 2,
+      "says": "FAIL: file: "
+    },
+    "bad_stamp.json": {
+      "attachments": {},
+      "exit_code": 2,
+      "says": "FAIL: stamp: "
+    },
+    "bad_entry.json": {
+      "attachments": {},
+      "exit_code": 2,
+      "says": "FAIL: entry: "
+    },
+    "bad_path.json": {
+      "attachments": {},
+      "exit_code": 2,
+      "says": "FAIL: path: "
+    },
+    "bad_record_key.json": {
+      "attachments": {},
+      "exit_code": 2,
+      "says": "FAIL: record_key: "
+    },
+    "bad_seal_key_cert.json": {
+      "attachments": {},
+      "exit_code": 2,
+      "says": "FAIL: seal_key_cert: "
+    },
+    "bad_statement.json": {
+      "attachments": {},
+      "exit_code": 2,
+      "says": "FAIL: statement: "
+    }
+  }
+}

@@ -564,7 +564,7 @@ fn put(buf: &mut Vec<u8>, x: &[u8]) {
     buf.extend_from_slice(x);
 }
 
-fn get<'a>(b: &'a [u8], pos: &mut usize) -> Option<&'a [u8]> {
+pub(crate) fn get<'a>(b: &'a [u8], pos: &mut usize) -> Option<&'a [u8]> {
     let len_end = pos.checked_add(4)?;
     let len = u32::from_le_bytes(b.get(*pos..len_end)?.try_into().ok()?);
     let end = len_end.checked_add(usize::try_from(len).ok()?)?;
@@ -573,7 +573,7 @@ fn get<'a>(b: &'a [u8], pos: &mut usize) -> Option<&'a [u8]> {
     Some(out)
 }
 
-fn take<const N: usize>(b: &[u8], pos: &mut usize) -> Option<[u8; N]> {
+pub(crate) fn take<const N: usize>(b: &[u8], pos: &mut usize) -> Option<[u8; N]> {
     let end = pos.checked_add(N)?;
     let out: [u8; N] = b.get(*pos..end)?.try_into().ok()?;
     *pos = end;
@@ -1675,7 +1675,18 @@ pub fn verify_record_entry_v7(
     let cert_ref = cert.cert_ref();
     let record = RecordV7::decode(&entry.body, &|r| (*r == cert_ref).then(|| cert.clone()))
         .map_err(RecordEntryV7Refusal::Record)?;
-    let decision_id = entry.header.decision_id.clone();
+    verify_opened_record_entry_v7(pinned_aid, entry.header, record, now_secs)
+}
+
+/// The half of [`verify_record_entry_v7`] after decoding: the checks of a record that its caller has read, from the
+/// clear or from a sealed body ([`crate::record_body`]), behind the header it stood behind.
+pub(crate) fn verify_opened_record_entry_v7(
+    pinned_aid: &str,
+    header: RecordHeaderV1,
+    record: RecordV7,
+    now_secs: u64,
+) -> Result<VerifiedRecordEntryV7, RecordEntryV7Refusal> {
+    let decision_id = header.decision_id.clone();
     let env = decision_id.placement().env().as_str();
     if record.signed_artifact.is_empty() {
         return Err(RecordEntryV7Refusal::Signature);
@@ -1708,8 +1719,7 @@ pub fn verify_record_entry_v7(
         .as_ref()
         .is_some_and(|(g, _)| g.v4().is_some())
     {
-        entry
-            .header
+        header
             .outage_case()
             .map_err(RecordEntryV7Refusal::OutageHeader)?;
     }
@@ -1717,9 +1727,9 @@ pub fn verify_record_entry_v7(
         record,
         decision_id,
         sealed_at_ms,
-        admitted_at_ms: entry.header.admitted_at_ms,
-        event: entry.header.event,
-        waiting_case_id: entry.header.waiting_case_id,
+        admitted_at_ms: header.admitted_at_ms,
+        event: header.event,
+        waiting_case_id: header.waiting_case_id,
     })
 }
 

@@ -249,7 +249,7 @@ fn decision_session(decision_id: &str) -> Option<(String, String)> {
 type Checked = (PersonRoute, usize, Option<(String, usize)>);
 
 /// The voters under the bound decision's session, the route rule, the Gate seal kind, then option selection.
-fn check_record(
+pub(crate) fn check_record(
     c: &Commitment,
     gate: Option<&GateSealBody>,
     pinned: &str,

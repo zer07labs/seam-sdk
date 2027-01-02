@@ -37,13 +37,14 @@ cargo run -- chain events.jsonl --issuer aid:pubkey:ed25519:...  # AUTHENTICITY 
 cargo run -- erasure-cert cert.json --issuer aid:pubkey:ed25519:...
 cargo run -- bundle ./evidence --issuer aid:pubkey:...           # an evidence bundle, end to end
 cargo run -- commitment proof.json --issuer aid:pubkey:... --decision dec:...  # one sealed record (0.19.0)
+cargo run -- decision decision.json --archive-key <64 hex digits> --issuer aid:pubkey:...  # one decision file
 ```
 
 Exit **0** = verified **and complete** · **1** = usage/IO error · **2** = **verification FAILED** ·
 **3** = **not an answer** (v8 SPEC §10: the content is not complete — not shown, missing, not available
 now, which is verified but not a yes — or erased, which is not verified; a `bundle` that does not carry the
 decision's `commitment.json`, erased or withheld for any other reason, is here too, and its text output
-leads with NOT AN ANSWER rather than VERIFIED) · **4** = **not verified: unknown** (a critical item
+leads with NOT AN ANSWER rather than VERIFIED; for `decision`, something of the file was not checked) · **4** = **not verified: unknown** (a critical item
 this build does not know, or under `chain --issuer` an event whose content it cannot recompute while nothing
 else is wrong).
 
@@ -676,6 +677,50 @@ as this subcommand. An evidence bundle's
 `tests/person_decision_v1_vectors.rs` and `tests/gate_block_v3_vectors.rs` (not shipped in the crate
 package), and by unit tests in `src/person.rs`, `src/gate_v3.rs` and `src/gate_answer.rs`, which ship.
 
+### 6. One decision file — `decision <FILE> --archive-key <HEX> --issuer <AID> [--attachments <DIR>]`
+
+A decision file holds one decision, taken out of the archive, with everything that is needed to check it offline: no service,
+no account, and not the rest of the archive.
+
+**The file holds the key of this one decision. Whoever has the file can read the decision**, also after a later erasure.
+Keep it like the decision itself.
+
+You need two values, and you must get both **by another way than the file**, from whoever runs Seam for you:
+
+- the **archive key**, 64 hex digits: who signed that the decision stands in the archive. Give `--archive-key` once for each
+  key that you accept;
+- the **issuer** AID: who signed the decision.
+
+Try it on the example here:
+
+```bash
+cargo run -- decision fixtures/decision-file/good.json \
+  --archive-key b533d8ad9fcfbdde0b481c1b334ddc3c53412fd614564e7e5afd020368d382c3 \
+  --issuer aid:pubkey:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw
+```
+
+It prints what was decided, when, by whom and why, and ends in one of three lines:
+
+| Last line | Exit | |
+|---|---|---|
+| `RESULT: VERIFIED` | 0 | every part holds |
+| `RESULT: FAILED` | 2 | a `FAIL:` line names the part that is wrong, and the decision is not shown |
+| `RESULT: NOT ALL CHECKED` | 3 | nothing is wrong, but each `NOT CHECKED:` line says what was not looked at: this is **not a yes** |
+
+Exit 1 is a wrong call or a file that can't be read. The names of the parts are `file` (not in the one form of the format),
+`statement` (the archive's signature), `path` and `entry` (the decision is not the one the archive signed), `seal_key_cert`
+(the issuer did not certify the key that sealed it), `record_key` (the key does not open it) and `record <decision id>` (the
+record is whole, but an attachment or other content is not).
+
+- **Attachments** are never in the file. Put them in a folder as `<DIR>/<decision id>/<item>` and give `--attachments <DIR>`.
+  Each is compared with the signed record. One that is not given, and a file that the record does not name, is `NOT CHECKED`.
+- **A time stamp** in the file is not checked by this version: always `NOT CHECKED`, exit 3. Nothing else of the answer changes.
+
+What the file can't prove is printed each time as a `note:`: that the archive key was admitted and not withdrawn, that no later
+decision or erasure undid this one, and when it was made.
+
+The form of the file is written out in `src/decision_file.rs`. Pinned by `tests/decision_file.rs` over `fixtures/decision-file/`.
+
 ---
 
 ## Layout
@@ -689,6 +734,7 @@ package), and by unit tests in `src/person.rs`, `src/gate_v3.rs` and `src/gate_a
 | `proto/seam/event/v1/seam_event.proto` | the canonical protobuf schema, a byte-verbatim copy of seam-runtime `crates/seam-api/proto/seam/event/v1/seam_event.proto` @ `1a98cc4e0` (seam-runtime#2821 merged: `seq` 3, `tenant_seq` 25, `chain` 29 and `ChainRef` deleted and reserved; before it, `8e579b2c`, seam-runtime#1959, `AuthorizeEvaluated` tag 10 `subject_digest` reserved) (it has no header to carry a pin, so the commit is recorded here; not checked by `check_vendored_spec.py`) |
 | `fixtures/erasure_certificate_vector.json` | a real signed certificate to check against |
 | `fixtures/evidence-bundle/` | four real bundles from the runtime's exporter (byte-exact: `.gitattributes` keeps git off them) |
+| `fixtures/decision-file/` | decision files from the runtime, one good and one bad for each part, with the answer for each in `EXPECTED.json` (byte-exact as well). `bad_stamp.json` is exit 3 here, because this version checks no time stamp |
 | `src/` | the reference implementation |
 
 ## Drift
