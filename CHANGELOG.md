@@ -19,8 +19,8 @@ than trusting a summary here.
 ### Added — the contract declares a report of what came of an Authorize call
 
 - **Generated types only:** `ReportAuthorizeOutcome` and `GetAuthorizeOutcomes` with their messages, `CpApproval` and its parts, and the
-  event `AuthorizeOutcomeRecorded` with `NamedResult`. A runtime answers both calls `UNIMPLEMENTED` today and nothing sends the event, so
-  the Python and TypeScript clients have no method for them yet. They come when a runtime serves the calls.
+  event `AuthorizeOutcomeRecorded` with `NamedResult`. A report has an `order_number`, and a later one can take it back. The runtime's main
+  serves both calls and sends the event; the Python and TypeScript clients have no method for them yet. Those come separately.
 - `verify/docs/seam-event.v1.md` is copied again, word for word.
 
 ### Docs: a runtime takes only operator tokens made for its own audience (seam-runtime#3296)

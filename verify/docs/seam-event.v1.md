@@ -1,4 +1,7 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 8ca838125 on runtime main (refreshed 2027-01-02).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ d5c48f618 on runtime main (refreshed 2027-01-02).
+     `AUTHORIZE_OUTCOME_RECORDED` (`SeamEvent` tag 36) is written now. Text only for seam-verify.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 8ca838125 on runtime main (refreshed 2027-01-02).
      `AuthorizeOutcomeRecorded` (`SeamEvent` tag 36), declared and not written yet. Text only for seam-verify.
      Prior pin, kept for history:
      Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 116d3c94e on runtime main (refreshed 2026-12-31).
@@ -323,6 +326,7 @@ SeamEvent {
   leaf_index:      u32       // S-3 — this member's 0-based place in its batch; CHAINED kinds only; see §Merkle batch link (tag 31)
   leaf_count:      u32       // S-3 — the batch's member count (>= 1); CHAINED kinds only (tag 32)
   inclusion_path:  [bytes]   // S-3 — RFC 9162 inclusion path of `digest` into the batch root, leaf to root (tag 33)
+  authorize_outcome_recorded: AuthorizeOutcomeRecorded? // RT-6.3 — payload of AUTHORIZE_OUTCOME_RECORDED; UNSEALED (tag 36)
   chain_locator:   ChainLocator? // SB-F1 — the Stage B chain + `flow_seq`; UNSEALED; written from SB-F3 on the port-sealed DECISION_SEALED only; see §Stage B position `chain_locator` (tag 34)
 }
 
@@ -340,6 +344,7 @@ enum EventKind {
   EVENT_REDRIVEN    // ADVISORY — an operator re-drove an existing outbox event by reference; wraps its bytes (not chained; tag 26)
   CHAIN_MANIFEST    // the issuer-signed list of a tenant's flow chains (Flows train 1; CHAINED on the tenant chain; tag 30)
   HISTORY_RESET // ADVISORY — a tenant's history was deleted; drop derived state (not chained; tag 35)
+  AUTHORIZE_OUTCOME_RECORDED // ADVISORY — what came of one recorded Authorize call, as it was reported (not chained; tag 36)
 }
 ```
 
@@ -1465,17 +1470,6 @@ what was removed. Each tag is `reserved` and its name is not reused. The proto m
   ([Raft-cell readers](#raft-cell-readers-sb-u1--the-locator-cursor)).
 - `AuditEntry.seq` (the audit-chain position, `seam.api.v1`) is a separate number space and is not retired.
 
-### Outcome of an Authorize call (tag 36) — RT-6.3, declared only
-
-**Nothing sends this event yet**, so its kind, `AUTHORIZE_OUTCOME_RECORDED`, is not in the `EventKind` list. The fields are
-declared first so that every reader can learn them before the first one is written. Their meaning is in
-[`seam_event.proto`](../../crates/seam-api/proto/seam/event/v1/seam_event.proto), `AuthorizeOutcomeRecorded` and `NamedResult`.
-
-It is one report about one recorded Authorize call. Each thing that it says has a name and is either an amount (a whole number,
-its decimals and its unit, never a floating number) or right, wrong or not given. A report with `withdraws_order_number` takes
-back the earlier report of the same call and the same reporter with that `order_number`, which then counts for nothing. It will
-be **advisory, not chained**.
-
 ### Outcome withdrawn (tag 38) — RT-5.6g, declared only
 
 **Nothing sends this event yet**, so its kind, `OUTCOME_WITHDRAWN`, is not in the `EventKind` list. The fields are declared
@@ -1553,6 +1547,25 @@ Migration 0082 (SB-F3) does it once for every tenant. Afterwards the tenant's ch
 - **Deploy order.** Consumers deploy their handling of this kind BEFORE any cell writes it. Until then they
   dead-letter it as an unknown kind, and the deletion it reports cannot be undone. The 0082 handoff refuses a
   partner or prd apply without `--consumers-ready`.
+
+### `AUTHORIZE_OUTCOME_RECORDED` (additive — advisory, not chained)
+
+What came of one recorded Authorize call, as it was reported ([authorize.v1](authorize.v1.md#outcomes-of-an-authorize-call)).
+It commits together with the stored outcome, once for each idempotency key. The payload is envelope tag 36; its fields are in
+[`seam_event.proto`](../../crates/seam-api/proto/seam/event/v1/seam_event.proto), `AuthorizeOutcomeRecorded` and `NamedResult`.
+
+- **What it says.** Each named result is an amount (a whole number, its decimals and its unit, never a floating number) or
+  right, wrong or not given; a missing amount is not 0. They stand in ascending byte order of their names.
+- **Taken back.** A report with `withdraws_order_number` takes back the earlier report of the same call and the same reporter
+  with that `order_number`, which then counts for nothing. `order_number` is 1 for the first report of the call and rises.
+- **It proves nothing.** No `digest`, `checksum`, `prev_checksum`, `chain_locator` or `decision_id`. A consumer never counts
+  it with sealed outcomes and never joins it to a decision: `LEARNING_OUTCOME` is the kind for those.
+- **Envelope.** `tenant` and `namespace` are the call's. `flow_ref` is the flow of the call when it ran, with its environment;
+  a later promotion does not change it. It is absent when the call had no flow. `occurred_at` is `recorded_at_millis`.
+- `classification` is fixed `Internal`. `event_id` is `{stream_id}/{authorize_id}#ao#{seq}`.
+- The caller's idempotency key is not in the event: it is the caller's text, and an event cannot be erased.
+- **Deploy order.** Consumers that write the event again learn its tag first. What each kind of consumer does until then, and
+  how to repair it, is in [unknown-kind.md](../runbooks/unknown-kind.md).
 
 ### Transport partition key — SB-F3
 
