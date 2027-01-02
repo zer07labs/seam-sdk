@@ -613,8 +613,9 @@ jobs:
   # the public index is a cargo error rather than an irreversible namespace claim.
   #
   # WHAT PUBLISHING HERE DOES AND DOES NOT BUY, stated so nobody later overstates it: Cloudsmith
-  # `internal` is PRIVATE, so an external auditor cannot install from it. Their path is, and always
-  # was, "clone the public Apache-2.0 repo and build it" — `verify/` is a standalone workspace with
+  # `internal` is PRIVATE, so an external auditor cannot install from it. They download the program
+  # from the release page (verify-program.yml) or clone the public Apache-2.0 repo and build it —
+  # `verify/` is a standalone workspace with
   # zero Seam dependencies precisely so that works anywhere. This job is distribution convenience
   # for internal and partner consumers, not what makes the verifier independently obtainable.
   #
