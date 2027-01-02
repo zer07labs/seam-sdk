@@ -1,4 +1,7 @@
-<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 116d3c94e on runtime main (refreshed 2026-12-31).
+<!-- Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 8ca838125 on runtime main (refreshed 2027-01-02).
+     `AuthorizeOutcomeRecorded` (`SeamEvent` tag 36), declared and not written yet. Text only for seam-verify.
+     Prior pin, kept for history:
+     Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 116d3c94e on runtime main (refreshed 2026-12-31).
      The event tag and `waiting_case_id` are written now. Text only for seam-verify.
      Prior pin, kept for history:
      Pinned copy of seam-runtime/docs/specs/seam-event.v1.md @ 47b04a2c3 on runtime main (refreshed 2026-12-31).
@@ -1461,6 +1464,17 @@ what was removed. Each tag is `reserved` and its name is not reused. The proto m
   `StreamEvents` and `RedriveEvents` read only the Raft read model by chain locator
   ([Raft-cell readers](#raft-cell-readers-sb-u1--the-locator-cursor)).
 - `AuditEntry.seq` (the audit-chain position, `seam.api.v1`) is a separate number space and is not retired.
+
+### Outcome of an Authorize call (tag 36) — RT-6.3, declared only
+
+**Nothing sends this event yet**, so its kind, `AUTHORIZE_OUTCOME_RECORDED`, is not in the `EventKind` list. The fields are
+declared first so that every reader can learn them before the first one is written. Their meaning is in
+[`seam_event.proto`](../../crates/seam-api/proto/seam/event/v1/seam_event.proto), `AuthorizeOutcomeRecorded` and `NamedResult`.
+
+It is one report about one recorded Authorize call. Each thing that it says has a name and is either an amount (a whole number,
+its decimals and its unit, never a floating number) or right, wrong or not given. A report with `withdraws_order_number` takes
+back the earlier report of the same call and the same reporter with that `order_number`, which then counts for nothing. It will
+be **advisory, not chained**.
 
 ### Outcome withdrawn (tag 38) — RT-5.6g, declared only
 
