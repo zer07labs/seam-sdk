@@ -52,13 +52,14 @@ categories = ["command-line-utilities", "cryptography"]
 # `tests/v8_parts_vectors.rs` and `tests/record_v8_vectors.rs` too (they read `../conformance/v8/`); read
 # format v8's unit tests are in `src/parts.rs` and `src/record_v8.rs`, which ship. `tests/shared_votes.rs` too (it
 # reads `../conformance/votes/vectors.json`); the voter check's unit tests are in `src/voter.rs`, which ship.
-# `tests/gate_answer_v4_vectors.rs` and `tests/gate_answer_facts.rs` too (they read `../conformance/answer-v4/vectors.json`).
+# `tests/gate_answer_v4_vectors.rs`, `tests/gate_answer_facts.rs` and `tests/decision_evidence.rs` too (they read `../conformance/answer-v4/vectors.json`).
 exclude = [
     "tests/conformance.rs",
     "tests/commitment_vectors.rs",
     "tests/commitment_v6_vectors.rs",
     "tests/commitment_v6_voter_vectors.rs",
     "tests/commitment_proof_cases.rs",
+    "tests/decision_evidence.rs",
     "tests/chain_vectors.rs",
     "tests/voter_vectors.rs",
     "tests/selection_vectors.rs",

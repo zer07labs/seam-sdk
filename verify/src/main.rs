@@ -13,6 +13,7 @@
 //! seam-verify commitment <FILE> --issuer <AID> [--decision <ID>] [--namespace <NS>]
 //!                                                  # one sealed record: a REST proof or a record export
 //! seam-verify decision <FILE> --archive-key <HEX> --issuer <AID> [--tsa-ca <PEM>] [--attachments <DIR>]
+//!                      [--evidence <JSON> --settings-key <HEX>]
 //!                                                  # one decision file: in the archive, and by whom
 //! ```
 //!
@@ -56,7 +57,8 @@ fn usage() -> ! {
              seam-verify erasure-cert <FILE> --issuer <AID> [--json]\n    \
              seam-verify bundle <DIR> --issuer <AID> [--stamp <FILE>] [--json]\n    \
              seam-verify commitment <FILE> --issuer <AID> [--decision <ID>] [--namespace <NS>] [--stamp <FILE>] [--json]\n    \
-             seam-verify decision <FILE> --archive-key <HEX> [--archive-key <HEX>] --issuer <AID> [--tsa-ca <PEM>] [--attachments <DIR>]\n\
+             seam-verify decision <FILE> --archive-key <HEX> [--archive-key <HEX>] --issuer <AID> [--tsa-ca <PEM>] [--attachments <DIR>]\n             \
+                      [--evidence <JSON> --settings-key <HEX>]\n\
          \n\
          chain <FILE>\n    \
              Verify the seam-event.v1 hash chain from the stream ALONE. One event per line: the JSON\n    \
@@ -176,7 +178,12 @@ fn usage() -> ! {
                        time stamp in the file is checked and its time shown. Revocation is not checked. Without it\n                      \
                        a time stamp is reported as not checked. Take it by another way than the file too.\n    \
              --attachments <DIR>  The decision's attachments as <DIR>/<decision id>/<item>. Without it a decision\n                      \
-                       with attachments is reported as not checked.\n\
+                       with attachments is reported as not checked.\n    \
+             --evidence <JSON>  The evidence file of this decision (seam.evidence.v1). With it the signed settings that\n                      \
+                       the record names are checked, and the model's answer under the keys in them. Its outcomes\n                      \
+                       are never checked, and nothing here says that a decision was correct.\n    \
+             --settings-key <HEX>  A key that signs your settings, 64 lowercase hex digits. Repeatable, and needed with\n                      \
+                       --evidence. Take it by another way than the evidence.\n\
          \n\
          EXIT CODES:\n    \
              0  verified and complete     1  usage/IO error     2  VERIFICATION FAILED\n    \
@@ -1268,11 +1275,13 @@ fn cmd_commitment(
     verdict_code(r.content_state)
 }
 
-/// `decision <FILE> --archive-key <HEX>… --issuer <AID> [--tsa-ca <PEM>] [--attachments <DIR>]`.
+/// `decision <FILE> --archive-key <HEX>… --issuer <AID> [--tsa-ca <PEM>] [--attachments <DIR>] [--evidence <JSON>
+/// --settings-key <HEX>…]`.
 fn cmd_decision(args: &[String]) -> ExitCode {
     use seam_verify::decision_file;
-    let (mut file, mut issuer, mut attachments) = (None, None, None);
+    let (mut file, mut issuer, mut attachments, mut evidence) = (None, None, None, None);
     let mut archive_keys = std::collections::BTreeSet::new();
+    let mut settings_keys = std::collections::BTreeSet::new();
     let mut tsa_roots: Option<Vec<Vec<u8>>> = None;
     let refuse = |why: &str| -> ! {
         eprintln!("seam-verify: {why}");
@@ -1282,16 +1291,21 @@ fn cmd_decision(args: &[String]) -> ExitCode {
     while let Some(a) = it.next() {
         let slot = match a.as_str() {
             "-h" | "--help" => usage(),
-            "--archive-key" | "--issuer" | "--tsa-ca" | "--attachments" => {
+            "--archive-key" | "--issuer" | "--tsa-ca" | "--attachments" | "--evidence"
+            | "--settings-key" => {
                 let Some(v) = it.next() else {
                     refuse(&format!("{a} requires a value"))
                 };
                 match a.as_str() {
-                    "--archive-key" => {
+                    "--archive-key" | "--settings-key" => {
                         let Some(key) = decision_file::archive_key(v) else {
-                            return io_error("--archive-key takes 64 lowercase hex digits", false);
+                            return io_error(&format!("{a} takes 64 lowercase hex digits"), false);
                         };
-                        archive_keys.insert(key);
+                        if a == "--archive-key" {
+                            archive_keys.insert(key);
+                        } else {
+                            settings_keys.insert(key);
+                        }
                         continue;
                     }
                     "--tsa-ca" => {
@@ -1312,6 +1326,7 @@ fn cmd_decision(args: &[String]) -> ExitCode {
                         continue;
                     }
                     "--issuer" => (&mut issuer, v),
+                    "--evidence" => (&mut evidence, v),
                     _ => (&mut attachments, v),
                 }
             }
@@ -1319,7 +1334,7 @@ fn cmd_decision(args: &[String]) -> ExitCode {
             _ => (&mut file, a),
         };
         if slot.0.replace(slot.1.clone()).is_some() {
-            refuse("decision takes one FILE, one --issuer and one --attachments")
+            refuse("decision takes one FILE, one --issuer, one --attachments and one --evidence")
         }
     }
     let (Some(file), Some(issuer)) = (file, issuer) else {
@@ -1338,21 +1353,36 @@ fn cmd_decision(args: &[String]) -> ExitCode {
             false,
         );
     }
+    if evidence.is_some() == settings_keys.is_empty() {
+        refuse("--evidence and --settings-key go together")
+    }
     // One byte past the limit is enough for the check to refuse it.
     let most = decision_file::FILE_MAX as u64 + 1;
-    let mut bytes = Vec::new();
-    let read = std::fs::File::open(&file)
-        .and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, most), &mut bytes));
-    if let Err(e) = read {
-        return io_error(&format!("{file}: {e}"), false);
-    }
+    let read = |name: &str| {
+        let mut bytes = Vec::new();
+        std::fs::File::open(name)
+            .and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, most), &mut bytes))
+            .map(|_| bytes)
+            .map_err(|e| format!("{name}: {e}"))
+    };
+    let bytes = match read(&file) {
+        Ok(b) => b,
+        Err(e) => return io_error(&e, false),
+    };
+    let evidence = match evidence.as_deref().map(read).transpose() {
+        Ok(file) => file.map(|file| seam_verify::evidence::Evidence {
+            file,
+            settings_keys,
+        }),
+        Err(e) => return io_error(&e, false),
+    };
     let pins = decision_file::Pins {
         archive_keys,
         issuer,
         tsa_roots,
         attachments,
     };
-    let report = decision_file::check(&bytes, &pins, now_secs());
+    let report = decision_file::check_with_evidence(&bytes, &pins, evidence.as_ref(), now_secs());
     print!("{report}");
     ExitCode::from(report.exit_code())
 }

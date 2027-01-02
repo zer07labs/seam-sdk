@@ -681,7 +681,7 @@ fn jcs_number(x: f64) -> String {
 }
 
 /// A JSON value in the canonical form of RFC 8785.
-fn jcs(v: &Value, out: &mut String) {
+pub(crate) fn jcs(v: &Value, out: &mut String) {
     match v {
         Value::Number(n) => out.push_str(&jcs_number(n.as_f64().unwrap_or(f64::NAN))),
         Value::Array(list) => {

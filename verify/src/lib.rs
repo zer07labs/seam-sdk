@@ -125,6 +125,7 @@ pub mod chain_key;
 pub mod commitment;
 pub mod decision_file;
 mod entry;
+pub mod evidence;
 pub mod gate;
 pub mod gate_answer;
 pub mod gate_answer_v4;
