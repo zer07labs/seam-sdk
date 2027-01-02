@@ -581,7 +581,9 @@ fn certificates(part: &Value, named: Option<String>, r: &mut Report) {
     }
     let is_named = |c: &Value| name.as_ref().is_some_and(|n| c["id"] == **n);
     let others = given.iter().filter(|c| !is_named(c));
-    let others = others.filter(|c| c["here"] != false).count();
+    let others = others
+        .filter(|c| c["here"] != false || !c["document"].is_null())
+        .count();
     if others > 0 {
         r.unchecked.push(format!(
             "certificate: {others} more in the evidence that the answer does not name"

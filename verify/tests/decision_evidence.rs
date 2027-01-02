@@ -547,6 +547,7 @@ fn a_certificate_is_only_found_by_its_hash() {
     for given in [
         json!({"id": named(&sha(cert)), "here": true}),
         json!({"document": "{}"}),
+        json!({"here": false, "document": "{}"}),
     ] {
         let mut p = good();
         p.evidence["certificate"] = json!({"here": true, "certificates": [given]});
