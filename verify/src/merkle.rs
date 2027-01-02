@@ -57,10 +57,11 @@ pub fn batch_digest(root: &Hash, leaf_count: u32) -> Hash {
 /// index is out of range, a path hash is not 32 bytes, or the path is too short or too long for the size.
 pub fn root_from_path<P: AsRef<[u8]>>(
     leaf: &Hash,
-    leaf_index: u32,
-    leaf_count: u32,
+    leaf_index: impl Into<u64>,
+    leaf_count: impl Into<u64>,
     path: &[P],
 ) -> Option<Hash> {
+    let (leaf_index, leaf_count): (u64, u64) = (leaf_index.into(), leaf_count.into());
     if leaf_index >= leaf_count {
         return None;
     }

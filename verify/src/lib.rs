@@ -78,7 +78,8 @@
 //!   `person-decision.v1` record re-checked offline (Ed25519 or P-256).
 //! * **One decision file** ([`decision_file`], the `decision` subcommand): the archive's signed statement and
 //!   the path from the entry to it, the record opened under its own key, then all of the above, and its
-//!   attachments when they are given. Not the token of its time stamp.
+//!   attachments when they are given. Its time stamp ([`tsa`], RFC 3161) when the roots of the time stamp authority are
+//!   given, without revocation.
 //!
 //! **Not** verified, and stated here so no caller infers otherwise:
 //!
@@ -141,6 +142,7 @@ pub mod selection;
 pub mod stage_b;
 pub mod stamp;
 pub mod took_part;
+pub mod tsa;
 pub mod verify;
 pub mod voter;
 pub mod wire;
