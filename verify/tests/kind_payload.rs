@@ -4,10 +4,10 @@
 //!
 //! Two layers:
 //!
-//! 1. **The ten-row table, at the library.** For every payload slot: the slot grafted onto another kind
+//! 1. **The eleven-row table, at the library.** For every payload slot: the slot grafted onto another kind
 //!    is refused, and its own kind without it is refused — each on BOTH transports. The protobuf rows
-//!    hand-encode the payload field, so the presence decode of the five slots this crate does not model
-//!    (tags 14, 15, 17, 21, 26) is itself under test rather than assumed.
+//!    hand-encode the payload field, so the presence decode of the six slots this crate does not model
+//!    (tags 14, 15, 17, 21, 26, 36) is itself under test rather than assumed.
 //! 2. **The shipped binary.** The refusals a third party actually sees, in every mode: no flags,
 //!    `--issuer` — plus the cross-transport dedup of an event carrying an unmodelled payload.
 //!
@@ -51,7 +51,7 @@ struct Slot {
     json: &'static str,
 }
 
-const SLOTS: [Slot; 10] = [
+const SLOTS: [Slot; 11] = [
     Slot {
         kind: "DECISION_SEALED",
         key: "payload",
@@ -121,6 +121,13 @@ const SLOTS: [Slot; 10] = [
         tag: 26,
         label: "event_redriven (tag 26)",
         json: r#"{"event":"AAEC"}"#,
+    },
+    Slot {
+        kind: "AUTHORIZE_OUTCOME_RECORDED",
+        key: "authorize_outcome_recorded",
+        tag: 36,
+        label: "authorize_outcome_recorded (tag 36)",
+        json: r#"{"authorize_id":"a","results":[{"name":"paid","number":1250,"decimals":2,"unit":"EUR"}],"order_number":1}"#,
     },
 ];
 

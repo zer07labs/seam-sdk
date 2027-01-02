@@ -243,8 +243,11 @@ AuthorizeDecision/data
 AuthorizeDecision/outcome
 AuthorizeOutcome/idempotency_key
 AuthorizeOutcome/observed_at_millis
+AuthorizeOutcome/order_number
 AuthorizeOutcome/recorded_at_millis
+AuthorizeOutcome/reporter_id
 AuthorizeOutcome/results
+AuthorizeOutcome/withdraws_order_number
 AuthorizeRecordRef/authorize_id
 AuthorizeRecordView/authorize_id
 AuthorizeRecordView/data
@@ -594,7 +597,9 @@ ReportAuthorizeOutcomeRequest/authorize_id
 ReportAuthorizeOutcomeRequest/idempotency_key
 ReportAuthorizeOutcomeRequest/observed_at_millis
 ReportAuthorizeOutcomeRequest/results
+ReportAuthorizeOutcomeRequest/withdraws_order_number
 ReportAuthorizeOutcomeResponse/authorize_id
+ReportAuthorizeOutcomeResponse/order_number
 ReportAuthorizeOutcomeResponse/proof
 ReportAuthorizeOutcomeResponse/recorded
 ReportOutcomeRequest/checker_id
