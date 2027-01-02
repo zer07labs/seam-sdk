@@ -1,0 +1,156 @@
+name: seam-verify programs
+
+# Builds `seam-verify` as a ready program for each platform and tries each one. A tag `verify/vX.Y.Z` (the version in
+# verify/Cargo.toml, on a commit of main) also puts them on that tag's release page and tries them again from there.
+# The version is the verifier's own, so a `vX.Y.Z` tag of the SDKs does not start this.
+on:
+  pull_request:
+    paths:
+      - "verify/**"
+      - ".github/workflows/verify-program.yml"
+      - "scripts/*verify_program*.sh"
+      - "scripts/check-independence.sh"
+  push:
+    tags: ["verify/v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build ${{ matrix.name }}
+    strategy:
+      matrix: &programs
+        include:
+          - { name: linux-x86_64, os: ubuntu-24.04, target: x86_64-unknown-linux-musl, file: seam-verify-linux-x86_64 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, file: seam-verify-linux-arm64 }
+          - { name: macos-arm64, os: macos-15, target: aarch64-apple-darwin, file: seam-verify-macos-arm64 }
+          - { name: windows-x86_64, os: windows-2025, target: x86_64-pc-windows-msvc, file: seam-verify-windows-x86_64.exe }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with: { toolchain: 1.100.0, targets: "${{ matrix.target }}" }
+      - name: the verifier must link NOTHING of Seam's
+        if: runner.os == 'Linux'
+        run: cd verify && ../scripts/check-independence.sh
+      - name: the C compiler for a static Linux program
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      - name: build
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: "true"
+          # Windows: no separate C runtime to install.
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+          TARGET: ${{ matrix.target }}
+          FILE: ${{ matrix.file }}
+        run: |
+          set -euo pipefail
+          (cd verify && cargo build --release --locked --target "$TARGET")
+          BUILT="verify/target/$TARGET/release/seam-verify"
+          mkdir out
+          case "$FILE" in *.exe) cp "$BUILT.exe" "out/$FILE" ;; *) cp "$BUILT" "out/$FILE" ;; esac
+          cd out
+          if command -v sha256sum > /dev/null; then sha256sum "$FILE"; else shasum -a 256 "$FILE"; fi | tr -d '*' > "$FILE.sha256"
+          cat "$FILE.sha256"
+      - name: the Linux program needs no library of the system
+        if: runner.os == 'Linux'
+        env: { FILE: "${{ matrix.file }}" }
+        run: |
+          set -euo pipefail
+          HEADERS="$(readelf -lW "out/$FILE")"
+          if grep INTERP <<< "$HEADERS"; then
+            echo "::error::this program is not static"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: "${{ matrix.file }}", path: out/, if-no-files-found: error }
+
+  # The files just built. Linux: an image that has neither Rust nor glibc.
+  try-built:
+    name: try the built ${{ matrix.name }}
+    needs: [build]
+    strategy: { matrix: *programs }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults: { run: { shell: bash } }
+    env: &try
+      FILE: ${{ matrix.file }}
+      CERT: verify/fixtures/erasure_certificate_vector.json
+      IMAGE: alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f # 3.22
+    steps:
+      - &checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: "${{ matrix.file }}", path: built }
+      - name: compare the SHA-256, check a good and a changed example
+        env: { FROM: built }
+        run: &run |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = Linux ]; then
+            docker run --rm -v "$PWD:/repo:ro" -w /repo "$IMAGE" sh scripts/try_verify_program.sh "$FROM" "$FILE" "$CERT"
+          else
+            sh scripts/try_verify_program.sh "$FROM" "$FILE" "$CERT"
+          fi
+
+  # The only job that may write. It builds nothing: it uploads the files that were tried.
+  release:
+    name: put the programs on the release page
+    if: github.event_name == 'push'
+    needs: [try-built]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: write, checks: read }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: the tag is the version, on a commit of main that CI passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -nE 's/^version = "([^"]+)".*/\1/p' verify/Cargo.toml)"
+          if [ "$GITHUB_REF_NAME" != "verify/v$VERSION" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME, but verify/Cargo.toml says $VERSION"
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_SHA is not on main"
+            exit 1
+          fi
+          CI="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" \
+            --jq '.check_runs[] | select(.name == "ci-ok") | .conclusion // "pending"' | sort -u)"
+          if [ "$CI" != success ]; then
+            echo "::error::ci-ok on $GITHUB_SHA: ${CI:-not there}. Run this job again when it is green."
+            exit 1
+          fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { path: programs, merge-multiple: true }
+      - name: upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/release_verify_programs.sh "$GITHUB_REF_NAME" programs
+
+  # What a customer does: download from the page without a sign-in.
+  try-released:
+    name: try the released ${{ matrix.name }}
+    needs: [release]
+    strategy: { matrix: *programs }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults: { run: { shell: bash } }
+    env: *try
+    steps:
+      - *checkout
+      - name: download, compare the SHA-256, check a good and a changed example
+        env: { FROM: "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}" }
+        run: *run

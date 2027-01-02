@@ -5,6 +5,32 @@ Seam says: *"don't trust us — verify it yourself."*
 This is the tool that makes that sentence mean something. It takes bytes you already hold and a public key,
 and answers **yes** or **no**.
 
+## Download, compare, check
+
+Ready programs are on the [release page](https://github.com/zer07labs/seam-sdk/releases) of each `verify/v…` tag, each
+with its SHA-256: `seam-verify-linux-x86_64`, `seam-verify-linux-arm64` (both static: any Linux), `seam-verify-macos-arm64` and
+`seam-verify-windows-x86_64.exe`. No account is needed.
+
+```bash
+TAG=verify/v0.23.0 FILE=seam-verify-linux-x86_64
+curl -fLO "https://github.com/zer07labs/seam-sdk/releases/download/$TAG/$FILE"
+curl -fLO "https://github.com/zer07labs/seam-sdk/releases/download/$TAG/$FILE.sha256"
+sha256sum -c "$FILE.sha256"          # on macOS: shasum -a 256 -c
+chmod +x "$FILE"
+
+# A certificate to try it on. Exit 0; change one character of its "erased" list and it is exit 2.
+curl -fLO "https://raw.githubusercontent.com/zer07labs/seam-sdk/$TAG/verify/fixtures/erasure_certificate_vector.json"
+"./$FILE" erasure-cert erasure_certificate_vector.json --issuer aid:pubkey:6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw
+```
+
+The SHA-256 shows that the download is the file on the page. To trust no build of ours, build it yourself: `cargo build --release`
+in this folder. The programs are not signed for macOS or Windows, which may ask before they run a file that a browser downloaded.
+What no build can check is listed under [What it cannot tell you](#what-it-cannot-tell-you).
+
+## Commands
+
+With a downloaded program, write its name in place of `cargo run --`.
+
 ```bash
 cargo run -- chain events.jsonl                                  # INTEGRITY — the hash chain links
 cargo run -- chain events.jsonl --issuer aid:pubkey:ed25519:...  # AUTHENTICITY — + issuer-signed heads

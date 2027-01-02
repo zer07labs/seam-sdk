@@ -1,0 +1,2 @@
+# Scripts also run on Windows runners, where git would otherwise write CRLF.
+*.sh text eol=lf

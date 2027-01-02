@@ -790,6 +790,8 @@ jobs:
         run: python -m pytest scripts/test_token_scope_gate.py -q
       - name: no release without the runtime's crate
         run: python -m pytest scripts/test_runtime_crate_gate.py -q
+      - name: the seam-verify programs need a token and never replace a file
+        run: python -m pytest scripts/test_verify_program_gate.py -q
 
       # A plain Ed25519 verify accepts one fixed signature over any message from a small-order key; the
       # runtime refuses that key. One helper per language makes the library call, and nothing else may.
