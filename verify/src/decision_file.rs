@@ -9,7 +9,7 @@
 //! | `path` | the hashes from the entry up to the top of its segment's tree, leaf first (RFC 9162 §2.1.3) |
 //! | `record_key` | the key of this one record |
 //! | `seal_key_cert` | the certificate of the key that sealed the record, or `null` when the record names none |
-//! | `stamp` | a time stamp by its `form`, or `{"form":"none","why":…}` |
+//! | `stamp` | a time stamp by its `form` (`path.v1`), or `{"form":"none","why":…}` |
 //! | `statement` | the segment's signed statement |
 //!
 //! A statement is `01 ‖ P(cell) ‖ P(tenant) ‖ P(flow) ‖ env ‖ be32 version ‖ be32 stripe ‖ be64 from ‖ be64 upto ‖
@@ -17,6 +17,10 @@
 //! signature is Ed25519 over `"seam.raft.archive.statement.v1\n"` and all bytes before it. The leaf of an entry is
 //! `SHA-256(00 ‖ "seam.raft.archive.leaf.v1" ‖ SHA-256(entry))`, and the batch digest is
 //! `SHA-256("seam.raft.archive.batch.v1" ‖ root ‖ be64 entries)`.
+//!
+//! A stamp `path.v1` has the members `at_line`, `form`, `later`, `lines`, `path`, `salt`, `token`: statements are stamped
+//! many at a time, as the lines of one tree. `later` are the statements from the entry's to the stamped one, each linked to
+//! the one before; `salt`, `at_line` (from 0), `lines` and `path` lead from that statement's line to what the `token` is over.
 //!
 //! Two pins come from outside the file, never from it: the archive's key and the issuer.
 
@@ -141,7 +145,7 @@ impl std::fmt::Display for Report {
 }
 
 /// Checks the bytes of one decision file. Each failure starts with the part that is wrong: `file`, `statement`, `entry`,
-/// `path`, `seal_key_cert`, `record_key`, or `record <decision id>` for the content behind a record that is whole.
+/// `path`, `seal_key_cert`, `record_key`, `stamp`, or `record <decision id>` for the content behind a record that is whole.
 pub fn check(file: &[u8], pins: &Pins, now_secs: u64) -> Report {
     let mut r = Report::default();
     match DecisionFile::read(file) {
@@ -165,18 +169,30 @@ struct DecisionFile {
 enum Stamp {
     /// No stamp, and the writer's reason.
     None(&'static str),
-    /// A stamp, of whatever form.
-    Some,
+    Path(StampPath),
+    /// A form that this version does not know.
+    Unknown,
+}
+
+/// The way from the stamped statement's line to what the token is over. The salt and the token are not kept: only a check
+/// of the token needs them.
+struct StampPath {
+    at_line: u64,
+    lines: u64,
+    path: Vec<Vec<u8>>,
+    /// The statements after the entry's, up to the stamped one.
+    later: Vec<Vec<u8>>,
 }
 
 fn why_no_stamp(code: &str) -> Option<&'static str> {
     Some(match code {
-        "names_others" => "the list that was stamped names other chains too, so it was left out",
         "not_found" => {
             "none was found for this decision, and not every list of the archive was looked at"
         }
         "not_valid" => "a list was stamped, but it or its token did not hold, so it was left out",
-        "not_there" => "the archive had none for this decision when the file was written",
+        "not_there" => {
+            "the archive had none of this form for this decision when the file was written"
+        }
         _ => return None,
     })
 }
@@ -203,14 +219,10 @@ impl DecisionFile {
             let bytes = doc[name].as_str().and_then(hex_decode);
             bytes.ok_or_else(|| format!("`{name}` is not lowercase hex"))
         };
-        let path = doc["path"].as_array().and_then(|hashes| {
-            let hash = |h: &Value| hex_decode(h.as_str()?).filter(|h| h.len() == 32);
-            hashes.iter().map(hash).collect()
-        });
         let stamp = &doc["stamp"];
         Ok(Self {
             entry: part("entry")?,
-            path: path.ok_or("`path` is not a list of 32-byte hashes in hex")?,
+            path: hashes(&doc["path"]).ok_or("`path` is not a list of 32-byte hashes in hex")?,
             record_key: part("record_key")?
                 .try_into()
                 .map_err(|_| "`record_key` is not 32 bytes")?,
@@ -224,11 +236,79 @@ impl DecisionFile {
                     let why = stamp["why"].as_str().and_then(why_no_stamp);
                     Stamp::None(why.ok_or("`stamp.why` is not a known reason")?)
                 }
-                _ => Stamp::Some,
+                "path.v1" => {
+                    Stamp::Path(StampPath::read(stamp).map_err(|e| format!("`stamp`: {e}"))?)
+                }
+                _ => Stamp::Unknown,
             },
             statement: part("statement")?,
         })
     }
+}
+
+impl StampPath {
+    fn read(stamp: &Value) -> Result<Self, String> {
+        members(
+            stamp,
+            &["at_line", "form", "later", "lines", "path", "salt", "token"],
+        )?;
+        let bytes = |name: &str| stamp[name].as_str().and_then(hex_decode);
+        let number = |name: &str| {
+            let n = stamp[name].as_u64();
+            n.ok_or_else(|| format!("`{name}` is not a number"))
+        };
+        bytes("salt")
+            .filter(|s| s.len() == 32 && s.iter().any(|b| *b != 0))
+            .ok_or("`salt` is not 32 random bytes of hex")?;
+        bytes("token").ok_or("`token` is not lowercase hex")?;
+        Ok(Self {
+            at_line: number("at_line")?,
+            lines: number("lines")?,
+            path: hashes(&stamp["path"]).ok_or("`path` is not a list of 32-byte hashes in hex")?,
+            later: list(&stamp["later"]).ok_or("`later` is not a list of hex")?,
+        })
+    }
+
+    /// Everything but the token: the later statements lead from the entry's statement to the stamped one, and the path
+    /// has the length that the line's place asks for.
+    fn check(&self, first: &Statement, keys: &BTreeSet<[u8; 32]>) -> Result<(), String> {
+        let mut later = Vec::new();
+        for bytes in &self.later {
+            let last = later.last().unwrap_or(first);
+            let next = Statement::signed_by(bytes, keys)
+                .map_err(|why| format!("a later statement: {why}"))?;
+            if next.cell != last.cell
+                || next.chain != last.chain
+                || Some(next.from) != last.upto.checked_add(1)
+                || next.prev_link != last.head_link
+            {
+                return Err("a later statement does not follow the one before it".into());
+            }
+            later.push(next);
+        }
+        if self.at_line >= self.lines {
+            return Err("its line is not one of the stamped lines".into());
+        }
+        // A hash for each level on which the way up has a neighbour. The last node of a level can have none.
+        let (mut at, mut last, mut hashes) = (self.at_line, self.lines - 1, 0);
+        while last > 0 {
+            hashes += usize::from(at % 2 == 1 || at < last);
+            (at, last) = (at / 2, last / 2);
+        }
+        if self.path.len() != hashes {
+            return Err("its path has not the length that the number of lines asks for".into());
+        }
+        Ok(())
+    }
+}
+
+fn list(v: &Value) -> Option<Vec<Vec<u8>>> {
+    let bytes = |h: &Value| hex_decode(h.as_str()?);
+    v.as_array()?.iter().map(bytes).collect()
+}
+
+fn hashes(v: &Value) -> Option<Vec<Vec<u8>>> {
+    list(v).filter(|hashes| hashes.iter().all(|h| h.len() == 32))
 }
 
 fn members(v: &Value, want: &[&str]) -> Result<(), String> {
@@ -247,6 +327,9 @@ struct Statement {
     chain: ChainKey,
     from: u64,
     upto: u64,
+    /// The chain's links before and after the segment.
+    prev_link: [u8; 32],
+    head_link: [u8; 32],
     batch_digest: [u8; 32],
 }
 
@@ -291,8 +374,10 @@ impl Statement {
         if upto < from {
             return Err("its last entry is before its first");
         }
-        // The links before and after the segment and the segment file's own hash are for a reader of the whole archive.
-        let _: [u8; 96] = take(b, p).ok_or(SHORT)?;
+        let prev_link = take(b, p).ok_or(SHORT)?;
+        let head_link = take(b, p).ok_or(SHORT)?;
+        // The segment file's own hash is for a reader of the whole archive.
+        let _: [u8; 32] = take(b, p).ok_or(SHORT)?;
         let batch_digest = take(b, p).ok_or(SHORT)?;
         let signer = take(b, p).ok_or(SHORT)?;
         let signature = take(b, p).ok_or(SHORT)?;
@@ -304,6 +389,8 @@ impl Statement {
             chain,
             from,
             upto,
+            prev_link,
+            head_link,
             batch_digest,
         };
         Ok((st, signer, signature))
@@ -397,9 +484,17 @@ fn check_parts(f: &DecisionFile, pins: &Pins, now_secs: u64, r: &mut Report) {
         Stamp::None(why) => r.lines.push(format!(
             "time stamp: none; the file's writer says: {why}"
         )),
-        Stamp::Some => r.unchecked.push(
-            "time stamp: its token and what it covers were not checked: this version does not check time stamps".into(),
-        ),
+        Stamp::Unknown => r
+            .unchecked
+            .push("time stamp: of a form that this version does not read".into()),
+        // Without its statement there is nothing that it could be the stamp of.
+        Stamp::Path(p) => match st.as_ref().map(|st| p.check(st, &pins.archive_keys)) {
+            None => {}
+            Some(Err(why)) => r.fail("stamp", why),
+            Some(Ok(())) => r.unchecked.push(
+                "time stamp: its token was not checked, so the time is not proved: this version reads no token".into(),
+            ),
+        },
     }
     if let Some(v) = record.filter(|_| r.failures.is_empty()) {
         show(&v, r);
@@ -759,6 +854,51 @@ mod tests {
         }
         std::fs::remove_file(&path).unwrap();
         assert_eq!(attachment(&path, &item, &secret), Attachment::Absent);
+    }
+
+    #[test]
+    fn a_stamp_reaches_the_entry_only_over_linked_statements_of_pinned_keys() {
+        use ed25519_dalek::{Signer, SigningKey};
+        let key = SigningKey::from_bytes(&std::array::from_fn(|i| i as u8));
+        let statement = |tenant: &str, from: u64, prev: u8, head: u8| {
+            let mut b = vec![1];
+            for text in ["cell-a", tenant, "_default"] {
+                b.extend((text.len() as u32).to_le_bytes());
+                b.extend(text.as_bytes());
+            }
+            b.extend([&[2][..], &[0; 8]].concat()); // live, version 0, stripe 0
+            b.extend([from.to_be_bytes(), (from + 1).to_be_bytes()].concat());
+            b.extend([[prev; 32], [head; 32], [0; 32], [0; 32]].concat());
+            b.extend(key.verifying_key().as_bytes());
+            let signed = [&b"seam.raft.archive.statement.v1\n"[..], &b].concat();
+            b.extend(key.sign(&signed).to_bytes());
+            b
+        };
+        let pinned = BTreeSet::from([key.verifying_key().to_bytes()]);
+        let first = Statement::signed_by(&statement("acme", 0, 0, 1), &pinned).unwrap();
+        let check = |later: Vec<Vec<u8>>, keys: &BTreeSet<[u8; 32]>| {
+            let stamp = StampPath {
+                at_line: 0,
+                lines: 1,
+                path: Vec::new(),
+                later,
+            };
+            stamp.check(&first, keys)
+        };
+        let next = statement("acme", 2, 1, 2);
+        let after = statement("acme", 4, 2, 3);
+        assert_eq!(check(vec![next.clone(), after.clone()], &pinned), Ok(()));
+        for wrong in [
+            after,                       // one is left out
+            statement("acme", 2, 9, 2),  // another link
+            statement("other", 2, 1, 2), // another chain
+        ] {
+            let why = check(vec![wrong], &pinned).unwrap_err();
+            assert!(why.contains("does not follow"), "{why}");
+        }
+        assert!(check(vec![next], &BTreeSet::new())
+            .unwrap_err()
+            .contains("not pinned"));
     }
 
     #[test]

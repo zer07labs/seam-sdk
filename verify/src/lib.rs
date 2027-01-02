@@ -78,7 +78,7 @@
 //!   `person-decision.v1` record re-checked offline (Ed25519 or P-256).
 //! * **One decision file** ([`decision_file`], the `decision` subcommand): the archive's signed statement and
 //!   the path from the entry to it, the record opened under its own key, then all of the above, and its
-//!   attachments when they are given. Not its time stamp.
+//!   attachments when they are given. Not the token of its time stamp.
 //!
 //! **Not** verified, and stated here so no caller infers otherwise:
 //!

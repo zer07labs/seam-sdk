@@ -13,7 +13,7 @@
       "exit_code": 3,
       "says": "attachments not given, not checked"
     },
-    "stamp_list_v1.json": {
+    "stamp_path_v1.json": {
       "attachments": {},
       "exit_code": 3,
       "says": "NOT CHECKED: time stamp: its token"

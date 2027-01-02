@@ -168,7 +168,7 @@ fn usage() -> ! {
          decision <FILE> --archive-key <HEX> --issuer <AID>\n    \
              Verify ONE decision from its decision file (seam.decision-file.v1): that the archive's signed\n    \
              statement covers it, and everything `commitment` checks of a record. The file holds the key of this\n    \
-             one decision, so whoever has it can read the decision. A time stamp in it is reported as not checked.\n\
+             one decision, so whoever has it can read the decision. The token of a time stamp in it is not checked.\n\
          \n    \
              --archive-key <HEX>  A key of the archive, 64 lowercase hex digits. Repeatable. Take it and the issuer\n                      \
                        from the operator by another way than the file.\n    \

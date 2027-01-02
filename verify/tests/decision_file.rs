@@ -38,14 +38,8 @@ fn every_example_has_the_answer_that_is_written_for_it() {
         }
         let out = cmd.output().unwrap();
         let said = String::from_utf8(out.stdout).unwrap();
-        // This version looks into no time stamp, so a stamp that is wrong is "not checked" and not a failure.
-        let (code, says) = match name.as_str() {
-            "bad_stamp.json" => (3, "NOT CHECKED: time stamp: its token"),
-            _ => (
-                want["exit_code"].as_i64().unwrap(),
-                want["says"].as_str().unwrap(),
-            ),
-        };
+        let code = want["exit_code"].as_i64().unwrap();
+        let says = want["says"].as_str().unwrap();
         assert_eq!(
             out.status.code().map(i64::from),
             Some(code),
@@ -55,6 +49,33 @@ fn every_example_has_the_answer_that_is_written_for_it() {
         assert_eq!(said.contains("  decided  "), code != 2, "{name}: {said}");
     }
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn a_stamp_is_refused_for_every_part_but_its_token() {
+    let (dir, expected) = examples();
+    let pins = Pins {
+        archive_keys: [archive_key(expected["archive_key"].as_str().unwrap()).unwrap()].into(),
+        issuer: expected["issuer"].as_str().unwrap().to_owned(),
+        attachments: None,
+    };
+    let raw = std::fs::read(dir.join("stamp_path_v1.json")).unwrap();
+    let zeros = "0".repeat(64);
+    for (member, value, code) in [
+        ("token", Value::from("00"), 3),
+        ("form", "path.v2".into(), 3),
+        ("salt", zeros.into(), 2),
+        ("at_line", 3.into(), 2),
+        ("lines", 1.into(), 2),
+        ("lines", 1000.into(), 2),
+        ("later", vec!["00"].into(), 2),
+        ("more", 1.into(), 2),
+    ] {
+        let mut doc: Value = serde_json::from_slice(&raw).unwrap();
+        doc["stamp"][member] = value;
+        let said = check(format!("{doc}\n").as_bytes(), &pins, 1_800_000_000);
+        assert_eq!(said.exit_code(), code, "{member}: {said}");
+    }
 }
 
 #[test]

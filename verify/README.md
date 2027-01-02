@@ -709,12 +709,14 @@ It prints what was decided, when, by whom and why, and ends in one of three line
 
 Exit 1 is a wrong call or a file that can't be read. The names of the parts are `file` (not in the one form of the format),
 `statement` (the archive's signature), `path` and `entry` (the decision is not the one the archive signed), `seal_key_cert`
-(the issuer did not certify the key that sealed it), `record_key` (the key does not open it) and `record <decision id>` (the
+(the issuer did not certify the key that sealed it), `record_key` (the key does not open it), `stamp` (the time stamp does not belong to it) and `record <decision id>` (the
 record is whole, but an attachment or other content is not).
 
 - **Attachments** are never in the file. Put them in a folder as `<DIR>/<decision id>/<item>` and give `--attachments <DIR>`.
   Each is compared with the signed record. One that is not given, and a file that the record does not name, is `NOT CHECKED`.
-- **A time stamp** in the file is not checked by this version: always `NOT CHECKED`, exit 3. Nothing else of the answer changes.
+- **A time stamp** in the file is checked up to its token: the statements that lead from the decision to the stamped one, and the
+  form of the way to what was stamped. Something wrong there is a `FAIL: stamp:`. The token itself, which says the time, is not
+  read by this version, so a good stamp is `NOT CHECKED`, exit 3.
 
 What the file can't prove is printed each time as a `note:`: that the archive key was admitted and not withdrawn, that no later
 decision or erasure undid this one, and when it was made.
@@ -734,7 +736,7 @@ The form of the file is written out in `src/decision_file.rs`. Pinned by `tests/
 | `proto/seam/event/v1/seam_event.proto` | the canonical protobuf schema, a byte-verbatim copy of seam-runtime `crates/seam-api/proto/seam/event/v1/seam_event.proto` @ `1a98cc4e0` (seam-runtime#2821 merged: `seq` 3, `tenant_seq` 25, `chain` 29 and `ChainRef` deleted and reserved; before it, `8e579b2c`, seam-runtime#1959, `AuthorizeEvaluated` tag 10 `subject_digest` reserved) (it has no header to carry a pin, so the commit is recorded here; not checked by `check_vendored_spec.py`) |
 | `fixtures/erasure_certificate_vector.json` | a real signed certificate to check against |
 | `fixtures/evidence-bundle/` | four real bundles from the runtime's exporter (byte-exact: `.gitattributes` keeps git off them) |
-| `fixtures/decision-file/` | decision files from the runtime, one good and one bad for each part, with the answer for each in `EXPECTED.json` (byte-exact as well). `bad_stamp.json` is exit 3 here, because this version checks no time stamp |
+| `fixtures/decision-file/` | decision files from the runtime, one good and one bad for each part, with the answer for each in `EXPECTED.json` (byte-exact as well). |
 | `src/` | the reference implementation |
 
 ## Drift
