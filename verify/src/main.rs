@@ -12,6 +12,8 @@
 //! seam-verify bundle <DIR> --issuer <AID>          # a seam-evidence-bundle.v3 directory, end to end
 //! seam-verify commitment <FILE> --issuer <AID> [--decision <ID>] [--namespace <NS>]
 //!                                                  # one sealed record: a REST proof or a record export
+//! seam-verify decision <FILE> --archive-key <HEX> --issuer <AID> [--attachments <DIR>]
+//!                                                  # one decision file: in the archive, and by whom
 //! ```
 //!
 //! `FILE` is one event per line — the JSON projection or base64 protobuf; `-` reads stdin.
@@ -21,7 +23,8 @@
 //! `0` verified and complete · `1` usage/IO error · `2` **VERIFICATION FAILED** · `3`
 //! **not an answer**: the v8 content is not complete (verified, but not a yes), or is erased (not
 //! verified: `--json` gives `verified:false`), or a bundle does not carry the decision's
-//! `commitment.json` at all; the last two lead their text output with NOT AN ANSWER (v8 SPEC §10 — the yes is verified AND complete) · `4`
+//! `commitment.json` at all; the last two lead their text output with NOT AN ANSWER (v8 SPEC §10 — the yes is verified AND complete);
+//! for `decision`, something of the file was not checked · `4`
 //! **not verified: unknown** — a critical item this build does not know (v8 SPEC §3.3), or, under
 //! `chain --issuer`, an event whose content it cannot recompute while nothing else is wrong. Neither a pass
 //! nor a forgery; a fault beside it is `2`.
@@ -52,7 +55,8 @@ fn usage() -> ! {
              [--expect-anchor <FILE>] [--allow-uncovered] [--json]\n    \
              seam-verify erasure-cert <FILE> --issuer <AID> [--json]\n    \
              seam-verify bundle <DIR> --issuer <AID> [--stamp <FILE>] [--json]\n    \
-             seam-verify commitment <FILE> --issuer <AID> [--decision <ID>] [--namespace <NS>] [--stamp <FILE>] [--json]\n\
+             seam-verify commitment <FILE> --issuer <AID> [--decision <ID>] [--namespace <NS>] [--stamp <FILE>] [--json]\n    \
+             seam-verify decision <FILE> --archive-key <HEX> [--archive-key <HEX>] --issuer <AID> [--attachments <DIR>]\n\
          \n\
          chain <FILE>\n    \
              Verify the seam-event.v1 hash chain from the stream ALONE. One event per line: the JSON\n    \
@@ -161,9 +165,20 @@ fn usage() -> ! {
              --stamp <FILE>  (also for `bundle`) The exact bytes of a rights stamp: says whether the decision\n                      \
                        names them among its contexts. The stamp itself is not checked.\n\
          \n\
+         decision <FILE> --archive-key <HEX> --issuer <AID>\n    \
+             Verify ONE decision from its decision file (seam.decision-file.v1): that the archive's signed\n    \
+             statement covers it, and everything `commitment` checks of a record. The file holds the key of this\n    \
+             one decision, so whoever has it can read the decision. The token of a time stamp in it is not checked.\n\
+         \n    \
+             --archive-key <HEX>  A key of the archive, 64 lowercase hex digits. Repeatable. Take it and the issuer\n                      \
+                       from the operator by another way than the file.\n    \
+             --attachments <DIR>  The decision's attachments as <DIR>/<decision id>/<item>. Without it a decision\n                      \
+                       with attachments is reported as not checked.\n\
+         \n\
          EXIT CODES:\n    \
              0  verified and complete     1  usage/IO error     2  VERIFICATION FAILED\n    \
-             3  not an answer (content not complete; a bundle erased or without commitment.json)\n    \
+             3  not an answer (content not complete; a bundle erased or without commitment.json; a decision file\n       \
+                of which something was not checked)\n    \
              4  not verified: unknown item or currency, or (chain --issuer) an event it cannot recompute"
     );
     std::process::exit(1);
@@ -940,11 +955,14 @@ fn read_stamp(path: Option<&str>) -> Result<Option<Vec<u8>>, String> {
         .transpose()
 }
 
-fn cmd_bundle(dir: &str, issuer: &str, shown: Option<&[u8]>, json: bool) -> ExitCode {
-    let now = std::time::SystemTime::now()
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_secs())
+}
+
+fn cmd_bundle(dir: &str, issuer: &str, shown: Option<&[u8]>, json: bool) -> ExitCode {
+    let now = now_secs();
     match seam_verify::verify_bundle(std::path::Path::new(dir), issuer, now) {
         Err(seam_verify::BundleError::Usage(m)) => io_error(&m, json),
         Err(seam_verify::BundleError::Failed { step, message }) => fail(
@@ -1115,10 +1133,7 @@ fn cmd_commitment(
         Ok(r) => r,
         Err(e) => return io_error(&format!("{path}: {e}"), json),
     };
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let now = now_secs();
     let r = match verify_commitment_document(&raw, issuer, decision, namespace, now) {
         Ok(r) => r,
         Err(ProofError::Usage(m)) => return io_error(&m, json),
@@ -1250,6 +1265,76 @@ fn cmd_commitment(
     verdict_code(r.content_state)
 }
 
+/// `decision <FILE> --archive-key <HEX>… --issuer <AID> [--attachments <DIR>]`.
+fn cmd_decision(args: &[String]) -> ExitCode {
+    use seam_verify::decision_file;
+    let (mut file, mut issuer, mut attachments) = (None, None, None);
+    let mut archive_keys = std::collections::BTreeSet::new();
+    let refuse = |why: &str| -> ! {
+        eprintln!("seam-verify: {why}");
+        usage()
+    };
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let slot = match a.as_str() {
+            "-h" | "--help" => usage(),
+            "--archive-key" | "--issuer" | "--attachments" => {
+                let Some(v) = it.next() else {
+                    refuse(&format!("{a} requires a value"))
+                };
+                match a.as_str() {
+                    "--archive-key" => {
+                        let Some(key) = decision_file::archive_key(v) else {
+                            return io_error("--archive-key takes 64 lowercase hex digits", false);
+                        };
+                        archive_keys.insert(key);
+                        continue;
+                    }
+                    "--issuer" => (&mut issuer, v),
+                    _ => (&mut attachments, v),
+                }
+            }
+            o if o.starts_with('-') => refuse(&format!("unknown option '{o}'")),
+            _ => (&mut file, a),
+        };
+        if slot.0.replace(slot.1.clone()).is_some() {
+            refuse("decision takes one FILE, one --issuer and one --attachments")
+        }
+    }
+    let (Some(file), Some(issuer)) = (file, issuer) else {
+        refuse("decision requires a FILE and --issuer")
+    };
+    if archive_keys.is_empty() {
+        refuse("decision requires at least one --archive-key")
+    }
+    if let Err(e) = verify::aid_to_key(&issuer) {
+        return io_error(&format!("--issuer is not a usable AID: {e}"), false);
+    }
+    let attachments = attachments.map(std::path::PathBuf::from);
+    if let Some(d) = attachments.as_ref().filter(|d| !d.is_dir()) {
+        return io_error(
+            &format!("--attachments {}: not a folder", d.display()),
+            false,
+        );
+    }
+    // One byte past the limit is enough for the check to refuse it.
+    let most = decision_file::FILE_MAX as u64 + 1;
+    let mut bytes = Vec::new();
+    let read = std::fs::File::open(&file)
+        .and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, most), &mut bytes));
+    if let Err(e) = read {
+        return io_error(&format!("{file}: {e}"), false);
+    }
+    let pins = decision_file::Pins {
+        archive_keys,
+        issuer,
+        attachments,
+    };
+    let report = decision_file::check(&bytes, &pins, now_secs());
+    print!("{report}");
+    ExitCode::from(report.exit_code())
+}
+
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let Some(cmd) = argv.first().map(String::as_str) else {
@@ -1257,6 +1342,9 @@ fn main() -> ExitCode {
     };
     if matches!(cmd, "-h" | "--help") {
         usage();
+    }
+    if cmd == "decision" {
+        return cmd_decision(&argv[1..]);
     }
 
     let mut json = false;

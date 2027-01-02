@@ -76,6 +76,9 @@
 //!   export, verified from the issuer AID alone: TCT, digest, voters and option selection, and a
 //!   person's decision (Gate seal kind 6) by the runtime's route rule ([`person`]), its
 //!   `person-decision.v1` record re-checked offline (Ed25519 or P-256).
+//! * **One decision file** ([`decision_file`], the `decision` subcommand): the archive's signed statement and
+//!   the path from the entry to it, the record opened under its own key, then all of the above, and its
+//!   attachments when they are given. Not the token of its time stamp.
 //!
 //! **Not** verified, and stated here so no caller infers otherwise:
 //!
@@ -119,6 +122,7 @@ pub mod allocation;
 pub mod bundle;
 pub mod chain_key;
 pub mod commitment;
+pub mod decision_file;
 mod entry;
 pub mod gate;
 pub mod gate_answer;
@@ -130,6 +134,7 @@ pub mod merkle;
 pub mod parts;
 pub mod person;
 pub mod proof;
+mod record_body;
 pub mod record_v7;
 pub mod record_v8;
 pub mod selection;
