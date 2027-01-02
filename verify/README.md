@@ -731,11 +731,13 @@ cargo run -- decision fixtures/decision-file-stamped/stamped.json \
   --tsa-ca fixtures/decision-file-stamped/tsa-root.pem
 ```
 
-A stamp is judged at its own time, so it still holds when the authority's certificate has expired since. That a certificate was
+The time is the authority's own, in whole seconds (a part of a second is dropped). An authority may also state in its token how
+exact its clock is, for example to one second; the program does not add that to the time it shows. A stamp is judged at its own time, so it still holds when the authority's certificate has expired since. That a certificate was
 revoked is not looked up, because the check is offline. Which tokens are accepted is written out in `src/tsa.rs`.
 
 What the file can't prove is printed each time as a `note:`: that the archive key was admitted and not withdrawn, that no later
-decision or erasure undid this one, and when it was made, unless a time stamp is shown as OK.
+decision or erasure undid this one, and when it was made. A time stamp that is shown as OK says by when it was
+in the archive, not the moment it was decided.
 
 The form of the file is written out in `src/decision_file.rs`. Pinned by `tests/decision_file.rs` over `fixtures/decision-file/` and
 `fixtures/decision-file-stamped/`, and by the tokens in `fixtures/tsa/`.
