@@ -134,6 +134,9 @@ pub struct SeamEventPb {
     /// [`crate::verify::check_locator`].
     #[prost(message, optional, tag = "34")]
     pub chain_locator: Option<ChainLocatorPb>,
+    /// tag 36 — the ADVISORY `AUTHORIZE_OUTCOME_RECORDED` payload. Presence only, exactly as tags 14/15.
+    #[prost(bytes = "vec", optional, tag = "36")]
+    pub authorize_outcome_recorded: Option<Vec<u8>>,
 }
 
 /// `ChainLocator` (envelope tag 34, SB-F1): `{tenant = 1, flow_id = 2, env = 3, version = 4, stripe = 5,
@@ -526,7 +529,7 @@ pub struct SeamEventJson {
     pub leaf_count: u32,
     #[serde(default)]
     pub inclusion_path: Vec<String>,
-    /// The five payloads this crate does not model (tags 14, 15, 17, 21, 26). **Presence only**, as on
+    /// The six payloads this crate does not model (tags 14, 15, 17, 21, 26, 36). **Presence only**, as on
     /// the protobuf side: [`OpaqueObject`] consumes the value without modelling it, and `Option` makes
     /// `null` read as absent — the same reading serde's `Option` gives it on the runtime side.
     #[serde(default)]
@@ -539,6 +542,8 @@ pub struct SeamEventJson {
     pub session_lifecycle: Option<OpaqueObject>,
     #[serde(default)]
     pub event_redriven: Option<OpaqueObject>,
+    #[serde(default)]
+    pub authorize_outcome_recorded: Option<OpaqueObject>,
 }
 
 /// An unmodelled payload slot's JSON value: an object whose contents are consumed and discarded. A
@@ -570,11 +575,11 @@ impl<'de> Deserialize<'de> for OpaqueObject {
     }
 }
 
-/// Which of the five **unmodelled** payload slots (tags 14, 15, 17, 21, 26) an event carried. The
+/// Which of the six **unmodelled** payload slots (tags 14, 15, 17, 21, 26, 36) an event carried. The
 /// boolean is the whole record: nothing of their content is kept, because nothing of it is verified.
 ///
 /// The other six slots are modelled on [`Event`] (`decision`, `audit`, `cert`, `attestation`,
-/// `authorize`, `manifest`), and their `Option` is their presence. Together the eleven are the input to
+/// `authorize`, `manifest`), and their `Option` is their presence. Together the twelve are the input to
 /// [`crate::verify::check_kind_payload`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PayloadPresence {
@@ -583,6 +588,7 @@ pub struct PayloadPresence {
     pub budget_breach: bool,
     pub session_lifecycle: bool,
     pub event_redriven: bool,
+    pub authorize_outcome_recorded: bool,
 }
 
 /// The JSON projection of tag 30: `bytes` base64, `u64` JSON numbers. Every member defaults, as a
@@ -800,7 +806,7 @@ pub struct Event {
     pub inclusion_path: Vec<Vec<u8>>,
     /// The `DECISION_SEALED` payload — read only for the digest-v4 recompute under `--issuer`.
     pub decision: Option<Decision>,
-    /// Presence of the five payloads this crate does not model — read only by the kind/payload
+    /// Presence of the six payloads this crate does not model — read only by the kind/payload
     /// binding, and carried into the dedup identity.
     pub presence: PayloadPresence,
     /// The canonical bytes this event decoded from (or re-encodes to) — the dedup identity.
@@ -1237,6 +1243,7 @@ impl Event {
                     budget_breach: j.budget_breach.is_some(),
                     session_lifecycle: j.session_lifecycle.is_some(),
                     event_redriven: j.event_redriven.is_some(),
+                    authorize_outcome_recorded: j.authorize_outcome_recorded.is_some(),
                 },
                 bytes: Vec::new(),
             };
@@ -1330,6 +1337,7 @@ impl Event {
                 budget_breach: pb.budget_breach.is_some(),
                 session_lifecycle: pb.session_lifecycle.is_some(),
                 event_redriven: pb.event_redriven.is_some(),
+                authorize_outcome_recorded: pb.authorize_outcome_recorded.is_some(),
             },
             bytes: raw,
         }
@@ -1410,6 +1418,7 @@ impl Event {
             budget_breach: self.presence.budget_breach.then(Vec::new),
             session_lifecycle: self.presence.session_lifecycle.then(Vec::new),
             event_redriven: self.presence.event_redriven.then(Vec::new),
+            authorize_outcome_recorded: self.presence.authorize_outcome_recorded.then(Vec::new),
             erasure_certificate: self.cert.as_ref().map(|c| ErasureCertificatePb {
                 subject: c.subject.clone(),
                 erased: c.erased.clone(),
@@ -1521,6 +1530,9 @@ pub const ADVISORY_KINDS: &[&str] = &[
     // stream that continues past a marker is refused at the first post-reset genesis link: fail-safe,
     // never a false green. seam-sdk#511.
     "HISTORY_RESET",
+    // ADVISORY per spec §AUTHORIZE_OUTCOME_RECORDED (tag 36): what came of one recorded Authorize call, as it
+    // was reported. No digest/checksum by design; it proves nothing and joins no decision.
+    "AUTHORIZE_OUTCOME_RECORDED",
 ];
 
 /// Every `kind` this build was written against — the vendored spec's `enum EventKind`, in full.
@@ -1534,8 +1546,9 @@ pub const ADVISORY_KINDS: &[&str] = &[
 /// makes disclosing those events a MUST ("MUST disclose such events as unverified content … and MUST
 /// NOT fold them into a green claim"); [`crate::verify::ChainReport::unmodelled`] is that disclosure.
 ///
-/// **Being listed here is NOT a claim that the payload is parsed.** Four of these
-/// (`LEARNING_DECISION`, `LEARNING_OUTCOME`, `BUDGET_BREACH`, `SESSION_LIFECYCLE`) have no content
+/// **Being listed here is NOT a claim that the payload is parsed.** Six of these
+/// (`LEARNING_DECISION`, `LEARNING_OUTCOME`, `BUDGET_BREACH`, `SESSION_LIFECYCLE`, `EVENT_REDRIVEN`,
+/// `AUTHORIZE_OUTCOME_RECORDED`) have no content
 /// slot on [`Event`] at all — only a presence bit in [`PayloadPresence`], for the kind/payload binding. They are ADVISORY — they carry no `digest`/`checksum` by design, so they are
 /// never links, and content coverage is a question that does not arise for them. The claim this list
 /// makes is only that the kind was **known when this build shipped**, which is precisely what
@@ -1563,6 +1576,8 @@ pub const MODELLED_KINDS: &[&str] = &[
     // Advisory, like the four above with no slot on `Event`: no digest, so content coverage does not
     // arise. Its `event` bytes are a verbatim copy of a row this walk verifies in place — never decoded here.
     "EVENT_REDRIVEN",
+    // Advisory too: no digest, so content coverage does not arise, and its content is not read.
+    "AUTHORIZE_OUTCOME_RECORDED",
 ];
 
 /// `seam.api.v1.Commitment`, the public form of a sealed record, field for field as the contract numbers
@@ -1778,6 +1793,7 @@ mod tests {
             "AUTHORIZE_EVALUATED",
             "EVENT_REDRIVEN",
             "HISTORY_RESET",
+            "AUTHORIZE_OUTCOME_RECORDED",
         ]
         .into();
         let ours: BTreeSet<&str> = ADVISORY_KINDS.iter().copied().collect();
@@ -1838,6 +1854,7 @@ mod tests {
             "AUTHORIZE_EVALUATED",
             "EVENT_REDRIVEN",
             "CHAIN_MANIFEST",
+            "AUTHORIZE_OUTCOME_RECORDED",
         ]
         .into();
         let ours: BTreeSet<&str> = MODELLED_KINDS.iter().copied().collect();
@@ -2312,7 +2329,7 @@ mod tests {
         assert_eq!(base.bytes, entry("agent-1", "scope", None).bytes);
     }
 
-    /// Presence decode for each of the five unmodelled slots (tags 14, 15, 17, 21, 26), on both
+    /// Presence decode for each of the six unmodelled slots (tags 14, 15, 17, 21, 26, 36), on both
     /// transports: the slot sets exactly its own bit and no other, its content is never needed, and
     /// JSON `null` is absence.
     #[test]
@@ -2323,6 +2340,7 @@ mod tests {
             17 => p.budget_breach,
             21 => p.session_lifecycle,
             26 => p.event_redriven,
+            36 => p.authorize_outcome_recorded,
             _ => unreachable!(),
         };
         for (tag, key) in [
@@ -2331,6 +2349,7 @@ mod tests {
             (17, "budget_breach"),
             (21, "session_lifecycle"),
             (26, "event_redriven"),
+            (36, "authorize_outcome_recorded"),
         ] {
             // Protobuf: the envelope, then the slot hand-appended as a length-delimited field whose
             // body is arbitrary bytes this crate has no model for.
@@ -2357,7 +2376,7 @@ mod tests {
             let from_json = Event::parse(&json).expect("json must parse");
 
             for (transport, e) in [("protobuf", &from_pb), ("json", &from_json)] {
-                for other in [14u32, 15, 17, 21, 26] {
+                for other in [14u32, 15, 17, 21, 26, 36] {
                     assert_eq!(
                         bit(&e.presence, other),
                         other == tag,
