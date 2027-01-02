@@ -16,6 +16,13 @@ than trusting a summary here.
 
 ## Unreleased
 
+### `seam-verify` — the model's answer and the settings beside one decision
+
+- **`seam-verify decision … --evidence <JSON> --settings-key <HEX>`** takes the evidence file of the decision (`seam.evidence.v1`) and checks the
+  signed settings that the sealed record names, and the model's answer under the keys in those settings. Then it shows the answer.
+- **Not checked, and said so:** the signature of a certificate that the answer names (use `decision-cert`; exit 3), and the outcomes. Nothing says that a
+  decision was correct. Without `--evidence` the command answers as before. It is not in a released version yet.
+
 ### `seam-verify` 0.24.0 — one decision in one file, checked offline
 
 - **New command: `seam-verify decision <FILE> --archive-key … --issuer …`** checks a `seam.decision-file.v1` and prints what was

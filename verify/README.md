@@ -38,6 +38,7 @@ cargo run -- erasure-cert cert.json --issuer aid:pubkey:ed25519:...
 cargo run -- bundle ./evidence --issuer aid:pubkey:...           # an evidence bundle, end to end
 cargo run -- commitment proof.json --issuer aid:pubkey:... --decision dec:...  # one sealed record (0.19.0)
 cargo run -- decision decision.json --archive-key <64 hex digits> --issuer aid:pubkey:...  # one decision file
+cargo run -- decision decision.json ... --evidence evidence.json --settings-key <64 hex digits>  # + its settings and the model's answer
 ```
 
 Exit **0** = verified **and complete** · **1** = usage/IO error · **2** = **verification FAILED** ·
@@ -679,7 +680,7 @@ as this subcommand. An evidence bundle's
 `tests/person_decision_v1_vectors.rs` and `tests/gate_block_v3_vectors.rs` (not shipped in the crate
 package), and by unit tests in `src/person.rs`, `src/gate_v3.rs` and `src/gate_answer.rs`, which ship.
 
-### 6. One decision file — `decision <FILE> --archive-key <HEX> --issuer <AID> [--tsa-ca <PEM>] [--attachments <DIR>]`
+### 6. One decision file — `decision <FILE> --archive-key <HEX> --issuer <AID> [--tsa-ca <PEM>] [--attachments <DIR>] [--evidence <JSON> --settings-key <HEX>]`
 
 A decision file holds one decision, taken out of the archive, with everything that is needed to check it offline: no service,
 no account, and not the rest of the archive.
@@ -734,6 +735,36 @@ cargo run -- decision fixtures/decision-file-stamped/stamped.json \
 The time is the authority's own, in whole seconds (a part of a second is dropped). An authority may also state in its token how
 exact its clock is, for example to one second; the program does not add that to the time it shows. A stamp is judged at its own time, so it still holds when the authority's certificate has expired since. That a certificate was
 revoked is not looked up, because the check is offline. Which tokens are accepted is written out in `src/tsa.rs`.
+
+#### The settings and the model's answer: `--evidence <JSON> --settings-key <HEX>`
+
+The **evidence file** (`seam.evidence.v1`) of a decision is a download from Seam. It holds the signed settings that the
+decision was made under. Give it beside the decision file, with the key that signs your settings (`--settings-key`, 64 hex
+digits, repeatable). Take that key **by another way than the evidence**: the key that stands in the evidence is not used.
+
+```bash
+cargo run -- decision decision.json --archive-key <HEX> --issuer <AID> --evidence evidence.json --settings-key <HEX>
+```
+
+Four parts are checked. What is looked for comes from the sealed record, never from the evidence.
+
+| Part in a `FAIL:` line | What holds when there is none |
+|---|---|
+| `evidence` | it is for this decision and this tenant |
+| `settings <hash>` | the record, or a document that the record names, names this hash; the bytes have it; your settings key signed them |
+| `answer` | the model's answer in the record is signed by a key that those settings list for its time, for one of the flow's domains |
+| `certificate <hash>` | the document in the evidence has the hash that the answer names |
+
+Then the program shows the answer: what it told the agent to do, whether that was binding and by whose rule, the model's option with its
+probability, its release, and the certificate it names.
+
+**Exit 3, not a yes,** when something could not be checked: the record has no answer of a model (none was asked, or the model was out), the
+evidence does not hold a document that is named, or the answer names a certificate. The certificate's own signature is
+**not checked here**: take its `document` out of the evidence and check it with the published `decision-cert` tool.
+
+The outcomes and the record's columns in the evidence are the service's own statement and are never called checked. Nothing here says
+that a decision, or the model's answer, was correct. The program does not compare the answer with the decision: both are shown. What is signed, and by what
+name each document is found, is written out in `src/evidence.rs`. Pinned by `tests/decision_evidence.rs`, which makes and signs its examples itself.
 
 What the file can't prove is printed each time as a `note:`: that the archive key was admitted and not withdrawn, that no later
 decision or erasure undid this one, and when it was made. A time stamp that is shown as OK says by when it was

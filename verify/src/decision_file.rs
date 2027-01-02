@@ -35,6 +35,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::evidence::{self, Evidence};
 use crate::parts::{part_proof, HeldItem};
 use crate::proof::{check_record, hex_decode};
 use crate::record_body::{self, OpenError};
@@ -100,7 +101,7 @@ pub struct Report {
 }
 
 impl Report {
-    fn fail(&mut self, part: &str, why: impl std::fmt::Display) {
+    pub(crate) fn fail(&mut self, part: &str, why: impl std::fmt::Display) {
         self.failures.push(format!("{part}: {why}"));
     }
 
@@ -153,9 +154,20 @@ impl std::fmt::Display for Report {
 /// Checks the bytes of one decision file. Each failure starts with the part that is wrong: `file`, `statement`, `entry`,
 /// `path`, `seal_key_cert`, `record_key`, `stamp`, or `record <decision id>` for the content behind a record that is whole.
 pub fn check(file: &[u8], pins: &Pins, now_secs: u64) -> Report {
+    check_with_evidence(file, pins, None, now_secs)
+}
+
+/// [`check`], and with an evidence file also the settings that the record names and the model's answer. Its failures start
+/// with `evidence`, `settings <hash>`, `answer` or `certificate <hash>`.
+pub fn check_with_evidence(
+    file: &[u8],
+    pins: &Pins,
+    evidence: Option<&Evidence>,
+    now_secs: u64,
+) -> Report {
     let mut r = Report::default();
     match DecisionFile::read(file) {
-        Ok(f) => check_parts(&f, pins, now_secs, &mut r),
+        Ok(f) => check_parts(&f, pins, evidence, now_secs, &mut r),
         Err(why) => r.fail("file", why),
     }
     r
@@ -477,7 +489,13 @@ impl Statement {
 
 // ----- the checks ------------------------------------------------------------------------------------
 
-fn check_parts(f: &DecisionFile, pins: &Pins, now_secs: u64, r: &mut Report) {
+fn check_parts(
+    f: &DecisionFile,
+    pins: &Pins,
+    evidence: Option<&Evidence>,
+    now_secs: u64,
+    r: &mut Report,
+) {
     let st = Statement::signed_by(&f.statement, &pins.archive_keys)
         .map_err(|why| r.fail("statement", why))
         .ok();
@@ -523,10 +541,20 @@ fn check_parts(f: &DecisionFile, pins: &Pins, now_secs: u64, r: &mut Report) {
     if let Some(st) = &st {
         check_stamp(f, st, placed == Some(Ok(())), pins, r);
     }
+    let of_evidence = match (evidence, &record) {
+        (Some(e), Some(v)) if r.failures.is_empty() => evidence::check(v, e, r),
+        (Some(_), _) => {
+            r.unchecked
+                .push("evidence: not looked at, because the decision itself does not hold".into());
+            Vec::new()
+        }
+        (None, _) => Vec::new(),
+    };
     if let Some(v) = record.filter(|_| r.failures.is_empty()) {
         show(&v, r);
         r.lines
             .push(format!("record: OK, signed for issuer {}", pins.issuer));
+        r.lines.extend(of_evidence);
     }
     r.lines.extend(NOT_PROVED.map(|n| format!("note: {n}")));
 }
@@ -883,7 +911,7 @@ fn show(v: &VerifiedRecordEntryV7, r: &mut Report) {
 }
 
 /// `2027-01-02 12:00:00 UTC`.
-fn utc(secs: u64) -> String {
+pub(crate) fn utc(secs: u64) -> String {
     // Days to a civil date, with years that begin in March (so a leap day is a year's last).
     let day = secs / 86_400 + 719_468;
     let (era, doe) = (day / 146_097, day % 146_097);
