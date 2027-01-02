@@ -305,7 +305,7 @@ impl<'a> Settings<'a> {
         let about = format!("{}, named by {by}", kind.words());
         let given = self.given.get(hash).copied().unwrap_or(&Value::Null);
         let found = if given["here"] == true {
-            match self.verify(hash, given, kind) {
+            match self.read_signed(hash, given, kind) {
                 Ok((doc, key)) => {
                     lines.push(format!(
                         "{what}: OK, {about}, signed by the settings key {}",
@@ -327,7 +327,7 @@ impl<'a> Settings<'a> {
         found
     }
 
-    fn verify(
+    fn read_signed(
         &self,
         hash: &str,
         given: &Value,
