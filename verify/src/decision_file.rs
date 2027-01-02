@@ -737,7 +737,7 @@ mod tests {
         let secret = Secret {
             position: 0,
             key: [1; 32],
-            salt: [2; 32],
+            salt: std::array::from_fn(|i| i as u8),
         };
         let item = HeldItem {
             role: 1,
