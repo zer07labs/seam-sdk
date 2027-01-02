@@ -44,7 +44,7 @@ pub struct Evidence {
     pub settings_keys: BTreeSet<[u8; 32]>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Governing,
     Settings,
@@ -169,7 +169,7 @@ pub(crate) fn check(v: &VerifiedRecordEntryV7, e: &Evidence, r: &mut Report) -> 
         ),
         (None, None, None) if gate.is_some() => r
             .unchecked
-            .push("answer: there is none in the record; the model gave none in time".into()),
+            .push("answer: there is none in the record; the server states that the model gave none".into()),
         (None, None, None) => r
             .unchecked
             .push("answer: there is none in the record, which names no model".into()),
@@ -242,8 +242,8 @@ struct Settings<'a> {
     env: &'a str,
     keys: &'a BTreeSet<[u8; 32]>,
     given: BTreeMap<&'a str, &'a Value>,
-    /// What was looked for, and what it is when it holds.
-    seen: BTreeMap<String, Option<Value>>,
+    /// What was looked for and as what, and what it is when it holds.
+    seen: BTreeMap<String, (Kind, Option<Value>)>,
     /// Every document that was looked for holds, so every name in them is known.
     whole: bool,
 }
@@ -291,10 +291,17 @@ impl<'a> Settings<'a> {
         r: &mut Report,
         lines: &mut Vec<String>,
     ) -> Option<Value> {
-        if let Some(seen) = self.seen.get(hash) {
-            return seen.clone();
-        }
         let what = format!("settings {hash}");
+        if let Some((as_kind, seen)) = self.seen.get(hash) {
+            if *as_kind == kind {
+                return seen.clone();
+            }
+            // Its signature was checked as the other one.
+            let (one, two) = (as_kind.words(), kind.words());
+            r.fail(&what, format!("it is named as {one} and as {two}"));
+            self.whole = false;
+            return None;
+        }
         let about = format!("{}, named by {by}", kind.words());
         let given = self.given.get(hash).copied().unwrap_or(&Value::Null);
         let found = if given["here"] == true {
@@ -316,7 +323,7 @@ impl<'a> Settings<'a> {
             None
         };
         self.whole &= found.is_some();
-        self.seen.insert(hash.to_owned(), found.clone());
+        self.seen.insert(hash.to_owned(), (kind, found.clone()));
         found
     }
 
@@ -478,7 +485,7 @@ fn check_answer(
                 "its signature holds for none of the flow's domains under the keys in the signed settings".to_owned()
             }
             Some("key_not_in_force") => {
-                "it is signed by a key that the signed settings do not list for its time".to_owned()
+                "it names a key that the signed settings do not list for its time".to_owned()
             }
             Some(rule) => format!("signed, but not an answer that may be used ({rule})"),
         },
@@ -488,7 +495,7 @@ fn check_answer(
 /// What a verified answer says.
 fn show(a: &GateAnswerV4, domain: &str, v: &VerifiedRecordEntryV7, lines: &mut Vec<String>) {
     let text = |v: &Value| v.as_str().unwrap_or("none").to_owned();
-    let at = a.answer["answered_at_ms"].as_u64().unwrap_or_default();
+    let at = a.full.signature.signed_at_ms;
     lines.push(format!(
         "answer: OK, signed by {} at {} for the domain {domain}",
         a.full.signature.key_id,
@@ -572,8 +579,9 @@ fn certificates(part: &Value, named: Option<String>, r: &mut Report) {
             _ => r.fail(&what, "it is in the evidence twice"),
         }
     }
-    let others = given.iter().filter(|c| name.as_deref() != c["id"].as_str());
-    let others = others.filter(|c| c["here"] == true).count();
+    let is_named = |c: &Value| name.as_ref().is_some_and(|n| c["id"] == **n);
+    let others = given.iter().filter(|c| !is_named(c));
+    let others = others.filter(|c| c["here"] != false).count();
     if others > 0 {
         r.unchecked.push(format!(
             "certificate: {others} more in the evidence that the answer does not name"

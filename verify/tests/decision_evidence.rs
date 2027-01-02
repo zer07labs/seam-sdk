@@ -316,12 +316,16 @@ struct Pair {
 /// A decision with its evidence: the documents are the governing one, the settings and the gate policy, in this order.
 /// `gate` makes the record's Gate body from the settings' hash.
 fn pair(domain: &str, gate: impl Fn(&[u8; 32]) -> Option<Vec<u8>>) -> Pair {
-    let of_env = env_settings(domain);
     let policy = json!({"policy": {"domains": {"other": {}}}}).to_string();
+    pair_with(domain, &policy, gate)
+}
+
+fn pair_with(domain: &str, policy: &str, gate: impl Fn(&[u8; 32]) -> Option<Vec<u8>>) -> Pair {
+    let of_env = env_settings(domain);
     let governing = json!({
         "decisions": {"v": 1, "envs": {"live": {
             "revision": 42, "doc_sha256": named(&sha(&of_env)),
-            "gate_policies": {FLOW: named(&sha(&policy))},
+            "gate_policies": {FLOW: named(&sha(policy))},
         }}},
         "gate_response": {"v": 1, "envs": {"live": [{
             "key_id": key_id(&answers()), "public_key": B64.encode(public(&answers())),
@@ -336,7 +340,7 @@ fn pair(domain: &str, gate: impl Fn(&[u8; 32]) -> Option<Vec<u8>>) -> Pair {
             "settings": {"check": "signed", "here": true, "documents": [
                 document(&format!("seam-config-tenant.v1\n{TENANT}"), &governing),
                 document(&format!("seam-config-decisions.v1\n{IN_ENV}"), &of_env),
-                document(&format!("seam-gate-policy.v1\n{IN_ENV}"), &policy),
+                document(&format!("seam-gate-policy.v1\n{IN_ENV}"), policy),
             ]},
             "certificate": {"check": "signed", "here": false, "why": "none"},
             "outcomes": {"check": "statement", "here": true, "reports": []},
@@ -458,9 +462,21 @@ fn a_changed_or_wrongly_signed_settings_document_fails_by_its_name() {
 }
 
 #[test]
+fn a_document_that_is_named_as_two_kinds_fails() {
+    let mut p = pair_with("refund", &env_settings("refund"), |s| {
+        let a = answer("model_inside_limits", s, None, &answers(), &answers());
+        Some(gate_body(Some(&a)))
+    });
+    let list = p.evidence["settings"]["documents"].as_array_mut().unwrap();
+    list.truncate(2);
+    let part = format!("FAIL: settings {}: it is named as", hash_of(&p, 1));
+    says(&run(&p), 2, &part);
+}
+
+#[test]
 fn an_answer_that_another_key_signed_fails() {
     for (by, id_of, why) in [
-        (key(50), key(50), "FAIL: answer: it is signed by a key that"),
+        (key(50), key(50), "FAIL: answer: it names a key that"),
         (
             key(50),
             answers(),
@@ -500,7 +516,7 @@ fn a_record_without_an_answer_is_never_a_yes() {
     let why = "NOT CHECKED: answer: there is none in the record, which names no model";
     says(&run(&p), 3, why);
     let p = pair("refund", |_| Some(gate_body(None)));
-    let why = "NOT CHECKED: answer: there is none in the record; the model gave none in time";
+    let why = "NOT CHECKED: answer: there is none in the record; the server states that the model gave none";
     says(&run(&p), 3, why);
 }
 
@@ -527,6 +543,19 @@ fn settings_that_the_evidence_does_not_hold_are_not_checked() {
 #[test]
 fn a_certificate_is_only_found_by_its_hash() {
     let cert = r#"{"a":1,"spec":"decision-certificate.v1.6"}"#;
+    // One that the answer does not name, also without an id, is never passed over.
+    for given in [
+        json!({"id": named(&sha(cert)), "here": true}),
+        json!({"document": "{}"}),
+    ] {
+        let mut p = good();
+        p.evidence["certificate"] = json!({"here": true, "certificates": [given]});
+        says(
+            &run(&p),
+            3,
+            "NOT CHECKED: certificate: 1 more in the evidence",
+        );
+    }
     let make = |given: Value| {
         let mut p = pair("refund", |s| {
             let name = "model_inside_limits_certified";
