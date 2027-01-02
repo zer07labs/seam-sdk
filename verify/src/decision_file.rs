@@ -48,6 +48,8 @@ const MEMBERS: [&str; 7] = [
     "stamp",
     "statement",
 ];
+/// The most bytes of a decision file: 64 MiB. A record of the largest size is half of it, in hex.
+pub const FILE_MAX: usize = 64 << 20;
 /// The most entries one statement covers.
 const MAX_SEGMENT_ENTRIES: u64 = 4096;
 /// The most files of the caller's folder that are named one by one.
@@ -163,8 +165,8 @@ struct DecisionFile {
 enum Stamp {
     /// No stamp, and the writer's reason.
     None(&'static str),
-    /// A stamp of this form.
-    Form(String),
+    /// A stamp, of whatever form.
+    Some,
 }
 
 fn why_no_stamp(code: &str) -> Option<&'static str> {
@@ -181,6 +183,9 @@ fn why_no_stamp(code: &str) -> Option<&'static str> {
 
 impl DecisionFile {
     fn read(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() > FILE_MAX {
+            return Err("larger than 64 MiB, which no decision file is".into());
+        }
         let doc: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         // One form only. The members of an object come back sorted and once each, so this also refuses a doubled
         // member, another order, another spelling and anything after the end.
@@ -219,7 +224,7 @@ impl DecisionFile {
                     let why = stamp["why"].as_str().and_then(why_no_stamp);
                     Stamp::None(why.ok_or("`stamp.why` is not a known reason")?)
                 }
-                form => Stamp::Form(form.to_owned()),
+                _ => Stamp::Some,
             },
             statement: part("statement")?,
         })
@@ -392,10 +397,9 @@ fn check_parts(f: &DecisionFile, pins: &Pins, now_secs: u64, r: &mut Report) {
         Stamp::None(why) => r.lines.push(format!(
             "time stamp: none; the file's writer says: {why}"
         )),
-        Stamp::Form(form) => r.unchecked.push(format!(
-            "time stamp: its token and what it covers were not checked (form {form}): this version does not check time \
-             stamps"
-        )),
+        Stamp::Some => r.unchecked.push(
+            "time stamp: its token and what it covers were not checked: this version does not check time stamps".into(),
+        ),
     }
     if let Some(v) = record.filter(|_| r.failures.is_empty()) {
         show(&v, r);

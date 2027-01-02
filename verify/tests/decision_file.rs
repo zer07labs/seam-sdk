@@ -69,6 +69,8 @@ fn a_change_anywhere_in_a_good_file_or_another_pin_is_refused() {
     let now = 1_800_000_000;
     let good = std::fs::read(dir.join("good.json")).unwrap();
     assert_eq!(check(&good, &pins, now).exit_code(), 0);
+    let large = vec![b' '; seam_verify::decision_file::FILE_MAX + 1];
+    assert!(check(&large, &pins, now).failures[0].starts_with("file: larger"));
     // No hash or key in the file is shorter than 64 digits, so this step meets each of them.
     for at in (0..good.len()).step_by(61) {
         let mut bad = good.clone();

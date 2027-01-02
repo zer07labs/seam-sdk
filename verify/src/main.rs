@@ -1317,10 +1317,14 @@ fn cmd_decision(args: &[String]) -> ExitCode {
             false,
         );
     }
-    let bytes = match std::fs::read(&file) {
-        Ok(b) => b,
-        Err(e) => return io_error(&format!("{file}: {e}"), false),
-    };
+    // One byte past the limit is enough for the check to refuse it.
+    let most = decision_file::FILE_MAX as u64 + 1;
+    let mut bytes = Vec::new();
+    let read = std::fs::File::open(&file)
+        .and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, most), &mut bytes));
+    if let Err(e) = read {
+        return io_error(&format!("{file}: {e}"), false);
+    }
     let pins = decision_file::Pins {
         archive_keys,
         issuer,
