@@ -12,7 +12,7 @@ with its SHA-256: `seam-verify-linux-x86_64`, `seam-verify-linux-arm64` (both st
 `seam-verify-windows-x86_64.exe`. No account is needed.
 
 ```bash
-TAG=verify/v0.23.0 FILE=seam-verify-linux-x86_64
+TAG=verify/v0.24.0 FILE=seam-verify-linux-x86_64
 curl -fLO "https://github.com/zer07labs/seam-sdk/releases/download/$TAG/$FILE"
 curl -fLO "https://github.com/zer07labs/seam-sdk/releases/download/$TAG/$FILE.sha256"
 sha256sum -c "$FILE.sha256"          # on macOS: shasum -a 256 -c

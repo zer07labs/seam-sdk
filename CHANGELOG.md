@@ -16,6 +16,13 @@ than trusting a summary here.
 
 ## Unreleased
 
+### `seam-verify` 0.24.0 — one decision in one file, checked offline
+
+- **New command: `seam-verify decision <FILE> --archive-key … --issuer …`** checks a `seam.decision-file.v1` and prints what was
+  decided, when, by whom and why. Exit 0: every part holds. Exit 2: a part is wrong. Exit 3: something was not checked, and says what.
+- **It checks the file's time stamp too**, against the authority's root certificates that you give with `--tsa-ca`.
+- **Take it before your runtime sends `AUTHORIZE_OUTCOME_RECORDED`:** an older `seam-verify` fails a healthy stream that holds one.
+
 ### Added — the contract declares a report of what came of an Authorize call
 
 - **Generated types only:** `ReportAuthorizeOutcome` and `GetAuthorizeOutcomes` with their messages, `CpApproval` and its parts, and the
