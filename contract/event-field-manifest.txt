@@ -112,6 +112,13 @@ AuthorizeEvaluated/subject_digests
 AuthorizeEvaluated/tool_input_digest
 AuthorizeEvaluated/tool_name
 AuthorizeEvaluated/verdict
+AuthorizeOutcomeRecorded/authorize_id
+AuthorizeOutcomeRecorded/observed_at_millis
+AuthorizeOutcomeRecorded/order_number
+AuthorizeOutcomeRecorded/recorded_at_millis
+AuthorizeOutcomeRecorded/reporter_id
+AuthorizeOutcomeRecorded/results
+AuthorizeOutcomeRecorded/withdraws_order_number
 BudgetBreach/cost_micros
 BudgetBreach/dimension
 BudgetBreach/limit
@@ -280,6 +287,11 @@ LearningOutcome/source_event_id
 LearningOutcome/source_event_ref
 LearningOutcome/suggestion_shown
 LearningOutcome/verified_by
+NamedResult/decimals
+NamedResult/name
+NamedResult/number
+NamedResult/result
+NamedResult/unit
 OutcomeWithdrawn/order_number
 OutcomeWithdrawn/received_at_ms
 OutcomeWithdrawn/reporter_class
@@ -291,6 +303,7 @@ PolicyKey/task_type
 PolicyKey/tenant
 SeamEvent/audit_entry
 SeamEvent/authorize_evaluated
+SeamEvent/authorize_outcome_recorded
 SeamEvent/budget_breach
 SeamEvent/chain_head_attestation
 SeamEvent/chain_locator
